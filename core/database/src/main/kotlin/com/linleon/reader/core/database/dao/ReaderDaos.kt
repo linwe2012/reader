@@ -7,8 +7,10 @@ import androidx.room.Query
 import androidx.room.Transaction
 import com.linleon.reader.core.database.entity.BookCollectionCrossRef
 import com.linleon.reader.core.database.entity.BookEntity
+import com.linleon.reader.core.database.entity.BookHeadingConfigEntity
 import com.linleon.reader.core.database.entity.BookmarkEntity
 import com.linleon.reader.core.database.entity.CollectionEntity
+import com.linleon.reader.core.database.entity.FolderScanConfigEntity
 import com.linleon.reader.core.database.entity.ReadingProgressEntity
 import com.linleon.reader.core.database.entity.SourceProfileEntity
 import kotlinx.coroutines.flow.Flow
@@ -163,4 +165,31 @@ interface SourceProfileDao {
 
     @Query("DELETE FROM source_profiles WHERE id = :profileId")
     suspend fun deleteProfile(profileId: String)
+}
+
+@Dao
+interface FolderScanConfigDao {
+    @Query("SELECT * FROM folder_scan_configs ORDER BY display_name COLLATE NOCASE ASC")
+    fun observeConfigs(): Flow<List<FolderScanConfigEntity>>
+
+    @Query("SELECT * FROM folder_scan_configs WHERE tree_uri = :treeUri LIMIT 1")
+    suspend fun getConfig(treeUri: String): FolderScanConfigEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertConfig(config: FolderScanConfigEntity)
+
+    @Query("DELETE FROM folder_scan_configs WHERE tree_uri = :treeUri")
+    suspend fun deleteConfig(treeUri: String)
+}
+
+@Dao
+interface BookHeadingConfigDao {
+    @Query("SELECT * FROM book_heading_configs WHERE book_id = :bookId LIMIT 1")
+    fun observeConfig(bookId: String): Flow<BookHeadingConfigEntity?>
+
+    @Query("SELECT * FROM book_heading_configs WHERE book_id = :bookId LIMIT 1")
+    suspend fun getConfig(bookId: String): BookHeadingConfigEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertConfig(config: BookHeadingConfigEntity)
 }

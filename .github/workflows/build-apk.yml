@@ -26,18 +26,25 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Assemble debug APK
+      - name: Assemble debug APKs (arm64-v8a, armeabi-v7a, universal)
         run: ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleDebug
-      - name: Verify debug APK signature
+      - name: Verify debug APK signatures
         shell: bash
         run: |
           set -euo pipefail
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          test -s "$apk"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
+          for apk in \
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk \
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk \
+            app/build/outputs/apk/debug/app-universal-debug.apk; do
+            test -s "$apk"
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: reader-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: reader-debug-apks
+          path: |
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+            app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
           retention-days: 14

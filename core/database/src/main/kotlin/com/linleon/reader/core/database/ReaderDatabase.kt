@@ -2,15 +2,21 @@ package com.linleon.reader.core.database
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.linleon.reader.core.database.dao.BookDao
+import com.linleon.reader.core.database.dao.BookHeadingConfigDao
 import com.linleon.reader.core.database.dao.BookmarkDao
 import com.linleon.reader.core.database.dao.CollectionDao
+import com.linleon.reader.core.database.dao.FolderScanConfigDao
 import com.linleon.reader.core.database.dao.ReadingProgressDao
 import com.linleon.reader.core.database.dao.SourceProfileDao
 import com.linleon.reader.core.database.entity.BookCollectionCrossRef
 import com.linleon.reader.core.database.entity.BookEntity
+import com.linleon.reader.core.database.entity.BookHeadingConfigEntity
 import com.linleon.reader.core.database.entity.BookmarkEntity
 import com.linleon.reader.core.database.entity.CollectionEntity
+import com.linleon.reader.core.database.entity.FolderScanConfigEntity
 import com.linleon.reader.core.database.entity.ReadingProgressEntity
 import com.linleon.reader.core.database.entity.SourceProfileEntity
 
@@ -22,8 +28,10 @@ import com.linleon.reader.core.database.entity.SourceProfileEntity
         BookmarkEntity::class,
         ReadingProgressEntity::class,
         SourceProfileEntity::class,
+        FolderScanConfigEntity::class,
+        BookHeadingConfigEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class ReaderDatabase : RoomDatabase() {
@@ -37,7 +45,53 @@ abstract class ReaderDatabase : RoomDatabase() {
 
     abstract fun sourceProfileDao(): SourceProfileDao
 
+    abstract fun folderScanConfigDao(): FolderScanConfigDao
+
+    abstract fun bookHeadingConfigDao(): BookHeadingConfigDao
+
     companion object {
         const val DATABASE_NAME = "reader.db"
+
+        val MIGRATION_1_2 =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `folder_scan_configs` (
+                            `tree_uri` TEXT NOT NULL,
+                            `display_name` TEXT NOT NULL,
+                            `include_subfolders` INTEGER NOT NULL,
+                            `enabled_formats` TEXT NOT NULL,
+                            `discover_txt` INTEGER NOT NULL,
+                            `min_txt_size_bytes` INTEGER NOT NULL,
+                            `include_hidden_files` INTEGER NOT NULL,
+                            `include_hidden_folders` INTEGER NOT NULL,
+                            `excluded_paths` TEXT NOT NULL,
+                            `excluded_patterns` TEXT NOT NULL,
+                            `last_scanned_at` INTEGER,
+                            PRIMARY KEY(`tree_uri`)
+                        )
+                        """.trimIndent(),
+                    )
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `book_heading_configs` (
+                            `book_id` TEXT NOT NULL,
+                            `detect_chapters_enabled` INTEGER NOT NULL,
+                            `suggest_title_enabled` INTEGER NOT NULL,
+                            `preset` TEXT NOT NULL,
+                            `custom_regex` TEXT NOT NULL,
+                            `enable_local_llm` INTEGER NOT NULL,
+                            `accepted_llm_lines` TEXT NOT NULL,
+                            `rejected_llm_lines` TEXT NOT NULL,
+                            `previous_config_json` TEXT,
+                            `updated_at` INTEGER NOT NULL,
+                            PRIMARY KEY(`book_id`),
+                            FOREIGN KEY(`book_id`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                        )
+                        """.trimIndent(),
+                    )
+                }
+            }
     }
 }

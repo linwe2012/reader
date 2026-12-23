@@ -57,6 +57,8 @@ data class ReaderSettings(
     val volumeKeyNavigation: Boolean = true,
     val animatePageTurns: Boolean = true,
     val customFonts: List<CustomFont> = emptyList(),
+    val appLanguageTag: String = "",
+    val autoCheckUpdates: Boolean = false,
 ) {
     val sanitizedFontSizeScale: Float
         get() = fontSizeScale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)

@@ -96,6 +96,8 @@ class DataStoreReaderSettingsRepository(
             volumeKeyNavigation = prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation,
             animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
+            appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
+            autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
         )
     }
 
@@ -132,6 +134,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_VOLUME_KEYS] = settings.volumeKeyNavigation
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
+        prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
+        prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
     }
 
     companion object {
@@ -160,6 +164,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
+        private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
+        private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
 
         internal fun encodeCustomFonts(fonts: List<CustomFont>): String =
             fonts.joinToString(FONT_RECORD_SEP) { font ->

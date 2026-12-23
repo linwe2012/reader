@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,14 +77,28 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
+import com.linleon.reader.core.ui.R as UiR
 
 /** Callbacks exposed from LibraryScreen to the host activity / navigation layer. */
 data class LibraryScreenCallbacks(
     val onOpenBook: (Book) -> Unit,
     val onPickFile: () -> Unit,
     val onPickFolder: () -> Unit,
+    val onOpenFolderRules: () -> Unit = {},
+    val onSelectFolderConfig: (FolderScanConfig) -> Unit = {},
+    val onPreviewFolderScan: (FolderScanConfig) -> Unit = {},
+    val onSaveAndScanFolder: (FolderScanConfig) -> Unit = {},
+    val onDeleteFolderConfig: (String) -> Unit = {},
+    val onDismissFolderDialog: () -> Unit = {},
+    val onOpenAppSettings: () -> Unit = {},
+    val onDismissAppSettings: () -> Unit = {},
+    val onSelectAppLanguage: (String) -> Unit = {},
+    val onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    val onCheckForUpdates: () -> Unit = {},
+    val onOpenUpdateUrl: (String) -> Unit = {},
     val onOpenSources: () -> Unit,
     val onSearchTextChanged: (String) -> Unit,
     val onSortOrderChanged: (LibrarySortOrder) -> Unit,
@@ -126,7 +141,7 @@ fun LibraryScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             ReaderTopBar(
-                title = "Library",
+                title = stringResource(UiR.string.library_title),
                 actions = {
                     IconButton(onClick = { showSearch = !showSearch }) {
                         Icon(
@@ -168,21 +183,30 @@ fun LibraryScreen(
                             onDismissRequest = { showOverflowMenu = false },
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Import EPUB or PDF") },
+                                text = { Text(stringResource(UiR.string.import_book)) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onPickFile()
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Import folder") },
+                                text = { Text(stringResource(UiR.string.import_folder)) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onPickFolder()
                                 },
                             )
+                            if (state.folderScanConfigs.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.folder_scan_rules)) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onOpenFolderRules()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
-                                text = { Text("Remote sources") },
+                                text = { Text(stringResource(UiR.string.remote_sources)) },
                                 leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -190,11 +214,18 @@ fun LibraryScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("New collection") },
+                                text = { Text(stringResource(UiR.string.new_collection)) },
                                 leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showCreateCollectionDialog = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.settings_and_updates)) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenAppSettings()
                                 },
                             )
                         }
@@ -328,6 +359,33 @@ fun LibraryScreen(
                 showCreateCollectionDialog = false
                 callbacks.onCreateCollection(name)
             },
+        )
+    }
+
+    val activeFolder = state.activeFolderConfig
+    if (state.showFolderScanDialog && activeFolder != null) {
+        FolderScanDialog(
+            initialConfig = activeFolder,
+            savedConfigs = state.folderScanConfigs,
+            preview = state.folderScanPreview,
+            onSelectSaved = callbacks.onSelectFolderConfig,
+            onPreview = callbacks.onPreviewFolderScan,
+            onSaveAndScan = callbacks.onSaveAndScanFolder,
+            onDeleteConfig = callbacks.onDeleteFolderConfig,
+            onAddFolder = callbacks.onPickFolder,
+            onDismiss = callbacks.onDismissFolderDialog,
+        )
+    }
+
+    if (state.showAppSettingsDialog) {
+        AppSettingsDialog(
+            selectedLanguageTag = state.appLanguageTag,
+            updateState = state.updateState,
+            onSelectLanguage = callbacks.onSelectAppLanguage,
+            onToggleAutoCheckUpdates = callbacks.onToggleAutoCheckUpdates,
+            onCheckForUpdates = callbacks.onCheckForUpdates,
+            onOpenUpdateUrl = callbacks.onOpenUpdateUrl,
+            onDismiss = callbacks.onDismissAppSettings,
         )
     }
 }

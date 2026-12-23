@@ -1,14 +1,19 @@
 package com.linleon.reader.feature.reader
 
+import android.content.Context
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookDownloadManager
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkRepository
@@ -16,7 +21,11 @@ import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.HeadingPreset
+import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.LibraryQuery
+import com.linleon.reader.model.LlmSuggestionResult
+import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReaderSettings
@@ -26,8 +35,11 @@ import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TextBookAnalyzer
+import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +47,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 /** Immutable UI state for the active Reader screen. */
@@ -52,8 +66,15 @@ data class ReaderUiState(
     val showOverlay: Boolean = false,
     val showTocSheet: Boolean = false,
     val showSettingsSheet: Boolean = false,
+    val showHeadingRulesSheet: Boolean = false,
     val showCollectionsDialog: Boolean = false,
     val zoomedImageUrl: String? = null,
+    val lookupText: String? = null,
+    val keepScreenOnRemainingSeconds: Int = 0,
+    val rawText: String = "",
+    val analyzedTextBook: AnalyzedTextBook? = null,
+    val headingRuleConfig: HeadingRuleConfig? = null,
+    val llmSuggestionResult: LlmSuggestionResult? = null,
     val statusMessage: String? = null,
 ) {
     val isCurrentPositionBookmarked: Boolean
@@ -67,8 +88,24 @@ data class ReaderUiState(
             }
         }
 
+    val samplePreviewText: String
+        get() =
+            currentLocator?.highlightText?.takeIf { it.isNotBlank() }
+                ?: analyzedTextBook
+                    ?.blocks
+                    ?.firstOrNull()
+                    ?.let { block ->
+                        when (block) {
+                            is com.linleon.reader.model.TextBlock.Heading -> block.text
+                            is com.linleon.reader.model.TextBlock.Paragraph -> block.text
+                            else -> ""
+                        }
+                    }?.take(SAMPLE_TEXT_MAX_CHARS)
+                ?: book?.effectiveTitle.orEmpty()
+
     companion object {
         private const val BOOKMARK_EPSILON = 0.015
+        private const val SAMPLE_TEXT_MAX_CHARS = 120
     }
 }
 
@@ -83,6 +120,9 @@ class ReaderViewModel(
     private val customFontImporter: CustomFontImporter,
     private val ttsController: TtsController? = null,
     private val downloadManager: BookDownloadManager? = null,
+    private val textStructureRepository: TextStructureRepository? = null,
+    private val localLlmAdvisor: LocalLlmAdvisor? = null,
+    private val appContext: Context? = null,
     private val debounceDelayMs: Long = DEFAULT_DEBOUNCE_MS,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ReaderUiState(isLoading = true))
@@ -92,6 +132,7 @@ class ReaderViewModel(
     val openedPublication: StateFlow<OpenedPublication?> = _openedPublication.asStateFlow()
 
     private var debounceJob: Job? = null
+    private var keepAwakeJob: Job? = null
     private var pendingLocator: LocatorData? = null
     private var openedLocalPath: String? = null
 
@@ -135,6 +176,7 @@ class ReaderViewModel(
                 _uiState.update { it.copy(book = updated) }
                 if (updated.downloadState == DownloadState.LOCAL &&
                     _openedPublication.value == null &&
+                    _uiState.value.analyzedTextBook == null &&
                     (previous == null || previous.downloadState != DownloadState.LOCAL || openedLocalPath != updated.localFilePath)
                 ) {
                     openLocalPublication(updated)
@@ -165,6 +207,11 @@ class ReaderViewModel(
         val savedProgress = progressRepository.getProgress(bookId)
         val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
 
+        if (book.format.isPlainOrMarkdown) {
+            openPlainOrMarkdownBook(book, savedProgress, restoredLocator)
+            return
+        }
+
         publicationSession
             .openBook(book)
             .onSuccess { opened ->
@@ -188,6 +235,203 @@ class ReaderViewModel(
                         isLoading = false,
                         errorMessage = error.message ?: "Unable to open publication",
                     )
+                }
+            }
+    }
+
+    private suspend fun openPlainOrMarkdownBook(
+        book: Book,
+        savedProgress: ReadingProgress?,
+        restoredLocator: LocatorData?,
+    ) {
+        val textResult = readBookText(book)
+        textResult
+            .onSuccess { rawText ->
+                openedLocalPath = book.localFilePath
+                val defaultPreset =
+                    if (book.format == BookFormat.MARKDOWN) {
+                        HeadingPreset.OFF
+                    } else {
+                        HeadingPreset.ENGLISH_CHAPTER
+                    }
+                val savedConfig =
+                    textStructureRepository?.getRuleConfig(book.id)
+                        ?: HeadingRuleConfig(bookId = book.id, preset = defaultPreset)
+                val analyzed =
+                    TextBookAnalyzer.analyze(
+                        rawText = rawText,
+                        format = book.format,
+                        fallbackFileName = book.title,
+                        config = savedConfig,
+                    )
+                _uiState.update {
+                    it.copy(
+                        book = book,
+                        isLoading = false,
+                        isFixedLayout = false,
+                        rawText = rawText,
+                        analyzedTextBook = analyzed,
+                        headingRuleConfig = savedConfig,
+                        tocItems = analyzed.tocItems,
+                        currentLocator = restoredLocator,
+                        currentProgression = savedProgress?.progression ?: 0.0,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        book = book,
+                        isLoading = false,
+                        errorMessage = error.message ?: "Unable to read text book",
+                    )
+                }
+            }
+    }
+
+    private suspend fun readBookText(book: Book): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+                if (localPath != null) {
+                    val file = File(localPath)
+                    if (file.exists()) {
+                        return@runCatching file.readText(Charsets.UTF_8)
+                    }
+                }
+                val ctx = appContext ?: error("Unable to resolve book URI without context")
+                ctx.contentResolver
+                    .openInputStream(book.sourceUri.toUri())
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?: error("Original file could not be opened")
+            }
+        }
+
+    fun applyHeadingRuleConfig(config: HeadingRuleConfig) {
+        val state = _uiState.value
+        val book = state.book ?: return
+        if (!book.format.isPlainOrMarkdown) return
+        val llmCandidates = state.llmSuggestionResult?.suggestedHeadings.orEmpty()
+        viewModelScope.launch {
+            textStructureRepository?.saveRuleConfig(config)
+            val updatedConfig = textStructureRepository?.getRuleConfig(book.id) ?: config
+            val analyzed =
+                TextBookAnalyzer.analyze(
+                    rawText = state.rawText,
+                    format = book.format,
+                    fallbackFileName = book.title,
+                    config = updatedConfig,
+                    llmAcceptedHeadings = llmCandidates,
+                )
+            _uiState.update {
+                it.copy(
+                    headingRuleConfig = updatedConfig,
+                    analyzedTextBook = analyzed,
+                    tocItems = analyzed.tocItems,
+                    showHeadingRulesSheet = false,
+                    statusMessage = "Updated chapters (${analyzed.headings.size} found)",
+                )
+            }
+        }
+    }
+
+    fun undoHeadingRuleConfig() {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val repo = textStructureRepository ?: return
+        viewModelScope.launch {
+            val restored = repo.undoLastRuleConfig(book.id) ?: return@launch
+            val analyzed =
+                TextBookAnalyzer.analyze(
+                    rawText = state.rawText,
+                    format = book.format,
+                    fallbackFileName = book.title,
+                    config = restored,
+                )
+            _uiState.update {
+                it.copy(
+                    headingRuleConfig = restored,
+                    analyzedTextBook = analyzed,
+                    tocItems = analyzed.tocItems,
+                    statusMessage = "Restored previous heading rule",
+                )
+            }
+        }
+    }
+
+    fun applySuggestedTitle(suggestedTitle: String) {
+        val book = _uiState.value.book ?: return
+        if (!book.titleOverride.isNullOrBlank()) {
+            _uiState.update { it.copy(statusMessage = "Manual title preserved") }
+            return
+        }
+        viewModelScope.launch {
+            bookRepository.updateMetadataOverride(
+                bookId = book.id,
+                override = BookMetadataOverride(title = suggestedTitle, author = book.authorOverride),
+            )
+            _uiState.update {
+                it.copy(
+                    book = book.copy(titleOverride = suggestedTitle),
+                    statusMessage = "Updated library title",
+                )
+            }
+        }
+    }
+
+    fun runLocalLlmReview(config: HeadingRuleConfig) {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val advisor = localLlmAdvisor
+        if (advisor == null) {
+            _uiState.update {
+                it.copy(
+                    llmSuggestionResult =
+                        LlmSuggestionResult(
+                            available = false,
+                            statusMessage = "No compatible on-device model installed. Using offline pattern detection.",
+                        ),
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val existing =
+                TextBookAnalyzer
+                    .preview(state.rawText, book.format, book.title, config)
+                    .headings
+            val result = advisor.suggestStructure(book.title, state.rawText.take(LLM_SAMPLE_LIMIT), existing)
+            _uiState.update { it.copy(llmSuggestionResult = result) }
+        }
+    }
+
+    fun extendKeepScreenOn(minutes: Int = KEEP_AWAKE_STEP_MINUTES) {
+        val addSeconds = minutes * SECONDS_PER_MINUTE
+        val next = (_uiState.value.keepScreenOnRemainingSeconds + addSeconds).coerceAtMost(MAX_KEEP_AWAKE_SECONDS)
+        _uiState.update {
+            it.copy(
+                keepScreenOnRemainingSeconds = next,
+                statusMessage = "Keeping screen on for ${formatCountdown(next)}",
+            )
+        }
+        startKeepAwakeLoopIfNeeded()
+    }
+
+    fun cancelKeepScreenOn() {
+        keepAwakeJob?.cancel()
+        keepAwakeJob = null
+        _uiState.update { it.copy(keepScreenOnRemainingSeconds = 0, statusMessage = "Screen timeout restored") }
+    }
+
+    private fun startKeepAwakeLoopIfNeeded() {
+        if (keepAwakeJob?.isActive == true) return
+        keepAwakeJob =
+            viewModelScope.launch {
+                while (_uiState.value.keepScreenOnRemainingSeconds > 0) {
+                    delay(ONE_SECOND_MS)
+                    _uiState.update { state ->
+                        state.copy(keepScreenOnRemainingSeconds = (state.keepScreenOnRemainingSeconds - 1).coerceAtLeast(0))
+                    }
                 }
             }
     }
@@ -279,8 +523,26 @@ class ReaderViewModel(
         _uiState.update { it.copy(showSettingsSheet = visible, showOverlay = if (visible) false else it.showOverlay) }
     }
 
+    fun setHeadingRulesSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showHeadingRulesSheet = visible, showOverlay = if (visible) false else it.showOverlay) }
+    }
+
     fun setCollectionsDialogVisible(visible: Boolean) {
         _uiState.update { it.copy(showCollectionsDialog = visible) }
+    }
+
+    fun openLookup(initialText: String = "") {
+        val seed =
+            initialText.ifBlank {
+                _uiState.value.currentLocator
+                    ?.highlightText
+                    .orEmpty()
+            }
+        _uiState.update { it.copy(lookupText = seed, showOverlay = false) }
+    }
+
+    fun dismissLookup() {
+        _uiState.update { it.copy(lookupText = null) }
     }
 
     fun setZoomedImageUrl(url: String?) {
@@ -333,6 +595,18 @@ class ReaderViewModel(
 
     fun startReadAloud() {
         val controller = ttsController ?: return
+        val analyzed = _uiState.value.analyzedTextBook
+        val book = _uiState.value.book
+        if (analyzed != null && book != null) {
+            val sentences = TextBookAnalyzer.toTtsSentences(analyzed, book.format)
+            if (sentences.isEmpty()) {
+                _uiState.update { it.copy(statusMessage = "No readable text found for speech") }
+                return
+            }
+            controller.loadSentences(bookId, sentences, startIndex = 0)
+            controller.play()
+            return
+        }
         val opened = _openedPublication.value ?: return
         viewModelScope.launch {
             val sentences = publicationSession.extractTtsSentences(opened.publication)
@@ -396,6 +670,7 @@ class ReaderViewModel(
     }
 
     override fun onCleared() {
+        keepAwakeJob?.cancel()
         flushProgressNow()
         _openedPublication.value?.close()
         _openedPublication.value = null
@@ -406,5 +681,10 @@ class ReaderViewModel(
         private const val DEFAULT_DEBOUNCE_MS = 500L
         private const val BOOKMARK_MATCH_TOLERANCE = 0.015
         private const val MIN_BRIGHTNESS = 0.05f
+        private const val KEEP_AWAKE_STEP_MINUTES = 10
+        private const val SECONDS_PER_MINUTE = 60
+        private const val MAX_KEEP_AWAKE_SECONDS = 3 * 60 * 60
+        private const val ONE_SECOND_MS = 1_000L
+        private const val LLM_SAMPLE_LIMIT = 8_000
     }
 }

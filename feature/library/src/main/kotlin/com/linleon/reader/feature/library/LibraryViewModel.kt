@@ -1,7 +1,9 @@
 package com.linleon.reader.feature.library
 
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookDownloadManager
@@ -11,9 +13,14 @@ import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.DownloadRequest
+import com.linleon.reader.model.FolderScanConfig
+import com.linleon.reader.model.FolderScanPreview
+import com.linleon.reader.model.FolderScanRepository
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
+import com.linleon.reader.model.ReaderSettingsRepository
+import com.linleon.reader.model.VersionComparator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +29,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Immutable UI state for the Library screen. */
@@ -30,6 +38,13 @@ data class LibraryUiState(
     val isImporting: Boolean = false,
     val books: List<Book> = emptyList(),
     val collections: List<BookCollection> = emptyList(),
+    val folderScanConfigs: List<FolderScanConfig> = emptyList(),
+    val activeFolderConfig: FolderScanConfig? = null,
+    val folderScanPreview: FolderScanPreview? = null,
+    val showFolderScanDialog: Boolean = false,
+    val showAppSettingsDialog: Boolean = false,
+    val appLanguageTag: String = "",
+    val updateState: UpdateCheckUiState = UpdateCheckUiState(),
     val query: LibraryQuery = LibraryQuery(),
     val viewMode: LibraryViewMode = LibraryViewMode.GRID,
     val errorMessage: String? = null,
@@ -42,12 +57,22 @@ class LibraryViewModel(
     private val collectionRepository: CollectionRepository,
     private val bookImporter: BookImporter,
     private val downloadManager: BookDownloadManager? = null,
+    private val folderScanRepository: FolderScanRepository? = null,
+    private val settingsRepository: ReaderSettingsRepository? = null,
+    private val updateChecker: AppUpdateChecker? = null,
+    private val currentVersion: String = "0.1.0",
 ) : ViewModel() {
     private val queryFlow = MutableStateFlow(LibraryQuery())
     private val viewModeFlow = MutableStateFlow(LibraryViewMode.GRID)
     private val isImportingFlow = MutableStateFlow(false)
     private val errorFlow = MutableStateFlow<String?>(null)
     private val statusFlow = MutableStateFlow<String?>(null)
+    private val folderDialogState = MutableStateFlow(FolderDialogState())
+    private val appSettingsState =
+        MutableStateFlow(
+            AppSettingsState(updateState = UpdateCheckUiState(currentVersion = currentVersion)),
+        )
+    private var startupUpdateCheckDone = false
 
     private val booksFlow =
         queryFlow
@@ -63,28 +88,66 @@ class LibraryViewModel(
             .observeCollections()
             .catch { emit(emptyList()) }
 
+    private val folderConfigsFlow =
+        folderScanRepository
+            ?.observeConfigs()
+            ?.catch { emit(emptyList()) }
+            ?: MutableStateFlow(emptyList())
+
+    init {
+        settingsRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.settings.collect { settings ->
+                    appSettingsState.update { current ->
+                        current.copy(
+                            languageTag = settings.appLanguageTag,
+                            updateState = current.updateState.copy(autoCheckEnabled = settings.autoCheckUpdates),
+                        )
+                    }
+                    if (settings.autoCheckUpdates && !startupUpdateCheckDone) {
+                        startupUpdateCheckDone = true
+                        onCheckForUpdates(silentIfUpToDate = true)
+                    }
+                }
+            }
+        }
+    }
+
     val uiState: StateFlow<LibraryUiState> =
         combine(
-            booksFlow,
-            collectionsFlow,
-            queryFlow,
-            viewModeFlow,
+            combine(booksFlow, collectionsFlow, queryFlow, viewModeFlow) { books, cols, q, mode ->
+                LibraryCoreSlice(books, cols, q, mode)
+            },
             combine(isImportingFlow, errorFlow, statusFlow, ::Triple),
-        ) { books, collections, query, viewMode, flags ->
+            folderConfigsFlow,
+            folderDialogState,
+            appSettingsState,
+        ) { core, flags, folderConfigs, folderUi, appUi ->
             LibraryUiState(
                 isLoading = false,
                 isImporting = flags.first,
-                books = books,
-                collections = collections,
-                query = query,
-                viewMode = viewMode,
+                books = core.books,
+                collections = core.collections,
+                folderScanConfigs = folderConfigs,
+                activeFolderConfig = folderUi.activeConfig,
+                folderScanPreview = folderUi.preview,
+                showFolderScanDialog = folderUi.showDialog,
+                showAppSettingsDialog = appUi.showDialog,
+                appLanguageTag = appUi.languageTag,
+                updateState = appUi.updateState,
+                query = core.query,
+                viewMode = core.viewMode,
                 errorMessage = flags.second,
                 statusMessage = flags.third,
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = LibraryUiState(isLoading = true),
+            initialValue =
+                LibraryUiState(
+                    isLoading = true,
+                    updateState = UpdateCheckUiState(currentVersion = currentVersion),
+                ),
         )
 
     fun onSearchTextChanged(text: String) {
@@ -130,16 +193,156 @@ class LibraryViewModel(
 
     fun onImportFolder(treeUriString: String) {
         viewModelScope.launch {
+            val saved = folderScanRepository?.getConfig(treeUriString)
+            val displayName = treeUriString.substringAfterLast("%3A").substringAfterLast('/').ifBlank { "Selected folder" }
+            val config = saved ?: FolderScanConfig(treeUri = treeUriString, displayName = displayName)
+            folderDialogState.value = FolderDialogState(activeConfig = config, showDialog = true)
+            onPreviewFolderScan(config)
+        }
+    }
+
+    fun onOpenFolderRulesDialog() {
+        val configs = uiState.value.folderScanConfigs
+        val first = configs.firstOrNull() ?: return
+        folderDialogState.value = FolderDialogState(activeConfig = first, showDialog = true)
+        onPreviewFolderScan(first)
+    }
+
+    fun onSelectFolderConfig(config: FolderScanConfig) {
+        folderDialogState.value = folderDialogState.value.copy(activeConfig = config)
+        onPreviewFolderScan(config)
+    }
+
+    fun onPreviewFolderScan(config: FolderScanConfig) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            runCatching { bookImporter.previewFolderScan(config) }
+                .onSuccess { preview ->
+                    folderDialogState.update { it.copy(activeConfig = config, preview = preview) }
+                }.onFailure { error ->
+                    errorFlow.value = error.message ?: "Unable to preview folder"
+                }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun onSaveAndScanFolder(config: FolderScanConfig) {
+        viewModelScope.launch {
             isImportingFlow.value = true
             errorFlow.value = null
-            runCatching { bookImporter.importFolderUri(treeUriString) }
+            val stamped = config.copy(lastScannedAtEpochMs = System.currentTimeMillis())
+            folderScanRepository?.saveConfig(stamped)
+            runCatching { bookImporter.importFolderWithConfig(stamped) }
                 .onSuccess { result ->
+                    folderDialogState.value = FolderDialogState()
                     statusFlow.value =
                         "Imported ${result.importedCount}, updated ${result.updatedCount}, skipped ${result.skippedCount}"
                 }.onFailure { error ->
-                    errorFlow.value = error.message ?: "Failed to import folder"
+                    errorFlow.value = error.message ?: "Failed to scan folder"
                 }
             isImportingFlow.value = false
+        }
+    }
+
+    fun onDeleteFolderConfig(treeUri: String) {
+        viewModelScope.launch {
+            folderScanRepository?.deleteConfig(treeUri)
+            folderDialogState.value = FolderDialogState()
+            statusFlow.value = "Removed saved folder rule (books and files kept)"
+        }
+    }
+
+    fun onDismissFolderDialog() {
+        folderDialogState.value = FolderDialogState()
+    }
+
+    fun onOpenAppSettings() {
+        appSettingsState.update { it.copy(showDialog = true) }
+    }
+
+    fun onDismissAppSettings() {
+        appSettingsState.update { it.copy(showDialog = false) }
+    }
+
+    fun onSelectAppLanguage(languageTag: String) {
+        viewModelScope.launch {
+            settingsRepository?.update { it.copy(appLanguageTag = languageTag) }
+            appSettingsState.update { it.copy(languageTag = languageTag) }
+        }
+    }
+
+    fun onToggleAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository?.update { it.copy(autoCheckUpdates = enabled) }
+            appSettingsState.update {
+                it.copy(updateState = it.updateState.copy(autoCheckEnabled = enabled))
+            }
+        }
+    }
+
+    fun onCheckForUpdates(silentIfUpToDate: Boolean = false) {
+        val checker = updateChecker
+        if (checker == null) {
+            appSettingsState.update {
+                it.copy(
+                    updateState =
+                        it.updateState.copy(
+                            statusMessage = "Update checker is not configured.",
+                        ),
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            appSettingsState.update {
+                it.copy(
+                    updateState = it.updateState.copy(isChecking = true, statusMessage = null),
+                )
+            }
+            checker
+                .checkForUpdate(currentVersion = currentVersion, includePrereleases = true)
+                .onSuccess { info ->
+                    if (info == null) {
+                        appSettingsState.update {
+                            it.copy(
+                                updateState =
+                                    it.updateState.copy(
+                                        isChecking = false,
+                                        availableUpdate = null,
+                                        recommendedAsset = null,
+                                        statusMessage = if (silentIfUpToDate) null else "You're up to date (v$currentVersion).",
+                                    ),
+                            )
+                        }
+                    } else {
+                        val abis = runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(emptyList())
+                        val best = VersionComparator.selectBestApkAsset(info.assets, abis)
+                        appSettingsState.update {
+                            it.copy(
+                                updateState =
+                                    it.updateState.copy(
+                                        isChecking = false,
+                                        availableUpdate = info,
+                                        recommendedAsset = best,
+                                        statusMessage = "Update available: ${info.title}",
+                                    ),
+                            )
+                        }
+                        if (silentIfUpToDate) {
+                            statusFlow.value = "Update available: v${info.version}"
+                        }
+                    }
+                }.onFailure { error ->
+                    appSettingsState.update {
+                        it.copy(
+                            updateState =
+                                it.updateState.copy(
+                                    isChecking = false,
+                                    statusMessage = if (silentIfUpToDate) null else (error.message ?: "Unable to check updates"),
+                                ),
+                        )
+                    }
+                }
         }
     }
 
@@ -216,6 +419,25 @@ class LibraryViewModel(
         statusFlow.value = null
         errorFlow.value = null
     }
+
+    private data class LibraryCoreSlice(
+        val books: List<Book>,
+        val collections: List<BookCollection>,
+        val query: LibraryQuery,
+        val viewMode: LibraryViewMode,
+    )
+
+    private data class FolderDialogState(
+        val activeConfig: FolderScanConfig? = null,
+        val preview: FolderScanPreview? = null,
+        val showDialog: Boolean = false,
+    )
+
+    private data class AppSettingsState(
+        val showDialog: Boolean = false,
+        val languageTag: String = "",
+        val updateState: UpdateCheckUiState = UpdateCheckUiState(),
+    )
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L

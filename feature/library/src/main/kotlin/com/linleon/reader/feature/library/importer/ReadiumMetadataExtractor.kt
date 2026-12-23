@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.TextBookAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.readium.adapter.pdfium.document.PdfiumDocumentFactory
@@ -50,6 +51,26 @@ class ReadiumMetadataExtractor(
         format: BookFormat,
     ): ExtractedBookMetadata =
         withContext(Dispatchers.IO) {
+            if (format.isPlainOrMarkdown) {
+                val sample =
+                    runCatching {
+                        context.contentResolver
+                            .openInputStream(uri)
+                            ?.use { stream ->
+                                val buf = ByteArray(TEXT_SAMPLE_BYTES)
+                                val read = stream.read(buf)
+                                if (read > 0) String(buf, 0, read, Charsets.UTF_8) else ""
+                            }.orEmpty()
+                    }.getOrDefault("")
+                val suggested =
+                    TextBookAnalyzer.suggestTitle(
+                        rawText = sample,
+                        format = format,
+                        fallbackFileName = fallbackTitle,
+                        suggestTitleEnabled = true,
+                    )
+                return@withContext ExtractedBookMetadata(title = suggested, author = "", coverPath = null)
+            }
             val absoluteUrl =
                 uri.toUrl() as? org.readium.r2.shared.util.AbsoluteUrl
                     ?: return@withContext ExtractedBookMetadata(fallbackTitle, "", null)
@@ -111,5 +132,6 @@ class ReadiumMetadataExtractor(
     companion object {
         private const val COVERS_DIR_NAME = "covers"
         private const val COVER_QUALITY = 90
+        private const val TEXT_SAMPLE_BYTES = 8 * 1024
     }
 }

@@ -180,3 +180,65 @@ data class SourceProfileEntity(
     @ColumnInfo(name = "created_at")
     val createdAtEpochMs: Long,
 )
+
+@Entity(tableName = "folder_scan_configs")
+data class FolderScanConfigEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "tree_uri")
+    val treeUri: String,
+    @ColumnInfo(name = "display_name")
+    val displayName: String,
+    @ColumnInfo(name = "include_subfolders")
+    val includeSubfolders: Boolean,
+    @ColumnInfo(name = "enabled_formats")
+    val enabledFormatsCsv: String,
+    @ColumnInfo(name = "discover_txt")
+    val discoverTxt: Boolean,
+    @ColumnInfo(name = "min_txt_size_bytes")
+    val minTxtSizeBytes: Long,
+    @ColumnInfo(name = "include_hidden_files")
+    val includeHiddenFiles: Boolean,
+    @ColumnInfo(name = "include_hidden_folders")
+    val includeHiddenFolders: Boolean,
+    @ColumnInfo(name = "excluded_paths")
+    val excludedPathsEncoded: String,
+    @ColumnInfo(name = "excluded_patterns")
+    val excludedPatternsEncoded: String,
+    @ColumnInfo(name = "last_scanned_at")
+    val lastScannedAtEpochMs: Long?,
+)
+
+@Entity(
+    tableName = "book_heading_configs",
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["book_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class BookHeadingConfigEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "book_id")
+    val bookId: String,
+    @ColumnInfo(name = "detect_chapters_enabled")
+    val detectChaptersEnabled: Boolean,
+    @ColumnInfo(name = "suggest_title_enabled")
+    val suggestTitleEnabled: Boolean,
+    @ColumnInfo(name = "preset")
+    val preset: String,
+    @ColumnInfo(name = "custom_regex")
+    val customRegex: String,
+    @ColumnInfo(name = "enable_local_llm")
+    val enableLocalLlmSuggestions: Boolean,
+    @ColumnInfo(name = "accepted_llm_lines")
+    val acceptedLlmLinesCsv: String,
+    @ColumnInfo(name = "rejected_llm_lines")
+    val rejectedLlmLinesCsv: String,
+    @ColumnInfo(name = "previous_config_json")
+    val previousConfigJson: String?,
+    @ColumnInfo(name = "updated_at")
+    val updatedAtEpochMs: Long,
+)

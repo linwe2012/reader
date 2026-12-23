@@ -106,7 +106,8 @@ object ReaderStyleMapper {
             appendLine("  padding-bottom: var(--reader-pad-y) !important;")
             if (!settings.publisherStyles) {
                 val activeFamily = escapeCssString(selectedFont?.displayName ?: settings.fontFamily)
-                appendLine("  font-family: \"$activeFamily\", serif !important;")
+                val fallbackGeneric = SystemFontCatalog.cssFallbackGeneric(activeFamily)
+                appendLine("  font-family: \"$activeFamily\", $fallbackGeneric !important;")
                 appendLine("  font-weight: ${resolveFontWeight(settings, selectedFont)} !important;")
                 appendLine("  line-height: ${settings.sanitizedLineHeight} !important;")
                 appendLine("  letter-spacing: ${settings.sanitizedLetterSpacingEm}em !important;")

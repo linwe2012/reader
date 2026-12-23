@@ -1,8 +1,10 @@
 # Reader
 
-An Android reader for EPUB and PDF, currently at Phase 0. The app opens to **Hello Reader**. The library, reading controls, remote sources and audio are planned work.
+Reader is an Android app for EPUB and PDF. Import a book or folder, organize your library into collections and pick up where you left off.
 
-Read [AGENTS.md](AGENTS.md) for module boundaries and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for Phase 1 and later milestones.
+- [Feature list](FEATURES.md) covers the current library, reader, display settings, remote sources and speech controls.
+- [Roadmap](ROADMAP.md) covers upcoming reading controls, TXT and Markdown, chapter detection, local scanning and language tools.
+- [Implementation plan](IMPLEMENTATION_PLAN.md) records the original six development phases and project setup. [AGENTS.md](AGENTS.md) describes the module boundaries and contribution workflow.
 
 ## Build locally
 
@@ -27,9 +29,19 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -W -n com.linleon.reader/.MainActivity
 ```
 
-Confirm that **Hello Reader** appears. No accounts, storage permissions or book files are needed.
+On a fresh install, confirm that the library opens. Choose **Import EPUB or PDF**, select a book and open it. Turn a page, close the app and reopen the book to check that Reader remembers the passage.
 
-## Verify Phase 0
+## Dev executor
+
+For sandboxed agent runs, `scripts/dev-executor.sh` symlinks to the sibling `../dev-executor` checkout and uses [`.dev-executor.toml`](.dev-executor.toml) (`allow_all = false`, `allow_release = false`). Start it from the repository root so relative `./gradlew` resolves:
+
+```sh
+./scripts/dev-executor.sh
+```
+
+Export `JAVA_HOME`, `ANDROID_HOME`, and `PATH` in the same shell before starting if Gradle or `adb` needs them. Runtime queues and logs live under `.dev-executor/` (gitignored). Pass `-A` only if you want unrestricted shell commands in the sequential and background queues. Automated release manifests (`.dev-executor/releases/`) stay disabled until Phase 6 adds `scripts/release.sh` (and `dev-executor-ci.py` currently polls `build.yml`, whereas this repo uses `ci.yml` and `build-apk.yml`).
+
+## Verify the build
 
 ```sh
 ./gradlew ktlintCheck detekt lintDebug testDebugUnitTest :core:model:test :app:assembleDebug
@@ -38,4 +50,4 @@ Confirm that **Hello Reader** appears. No accounts, storage permissions or book 
 
 The cache script runs the CI tasks, cleans generated build outputs and repeats the same task list. It fails unless Gradle reuses the configuration and restores work from the build cache. Use it for build changes and phase handoff. Use individual tasks for routine edits.
 
-[CI](.github/workflows/ci.yml) runs the checks on GitHub. [Build APK](.github/workflows/build-apk.yml) verifies the debug signature and uploads the APK as a workflow artifact. Debug signing uses the build machine's debug keystore. Release signing and publication belong to Phase 6.
+[CI](.github/workflows/ci.yml) runs the checks on GitHub. [Build APK](.github/workflows/build-apk.yml) verifies the debug signature and uploads the APK as a workflow artifact. Debug signing uses the build machine's debug keystore. The separate [release workflow](.github/workflows/release.yml) handles release signing and publication.

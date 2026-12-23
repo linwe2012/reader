@@ -1,0 +1,566 @@
+package com.linleon.reader.model
+
+import kotlinx.coroutines.flow.Flow
+import java.util.regex.PatternSyntaxException
+
+/** Built-in offline heading detection presets for TXT and Markdown books. */
+enum class HeadingPreset(
+    val label: String,
+    val pattern: String?,
+) {
+    OFF("Off", null),
+    NUMBERED_LINE("Numbered line (333.)", "^[ \\t]*[0-9]+\\.[ \\t]*$"),
+    NUMBER_AND_TITLE("Number and title (333. Return)", "^[ \\t]*[0-9]+\\.[ \\t]+\\S.*$"),
+    ENGLISH_CHAPTER("English (Chapter 12)", "^[ \\t]*(?:chapter|part|book|prologue|epilogue)\\b.*$"),
+    CHINESE_CHAPTER("Chinese (第十二章)", "^[ \\t]*(?:第[0-9一二三四五六七八九十百千万零〇两]+[章节回卷部篇]|序章|尾声|楔子).*$"),
+    CUSTOM("Custom regex", null),
+}
+
+/** Origin of an accepted heading entry. */
+enum class HeadingSource {
+    EXPLICIT_MARKDOWN,
+    PATTERN,
+    LOCAL_LLM,
+}
+
+/** Saved per-book heading detection and title suggestion rules (stored separately from book files). */
+data class HeadingRuleConfig(
+    val bookId: BookId,
+    val detectChaptersEnabled: Boolean = true,
+    val suggestTitleEnabled: Boolean = true,
+    val preset: HeadingPreset = HeadingPreset.ENGLISH_CHAPTER,
+    val customRegex: String = "",
+    val enableLocalLlmSuggestions: Boolean = false,
+    val acceptedLlmHeadingLines: Set<Int> = emptySet(),
+    val rejectedLlmHeadingLines: Set<Int> = emptySet(),
+    val previousConfigJson: String? = null,
+    val updatedAtEpochMs: Long = 0L,
+)
+
+/** Heading candidate surfaced in previews, TOC, and styled rendering. */
+data class DetectedHeading(
+    val lineIndex: Int,
+    val text: String,
+    val level: Int,
+    val beforeContext: String = "",
+    val afterContext: String = "",
+    val source: HeadingSource = HeadingSource.PATTERN,
+)
+
+/** Result of previewing a heading rule against a TXT or Markdown book. */
+data class HeadingPreviewResult(
+    val isValid: Boolean,
+    val errorMessage: String? = null,
+    val suggestedTitle: String? = null,
+    val headings: List<DetectedHeading> = emptyList(),
+)
+
+/** Parsed block types for TXT and Markdown rendering. */
+sealed interface TextBlock {
+    val index: Int
+    val lineIndex: Int
+    val progression: Double
+
+    data class Heading(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val level: Int,
+        val text: String,
+        val source: HeadingSource,
+    ) : TextBlock
+
+    data class Paragraph(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val text: String,
+    ) : TextBlock
+
+    data class ListItem(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val marker: String,
+        val text: String,
+    ) : TextBlock
+
+    data class CodeBlock(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val language: String,
+        val code: String,
+    ) : TextBlock
+
+    data class BlockQuote(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val text: String,
+    ) : TextBlock
+
+    data class ThematicBreak(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+    ) : TextBlock
+}
+
+/** Fully analyzed TXT/Markdown document derived without modifying the source file. */
+data class AnalyzedTextBook(
+    val blocks: List<TextBlock>,
+    val tocItems: List<TocItem>,
+    val headings: List<DetectedHeading>,
+    val suggestedTitle: String?,
+)
+
+/** Optional on-device language model advisor for ambiguous headings and titles. */
+data class LlmSuggestionResult(
+    val available: Boolean,
+    val suggestedTitle: String? = null,
+    val suggestedHeadings: List<DetectedHeading> = emptyList(),
+    val statusMessage: String = "",
+)
+
+interface LocalLlmAdvisor {
+    suspend fun suggestStructure(
+        fileName: String,
+        sampleText: String,
+        existingHeadings: List<DetectedHeading>,
+    ): LlmSuggestionResult
+}
+
+/** Persistence contract for per-book heading detection rules and undo history. */
+interface TextStructureRepository {
+    fun observeRuleConfig(bookId: BookId): Flow<HeadingRuleConfig?>
+
+    suspend fun getRuleConfig(bookId: BookId): HeadingRuleConfig?
+
+    suspend fun saveRuleConfig(config: HeadingRuleConfig)
+
+    suspend fun undoLastRuleConfig(bookId: BookId): HeadingRuleConfig?
+}
+
+/** Pure-Kotlin analyzer implementing Phase 8/9 TXT, Markdown, heading, and title rules. */
+object TextBookAnalyzer {
+    private const val MAX_SUGGESTED_TITLE_LENGTH = 80
+    private const val MAX_TITLE_SCAN_LINES = 20
+    private const val BODY_TEXT_PUNCTUATION_LIMIT = 2
+
+    private val markdownHeadingRegex = Regex("^ {0,3}(#{1,6})[ \\t]+(.+?)\\s*#*$")
+    private val fenceRegex = Regex("^ {0,3}(```|~~~)(.*)$")
+    private val unorderedListRegex = Regex("^[ \\t]*([-*+])[ \\t]+(.+)$")
+    private val orderedListRegex = Regex("^[ \\t]*([0-9]+\\.)[ \\t]+(.+)$")
+    private val blockQuoteRegex = Regex("^[ \\t]*>[ \\t]?(.*)$")
+    private val thematicBreakRegex = Regex("^ {0,3}(?:(\\*[ \\t]*){3,}|(-[ \\t]*){3,}|(_[ \\t]*){3,})$")
+    private val inlineBodyNumberRegex = Regex("^\\s*[0-9]+\\.[0-9]+")
+
+    fun compilePattern(config: HeadingRuleConfig): Result<Regex?> {
+        if (!config.detectChaptersEnabled || config.preset == HeadingPreset.OFF) {
+            return Result.success(null)
+        }
+        val rawPattern =
+            when (config.preset) {
+                HeadingPreset.CUSTOM -> config.customRegex.trim()
+                else -> config.preset.pattern.orEmpty()
+            }
+        if (rawPattern.isEmpty()) {
+            return if (config.preset == HeadingPreset.CUSTOM) {
+                Result.failure(IllegalArgumentException("Enter a regular expression for the custom preset."))
+            } else {
+                Result.success(null)
+            }
+        }
+        return try {
+            val options =
+                if (config.preset == HeadingPreset.ENGLISH_CHAPTER) {
+                    setOf(RegexOption.IGNORE_CASE)
+                } else {
+                    emptySet()
+                }
+            Result.success(Regex(rawPattern, options))
+        } catch (ex: PatternSyntaxException) {
+            val detail = ex.description ?: "Invalid regular expression"
+            Result.failure(IllegalArgumentException("Invalid regex: $detail"))
+        }
+    }
+
+    fun preview(
+        rawText: String,
+        format: BookFormat,
+        fallbackFileName: String,
+        config: HeadingRuleConfig,
+    ): HeadingPreviewResult {
+        val patternResult = compilePattern(config)
+        val compiledRegex =
+            patternResult.getOrElse { err ->
+                return HeadingPreviewResult(
+                    isValid = false,
+                    errorMessage = err.message ?: "Invalid heading pattern",
+                    suggestedTitle = suggestTitle(rawText, format, fallbackFileName, config.suggestTitleEnabled),
+                    headings = emptyList(),
+                )
+            }
+        val lines = normalizeLines(rawText)
+        val headings = detectHeadings(lines, format, config, compiledRegex)
+        return HeadingPreviewResult(
+            isValid = true,
+            suggestedTitle = suggestTitle(rawText, format, fallbackFileName, config.suggestTitleEnabled),
+            headings = headings,
+        )
+    }
+
+    fun analyze(
+        rawText: String,
+        format: BookFormat,
+        fallbackFileName: String,
+        config: HeadingRuleConfig,
+        llmAcceptedHeadings: List<DetectedHeading> = emptyList(),
+    ): AnalyzedTextBook {
+        val lines = normalizeLines(rawText)
+        val compiledRegex = compilePattern(config).getOrNull()
+        val detected = detectHeadings(lines, format, config, compiledRegex).toMutableList()
+        val existingLines = detected.mapTo(mutableSetOf()) { it.lineIndex }
+        for (extra in llmAcceptedHeadings) {
+            if (extra.lineIndex in config.acceptedLlmHeadingLines &&
+                extra.lineIndex !in config.rejectedLlmHeadingLines &&
+                existingLines.add(extra.lineIndex)
+            ) {
+                detected += extra
+            }
+        }
+        detected.sortBy { it.lineIndex }
+        val headingByLine = detected.associateBy { it.lineIndex }
+
+        val blocks = parseBlocks(lines, format, headingByLine)
+        val tocItems =
+            detected.map { heading ->
+                TocItem(
+                    href = "line:${heading.lineIndex}",
+                    title = heading.text,
+                    level = (heading.level - 1).coerceAtLeast(0),
+                )
+            }
+        val title = suggestTitle(rawText, format, fallbackFileName, config.suggestTitleEnabled)
+        return AnalyzedTextBook(
+            blocks = blocks,
+            tocItems = tocItems,
+            headings = detected,
+            suggestedTitle = title,
+        )
+    }
+
+    fun suggestTitle(
+        rawText: String,
+        format: BookFormat,
+        fallbackFileName: String,
+        suggestTitleEnabled: Boolean,
+    ): String {
+        val cleanFallback =
+            fallbackFileName
+                .substringBeforeLast('.')
+                .trim()
+                .ifBlank { "Untitled Book" }
+        if (!suggestTitleEnabled) return cleanFallback
+
+        val lines = normalizeLines(rawText)
+        if (format == BookFormat.MARKDOWN) {
+            var inFence = false
+            for (line in lines) {
+                if (fenceRegex.matches(line)) {
+                    inFence = !inFence
+                    continue
+                }
+                if (inFence) continue
+                val match = markdownHeadingRegex.matchEntire(line)
+                if (match != null && match.groupValues[1].length == 1) {
+                    val h1 = match.groupValues[2].trim()
+                    if (h1.isNotEmpty()) return h1.take(MAX_SUGGESTED_TITLE_LENGTH)
+                }
+            }
+        }
+
+        val candidates =
+            lines
+                .take(MAX_TITLE_SCAN_LINES)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        val openingTitle = candidates.firstOrNull(::isPlausibleOpeningTitle)
+        return openingTitle?.take(MAX_SUGGESTED_TITLE_LENGTH) ?: cleanFallback
+    }
+
+    fun toTtsSentences(
+        book: AnalyzedTextBook,
+        format: BookFormat,
+        maxSentences: Int = 2_000,
+    ): List<TtsSentence> {
+        val splitRegex = Regex("(?<=[.!?。！？])\\s+")
+        val result = mutableListOf<TtsSentence>()
+        var idx = 0
+        for (block in book.blocks) {
+            if (idx >= maxSentences) break
+            val raw =
+                when (block) {
+                    is TextBlock.Heading -> block.text
+                    is TextBlock.Paragraph -> block.text
+                    is TextBlock.ListItem -> block.text
+                    is TextBlock.BlockQuote -> block.text
+                    is TextBlock.CodeBlock, is TextBlock.ThematicBreak -> ""
+                }.trim()
+            if (raw.isEmpty()) continue
+            val chunks =
+                raw
+                    .split(splitRegex)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            for (chunk in chunks) {
+                if (idx >= maxSentences) break
+                val locator =
+                    LocatorData(
+                        href = "line:${block.lineIndex}",
+                        type = format.mimeType,
+                        progression = block.progression,
+                        totalProgression = block.progression,
+                        highlightText = chunk,
+                    )
+                result += TtsSentence(index = idx++, text = chunk, locator = locator)
+            }
+        }
+        return result
+    }
+
+    private fun detectHeadings(
+        lines: List<String>,
+        format: BookFormat,
+        config: HeadingRuleConfig,
+        compiledRegex: Regex?,
+    ): List<DetectedHeading> {
+        val headings = mutableListOf<DetectedHeading>()
+        val seenLines = mutableSetOf<Int>()
+        var inFence = false
+
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (format == BookFormat.MARKDOWN && fenceRegex.matches(line)) {
+                inFence = !inFence
+                continue
+            }
+            if (inFence) continue
+
+            if (format == BookFormat.MARKDOWN) {
+                val mdMatch = markdownHeadingRegex.matchEntire(line)
+                if (mdMatch != null) {
+                    val level = mdMatch.groupValues[1].length
+                    val text = mdMatch.groupValues[2].trim()
+                    if (text.isNotEmpty() && seenLines.add(i)) {
+                        headings +=
+                            DetectedHeading(
+                                lineIndex = i,
+                                text = text,
+                                level = level,
+                                beforeContext = contextLine(lines, i - 1),
+                                afterContext = contextLine(lines, i + 1),
+                                source = HeadingSource.EXPLICIT_MARKDOWN,
+                            )
+                    }
+                    continue
+                }
+            }
+
+            if (compiledRegex == null) continue
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            if (inlineBodyNumberRegex.containsMatchIn(line)) continue
+
+            val isMarkdownListLine = format == BookFormat.MARKDOWN && isListLine(line)
+            val isIsolatedNumberedLine =
+                config.preset == HeadingPreset.NUMBERED_LINE &&
+                    compiledRegex.matches(line) &&
+                    isBlankOrEdge(lines, i - 1) &&
+                    isBlankOrEdge(lines, i + 1)
+
+            if (isMarkdownListLine && !isIsolatedNumberedLine) continue
+
+            val matchesRule =
+                if (config.preset == HeadingPreset.NUMBERED_LINE) {
+                    if (format == BookFormat.MARKDOWN) {
+                        isIsolatedNumberedLine
+                    } else {
+                        compiledRegex.matches(line)
+                    }
+                } else {
+                    compiledRegex.matches(line)
+                }
+
+            if (matchesRule && seenLines.add(i)) {
+                headings +=
+                    DetectedHeading(
+                        lineIndex = i,
+                        text = trimmed,
+                        level = 2,
+                        beforeContext = contextLine(lines, i - 1),
+                        afterContext = contextLine(lines, i + 1),
+                        source = HeadingSource.PATTERN,
+                    )
+            }
+        }
+        return headings
+    }
+
+    private fun parseBlocks(
+        lines: List<String>,
+        format: BookFormat,
+        headingByLine: Map<Int, DetectedHeading>,
+    ): List<TextBlock> {
+        val blocks = mutableListOf<TextBlock>()
+        val totalLines = lines.size.coerceAtLeast(1)
+        val paragraphLines = mutableListOf<String>()
+        var paragraphStart = 0
+        var blockIndex = 0
+        var i = 0
+
+        fun flushParagraph() {
+            if (paragraphLines.isNotEmpty()) {
+                val joined = paragraphLines.joinToString("\n").trim()
+                if (joined.isNotEmpty()) {
+                    blocks +=
+                        TextBlock.Paragraph(
+                            index = blockIndex++,
+                            lineIndex = paragraphStart,
+                            progression = paragraphStart.toDouble() / totalLines,
+                            text = joined,
+                        )
+                }
+                paragraphLines.clear()
+            }
+        }
+
+        while (i < lines.size) {
+            val line = lines[i]
+            val progression = i.toDouble() / totalLines
+
+            if (format == BookFormat.MARKDOWN) {
+                val fenceMatch = fenceRegex.matchEntire(line)
+                if (fenceMatch != null) {
+                    flushParagraph()
+                    val fence = fenceMatch.groupValues[1]
+                    val language = fenceMatch.groupValues[2].trim()
+                    val startLine = i
+                    val codeLines = mutableListOf<String>()
+                    i += 1
+                    while (i < lines.size && !lines[i].trimStart().startsWith(fence)) {
+                        codeLines += lines[i]
+                        i += 1
+                    }
+                    blocks +=
+                        TextBlock.CodeBlock(
+                            index = blockIndex++,
+                            lineIndex = startLine,
+                            progression = progression,
+                            language = language,
+                            code = codeLines.joinToString("\n"),
+                        )
+                    i += 1
+                    continue
+                }
+            }
+
+            val heading = headingByLine[i]
+            if (heading != null) {
+                flushParagraph()
+                blocks +=
+                    TextBlock.Heading(
+                        index = blockIndex++,
+                        lineIndex = i,
+                        progression = progression,
+                        level = heading.level,
+                        text = heading.text,
+                        source = heading.source,
+                    )
+                i += 1
+                continue
+            }
+
+            if (line.isBlank()) {
+                flushParagraph()
+                i += 1
+                continue
+            }
+
+            if (format == BookFormat.MARKDOWN) {
+                if (thematicBreakRegex.matches(line)) {
+                    flushParagraph()
+                    blocks += TextBlock.ThematicBreak(blockIndex++, i, progression)
+                    i += 1
+                    continue
+                }
+                val quoteMatch = blockQuoteRegex.matchEntire(line)
+                if (quoteMatch != null) {
+                    flushParagraph()
+                    blocks +=
+                        TextBlock.BlockQuote(
+                            index = blockIndex++,
+                            lineIndex = i,
+                            progression = progression,
+                            text = quoteMatch.groupValues[1].trim(),
+                        )
+                    i += 1
+                    continue
+                }
+                val unordered = unorderedListRegex.matchEntire(line)
+                val ordered = orderedListRegex.matchEntire(line)
+                if (unordered != null || ordered != null) {
+                    flushParagraph()
+                    val match = unordered ?: ordered!!
+                    blocks +=
+                        TextBlock.ListItem(
+                            index = blockIndex++,
+                            lineIndex = i,
+                            progression = progression,
+                            marker = match.groupValues[1],
+                            text = match.groupValues[2].trim(),
+                        )
+                    i += 1
+                    continue
+                }
+            }
+
+            if (paragraphLines.isEmpty()) {
+                paragraphStart = i
+            }
+            paragraphLines += line.trimEnd()
+            i += 1
+        }
+        flushParagraph()
+        return blocks
+    }
+
+    private fun isListLine(line: String): Boolean = unorderedListRegex.matches(line) || orderedListRegex.matches(line)
+
+    private fun isBlankOrEdge(
+        lines: List<String>,
+        index: Int,
+    ): Boolean = index < 0 || index >= lines.size || lines[index].isBlank()
+
+    private fun contextLine(
+        lines: List<String>,
+        index: Int,
+    ): String = if (index in lines.indices) lines[index].trim().take(MAX_SUGGESTED_TITLE_LENGTH) else ""
+
+    private fun isPlausibleOpeningTitle(line: String): Boolean {
+        if (line.length !in 2..MAX_SUGGESTED_TITLE_LENGTH) return false
+        if (line.startsWith("#")) return false
+        val sentencePunct = line.count { it == '.' || it == '!' || it == '?' || it == '。' }
+        if (sentencePunct >= BODY_TEXT_PUNCTUATION_LIMIT) return false
+        if (line.endsWith(".") && !line.startsWith("Chapter", ignoreCase = true)) return false
+        return true
+    }
+
+    private fun normalizeLines(raw: String): List<String> =
+        raw
+            .removePrefix("\uFEFF")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .split('\n')
+}

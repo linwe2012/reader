@@ -1,0 +1,96 @@
+package com.linleon.reader.core.network
+
+import com.linleon.reader.core.network.update.GitHubUpdateChecker
+import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class GitHubUpdateCheckerTest {
+    @Test
+    fun findsHighestNewerReleaseAndFiltersPrereleasesWhenRequested() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            try {
+                val payload =
+                    """
+                    [
+                      {
+                        "tag_name": "v0.2.0-rc1",
+                        "name": "Reader v0.2.0 RC1",
+                        "body": "Preview notes",
+                        "html_url": "https://github.com/linwe2012/reader/releases/tag/v0.2.0-rc1",
+                        "prerelease": true,
+                        "draft": false,
+                        "assets": [
+                          {"name": "reader-v0.2.0-arm64-v8a.apk", "browser_download_url": "https://example.com/arm64.apk", "size": 42000000}
+                        ]
+                      },
+                      {
+                        "tag_name": "v0.1.5",
+                        "name": "Reader v0.1.5",
+                        "body": "Stable release",
+                        "html_url": "https://github.com/linwe2012/reader/releases/tag/v0.1.5",
+                        "prerelease": false,
+                        "draft": false,
+                        "assets": []
+                      },
+                      {
+                        "tag_name": "v0.9.0",
+                        "name": "Draft",
+                        "draft": true,
+                        "prerelease": false,
+                        "assets": []
+                      }
+                    ]
+                    """.trimIndent()
+                server.enqueue(MockResponse(code = 200, body = payload))
+                server.enqueue(MockResponse(code = 200, body = payload))
+
+                val checker = GitHubUpdateChecker(releasesApiUrl = server.url("/releases").toString())
+
+                val withPre = checker.checkForUpdate("0.1.0", includePrereleases = true).getOrThrow()
+                assertNotNull(withPre)
+                assertEquals("0.2.0", withPre?.version)
+                assertEquals(1, withPre?.assets?.size)
+
+                val stableOnly = checker.checkForUpdate("0.1.0", includePrereleases = false).getOrThrow()
+                assertNotNull(stableOnly)
+                assertEquals("0.1.5", stableOnly?.version)
+            } finally {
+                server.close()
+            }
+        }
+
+    @Test
+    fun returnsNullWhenAlreadyUpToDateAndFailureOnHttpError() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            try {
+                server.enqueue(
+                    MockResponse(
+                        code = 200,
+                        body = """[{"tag_name":"v0.1.0","name":"Current","prerelease":false,"draft":false,"assets":[]}]""",
+                    ),
+                )
+                server.enqueue(MockResponse(code = 500, body = "boom"))
+
+                val checker = GitHubUpdateChecker(releasesApiUrl = server.url("/releases").toString())
+                assertNull(checker.checkForUpdate("0.1.0").getOrThrow())
+                assertTrue(checker.checkForUpdate("0.1.0").isFailure)
+            } finally {
+                server.close()
+            }
+        }
+}

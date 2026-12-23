@@ -32,6 +32,79 @@ The table lists **allowed direct project dependencies**. Add an edge only when u
 
 Small local builds are fine when their generated outputs stay well below 5 GB and the Mac has enough free space. Check free space with `df -h .` and measure module build directories before large changes. If outputs could approach 5 GB or space is tight, use GitHub Actions for builds and debugging. Keep existing local outputs and shared SDK and Gradle caches unless the user requests cleanup.
 
+## Dev executor
+
+`scripts/dev-executor.sh` symlinks to `../../dev-executor/dev-executor.sh`, with defaults in [`.dev-executor.toml`](.dev-executor.toml) and runtime state in gitignored `.dev-executor/`. Check `.dev-executor/capabilities` and `.dev-executor/state` before submitting requests; if missing or `stopped`, ask the user to start `./scripts/dev-executor.sh` from the repository root.
+
+- Use `.dev-executor/readonly/<id>.req` for concurrent read-only checks (`git status/log/diff`, `gh run list/view`, `df`, `du`, `ls`).
+- Use `.dev-executor/requests/<id>.req` for sequential commands (`./gradlew`, `verify-gradle-cache.sh`, `adb`, `java`, safe `git` operations) and read results from `.dev-executor/responses/<id>.{state,log}`. Pass `MODEL=<name <email>>` when submitting `git commit`.
+- Keep `.req` commands free of shell metacharacters (`;`, `|`, `&`, `` ` ``, `$(`, `>`, `<`). Check live capabilities for release support. Never use `scripts/release.sh` or the release queue for validation. They can push commits, tag and publish.
+
+## How to validate Reader
+
+### Establish what you are testing
+
+- Record the commit, branch and working changes with `git rev-parse HEAD` and `git status --short --branch`. Include untracked source files in the review. For a published APK, compare its tag and checksum with the build under test. A green run for another commit says nothing about local changes.
+- For each requested outcome, name a user action, the expected result and the observation that would reveal a failure. Trace the action from the screen through the ViewModel to storage, the navigator or the service. For a missing format, check the picker MIME filter, `BookFormat`, folder import and parser separately.
+- During a review, preserve the checkout. Put diagnostic changes and extra regression tests in a disposable copy of the version under review, including relevant uncommitted changes. Reproduce the original failure first. Label results from a modified copy separately. If asked to fix the issue, rerun the same failing case after the fix.
+
+### Pick the smallest useful automated check
+
+Use one command per executor request with a fresh ID. Wait for the matching response to finish and check its exit code and log. For example, to exercise just the HTTP resume test, submit this line to the sequential queue.
+
+```sh
+./gradlew :core:network:testDebugUnitTest --tests com.linleon.reader.core.network.OpdsAndSmbNetworkTest.restartsCleanlyWhenHttp206OmitsContentRangeHeader --rerun
+```
+
+- Use `:core:model:test` for plain Kotlin and `:feature:reader:testDebugUnitTest` or the equivalent for an Android module. The wrapper supports `--rerun` after a specific task for a fresh result without rebuilding every dependency.
+- To run an extra test in a scratch copy, add `-p /absolute/path/to/copy` immediately after `./gradlew` and supply the new test's fully qualified name after `--tests`. Inspect the reports in that copy.
+- Check the matching XML in the module's `build/test-results/<task>/` for failures, errors and skipped tests. Check Android lint reports in each affected module's `build/reports/lint-results-debug.txt`. A successful Gradle exit can still leave warnings or tasks with no tests.
+
+Reserve this wider check for a requested full validation or a change spanning the app, libraries and release packaging. Skip tests if the user requests that.
+
+```sh
+./gradlew ktlintCheck detekt lintDebug :core:model:test --rerun testDebugUnitTest --rerun :app:assembleDebug :app:bundleRelease --warning-mode fail
+```
+
+### Verify the installed app
+
+Use a disposable emulator and synthetic books. Record the Android API level and build variant. Use `adb devices` to select the target and replace `emulator-5582` below with its serial. Wait for boot completion (`1`). Use `./gradlew :app:assembleDebug` if the current APK is missing or stale.
+
+```sh
+adb devices
+adb -s emulator-5582 shell getprop sys.boot_completed
+adb -s emulator-5582 shell getprop ro.build.version.sdk
+adb -s emulator-5582 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5582 shell am start -W -n com.linleon.reader/.MainActivity
+adb -s emulator-5582 exec-out uiautomator dump /dev/tty
+adb -s emulator-5582 logcat -b crash -d -t 80
+```
+
+Verify that the library stays visible and responds to input. `Status: ok` can precede a startup crash. Match any crash to the package, timestamp and first relevant app frame.
+
+For a visual check, capture the screen, pull the image into scratch space and open it. Use distinct filenames for before and after. Compare visible text, controls and system bars. A changed screenshot hash alone cannot prove the page moved.
+
+```sh
+adb -s emulator-5582 shell screencap -p /sdcard/reader-check.png
+adb -s emulator-5582 pull /sdcard/reader-check.png /tmp/reader-check.png
+```
+
+### Reproduce the relevant behavior
+
+| Area | Procedure and evidence |
+| --- | --- |
+| Import and resume | Push a multi-chapter EPUB with numbered paragraphs and a multi-page PDF to `/sdcard/Download/`. Import through the actual Android picker. Open each and confirm body text renders. Move to a known passage, press Home, run `adb -s emulator-5582 shell am force-stop com.linleon.reader`, relaunch and reopen. Compare the paragraph or PDF page with the saved location. |
+| Gestures and layout | Confirm **Horizontal pages** is selected. Swipe across the middle of the page, then test edge taps separately. Switch to **Continuous scroll** and drag vertically. Compare numbered passages before and after each input. Check that mode and font changes preserve the passage and that system bars do not cover text. |
+| Downloads | Use MockWebServer or a fake SMB provider. Interrupt a transfer, retain the partial file, then change the source. Try a missing or incorrect range, changed validator and unknown total. Require a clean restart or safe rejection when completeness cannot be proven. Compare the final bytes to the full reference payload and check that a partial book never becomes local. |
+| Speech | Check for an installed TTS service and a compatible voice pack. Verify actual audible output, sentence tracking and background controls. For neural voices, test offline with the real model. A fake engine, class lookup or packaged native library proves only that part of the path. |
+| Release build | When relevant, run `./gradlew :app:assembleRelease --warning-mode fail`. Verify the APK signature with `apksigner verify`. If unsigned, sign a separate copy with a local test key and install it on the emulator. Repeat the relevant smoke checks on the minified build. Distinguish test signing from production signing and AAB creation from installation. |
+
+**Example regression** — Start with the first ten bytes of a known 20-byte book. Leave the expected size, checksum and validators unset in the client. Return HTTP 206 with `Content-Range: bytes 10-14/*` and five incorrect bytes. Offer the complete book via HTTP 200 on retry. Fail if Reader accepts the 15-byte result as complete. This case exercises a different path from a missing `Content-Range` header.
+
+### Report the evidence
+
+Lead with reproducible failures and their impact. Give the revision, build variant, device, steps, expected and actual behavior, and relevant file and line. Separate existing test results from extra diagnostic tests, device observations, code-review findings and anything unverified. Link focused logs, screenshots or a regression patch with private data removed. Keep existing build outputs and clean up only temporary resources created for the review.
+
 ## Before handing off
 
 1. Identify the requested observable result and the smallest check that would catch a failure. Review the current diff and preserve unrelated edits.

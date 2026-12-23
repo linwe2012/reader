@@ -87,6 +87,10 @@ interface BookImporter {
 
     suspend fun importFolderUri(treeUriString: String): ImportResult
 
+    suspend fun previewFolderScan(config: FolderScanConfig): FolderScanPreview = FolderScanPreview(emptyList())
+
+    suspend fun importFolderWithConfig(config: FolderScanConfig): ImportResult = importFolderUri(config.treeUri)
+
     suspend fun refreshBookMetadata(bookId: BookId): Boolean
 }
 

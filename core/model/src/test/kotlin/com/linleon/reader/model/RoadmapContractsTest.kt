@@ -1,0 +1,203 @@
+package com.linleon.reader.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RoadmapContractsTest {
+    private val sampleBookId = BookId("roadmap-test-book")
+
+    @Test
+    fun bookFormatRecognizesTxtAndMarkdownExtensionsAndMimes() {
+        assertEquals(BookFormat.TXT, BookFormat.fromMimeOrName("text/plain", "novel.txt"))
+        assertEquals(BookFormat.MARKDOWN, BookFormat.fromMimeOrName("text/markdown", "notes.md"))
+        assertEquals(BookFormat.MARKDOWN, BookFormat.fromMimeOrName(null, "guide.markdown"))
+        assertTrue(BookFormat.TXT.isPlainOrMarkdown)
+        assertTrue(BookFormat.MARKDOWN.isPlainOrMarkdown)
+        assertFalse(BookFormat.EPUB.isPlainOrMarkdown)
+    }
+
+    @Test
+    fun numberedLinePresetMatchesStandaloneAndSkipsBodyText() {
+        val text =
+            """
+            Opening Title
+
+            333.
+
+            He counted 333. Then walked 333.5 miles.
+
+            334.
+            """.trimIndent()
+
+        val preview =
+            TextBookAnalyzer.preview(
+                rawText = text,
+                format = BookFormat.TXT,
+                fallbackFileName = "book.txt",
+                config = HeadingRuleConfig(bookId = sampleBookId, preset = HeadingPreset.NUMBERED_LINE),
+            )
+        assertTrue(preview.isValid)
+        assertEquals(listOf("333.", "334."), preview.headings.map { it.text })
+    }
+
+    @Test
+    fun markdownPreservesExplicitHeadingsSkipsCodeAndListsAndAllowsIsolatedNumberedLine() {
+        val md =
+            """
+            # Book Title
+
+            ## The Return
+
+            - Item one
+            1. List item
+
+            ```
+            333.
+            ## Not a heading
+            ```
+
+            333.
+
+            Body paragraph with 333.5 miles and He counted 333.
+            """.trimIndent()
+
+        val result =
+            TextBookAnalyzer.analyze(
+                rawText = md,
+                format = BookFormat.MARKDOWN,
+                fallbackFileName = "fallback.md",
+                config = HeadingRuleConfig(bookId = sampleBookId, preset = HeadingPreset.NUMBERED_LINE),
+            )
+        assertEquals("Book Title", result.suggestedTitle)
+        assertEquals(listOf("Book Title", "The Return", "333."), result.headings.map { it.text })
+        assertEquals(1, result.headings.count { it.text == "The Return" })
+        assertEquals(3, result.tocItems.size)
+    }
+
+    @Test
+    fun numberAndTitleEnglishChineseAndOffPresetsWork() {
+        assertEquals(
+            listOf("333. The Return"),
+            TextBookAnalyzer
+                .preview(
+                    "333. The Return\n333.5 miles",
+                    BookFormat.TXT,
+                    "a.txt",
+                    HeadingRuleConfig(sampleBookId, preset = HeadingPreset.NUMBER_AND_TITLE),
+                ).headings
+                .map { it.text },
+        )
+        assertEquals(
+            listOf("Chapter 12"),
+            TextBookAnalyzer
+                .preview(
+                    "Chapter 12\nRegular sentence.",
+                    BookFormat.TXT,
+                    "a.txt",
+                    HeadingRuleConfig(sampleBookId, preset = HeadingPreset.ENGLISH_CHAPTER),
+                ).headings
+                .map { it.text },
+        )
+        assertEquals(
+            listOf("第十二章"),
+            TextBookAnalyzer
+                .preview(
+                    "第十二章\n正文内容。",
+                    BookFormat.TXT,
+                    "a.txt",
+                    HeadingRuleConfig(sampleBookId, preset = HeadingPreset.CHINESE_CHAPTER),
+                ).headings
+                .map { it.text },
+        )
+        assertTrue(
+            TextBookAnalyzer
+                .preview(
+                    "Chapter 12\n333.",
+                    BookFormat.TXT,
+                    "a.txt",
+                    HeadingRuleConfig(sampleBookId, detectChaptersEnabled = false, preset = HeadingPreset.ENGLISH_CHAPTER),
+                ).headings
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun customRegexReportsInvalidPatternClearly() {
+        val invalid =
+            TextBookAnalyzer.preview(
+                rawText = "Act I\nHello",
+                format = BookFormat.TXT,
+                fallbackFileName = "play.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.CUSTOM, customRegex = "[unclosed"),
+            )
+        assertFalse(invalid.isValid)
+        assertNotNull(invalid.errorMessage)
+        assertTrue(invalid.errorMessage!!.contains("Invalid regex", ignoreCase = true))
+
+        val valid =
+            TextBookAnalyzer.preview(
+                rawText = "Act I\nHello\nAct II",
+                format = BookFormat.TXT,
+                fallbackFileName = "play.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.CUSTOM, customRegex = "^Act [IVX]+$"),
+            )
+        assertTrue(valid.isValid)
+        assertEquals(listOf("Act I", "Act II"), valid.headings.map { it.text })
+    }
+
+    @Test
+    fun folderScanEvaluatorEnforcesExclusionsHiddenAndTxtMinSize() {
+        val cfg =
+            FolderScanConfig(
+                treeUri = "content://tree/books",
+                displayName = "Books",
+                includeSubfolders = true,
+                discoverTxt = true,
+                minTxtSizeBytes = 1024L,
+                includeHiddenFiles = false,
+                includeHiddenFolders = false,
+                excludedPaths = setOf("drafts"),
+                excludedPatterns = listOf("*.tmp.txt"),
+            )
+
+        assertTrue(FolderScanEvaluator.evaluateFile(cfg, "novel.epub", "novel.epub", null, 50_000).included)
+        assertFalse(FolderScanEvaluator.evaluateFile(cfg, "note.txt", "note.txt", null, 120).included)
+        assertTrue(FolderScanEvaluator.evaluateFile(cfg, "big.txt", "big.txt", null, 4096).included)
+        assertTrue(FolderScanEvaluator.evaluateFile(cfg, "notes.md", "notes.md", null, 100).included)
+        assertFalse(FolderScanEvaluator.evaluateFile(cfg, ".secret.epub", ".secret.epub", null, 50_000).included)
+        assertFalse(FolderScanEvaluator.evaluateFile(cfg, ".hidden/book.epub", "book.epub", null, 50_000).included)
+        assertFalse(FolderScanEvaluator.evaluateFile(cfg, "drafts/book.epub", "book.epub", null, 50_000).included)
+        assertFalse(FolderScanEvaluator.evaluateFile(cfg, "ch1.tmp.txt", "ch1.tmp.txt", null, 9000).included)
+    }
+
+    @Test
+    fun versionComparatorAndAbiAssetSelectionWork() {
+        assertTrue(VersionComparator.compare("0.1.0", "v0.2.0") > 0)
+        assertTrue(VersionComparator.compare("preview-v0.1.0", "0.1.1") > 0)
+        assertEquals(0, VersionComparator.compare("v0.1.0", "preview-v0.1.0"))
+        assertTrue(VersionComparator.compare("0.2.0", "v0.1.9") < 0)
+
+        val assets =
+            listOf(
+                AppReleaseAsset("reader-v0.2.0-armeabi-v7a.apk", "https://example.com/v7.apk"),
+                AppReleaseAsset("reader-v0.2.0-arm64-v8a.apk", "https://example.com/v8.apk"),
+                AppReleaseAsset("reader-v0.2.0-universal.apk", "https://example.com/uni.apk"),
+                AppReleaseAsset("reader-v0.2.0.aab", "https://example.com/app.aab"),
+            )
+        assertEquals(
+            "reader-v0.2.0-arm64-v8a.apk",
+            VersionComparator.selectBestApkAsset(assets, listOf("arm64-v8a", "armeabi-v7a"))?.name,
+        )
+        assertEquals(
+            "reader-v0.2.0-armeabi-v7a.apk",
+            VersionComparator.selectBestApkAsset(assets, listOf("armeabi-v7a"))?.name,
+        )
+        assertEquals(
+            "reader-v0.2.0-universal.apk",
+            VersionComparator.selectBestApkAsset(assets, listOf("x86_64"))?.name,
+        )
+    }
+}

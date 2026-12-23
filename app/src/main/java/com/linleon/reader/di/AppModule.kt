@@ -7,12 +7,15 @@ import com.linleon.reader.core.database.repository.DataStoreReaderSettingsReposi
 import com.linleon.reader.core.database.repository.RoomBookRepository
 import com.linleon.reader.core.database.repository.RoomBookmarkRepository
 import com.linleon.reader.core.database.repository.RoomCollectionRepository
+import com.linleon.reader.core.database.repository.RoomFolderScanRepository
 import com.linleon.reader.core.database.repository.RoomReadingProgressRepository
+import com.linleon.reader.core.database.repository.RoomTextStructureRepository
 import com.linleon.reader.core.network.NetworkRemoteCatalogRepository
 import com.linleon.reader.core.network.crypto.CredentialVault
 import com.linleon.reader.core.network.crypto.KeystoreCredentialVault
 import com.linleon.reader.core.network.opds.OpdsHttpClient
 import com.linleon.reader.core.network.smb.SmbClientAdapter
+import com.linleon.reader.core.network.update.GitHubUpdateChecker
 import com.linleon.reader.data.RoomSourceProfileRepository
 import com.linleon.reader.download.WorkManagerBookDownloadManager
 import com.linleon.reader.feature.library.importer.ReadiumMetadataExtractor
@@ -23,15 +26,21 @@ import com.linleon.reader.feature.tts.ReaderTtsController
 import com.linleon.reader.feature.tts.engine.AndroidTtsEngine
 import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
 import com.linleon.reader.feature.tts.engine.SherpaOnnxOfflineEngine
+import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
+import com.linleon.reader.model.DetectedHeading
+import com.linleon.reader.model.FolderScanRepository
+import com.linleon.reader.model.LlmSuggestionResult
+import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.RemoteCatalogRepository
 import com.linleon.reader.model.SourceProfileRepository
+import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TtsController
 import dagger.Module
 import dagger.Provides
@@ -50,6 +59,7 @@ object AppModule {
     ): ReaderDatabase =
         Room
             .databaseBuilder(context, ReaderDatabase::class.java, ReaderDatabase.DATABASE_NAME)
+            .addMigrations(ReaderDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigration(dropAllTables = false)
             .build()
 
@@ -144,6 +154,35 @@ object AppModule {
     fun provideCustomFontImporter(
         @ApplicationContext context: Context,
     ): CustomFontImporter = CustomFontImporter(context)
+
+    @Provides
+    @Singleton
+    fun provideFolderScanRepository(database: ReaderDatabase): FolderScanRepository =
+        RoomFolderScanRepository(database.folderScanConfigDao())
+
+    @Provides
+    @Singleton
+    fun provideTextStructureRepository(database: ReaderDatabase): TextStructureRepository =
+        RoomTextStructureRepository(database.bookHeadingConfigDao())
+
+    @Provides
+    @Singleton
+    fun provideAppUpdateChecker(): AppUpdateChecker = GitHubUpdateChecker()
+
+    @Provides
+    @Singleton
+    fun provideLocalLlmAdvisor(): LocalLlmAdvisor =
+        object : LocalLlmAdvisor {
+            override suspend fun suggestStructure(
+                fileName: String,
+                sampleText: String,
+                existingHeadings: List<DetectedHeading>,
+            ): LlmSuggestionResult =
+                LlmSuggestionResult(
+                    available = false,
+                    statusMessage = "No compatible on-device language model detected. Using offline pattern detection.",
+                )
+        }
 
     @Provides
     @Singleton

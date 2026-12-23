@@ -1,0 +1,9 @@
+# Configuration for dev-executor (symlinked at scripts/dev-executor.sh).
+# Start from the repository root: ./scripts/dev-executor.sh
+# Keep allow_all false here; pass -A/--allow-all locally only when needed.
+allow_all = false
+allow_release = true
+allow_scripts_dir = true
+scripts_dir = "scripts"
+release_cmd = "scripts/release.sh"
+allow = ["./gradlew", "adb", "java", "gh", "git", "python3", "jarsigner", "keytool"]

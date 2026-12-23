@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,16 +74,23 @@ import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
+import com.linleon.reader.feature.reader.text.HeadingRulesSheet
+import com.linleon.reader.feature.reader.text.TextBookReaderView
+import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.HeadingRuleConfig
+import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.TocItem
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 /** Callbacks exposed by ReaderScreen. */
 data class ReaderScreenCallbacks(
@@ -97,6 +106,15 @@ data class ReaderScreenCallbacks(
     val onDeleteBookmark: (String) -> Unit,
     val onSetTocVisible: (Boolean) -> Unit,
     val onSetSettingsVisible: (Boolean) -> Unit,
+    val onSetHeadingRulesVisible: (Boolean) -> Unit = {},
+    val onApplyHeadingConfig: (HeadingRuleConfig) -> Unit = {},
+    val onApplySuggestedTitle: (String) -> Unit = {},
+    val onUndoHeadingConfig: () -> Unit = {},
+    val onRunLocalLlm: (HeadingRuleConfig) -> Unit = {},
+    val onExtendKeepScreenOn: () -> Unit = {},
+    val onCancelKeepScreenOn: () -> Unit = {},
+    val onOpenLookup: (String) -> Unit = {},
+    val onDismissLookup: () -> Unit = {},
     val onSetCollectionsVisible: (Boolean) -> Unit,
     val onSaveCollections: (Set<String>) -> Unit,
     val onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
@@ -110,12 +128,15 @@ fun ReaderScreen(
     openedPublication: OpenedPublication?,
     navigatorController: ReaderNavigatorController,
     callbacks: ReaderScreenCallbacks,
+    textNavigatorController: TextReaderNavigatorController = remember { TextReaderNavigatorController() },
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalReaderSpacing.current
     val palette = remember(state.settings) { ReaderThemeResolver.resolve(state.settings) }
     val snackbarHostState = remember { SnackbarHostState() }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    val isTextBook = state.analyzedTextBook != null && state.book?.format?.isPlainOrMarkdown == true
+    val hasReadableContent = openedPublication != null || isTextBook
 
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
@@ -146,6 +167,25 @@ fun ReaderScreen(
                     retryLabel = "Back to library",
                     onRetry = callbacks.onBack,
                 )
+            isTextBook && state.analyzedTextBook != null && state.book != null -> {
+                TextBookReaderView(
+                    analyzedBook = state.analyzedTextBook,
+                    format = state.book.format,
+                    settings = state.settings,
+                    initialLocator = state.currentLocator,
+                    controller = textNavigatorController,
+                    onLocatorChanged = callbacks.onLocatorChanged,
+                    onToggleOverlay = callbacks.onToggleOverlay,
+                    onBrightnessDelta = { delta ->
+                        callbacks.onUpdateSettings { current ->
+                            val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
+                            current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
+                        }
+                    },
+                    onSelectionLookup = callbacks.onOpenLookup,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             openedPublication != null && state.book != null -> {
                 ReaderNavigatorHost(
                     openedPublication = openedPublication,
@@ -213,8 +253,49 @@ fun ReaderScreen(
                                     callbacks.onSetTocVisible(true)
                                 },
                             )
+                            if (isTextBook) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.titles_and_headings)) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onSetHeadingRulesVisible(true)
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
-                                text = { Text("Read aloud") },
+                                text = { Text(stringResource(UiR.string.dictionary_and_translate)) },
+                                leadingIcon = { Icon(Icons.Default.Translate, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenLookup("")
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (state.keepScreenOnRemainingSeconds > 0) {
+                                            "Keep awake +10 min (${formatCountdown(state.keepScreenOnRemainingSeconds)})"
+                                        } else {
+                                            stringResource(UiR.string.keep_screen_on_10m)
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onExtendKeepScreenOn()
+                                },
+                            )
+                            if (state.keepScreenOnRemainingSeconds > 0) {
+                                DropdownMenuItem(
+                                    text = { Text("Cancel keep screen on") },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onCancelKeepScreenOn()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.read_aloud)) },
                                 leadingIcon = { Icon(Icons.Default.Headphones, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -245,7 +326,7 @@ fun ReaderScreen(
         }
 
         AnimatedVisibility(
-            visible = state.showOverlay && openedPublication != null,
+            visible = state.showOverlay && hasReadableContent,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -269,6 +350,13 @@ fun ReaderScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        if (state.keepScreenOnRemainingSeconds > 0) {
+                            Text(
+                                text = "Awake ${formatCountdown(state.keepScreenOnRemainingSeconds)}  ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         Text(
                             text = "$percent%",
                             style = MaterialTheme.typography.labelMedium,
@@ -277,15 +365,19 @@ fun ReaderScreen(
                     Slider(
                         value = state.currentProgression.toFloat().coerceIn(0f, 1f),
                         onValueChange = { fraction ->
-                            val pub = openedPublication ?: return@Slider
-                            val order = pub.publication.readingOrder
-                            if (order.isNotEmpty()) {
-                                val targetIndex = (fraction * (order.size - 1)).roundToInt().coerceIn(0, order.lastIndex)
-                                navigatorController.goToHref(
-                                    href = order[targetIndex].href.toString(),
-                                    publication = pub,
-                                    animated = false,
-                                )
+                            if (isTextBook) {
+                                textNavigatorController.goToProgression(fraction.toDouble())
+                            } else {
+                                val pub = openedPublication ?: return@Slider
+                                val order = pub.publication.readingOrder
+                                if (order.isNotEmpty()) {
+                                    val targetIndex = (fraction * (order.size - 1)).roundToInt().coerceIn(0, order.lastIndex)
+                                    navigatorController.goToHref(
+                                        href = order[targetIndex].href.toString(),
+                                        publication = pub,
+                                        animated = false,
+                                    )
+                                }
                             }
                         },
                     )
@@ -297,6 +389,10 @@ fun ReaderScreen(
             ReaderSettingsSheet(
                 settings = state.settings,
                 isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF,
+                sampleText = state.samplePreviewText,
+                keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
+                onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
+                onCancelKeepScreenOn = callbacks.onCancelKeepScreenOn,
                 onUpdateSettings = callbacks.onUpdateSettings,
                 onPickCustomFont = callbacks.onPickCustomFont,
                 onDismiss = { callbacks.onSetSettingsVisible(false) },
@@ -304,16 +400,48 @@ fun ReaderScreen(
             )
         }
 
-        if (state.showTocSheet && openedPublication != null) {
+        if (state.showHeadingRulesSheet && isTextBook && state.headingRuleConfig != null && state.book != null) {
+            HeadingRulesSheet(
+                rawText = state.rawText,
+                format = state.book.format,
+                fallbackFileName = state.book.title,
+                initialConfig = state.headingRuleConfig,
+                hasManualTitleOverride = !state.book.titleOverride.isNullOrBlank(),
+                llmResult = state.llmSuggestionResult,
+                onApplyConfig = callbacks.onApplyHeadingConfig,
+                onApplySuggestedTitle = callbacks.onApplySuggestedTitle,
+                onUndo = callbacks.onUndoHeadingConfig,
+                onRunLocalLlm = callbacks.onRunLocalLlm,
+                onDismiss = { callbacks.onSetHeadingRulesVisible(false) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        if (state.showTocSheet && hasReadableContent) {
             TocAndBookmarksSheet(
                 tocItems = state.tocItems,
                 bookmarks = state.bookmarks,
                 onSelectToc = { item ->
-                    navigatorController.goToHref(item.href, openedPublication, state.settings.animatePageTurns)
+                    if (isTextBook) {
+                        val line = item.href.removePrefix("line:").toIntOrNull() ?: 0
+                        textNavigatorController.goToLine(line)
+                    } else if (openedPublication != null) {
+                        navigatorController.goToHref(item.href, openedPublication, state.settings.animatePageTurns)
+                    }
                     callbacks.onSetTocVisible(false)
                 },
                 onSelectBookmark = { bookmark ->
-                    navigatorController.goToLocatorJson(bookmark.locatorJson, state.settings.animatePageTurns)
+                    if (isTextBook) {
+                        val decoded = LocatorCodec.decode(bookmark.locatorJson)
+                        val line = decoded?.href?.removePrefix("line:")?.toIntOrNull()
+                        if (line != null) {
+                            textNavigatorController.goToLine(line)
+                        } else {
+                            textNavigatorController.goToProgression(bookmark.progression)
+                        }
+                    } else {
+                        navigatorController.goToLocatorJson(bookmark.locatorJson, state.settings.animatePageTurns)
+                    }
                     callbacks.onSetTocVisible(false)
                 },
                 onDeleteBookmark = callbacks.onDeleteBookmark,
@@ -328,6 +456,13 @@ fun ReaderScreen(
                 collections = state.collections,
                 onDismiss = { callbacks.onSetCollectionsVisible(false) },
                 onSave = callbacks.onSaveCollections,
+            )
+        }
+
+        state.lookupText?.let { initial ->
+            TextLookupDialog(
+                initialText = initial,
+                onDismiss = callbacks.onDismissLookup,
             )
         }
 

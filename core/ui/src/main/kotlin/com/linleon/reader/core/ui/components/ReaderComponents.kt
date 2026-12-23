@@ -67,7 +67,7 @@ fun BookFormatBadge(
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Text(
-            text = format.name,
+            text = if (format == BookFormat.MARKDOWN) "MD" else format.name,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xxs),

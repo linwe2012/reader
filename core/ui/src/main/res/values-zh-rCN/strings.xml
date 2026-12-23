@@ -1,0 +1,15 @@
+<resources>
+    <string name="library_title">书库</string>
+    <string name="import_book">导入书籍（EPUB、PDF、MD、TXT）</string>
+    <string name="import_folder">导入文件夹</string>
+    <string name="folder_scan_rules">文件夹扫描规则</string>
+    <string name="settings_and_updates">设置与更新</string>
+    <string name="remote_sources">远程书源</string>
+    <string name="new_collection">新建合集</string>
+    <string name="check_for_updates">检查更新</string>
+    <string name="interface_language">界面语言</string>
+    <string name="keep_screen_on_10m">屏幕保持常亮 +10 分钟</string>
+    <string name="dictionary_and_translate">词典与翻译</string>
+    <string name="titles_and_headings">标题与章节识别</string>
+    <string name="read_aloud">朗读</string>
+</resources>

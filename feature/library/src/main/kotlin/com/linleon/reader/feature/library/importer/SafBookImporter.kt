@@ -14,7 +14,11 @@ import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.FolderScanConfig
+import com.linleon.reader.model.FolderScanEvaluator
+import com.linleon.reader.model.FolderScanPreview
 import com.linleon.reader.model.ImportResult
+import com.linleon.reader.model.ScanCandidate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -41,31 +45,60 @@ class SafBookImporter(
         }
 
     override suspend fun importFolderUri(treeUriString: String): ImportResult =
+        importFolderWithConfig(
+            FolderScanConfig(
+                treeUri = treeUriString,
+                displayName = treeUriString.toUri().lastPathSegment ?: "Folder",
+            ),
+        )
+
+    override suspend fun previewFolderScan(config: FolderScanConfig): FolderScanPreview =
         withContext(Dispatchers.IO) {
-            val treeUri = treeUriString.toUri()
+            val treeUri = config.treeUri.toUri()
             takePersistableReadPermission(treeUri)
             val root =
                 DocumentFile.fromTreeUri(context, treeUri)
-                    ?: return@withContext ImportResult(errors = listOf("Unable to open selected folder"))
+                    ?: return@withContext FolderScanPreview(
+                        candidates = emptyList(),
+                        providerMayHideDotEntries = true,
+                    )
+
+            val candidates = mutableListOf<ScanCandidate>()
+            walkTree(
+                directory = root,
+                relativePrefix = "",
+                config = config,
+                out = candidates,
+            )
+            FolderScanPreview(
+                candidates = candidates.sortedBy { it.relativePath.lowercase() },
+                providerMayHideDotEntries = treeUri.authority?.contains("documents") != false,
+            )
+        }
+
+    override suspend fun importFolderWithConfig(config: FolderScanConfig): ImportResult =
+        withContext(Dispatchers.IO) {
+            val treeUri = config.treeUri.toUri()
+            takePersistableReadPermission(treeUri)
+            val preview = previewFolderScan(config)
 
             var imported = 0
             var updated = 0
             var skipped = 0
             val errors = mutableListOf<String>()
 
-            val files = collectSupportedDocuments(root)
-            for (doc in files) {
-                val format = BookFormat.fromMimeOrName(doc.type, doc.name)
-                if (format == null) {
+            for (candidate in preview.candidates) {
+                val format = candidate.format
+                if (!candidate.included || format == null) {
                     skipped += 1
                     continue
                 }
                 val result =
                     importSingleUri(
-                        uri = doc.uri,
-                        displayName = doc.name.orEmpty(),
+                        uri = candidate.uriString.toUri(),
+                        displayName = candidate.fileName,
                         format = format,
-                        sizeBytes = doc.length(),
+                        sizeBytes = candidate.sizeBytes,
                     )
                 imported += result.importedCount
                 updated += result.updatedCount
@@ -158,21 +191,36 @@ class SafBookImporter(
         }
     }
 
-    private fun collectSupportedDocuments(directory: DocumentFile): List<DocumentFile> {
-        val collected = mutableListOf<DocumentFile>()
-        val queue = ArrayDeque<DocumentFile>()
-        queue.add(directory)
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            for (child in current.listFiles()) {
-                if (child.isDirectory) {
-                    queue.add(child)
-                } else if (child.isFile) {
-                    collected.add(child)
+    private fun walkTree(
+        directory: DocumentFile,
+        relativePrefix: String,
+        config: FolderScanConfig,
+        out: MutableList<ScanCandidate>,
+    ) {
+        val children = directory.listFiles()
+        for (child in children) {
+            val name = child.name.orEmpty()
+            if (name.isEmpty()) continue
+            val relPath = if (relativePrefix.isEmpty()) name else "$relativePrefix/$name"
+            if (child.isDirectory) {
+                val isHiddenDir = name.startsWith('.')
+                val isExcludedDir =
+                    relPath in config.excludedPaths || "$relPath/" in config.excludedPaths
+                if (config.includeSubfolders && !isExcludedDir && (!isHiddenDir || config.includeHiddenFolders)) {
+                    walkTree(child, relPath, config, out)
                 }
+            } else if (child.isFile) {
+                val evaluated =
+                    FolderScanEvaluator.evaluateFile(
+                        config = config,
+                        relativePath = relPath,
+                        fileName = name,
+                        mimeType = child.type,
+                        sizeBytes = child.length(),
+                    )
+                out += evaluated.copy(uriString = child.uri.toString())
             }
         }
-        return collected
     }
 
     private fun takePersistableReadPermission(uri: Uri) {

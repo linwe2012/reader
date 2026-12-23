@@ -1,14 +1,18 @@
 package com.linleon.reader
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +21,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.core.net.toUri
+import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,20 +42,25 @@ import com.linleon.reader.feature.reader.ReaderScreenCallbacks
 import com.linleon.reader.feature.reader.ReaderViewModel
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.feature.sources.SourcesScreen
 import com.linleon.reader.feature.sources.SourcesScreenCallbacks
 import com.linleon.reader.feature.sources.SourcesViewModel
 import com.linleon.reader.feature.tts.TtsControlsSheet
+import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
+import com.linleon.reader.model.FolderScanRepository
+import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.RemoteCatalogRepository
 import com.linleon.reader.model.SourceProfileRepository
+import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsUiState
 import dagger.hilt.android.AndroidEntryPoint
@@ -94,7 +105,20 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var ttsController: TtsController
 
+    @Inject
+    lateinit var folderScanRepository: FolderScanRepository
+
+    @Inject
+    lateinit var textStructureRepository: TextStructureRepository
+
+    @Inject
+    lateinit var appUpdateChecker: AppUpdateChecker
+
+    @Inject
+    lateinit var localLlmAdvisor: LocalLlmAdvisor
+
     private var activeNavigatorController: ReaderNavigatorController? = null
+    private var activeTextNavigatorController: TextReaderNavigatorController? = null
     private var activeReaderViewModel: ReaderViewModel? = null
     private var volumeNavigationEnabled: Boolean = true
 
@@ -112,7 +136,9 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     composable(ROUTE_LIBRARY) {
                         activeNavigatorController = null
+                        activeTextNavigatorController = null
                         activeReaderViewModel = null
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
                         val libraryViewModel: LibraryViewModel =
                             viewModel(
@@ -123,6 +149,10 @@ class MainActivity : AppCompatActivity() {
                                             collectionRepository = collectionRepository,
                                             bookImporter = bookImporter,
                                             downloadManager = downloadManager,
+                                            folderScanRepository = folderScanRepository,
+                                            settingsRepository = settingsRepository,
+                                            updateChecker = appUpdateChecker,
+                                            currentVersion = BuildConfig.VERSION_NAME,
                                         )
                                     },
                             )
@@ -149,9 +179,42 @@ class MainActivity : AppCompatActivity() {
                                         navController.navigate("reader/${book.id.value}")
                                     },
                                     onPickFile = {
-                                        filePicker.launch(arrayOf("application/epub+zip", "application/pdf"))
+                                        filePicker.launch(
+                                            arrayOf(
+                                                "application/epub+zip",
+                                                "application/pdf",
+                                                "text/plain",
+                                                "text/markdown",
+                                                "*/*",
+                                            ),
+                                        )
                                     },
                                     onPickFolder = { folderPicker.launch(null) },
+                                    onOpenFolderRules = libraryViewModel::onOpenFolderRulesDialog,
+                                    onSelectFolderConfig = libraryViewModel::onSelectFolderConfig,
+                                    onPreviewFolderScan = libraryViewModel::onPreviewFolderScan,
+                                    onSaveAndScanFolder = libraryViewModel::onSaveAndScanFolder,
+                                    onDeleteFolderConfig = libraryViewModel::onDeleteFolderConfig,
+                                    onDismissFolderDialog = libraryViewModel::onDismissFolderDialog,
+                                    onOpenAppSettings = libraryViewModel::onOpenAppSettings,
+                                    onDismissAppSettings = libraryViewModel::onDismissAppSettings,
+                                    onSelectAppLanguage = { tag ->
+                                        libraryViewModel.onSelectAppLanguage(tag)
+                                        val locales =
+                                            if (tag.isBlank()) {
+                                                LocaleListCompat.getEmptyLocaleList()
+                                            } else {
+                                                LocaleListCompat.forLanguageTags(tag)
+                                            }
+                                        AppCompatDelegate.setApplicationLocales(locales)
+                                    },
+                                    onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
+                                    onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
+                                    onOpenUpdateUrl = { url ->
+                                        runCatching {
+                                            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                                        }
+                                    },
                                     onOpenSources = { navController.navigate(ROUTE_SOURCES) },
                                     onSearchTextChanged = libraryViewModel::onSearchTextChanged,
                                     onSortOrderChanged = libraryViewModel::onSortOrderChanged,
@@ -190,16 +253,21 @@ class MainActivity : AppCompatActivity() {
                                             customFontImporter = customFontImporter,
                                             ttsController = ttsController,
                                             downloadManager = downloadManager,
+                                            textStructureRepository = textStructureRepository,
+                                            localLlmAdvisor = localLlmAdvisor,
+                                            appContext = applicationContext,
                                         )
                                     },
                             )
                         val navigatorController = remember(rawBookId) { ReaderNavigatorController() }
+                        val textNavigatorController = remember(rawBookId) { TextReaderNavigatorController() }
                         val state by readerViewModel.uiState.collectAsStateWithLifecycle()
                         val openedPub by readerViewModel.openedPublication.collectAsStateWithLifecycle()
                         val ttsState by ttsController.state.collectAsStateWithLifecycle(initialValue = TtsUiState())
                         var showTtsSheet by remember { mutableStateOf(false) }
 
                         activeNavigatorController = navigatorController
+                        activeTextNavigatorController = textNavigatorController
                         activeReaderViewModel = readerViewModel
                         volumeNavigationEnabled = state.settings.volumeKeyNavigation
 
@@ -209,9 +277,30 @@ class MainActivity : AppCompatActivity() {
                             window.attributes = attrs
                         }
 
+                        // Phase 7: keep screen on only while Reader is visible and the timer is active.
+                        LaunchedEffect(state.keepScreenOnRemainingSeconds) {
+                            if (state.keepScreenOnRemainingSeconds > 0) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        }
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        }
+
                         LaunchedEffect(ttsState.currentSentence?.locator) {
                             val sentenceLocator = ttsState.currentSentence?.locator ?: return@LaunchedEffect
-                            navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
+                            if (state.book?.format?.isPlainOrMarkdown == true) {
+                                val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
+                                if (line != null) {
+                                    textNavigatorController.goToLine(line)
+                                }
+                            } else {
+                                navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
+                            }
                         }
 
                         val fontPicker =
@@ -226,6 +315,7 @@ class MainActivity : AppCompatActivity() {
                                 state = state,
                                 openedPublication = openedPub,
                                 navigatorController = navigatorController,
+                                textNavigatorController = textNavigatorController,
                                 callbacks =
                                     ReaderScreenCallbacks(
                                         onBack = {
@@ -245,6 +335,15 @@ class MainActivity : AppCompatActivity() {
                                         onDeleteBookmark = readerViewModel::deleteBookmark,
                                         onSetTocVisible = readerViewModel::setTocSheetVisible,
                                         onSetSettingsVisible = readerViewModel::setSettingsSheetVisible,
+                                        onSetHeadingRulesVisible = readerViewModel::setHeadingRulesSheetVisible,
+                                        onApplyHeadingConfig = readerViewModel::applyHeadingRuleConfig,
+                                        onApplySuggestedTitle = readerViewModel::applySuggestedTitle,
+                                        onUndoHeadingConfig = readerViewModel::undoHeadingRuleConfig,
+                                        onRunLocalLlm = readerViewModel::runLocalLlmReview,
+                                        onExtendKeepScreenOn = { readerViewModel.extendKeepScreenOn() },
+                                        onCancelKeepScreenOn = readerViewModel::cancelKeepScreenOn,
+                                        onOpenLookup = readerViewModel::openLookup,
+                                        onDismissLookup = readerViewModel::dismissLookup,
                                         onSetCollectionsVisible = readerViewModel::setCollectionsDialogVisible,
                                         onSaveCollections = readerViewModel::setBookCollections,
                                         onUpdateSettings = readerViewModel::updateSettings,
@@ -331,6 +430,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         activeReaderViewModel?.flushProgressNow()
         super.onPause()
     }
@@ -340,14 +440,35 @@ class MainActivity : AppCompatActivity() {
         event: KeyEvent?,
     ): Boolean {
         val nav = activeNavigatorController
-        if (nav != null && volumeNavigationEnabled) {
+        val textNav = activeTextNavigatorController
+        if ((nav != null || textNav != null) && volumeNavigationEnabled) {
             when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    nav.goForward(animated = true)
+                    if (activeReaderViewModel
+                            ?.uiState
+                            ?.value
+                            ?.book
+                            ?.format
+                            ?.isPlainOrMarkdown == true
+                    ) {
+                        textNav?.goForward()
+                    } else {
+                        nav?.goForward(animated = true)
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_VOLUME_UP -> {
-                    nav.goBackward(animated = true)
+                    if (activeReaderViewModel
+                            ?.uiState
+                            ?.value
+                            ?.book
+                            ?.format
+                            ?.isPlainOrMarkdown == true
+                    ) {
+                        textNav?.goBackward()
+                    } else {
+                        nav?.goBackward(animated = true)
+                    }
                     return true
                 }
             }
