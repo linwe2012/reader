@@ -286,6 +286,8 @@ object TextBookAnalyzer {
                 .take(MAX_TITLE_SCAN_LINES)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
+        val firstLine = candidates.firstOrNull() ?: return cleanFallback
+        if (TextEncodingDetector.looksGarbled(firstLine)) return cleanFallback
         val openingTitle = candidates.firstOrNull(::isPlausibleOpeningTitle)
         return openingTitle?.take(MAX_SUGGESTED_TITLE_LENGTH) ?: cleanFallback
     }

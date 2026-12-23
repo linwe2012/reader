@@ -59,6 +59,16 @@ data class ReaderSettings(
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val autoCheckUpdates: Boolean = false,
+    val scanAutostart: Boolean = false,
+    val scanEverywhereOnDevice: Boolean = false,
+    val scanInDownloads: Boolean = true,
+    val scanInSelectedFolders: Boolean = true,
+    val scanDiscoverTxt: Boolean = true,
+    val scanMinTxtSizeBytes: Long = 0L,
+    val scanIncludeHidden: Boolean = false,
+    val scanEnabledFormats: Set<BookFormat> = BookFormat.entries.toSet(),
+    val scanExcludedPaths: Set<String> = emptySet(),
+    val scanExcludedPatterns: List<String> = emptyList(),
 ) {
     val sanitizedFontSizeScale: Float
         get() = fontSizeScale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)

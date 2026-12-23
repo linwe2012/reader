@@ -3,6 +3,7 @@ package com.linleon.reader.feature.library
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.linleon.reader.feature.library.importer.SafBookImporter
 import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
@@ -19,6 +20,7 @@ import com.linleon.reader.model.FolderScanRepository
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
+import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.VersionComparator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +46,7 @@ data class LibraryUiState(
     val showFolderScanDialog: Boolean = false,
     val showAppSettingsDialog: Boolean = false,
     val appLanguageTag: String = "",
+    val readerSettings: ReaderSettings = ReaderSettings(),
     val updateState: UpdateCheckUiState = UpdateCheckUiState(),
     val query: LibraryQuery = LibraryQuery(),
     val viewMode: LibraryViewMode = LibraryViewMode.GRID,
@@ -73,6 +76,8 @@ class LibraryViewModel(
             AppSettingsState(updateState = UpdateCheckUiState(currentVersion = currentVersion)),
         )
     private var startupUpdateCheckDone = false
+    private var startupScanDone = false
+    private val settingsFlow = MutableStateFlow(ReaderSettings())
 
     private val booksFlow =
         queryFlow
@@ -98,6 +103,7 @@ class LibraryViewModel(
         settingsRepository?.let { repo ->
             viewModelScope.launch {
                 repo.settings.collect { settings ->
+                    settingsFlow.value = settings
                     appSettingsState.update { current ->
                         current.copy(
                             languageTag = settings.appLanguageTag,
@@ -107,6 +113,10 @@ class LibraryViewModel(
                     if (settings.autoCheckUpdates && !startupUpdateCheckDone) {
                         startupUpdateCheckDone = true
                         onCheckForUpdates(silentIfUpToDate = true)
+                    }
+                    if (settings.scanAutostart && !startupScanDone) {
+                        startupScanDone = true
+                        onStartDeltaScan()
                     }
                 }
             }
@@ -134,6 +144,7 @@ class LibraryViewModel(
                 showFolderScanDialog = folderUi.showDialog,
                 showAppSettingsDialog = appUi.showDialog,
                 appLanguageTag = appUi.languageTag,
+                readerSettings = settingsFlow.value,
                 updateState = appUi.updateState,
                 query = core.query,
                 viewMode = core.viewMode,
@@ -194,10 +205,123 @@ class LibraryViewModel(
     fun onImportFolder(treeUriString: String) {
         viewModelScope.launch {
             val saved = folderScanRepository?.getConfig(treeUriString)
-            val displayName = treeUriString.substringAfterLast("%3A").substringAfterLast('/').ifBlank { "Selected folder" }
-            val config = saved ?: FolderScanConfig(treeUri = treeUriString, displayName = displayName)
-            folderDialogState.value = FolderDialogState(activeConfig = config, showDialog = true)
-            onPreviewFolderScan(config)
+            val displayName =
+                treeUriString
+                    .substringAfterLast("%3A")
+                    .substringAfterLast('/')
+                    .ifBlank { "Selected folder" }
+            val currentSettings = settingsFlow.value
+            val config =
+                saved ?: FolderScanConfig(
+                    treeUri = treeUriString,
+                    displayName = displayName,
+                    enabledFormats = currentSettings.scanEnabledFormats,
+                    discoverTxt = currentSettings.scanDiscoverTxt,
+                    minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
+                    includeHiddenFiles = currentSettings.scanIncludeHidden,
+                    includeHiddenFolders = currentSettings.scanIncludeHidden,
+                    excludedPaths = currentSettings.scanExcludedPaths,
+                    excludedPatterns = currentSettings.scanExcludedPatterns,
+                )
+            folderScanRepository?.saveConfig(config)
+            onRescanFolder(config)
+        }
+    }
+
+    fun onRescanFolder(config: FolderScanConfig) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            errorFlow.value = null
+            val currentSettings = settingsFlow.value
+            val effective =
+                config.copy(
+                    enabledFormats = currentSettings.scanEnabledFormats,
+                    discoverTxt = currentSettings.scanDiscoverTxt,
+                    minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
+                    includeHiddenFiles = currentSettings.scanIncludeHidden,
+                    includeHiddenFolders = currentSettings.scanIncludeHidden,
+                    excludedPaths = currentSettings.scanExcludedPaths,
+                    excludedPatterns = currentSettings.scanExcludedPatterns,
+                    lastScannedAtEpochMs = System.currentTimeMillis(),
+                )
+            folderScanRepository?.saveConfig(effective)
+            runCatching { bookImporter.importFolderWithConfig(effective) }
+                .onSuccess { result ->
+                    statusFlow.value =
+                        "Scan done: +${result.importedCount} new, ${result.updatedCount} updated, ${result.skippedCount} unchanged"
+                }.onFailure { error ->
+                    errorFlow.value = error.message ?: "Failed to scan folder"
+                }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun onStartDeltaScan() {
+        viewModelScope.launch {
+            if (isImportingFlow.value) return@launch
+            isImportingFlow.value = true
+            errorFlow.value = null
+            val currentSettings = settingsFlow.value
+            val baseConfig =
+                FolderScanConfig(
+                    treeUri = "mediastore://external",
+                    displayName = "Device",
+                    enabledFormats = currentSettings.scanEnabledFormats,
+                    discoverTxt = currentSettings.scanDiscoverTxt,
+                    minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
+                    includeHiddenFiles = currentSettings.scanIncludeHidden,
+                    includeHiddenFolders = currentSettings.scanIncludeHidden,
+                    excludedPaths = currentSettings.scanExcludedPaths,
+                    excludedPatterns = currentSettings.scanExcludedPatterns,
+                )
+            var totalImported = 0
+            var totalUpdated = 0
+            var totalSkipped = 0
+
+            val safImporter = bookImporter as? SafBookImporter
+            if (safImporter != null && (currentSettings.scanEverywhereOnDevice || currentSettings.scanInDownloads)) {
+                val res =
+                    safImporter.scanMediaStore(
+                        downloadsOnly = !currentSettings.scanEverywhereOnDevice,
+                        config = baseConfig,
+                    )
+                totalImported += res.importedCount
+                totalUpdated += res.updatedCount
+                totalSkipped += res.skippedCount
+            }
+
+            if (currentSettings.scanInSelectedFolders) {
+                val savedFolders = uiState.value.folderScanConfigs
+                for (folder in savedFolders) {
+                    val effective =
+                        folder.copy(
+                            enabledFormats = currentSettings.scanEnabledFormats,
+                            discoverTxt = currentSettings.scanDiscoverTxt,
+                            minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
+                            includeHiddenFiles = currentSettings.scanIncludeHidden,
+                            includeHiddenFolders = currentSettings.scanIncludeHidden,
+                            excludedPaths = currentSettings.scanExcludedPaths,
+                            excludedPatterns = currentSettings.scanExcludedPatterns,
+                            lastScannedAtEpochMs = System.currentTimeMillis(),
+                        )
+                    folderScanRepository?.saveConfig(effective)
+                    runCatching { bookImporter.importFolderWithConfig(effective) }.onSuccess { res ->
+                        totalImported += res.importedCount
+                        totalUpdated += res.updatedCount
+                        totalSkipped += res.skippedCount
+                    }
+                }
+            }
+            statusFlow.value =
+                "Scan complete: +$totalImported new, $totalUpdated updated, $totalSkipped unchanged"
+            isImportingFlow.value = false
+        }
+    }
+
+    fun onUpdateScanSettings(transform: (ReaderSettings) -> ReaderSettings) {
+        viewModelScope.launch {
+            settingsRepository?.update(transform)
+            settingsFlow.update(transform)
         }
     }
 

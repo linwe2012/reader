@@ -49,8 +49,8 @@ fun ReaderTopBar(
         actions = actions,
         colors =
             TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                containerColor = MaterialTheme.colorScheme.background,
+                titleContentColor = MaterialTheme.colorScheme.onBackground,
             ),
     )
 }
@@ -63,14 +63,14 @@ fun BookFormatBadge(
     val spacing = LocalReaderSpacing.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(4.dp),
+        shape = RoundedCornerShape(999.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Text(
             text = if (format == BookFormat.MARKDOWN) "MD" else format.name,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xxs),
+            modifier = Modifier.padding(horizontal = spacing.xs, vertical = 2.dp),
         )
     }
 }
@@ -94,14 +94,14 @@ fun SourceStateBadge(
         }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(4.dp),
+        shape = RoundedCornerShape(999.dp),
         color = bg,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = fg,
-            modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xxs),
+            modifier = Modifier.padding(horizontal = spacing.xs, vertical = 2.dp),
         )
     }
 }

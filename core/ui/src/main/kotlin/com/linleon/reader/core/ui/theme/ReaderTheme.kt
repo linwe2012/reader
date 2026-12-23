@@ -31,7 +31,7 @@ data class ReaderSpacing(
     val minTouchTarget: Dp = 48.dp,
 )
 
-/** Semantic accent and status colors outside the core Material 3 scheme. */
+/** Semantic accent, status, and typographic cover tokens outside the core Material 3 scheme. */
 @Immutable
 data class ReaderSemanticColors(
     val localBadgeBg: Color,
@@ -41,6 +41,7 @@ data class ReaderSemanticColors(
     val warningBg: Color,
     val warningFg: Color,
     val scrim: Color,
+    val coverPalette: List<Pair<Color, Color>> = emptyList(),
 )
 
 /** Resolved reader surface palette (both Compose Color and canonical CSS hex). */
@@ -58,85 +59,114 @@ val LocalReaderSpacing = staticCompositionLocalOf { ReaderSpacing() }
 val LocalReaderSemanticColors =
     staticCompositionLocalOf {
         ReaderSemanticColors(
-            localBadgeBg = Color(0xFFE3F2FD),
-            localBadgeFg = Color(0xFF0D47A1),
-            remoteBadgeBg = Color(0xFFF3E5F5),
-            remoteBadgeFg = Color(0xFF4A148C),
-            warningBg = Color(0xFFFFF3E0),
-            warningFg = Color(0xFFE65100),
+            localBadgeBg = Color(0xFFE0F2F4),
+            localBadgeFg = Color(0xFF0E5A63),
+            remoteBadgeBg = Color(0xFFFBEEDC),
+            remoteBadgeFg = Color(0xFF8C4E00),
+            warningBg = Color(0xFFFCE8E6),
+            warningFg = Color(0xFFA62B1F),
             scrim = Color(0x99000000),
         )
     }
 
 private val LightColorScheme: ColorScheme =
     lightColorScheme(
-        primary = Color(0xFF1B5E20),
+        primary = Color(0xFF0E5A63),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFC8E6C9),
-        onPrimaryContainer = Color(0xFF0A2E0D),
-        secondary = Color(0xFF4E6352),
+        primaryContainer = Color(0xFFD3ECEF),
+        onPrimaryContainer = Color(0xFF062C31),
+        secondary = Color(0xFFB57214),
         onSecondary = Color(0xFFFFFFFF),
-        background = Color(0xFFFAFAFA),
-        onBackground = Color(0xFF1A1C1A),
+        secondaryContainer = Color(0xFFFBEAD2),
+        onSecondaryContainer = Color(0xFF472900),
+        background = Color(0xFFF7F4EE),
+        onBackground = Color(0xFF1A2026),
         surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF1A1C1A),
-        surfaceVariant = Color(0xFFEDF1ED),
-        onSurfaceVariant = Color(0xFF424943),
-        outline = Color(0xFF727973),
+        onSurface = Color(0xFF1A2026),
+        surfaceVariant = Color(0xFFEDE8DF),
+        onSurfaceVariant = Color(0xFF555E67),
+        outline = Color(0xFF8C867B),
+        outlineVariant = Color(0xFFDCD6C9),
     )
 
 private val DarkColorScheme: ColorScheme =
     darkColorScheme(
-        primary = Color(0xFF81C784),
-        onPrimary = Color(0xFF003308),
-        primaryContainer = Color(0xFF1B5E20),
-        onPrimaryContainer = Color(0xFFC8E6C9),
-        secondary = Color(0xFFB5CCB7),
-        onSecondary = Color(0xFF213526),
-        background = Color(0xFF121412),
-        onBackground = Color(0xFFE3E5E3),
-        surface = Color(0xFF191C19),
-        onSurface = Color(0xFFE3E5E3),
-        surfaceVariant = Color(0xFF252A26),
-        onSurfaceVariant = Color(0xFFC1C9C1),
-        outline = Color(0xFF8B938B),
+        primary = Color(0xFF69C5CF),
+        onPrimary = Color(0xFF042D33),
+        primaryContainer = Color(0xFF14464E),
+        onPrimaryContainer = Color(0xFFC2EFF4),
+        secondary = Color(0xFFE8B454),
+        onSecondary = Color(0xFF3A2400),
+        secondaryContainer = Color(0xFF4A3512),
+        onSecondaryContainer = Color(0xFFF8DFAA),
+        background = Color(0xFF0F151A),
+        onBackground = Color(0xFFEAEEF2),
+        surface = Color(0xFF151E25),
+        onSurface = Color(0xFFEAEEF2),
+        surfaceVariant = Color(0xFF1F2B35),
+        onSurfaceVariant = Color(0xFFAAB6C2),
+        outline = Color(0xFF546473),
+        outlineVariant = Color(0xFF283642),
     )
 
 private val LightSemanticColors =
     ReaderSemanticColors(
-        localBadgeBg = Color(0xFFE0F2F1),
-        localBadgeFg = Color(0xFF004D40),
-        remoteBadgeBg = Color(0xFFE8EAF6),
-        remoteBadgeFg = Color(0xFF1A237E),
-        warningBg = Color(0xFFFFF3E0),
-        warningFg = Color(0xFFBF360C),
+        localBadgeBg = Color(0xFFE0F2F4),
+        localBadgeFg = Color(0xFF0E5A63),
+        remoteBadgeBg = Color(0xFFFBEEDC),
+        remoteBadgeFg = Color(0xFF8C4E00),
+        warningBg = Color(0xFFFCE8E6),
+        warningFg = Color(0xFFA62B1F),
         scrim = Color(0x8A000000),
+        coverPalette =
+            listOf(
+                Color(0xFF1B4D54) to Color(0xFFEAF5F6),
+                Color(0xFF6A3D2F) to Color(0xFFFBF1EC),
+                Color(0xFF2C3E57) to Color(0xFFEEF2F8),
+                Color(0xFF4A5335) to Color(0xFFF2F4EB),
+                Color(0xFF5A3B5C) to Color(0xFFF6EFF7),
+            ),
     )
 
 private val DarkSemanticColors =
     ReaderSemanticColors(
-        localBadgeBg = Color(0xFF004D40),
-        localBadgeFg = Color(0xFFB2DFDB),
-        remoteBadgeBg = Color(0xFF283593),
-        remoteBadgeFg = Color(0xFFC5CAE9),
-        warningBg = Color(0xFF4E2600),
-        warningFg = Color(0xFFFFCC80),
+        localBadgeBg = Color(0xFF143C42),
+        localBadgeFg = Color(0xFF9EE2E9),
+        remoteBadgeBg = Color(0xFF453013),
+        remoteBadgeFg = Color(0xFFF5D18B),
+        warningBg = Color(0xFF4A201D),
+        warningFg = Color(0xFFFFB4AB),
         scrim = Color(0xB3000000),
+        coverPalette =
+            listOf(
+                Color(0xFF193C44) to Color(0xFFD6EEF2),
+                Color(0xFF452C26) to Color(0xFFF3DDD6),
+                Color(0xFF213146) to Color(0xFFDCE7F5),
+                Color(0xFF2F3B27) to Color(0xFFE3ECDB),
+                Color(0xFF392942) to Color(0xFFEBDCF2),
+            ),
     )
 
 private val ReaderCompactTypography =
     Typography(
         titleLarge =
             TextStyle(
-                fontSize = 18.sp,
-                lineHeight = 24.sp,
+                fontSize = 20.sp,
+                lineHeight = 26.sp,
                 fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp,
             ),
         titleMedium =
             TextStyle(
                 fontSize = 15.sp,
                 lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
+            ),
+        titleSmall =
+            TextStyle(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
             ),
         bodyLarge =
             TextStyle(
@@ -150,6 +180,19 @@ private val ReaderCompactTypography =
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Normal,
             ),
+        bodySmall =
+            TextStyle(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Normal,
+            ),
+        labelLarge =
+            TextStyle(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp,
+            ),
         labelMedium =
             TextStyle(
                 fontSize = 12.sp,
@@ -160,7 +203,8 @@ private val ReaderCompactTypography =
             TextStyle(
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.3.sp,
             ),
     )
 

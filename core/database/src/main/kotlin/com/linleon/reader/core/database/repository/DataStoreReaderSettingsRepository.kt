@@ -7,8 +7,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.ReaderSettings
@@ -98,6 +100,33 @@ class DataStoreReaderSettingsRepository(
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
+            scanAutostart = prefs[KEY_SCAN_AUTOSTART] ?: defaults.scanAutostart,
+            scanEverywhereOnDevice = prefs[KEY_SCAN_EVERYWHERE] ?: defaults.scanEverywhereOnDevice,
+            scanInDownloads = prefs[KEY_SCAN_DOWNLOADS] ?: defaults.scanInDownloads,
+            scanInSelectedFolders = prefs[KEY_SCAN_SELECTED_FOLDERS] ?: defaults.scanInSelectedFolders,
+            scanDiscoverTxt = prefs[KEY_SCAN_DISCOVER_TXT] ?: defaults.scanDiscoverTxt,
+            scanMinTxtSizeBytes = prefs[KEY_SCAN_MIN_TXT_BYTES] ?: defaults.scanMinTxtSizeBytes,
+            scanIncludeHidden = prefs[KEY_SCAN_INCLUDE_HIDDEN] ?: defaults.scanIncludeHidden,
+            scanEnabledFormats =
+                prefs[KEY_SCAN_FORMATS]
+                    ?.split(',')
+                    ?.mapNotNull { runCatching { BookFormat.valueOf(it.trim()) }.getOrNull() }
+                    ?.toSet()
+                    ?.ifEmpty { BookFormat.entries.toSet() }
+                    ?: defaults.scanEnabledFormats,
+            scanExcludedPaths =
+                prefs[KEY_SCAN_EXCLUDED_PATHS]
+                    ?.split('\n')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: defaults.scanExcludedPaths,
+            scanExcludedPatterns =
+                prefs[KEY_SCAN_EXCLUDED_PATTERNS]
+                    ?.split('\n')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?: defaults.scanExcludedPatterns,
         )
     }
 
@@ -136,6 +165,16 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
+        prefs[KEY_SCAN_AUTOSTART] = settings.scanAutostart
+        prefs[KEY_SCAN_EVERYWHERE] = settings.scanEverywhereOnDevice
+        prefs[KEY_SCAN_DOWNLOADS] = settings.scanInDownloads
+        prefs[KEY_SCAN_SELECTED_FOLDERS] = settings.scanInSelectedFolders
+        prefs[KEY_SCAN_DISCOVER_TXT] = settings.scanDiscoverTxt
+        prefs[KEY_SCAN_MIN_TXT_BYTES] = settings.scanMinTxtSizeBytes.coerceAtLeast(0L)
+        prefs[KEY_SCAN_INCLUDE_HIDDEN] = settings.scanIncludeHidden
+        prefs[KEY_SCAN_FORMATS] = settings.scanEnabledFormats.joinToString(",") { it.name }
+        prefs[KEY_SCAN_EXCLUDED_PATHS] = settings.scanExcludedPaths.joinToString("\n")
+        prefs[KEY_SCAN_EXCLUDED_PATTERNS] = settings.scanExcludedPatterns.joinToString("\n")
     }
 
     companion object {
@@ -166,6 +205,16 @@ class DataStoreReaderSettingsRepository(
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        private val KEY_SCAN_AUTOSTART = booleanPreferencesKey("scan_autostart")
+        private val KEY_SCAN_EVERYWHERE = booleanPreferencesKey("scan_everywhere")
+        private val KEY_SCAN_DOWNLOADS = booleanPreferencesKey("scan_downloads")
+        private val KEY_SCAN_SELECTED_FOLDERS = booleanPreferencesKey("scan_selected_folders")
+        private val KEY_SCAN_DISCOVER_TXT = booleanPreferencesKey("scan_discover_txt")
+        private val KEY_SCAN_MIN_TXT_BYTES = longPreferencesKey("scan_min_txt_bytes")
+        private val KEY_SCAN_INCLUDE_HIDDEN = booleanPreferencesKey("scan_include_hidden")
+        private val KEY_SCAN_FORMATS = stringPreferencesKey("scan_formats")
+        private val KEY_SCAN_EXCLUDED_PATHS = stringPreferencesKey("scan_excluded_paths")
+        private val KEY_SCAN_EXCLUDED_PATTERNS = stringPreferencesKey("scan_excluded_patterns")
 
         internal fun encodeCustomFonts(fonts: List<CustomFont>): String =
             fonts.joinToString(FONT_RECORD_SEP) { font ->

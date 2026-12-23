@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.library
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,17 +31,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +68,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.linleon.reader.core.ui.components.BookFormatBadge
@@ -73,13 +78,16 @@ import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
+import kotlin.math.abs
 import com.linleon.reader.core.ui.R as UiR
 
 /** Callbacks exposed from LibraryScreen to the host activity / navigation layer. */
@@ -87,6 +95,7 @@ data class LibraryScreenCallbacks(
     val onOpenBook: (Book) -> Unit,
     val onPickFile: () -> Unit,
     val onPickFolder: () -> Unit,
+    val onOpenFileScan: () -> Unit = {},
     val onOpenFolderRules: () -> Unit = {},
     val onSelectFolderConfig: (FolderScanConfig) -> Unit = {},
     val onPreviewFolderScan: (FolderScanConfig) -> Unit = {},
@@ -183,6 +192,14 @@ fun LibraryScreen(
                             onDismissRequest = { showOverflowMenu = false },
                         ) {
                             DropdownMenuItem(
+                                text = { Text("File scan") },
+                                leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenFileScan()
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.import_book)) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -196,15 +213,6 @@ fun LibraryScreen(
                                     callbacks.onPickFolder()
                                 },
                             )
-                            if (state.folderScanConfigs.isNotEmpty()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.folder_scan_rules)) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onOpenFolderRules()
-                                    },
-                                )
-                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.remote_sources)) },
                                 leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null) },
@@ -223,6 +231,7 @@ fun LibraryScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.settings_and_updates)) },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onOpenAppSettings()
@@ -492,22 +501,25 @@ private fun BookGridCard(
     onLongClick: () -> Unit,
 ) {
     val spacing = LocalReaderSpacing.current
-    ElevatedCard(
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .semantics { contentDescription = book.effectiveTitle },
     ) {
         Column(modifier = Modifier.padding(spacing.xs)) {
             BookCoverThumbnail(
-                coverPath = book.effectiveCoverPath,
-                title = book.effectiveTitle,
+                book = book,
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(COVER_ASPECT_RATIO)
-                        .clip(RoundedCornerShape(6.dp)),
+                        .clip(RoundedCornerShape(10.dp)),
             )
             Spacer(Modifier.height(spacing.xs))
             Text(
@@ -519,13 +531,13 @@ private fun BookGridCard(
             if (book.effectiveAuthor.isNotBlank()) {
                 Text(
                     text = book.effectiveAuthor,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(spacing.xxs))
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
                 BookFormatBadge(book.format)
                 SourceStateBadge(book.downloadState, book.accessRevoked)
@@ -542,10 +554,14 @@ private fun BookListRow(
     onLongClick: () -> Unit,
 ) {
     val spacing = LocalReaderSpacing.current
-    ElevatedCard(
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(
@@ -556,31 +572,31 @@ private fun BookListRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BookCoverThumbnail(
-                coverPath = book.effectiveCoverPath,
-                title = book.effectiveTitle,
+                book = book,
+                compact = true,
                 modifier =
                     Modifier
-                        .size(width = 48.dp, height = 68.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                        .size(width = 52.dp, height = 74.dp)
+                        .clip(RoundedCornerShape(6.dp)),
             )
             Spacer(Modifier.width(spacing.sm))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = book.effectiveTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (book.effectiveAuthor.isNotBlank()) {
                     Text(
                         text = book.effectiveAuthor,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(spacing.xxs))
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     BookFormatBadge(book.format)
                     SourceStateBadge(book.downloadState, book.accessRevoked)
@@ -592,10 +608,11 @@ private fun BookListRow(
 
 @Composable
 private fun BookCoverThumbnail(
-    coverPath: String?,
-    title: String,
+    book: Book,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
+    val coverPath = book.effectiveCoverPath
     val bitmap =
         remember(coverPath) {
             coverPath?.let { path -> runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
@@ -603,20 +620,66 @@ private fun BookCoverThumbnail(
     if (bitmap != null) {
         Image(
             bitmap = bitmap,
-            contentDescription = title,
+            contentDescription = book.effectiveTitle,
             contentScale = ContentScale.Crop,
             modifier = modifier,
         )
     } else {
-        Box(
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Book,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Editorial typographic hardcover placeholder using semantic theme tokens.
+        val palette = LocalReaderSemanticColors.current.coverPalette
+        val (bgColor, fgColor) =
+            if (palette.isNotEmpty()) {
+                palette[abs(book.id.value.hashCode()) % palette.size]
+            } else {
+                MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+            }
+        Box(modifier = modifier.background(bgColor)) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxHeight()
+                        .width(if (compact) 4.dp else 8.dp)
+                        .background(fgColor.copy(alpha = 0.16f)),
             )
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = if (compact) 8.dp else 16.dp,
+                            end = if (compact) 6.dp else 12.dp,
+                            top = if (compact) 6.dp else 14.dp,
+                            bottom = if (compact) 6.dp else 12.dp,
+                        ),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (book.format == BookFormat.MARKDOWN) "MD" else book.format.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fgColor.copy(alpha = 0.65f),
+                    maxLines = 1,
+                )
+                if (!compact) {
+                    Text(
+                        text = book.effectiveTitle,
+                        style =
+                            MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        color = fgColor,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = book.effectiveAuthor,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fgColor.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

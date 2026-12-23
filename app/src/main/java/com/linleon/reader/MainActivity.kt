@@ -1,7 +1,9 @@
 package com.linleon.reader
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,8 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -33,9 +38,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.linleon.reader.core.ui.theme.ReaderTheme
+import com.linleon.reader.feature.library.FileScanScreen
+import com.linleon.reader.feature.library.FileScanScreenCallbacks
+import com.linleon.reader.feature.library.FileScanUiState
 import com.linleon.reader.feature.library.LibraryScreen
 import com.linleon.reader.feature.library.LibraryScreenCallbacks
 import com.linleon.reader.feature.library.LibraryViewModel
+import com.linleon.reader.feature.library.importer.SafBookImporter
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
@@ -190,7 +199,8 @@ class MainActivity : AppCompatActivity() {
                                         )
                                     },
                                     onPickFolder = { folderPicker.launch(null) },
-                                    onOpenFolderRules = libraryViewModel::onOpenFolderRulesDialog,
+                                    onOpenFileScan = { navController.navigate(ROUTE_FILE_SCAN) },
+                                    onOpenFolderRules = { navController.navigate(ROUTE_FILE_SCAN) },
                                     onSelectFolderConfig = libraryViewModel::onSelectFolderConfig,
                                     onPreviewFolderScan = libraryViewModel::onPreviewFolderScan,
                                     onSaveAndScanFolder = libraryViewModel::onSaveAndScanFolder,
@@ -226,6 +236,95 @@ class MainActivity : AppCompatActivity() {
                                     onRefreshBook = libraryViewModel::onRefreshBook,
                                     onRemoveBook = libraryViewModel::onRemoveFromLibrary,
                                     onDownloadBook = libraryViewModel::onDownloadBook,
+                                    onDismissStatus = libraryViewModel::onDismissStatus,
+                                ),
+                        )
+                    }
+
+                    composable(ROUTE_FILE_SCAN) {
+                        val parentEntry =
+                            remember(it) {
+                                navController.getBackStackEntry(ROUTE_LIBRARY)
+                            }
+                        val libraryViewModel: LibraryViewModel =
+                            viewModel(
+                                viewModelStoreOwner = parentEntry,
+                                factory =
+                                    simpleFactory {
+                                        LibraryViewModel(
+                                            bookRepository = bookRepository,
+                                            collectionRepository = collectionRepository,
+                                            bookImporter = bookImporter,
+                                            downloadManager = downloadManager,
+                                            folderScanRepository = folderScanRepository,
+                                            settingsRepository = settingsRepository,
+                                            updateChecker = appUpdateChecker,
+                                            currentVersion = BuildConfig.VERSION_NAME,
+                                        )
+                                    },
+                            )
+                        val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+                        val folderPicker =
+                            rememberLauncherForActivityResult(
+                                contract = ActivityResultContracts.OpenDocumentTree(),
+                            ) { uri ->
+                                uri?.let { libraryViewModel.onImportFolder(it.toString()) }
+                            }
+                        var allFilesGranted by remember { mutableStateOf(SafBookImporter.hasAllFilesAccess()) }
+                        val lifecycleOwner = LocalLifecycleOwner.current
+                        DisposableEffect(lifecycleOwner) {
+                            val observer =
+                                LifecycleEventObserver { _, event ->
+                                    if (event == Lifecycle.Event.ON_RESUME) {
+                                        allFilesGranted = SafBookImporter.hasAllFilesAccess()
+                                    }
+                                }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
+                        val authorCount =
+                            remember(uiState.books) {
+                                uiState.books
+                                    .map { book -> book.effectiveAuthor.trim() }
+                                    .filter { name -> name.isNotEmpty() }
+                                    .distinct()
+                                    .size
+                            }
+
+                        FileScanScreen(
+                            state =
+                                FileScanUiState(
+                                    settings = uiState.readerSettings,
+                                    folders = uiState.folderScanConfigs,
+                                    totalDocuments = uiState.books.size,
+                                    totalAuthors = authorCount,
+                                    activeScanTasks = if (uiState.isImporting) 1 else 0,
+                                    hasAllFilesAccess = allFilesGranted,
+                                    statusMessage = uiState.statusMessage ?: uiState.errorMessage,
+                                ),
+                            callbacks =
+                                FileScanScreenCallbacks(
+                                    onBack = { navController.popBackStack() },
+                                    onStartScan = libraryViewModel::onStartDeltaScan,
+                                    onAddFolder = { folderPicker.launch(null) },
+                                    onRescanFolder = libraryViewModel::onRescanFolder,
+                                    onRemoveFolder = libraryViewModel::onDeleteFolderConfig,
+                                    onRequestAllFilesAccess = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            runCatching {
+                                                val intent =
+                                                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                                        data = "package:$packageName".toUri()
+                                                    }
+                                                startActivity(intent)
+                                            }.onFailure {
+                                                runCatching {
+                                                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onUpdateSettings = libraryViewModel::onUpdateScanSettings,
                                     onDismissStatus = libraryViewModel::onDismissStatus,
                                 ),
                         )
@@ -484,6 +583,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val ROUTE_LIBRARY = "library"
+        private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_SOURCES = "sources"
         private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_READER = "reader/{$ARG_BOOK_ID}"
