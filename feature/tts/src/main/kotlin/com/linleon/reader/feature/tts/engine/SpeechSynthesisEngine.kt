@@ -152,81 +152,19 @@ class AndroidAudioTrackPcmPlayer : PcmAudioPlayer {
 }
 
 /**
- * Direct JNI adapter for `com.k2fsa.sherpa.onnx.OfflineTts` bundled via the Sherpa-ONNX Android AAR.
- * Model weights remain out of the base APK and are downloaded on demand into private storage.
+ * Stub adapter for optional offline neural TTS when the native Sherpa-ONNX runtime is not bundled.
+ * Base builds use system Android TextToSpeech to keep APK size small.
  */
 class NativeSherpaOnnxRuntime : SherpaOnnxRuntime {
-    private var cachedPackId: String? = null
-    private var cachedTts: com.k2fsa.sherpa.onnx.OfflineTts? = null
-
-    override fun isAvailable(): Boolean =
-        runCatching {
-            Class.forName(CLASS_OFFLINE_TTS, false, javaClass.classLoader)
-            true
-        }.getOrDefault(false)
+    override fun isAvailable(): Boolean = false
 
     override fun synthesize(
         pack: TtsVoicePack,
         text: String,
         speed: Float,
-    ): SynthesizedAudio {
-        val dirPath = pack.localDirPath ?: error("Voice pack ${pack.name} is not installed")
-        val modelFile = File(dirPath, OfflineVoicePackManager.MODEL_MARKER_FILE)
-        val tokensFile = File(dirPath, OfflineVoicePackManager.TOKENS_FILE)
-        val dataDir = File(dirPath, OfflineVoicePackManager.ESPEAK_DATA_DIR)
-        require(modelFile.exists()) { "Missing ONNX model file for ${pack.name}" }
+    ): SynthesizedAudio = error("Sherpa-ONNX native runtime is not bundled in this build; use system Android TTS.")
 
-        val tts = getOrCreateTts(pack, modelFile, tokensFile, dataDir)
-        val generated = tts.generate(text = text, sid = DEFAULT_SPEAKER_ID, speed = speed)
-        return SynthesizedAudio(samples = generated.samples, sampleRate = generated.sampleRate)
-    }
-
-    override fun release() {
-        runCatching { cachedTts?.release() }
-        cachedTts = null
-        cachedPackId = null
-    }
-
-    @Synchronized
-    private fun getOrCreateTts(
-        pack: TtsVoicePack,
-        modelFile: File,
-        tokensFile: File,
-        dataDir: File,
-    ): com.k2fsa.sherpa.onnx.OfflineTts {
-        val existing = cachedTts
-        if (cachedPackId == pack.id && existing != null) {
-            return existing
-        }
-        release()
-
-        val vitsConfig =
-            com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig(
-                model = modelFile.absolutePath,
-                tokens = if (tokensFile.exists()) tokensFile.absolutePath else "",
-                dataDir = if (dataDir.isDirectory) dataDir.absolutePath else "",
-            )
-        val modelConfig =
-            com.k2fsa.sherpa.onnx.OfflineTtsModelConfig(
-                vits = vitsConfig,
-                numThreads = DEFAULT_NUM_THREADS,
-            )
-        val config =
-            com.k2fsa.sherpa.onnx
-                .OfflineTtsConfig(model = modelConfig)
-        val instance =
-            com.k2fsa.sherpa.onnx
-                .OfflineTts(assetManager = null, config = config)
-        cachedPackId = pack.id
-        cachedTts = instance
-        return instance
-    }
-
-    companion object {
-        private const val CLASS_OFFLINE_TTS = "com.k2fsa.sherpa.onnx.OfflineTts"
-        private const val DEFAULT_SPEAKER_ID = 0
-        private const val DEFAULT_NUM_THREADS = 2
-    }
+    override fun release() = Unit
 }
 
 /** System Android TextToSpeech backend with utterance completion tracking. */

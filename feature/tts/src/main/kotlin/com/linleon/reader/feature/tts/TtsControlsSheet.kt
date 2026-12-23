@@ -11,7 +11,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -121,18 +120,7 @@ fun TtsControlsSheet(
                 valueRange = TtsUiState.MIN_PITCH..TtsUiState.MAX_PITCH,
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                FilterChip(
-                    selected = state.engineType == TtsEngineType.ANDROID_TTS,
-                    onClick = { onSetEngine(TtsEngineType.ANDROID_TTS) },
-                    label = { Text("System TTS") },
-                )
-                FilterChip(
-                    selected = state.engineType == TtsEngineType.SHERPA_ONNX,
-                    onClick = { onSetEngine(TtsEngineType.SHERPA_ONNX) },
-                    label = { Text("Offline Sherpa-ONNX") },
-                )
-            }
+            Text("Engine: System TTS", style = MaterialTheme.typography.labelMedium)
 
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 val timerOptions = listOf(null to "Off", 15 to "15m", 30 to "30m", 60 to "60m")
@@ -142,25 +130,6 @@ fun TtsControlsSheet(
                         onClick = { onSetSleepTimer(minutes) },
                         label = { Text(label) },
                     )
-                }
-            }
-
-            if (state.engineType == TtsEngineType.SHERPA_ONNX && state.voicePacks.isNotEmpty()) {
-                for (pack in state.voicePacks) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(pack.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        if (pack.isInstalled) {
-                            Text("Installed", style = MaterialTheme.typography.labelMedium)
-                        } else {
-                            Button(onClick = { onInstallPack(pack.id) }) {
-                                Text("Install")
-                            }
-                        }
-                    }
                 }
             }
         }

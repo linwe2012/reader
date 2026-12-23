@@ -32,7 +32,6 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.readium.shared)
     implementation(libs.readium.navigator.media.tts)
-    implementation(libs.sherpa.onnx)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

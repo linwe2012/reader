@@ -20,10 +20,6 @@
 -dontwarn javax.el.**
 -dontwarn net.engio.mbassy.dispatch.el.**
 
-# Sherpa-ONNX JNI (optional offline TTS native runtime)
--keep class com.k2fsa.sherpa.onnx.** { *; }
--dontwarn com.k2fsa.sherpa.onnx.**
-
 # WorkManager workers instantiated via reflection
 -keep class com.linleon.reader.download.DownloadBookWorker { *; }
 

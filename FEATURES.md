@@ -32,7 +32,7 @@ Tap the center of the page to show the reading controls. Open **Display settings
 
 - **Dictionary & translate** supports offline dictionary/translator apps via `ACTION_PROCESS_TEXT` and requires explicit consent before opening an online translator for the selected text only.
 - **Remote sources** — Add, edit or delete SMB, OPDS and Calibre profiles, browse catalogs and download books for offline reading.
-- **Read aloud** — Android TTS and experimental offline neural voice packs with playback controls, speed, pitch and sleep timer.
+- **Read aloud** — Uses Android system TextToSpeech (offline device voices, speed, pitch and sleep timer) with zero bundled neural TTS runtime bloat.
 
 ## Packaging
 

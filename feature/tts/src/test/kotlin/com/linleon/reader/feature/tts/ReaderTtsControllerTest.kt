@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -240,10 +241,10 @@ class ReaderTtsControllerTest {
         }
 
     @Test
-    fun sherpaOnnxRuntimeClassesArePackagedOnClasspath() {
+    fun sherpaOnnxRuntimeIsNotBundledInBaseBuild() {
         val runtime = NativeSherpaOnnxRuntime()
-        assertTrue(
-            "Expected com.k2fsa.sherpa.onnx.OfflineTts to be packaged via sherpa-onnx AAR",
+        assertFalse(
+            "Expected bundled Sherpa-ONNX runtime to be omitted in favor of system Android TTS",
             runtime.isAvailable(),
         )
     }
