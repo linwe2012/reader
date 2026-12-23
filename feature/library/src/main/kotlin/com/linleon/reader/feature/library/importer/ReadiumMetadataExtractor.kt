@@ -6,6 +6,7 @@ import android.net.Uri
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.TextBookAnalyzer
+import com.linleon.reader.model.TextEncodingDetector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.readium.adapter.pdfium.document.PdfiumDocumentFactory
@@ -52,24 +53,31 @@ class ReadiumMetadataExtractor(
     ): ExtractedBookMetadata =
         withContext(Dispatchers.IO) {
             if (format.isPlainOrMarkdown) {
-                val sample =
+                val decoded =
                     runCatching {
-                        context.contentResolver
-                            .openInputStream(uri)
-                            ?.use { stream ->
-                                val buf = ByteArray(TEXT_SAMPLE_BYTES)
-                                val read = stream.read(buf)
-                                if (read > 0) String(buf, 0, read, Charsets.UTF_8) else ""
-                            }.orEmpty()
-                    }.getOrDefault("")
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val buf = ByteArray(TEXT_SAMPLE_BYTES)
+                            val read = stream.read(buf)
+                            if (read > 0) {
+                                TextEncodingDetector.decode(buf.copyOf(read))
+                            } else {
+                                null
+                            }
+                        }
+                    }.getOrNull()
+                if (decoded == null || decoded.isBinary) {
+                    return@withContext ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
+                }
                 val suggested =
                     TextBookAnalyzer.suggestTitle(
-                        rawText = sample,
+                        rawText = decoded.text,
                         format = format,
                         fallbackFileName = fallbackTitle,
                         suggestTitleEnabled = true,
                     )
-                return@withContext ExtractedBookMetadata(title = suggested, author = "", coverPath = null)
+                val safeTitle =
+                    if (TextEncodingDetector.looksGarbled(suggested)) fallbackTitle else suggested
+                return@withContext ExtractedBookMetadata(title = safeTitle, author = "", coverPath = null)
             }
             val absoluteUrl =
                 uri.toUrl() as? org.readium.r2.shared.util.AbsoluteUrl

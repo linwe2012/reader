@@ -551,6 +551,7 @@ object TextBookAnalyzer {
     private fun isPlausibleOpeningTitle(line: String): Boolean {
         if (line.length !in 2..MAX_SUGGESTED_TITLE_LENGTH) return false
         if (line.startsWith("#")) return false
+        if (TextEncodingDetector.looksGarbled(line)) return false
         val sentencePunct = line.count { it == '.' || it == '!' || it == '?' || it == '。' }
         if (sentencePunct >= BODY_TEXT_PUNCTUATION_LIMIT) return false
         if (line.endsWith(".") && !line.startsWith("Chapter", ignoreCase = true)) return false

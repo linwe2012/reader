@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -23,6 +25,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -219,21 +222,22 @@ fun TextBookReaderView(
 
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
             ) { pageIdx ->
                 val pageGroups = pages.getOrNull(pageIdx).orEmpty()
-                SelectionContainer {
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .padding(
-                                    horizontal = settings.sanitizedHorizontalMarginDp.dp,
-                                    vertical = settings.sanitizedVerticalMarginDp.dp,
-                                ),
-                        verticalArrangement = Arrangement.spacedBy((settings.sanitizedParagraphSpacingEm * 14f).dp),
-                    ) {
-                        for (group in pageGroups) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                horizontal = settings.sanitizedHorizontalMarginDp.dp,
+                                vertical = settings.sanitizedVerticalMarginDp.dp,
+                            ),
+                    verticalArrangement = Arrangement.spacedBy((settings.sanitizedParagraphSpacingEm * 14f).dp),
+                ) {
+                    for (group in pageGroups) {
+                        SelectionContainer {
                             BlockGroupItem(
                                 group = group,
                                 format = format,
@@ -305,18 +309,18 @@ fun TextBookReaderView(
                     }
             }
 
-            SelectionContainer {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding =
-                        PaddingValues(
-                            horizontal = settings.sanitizedHorizontalMarginDp.dp,
-                            vertical = settings.sanitizedVerticalMarginDp.dp,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy((settings.sanitizedParagraphSpacingEm * 14f).dp),
-                ) {
-                    itemsIndexed(groups, key = { idx, grp -> "${idx}_${grp.first().index}" }) { _, group ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                contentPadding =
+                    PaddingValues(
+                        horizontal = settings.sanitizedHorizontalMarginDp.dp,
+                        vertical = settings.sanitizedVerticalMarginDp.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy((settings.sanitizedParagraphSpacingEm * 14f).dp),
+            ) {
+                itemsIndexed(groups, key = { idx, grp -> "${idx}_${grp.first().index}" }) { _, group ->
+                    SelectionContainer {
                         BlockGroupItem(
                             group = group,
                             format = format,

@@ -36,6 +36,7 @@ import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBookAnalyzer
+import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsController
@@ -258,12 +259,14 @@ class ReaderViewModel(
                     textStructureRepository?.getRuleConfig(book.id)
                         ?: HeadingRuleConfig(bookId = book.id, preset = defaultPreset)
                 val analyzed =
-                    TextBookAnalyzer.analyze(
-                        rawText = rawText,
-                        format = book.format,
-                        fallbackFileName = book.title,
-                        config = savedConfig,
-                    )
+                    withContext(Dispatchers.Default) {
+                        TextBookAnalyzer.analyze(
+                            rawText = rawText,
+                            format = book.format,
+                            fallbackFileName = book.title,
+                            config = savedConfig,
+                        )
+                    }
                 _uiState.update {
                     it.copy(
                         book = book,
@@ -291,21 +294,42 @@ class ReaderViewModel(
     private suspend fun readBookText(book: Book): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
-                if (localPath != null) {
-                    val file = File(localPath)
-                    if (file.exists()) {
-                        return@runCatching file.readText(Charsets.UTF_8)
-                    }
+                val bytes =
+                    readBoundedBytes(book)
+                        ?: error("Original file could not be opened")
+                val decoded = TextEncodingDetector.decode(bytes)
+                if (decoded.isBinary) {
+                    error("This file appears to be binary rather than plain text.")
                 }
-                val ctx = appContext ?: error("Unable to resolve book URI without context")
-                ctx.contentResolver
-                    .openInputStream(book.sourceUri.toUri())
-                    ?.bufferedReader(Charsets.UTF_8)
-                    ?.use { it.readText() }
-                    ?: error("Original file could not be opened")
+                decoded.text
             }
         }
+
+    private fun readBoundedBytes(book: Book): ByteArray? {
+        val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+        val stream =
+            if (localPath != null) {
+                val file = File(localPath)
+                if (file.exists()) file.inputStream() else null
+            } else {
+                null
+            } ?: appContext?.contentResolver?.openInputStream(book.sourceUri.toUri())
+                ?: return null
+
+        return stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(READ_BUFFER_BYTES)
+            var total = 0
+            while (total < MAX_TEXT_FILE_BYTES) {
+                val toRead = minOf(buf.size, MAX_TEXT_FILE_BYTES - total)
+                val read = input.read(buf, 0, toRead)
+                if (read < 0) break
+                out.write(buf, 0, read)
+                total += read
+            }
+            out.toByteArray()
+        }
+    }
 
     fun applyHeadingRuleConfig(config: HeadingRuleConfig) {
         val state = _uiState.value
@@ -686,5 +710,7 @@ class ReaderViewModel(
         private const val MAX_KEEP_AWAKE_SECONDS = 3 * 60 * 60
         private const val ONE_SECOND_MS = 1_000L
         private const val LLM_SAMPLE_LIMIT = 8_000
+        private const val READ_BUFFER_BYTES = 32 * 1024
+        private const val MAX_TEXT_FILE_BYTES = 24 * 1024 * 1024
     }
 }

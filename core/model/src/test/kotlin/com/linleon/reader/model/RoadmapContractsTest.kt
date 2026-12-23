@@ -200,4 +200,29 @@ class RoadmapContractsTest {
             VersionComparator.selectBestApkAsset(assets, listOf("x86_64"))?.name,
         )
     }
+
+    @Test
+    fun textEncodingDetectorHandlesUtf8BomUtf16AndChineseGbk() {
+        val chinese = "第一章 初见\n他走进了安静的图书馆。"
+        val utf8Bytes = chinese.toByteArray(Charsets.UTF_8)
+        assertEquals(chinese, TextEncodingDetector.decode(utf8Bytes).text)
+
+        val gbkBytes = chinese.toByteArray(charset("GB18030"))
+        val gbkDecoded = TextEncodingDetector.decode(gbkBytes)
+        assertFalse(gbkDecoded.isBinary)
+        assertEquals(chinese, gbkDecoded.text)
+
+        val utf16Bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + chinese.toByteArray(Charsets.UTF_16LE)
+        val utf16Decoded = TextEncodingDetector.decode(utf16Bytes)
+        assertEquals(chinese, utf16Decoded.text)
+
+        val fakePdfBytes = byteArrayOf(0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x37)
+        assertTrue(TextEncodingDetector.decode(fakePdfBytes).isBinary)
+
+        // Garbled opening line must never replace the filename.
+        assertEquals(
+            "fallback",
+            TextBookAnalyzer.suggestTitle("\uFFFD\uFFFDX\uFFFD壺\n正文", BookFormat.TXT, "fallback.txt", true),
+        )
+    }
 }
