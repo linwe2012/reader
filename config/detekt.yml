@@ -1,0 +1,10 @@
+config:
+  validation: true
+  warningsAsErrors: true
+  excludes: ''
+processors:
+  active: true
+console-reports:
+  active: true
+  exclude:
+    - 'ProjectStatisticsReport'
