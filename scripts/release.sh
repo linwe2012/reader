@@ -131,7 +131,11 @@ fi
   lintDebug \
   :core:model:test \
   testDebugUnitTest \
-  :app:assembleDebug \
+  :app:assembleDebug
+
+# Build AAB separately with ABI APK splits disabled (AGP restriction with resource shrinking)
+./gradlew --no-daemon --build-cache --configuration-cache \
+  -PenableAbiSplits=false \
   :app:bundleRelease
 
 APK_ARM64="app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
