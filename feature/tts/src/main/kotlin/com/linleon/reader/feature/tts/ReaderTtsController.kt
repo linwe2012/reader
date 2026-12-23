@@ -1,0 +1,267 @@
+package com.linleon.reader.feature.tts
+
+import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
+import com.linleon.reader.feature.tts.engine.SpeechSynthesisEngine
+import com.linleon.reader.feature.tts.service.TtsServiceRegistry
+import com.linleon.reader.model.BookId
+import com.linleon.reader.model.TtsController
+import com.linleon.reader.model.TtsEngineType
+import com.linleon.reader.model.TtsPlaybackState
+import com.linleon.reader.model.TtsSentence
+import com.linleon.reader.model.TtsUiState
+import com.linleon.reader.model.TtsVoicePack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Coordinates read-aloud playback, sentence-to-locator sync, sleep timer, and MediaSession service linkage. */
+class ReaderTtsController(
+    private val androidEngine: SpeechSynthesisEngine,
+    private val offlineEngine: SpeechSynthesisEngine,
+    private val packManager: OfflineVoicePackManager? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val sleepTickMs: Long = MINUTE_MS,
+    private val onServiceStateChanged: (active: Boolean) -> Unit = {},
+    private val onAudioFocusRequest: (request: Boolean) -> Unit = {},
+) : TtsController {
+    private val _state =
+        MutableStateFlow(
+            TtsUiState(
+                voicePacks = packManager?.catalog().orEmpty(),
+            ),
+        )
+    override val state: StateFlow<TtsUiState> = _state.asStateFlow()
+
+    private var sentences: List<TtsSentence> = emptyList()
+    private var sleepTimerJob: Job? = null
+    private var pausedByAudioFocus = false
+
+    init {
+        TtsServiceRegistry.attach(this)
+    }
+
+    private fun activeEngine(): SpeechSynthesisEngine =
+        if (_state.value.engineType == TtsEngineType.SHERPA_ONNX) offlineEngine else androidEngine
+
+    override fun loadSentences(
+        bookId: BookId,
+        sentences: List<TtsSentence>,
+        startIndex: Int,
+    ) {
+        stop()
+        this.sentences = sentences
+        val clamped = if (sentences.isEmpty()) 0 else startIndex.coerceIn(0, sentences.lastIndex)
+        _state.update {
+            it.copy(
+                bookId = bookId,
+                playbackState = TtsPlaybackState.IDLE,
+                availableVoices = activeEngine().availableVoices(),
+                voicePacks = packManager?.catalog().orEmpty(),
+                currentSentence = sentences.getOrNull(clamped),
+                sentenceIndex = clamped,
+                totalSentences = sentences.size,
+                errorMessage = null,
+            )
+        }
+    }
+
+    override fun play() {
+        if (sentences.isEmpty()) return
+        pausedByAudioFocus = false
+        onAudioFocusRequest(true)
+        onServiceStateChanged(true)
+        val index = _state.value.sentenceIndex.coerceIn(0, sentences.lastIndex)
+        speakIndex(index)
+    }
+
+    override fun pause() {
+        activeEngine().stop()
+        _state.update {
+            if (it.playbackState == TtsPlaybackState.PLAYING || it.playbackState == TtsPlaybackState.BUFFERING) {
+                it.copy(playbackState = TtsPlaybackState.PAUSED)
+            } else {
+                it
+            }
+        }
+    }
+
+    override fun stop() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        androidEngine.stop()
+        offlineEngine.stop()
+        onAudioFocusRequest(false)
+        onServiceStateChanged(false)
+        _state.update {
+            it.copy(
+                playbackState = TtsPlaybackState.IDLE,
+                sleepTimerRemainingMinutes = null,
+                errorMessage = null,
+            )
+        }
+    }
+
+    override fun skipNext() {
+        if (sentences.isEmpty()) return
+        val next = (_state.value.sentenceIndex + 1).coerceAtMost(sentences.lastIndex)
+        val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
+        activeEngine().stop()
+        _state.update { it.copy(sentenceIndex = next, currentSentence = sentences[next]) }
+        if (wasPlaying) speakIndex(next)
+    }
+
+    override fun skipPrevious() {
+        if (sentences.isEmpty()) return
+        val prev = (_state.value.sentenceIndex - 1).coerceAtLeast(0)
+        val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
+        activeEngine().stop()
+        _state.update { it.copy(sentenceIndex = prev, currentSentence = sentences[prev]) }
+        if (wasPlaying) speakIndex(prev)
+    }
+
+    override fun setSpeechRate(rate: Float) {
+        val clamped = rate.coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE)
+        _state.update { it.copy(speechRate = clamped) }
+    }
+
+    override fun setPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(TtsUiState.MIN_PITCH, TtsUiState.MAX_PITCH)
+        _state.update { it.copy(pitch = clamped) }
+    }
+
+    override fun setVoice(voiceId: String) {
+        _state.update { it.copy(selectedVoiceId = voiceId) }
+    }
+
+    override fun setEngine(engineType: TtsEngineType) {
+        val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
+        activeEngine().stop()
+        _state.update {
+            it.copy(
+                engineType = engineType,
+                availableVoices =
+                    if (engineType == TtsEngineType.SHERPA_ONNX) {
+                        offlineEngine.availableVoices()
+                    } else {
+                        androidEngine.availableVoices()
+                    },
+                selectedVoiceId = null,
+                errorMessage = null,
+            )
+        }
+        if (wasPlaying) play()
+    }
+
+    override fun setSleepTimerMinutes(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == null || minutes <= 0) {
+            _state.update { it.copy(sleepTimerRemainingMinutes = null) }
+            return
+        }
+        _state.update { it.copy(sleepTimerRemainingMinutes = minutes) }
+        sleepTimerJob =
+            scope.launch {
+                var remaining = minutes
+                while (remaining > 0) {
+                    delay(sleepTickMs)
+                    remaining -= 1
+                    _state.update { it.copy(sleepTimerRemainingMinutes = remaining.takeIf { r -> r > 0 }) }
+                }
+                pause()
+            }
+    }
+
+    override suspend fun installVoicePack(packId: String): Result<TtsVoicePack> {
+        val manager = packManager ?: return Result.failure(IllegalStateException("Voice pack manager unavailable"))
+        val result = manager.installPack(packId)
+        _state.update {
+            it.copy(
+                voicePacks = manager.catalog(),
+                availableVoices = activeEngine().availableVoices(),
+            )
+        }
+        return result
+    }
+
+    override suspend fun removeVoicePack(packId: String) {
+        val manager = packManager ?: return
+        manager.removePack(packId)
+        _state.update {
+            it.copy(
+                voicePacks = manager.catalog(),
+                availableVoices = activeEngine().availableVoices(),
+            )
+        }
+    }
+
+    fun onAudioFocusLost(transient: Boolean) {
+        if (_state.value.playbackState == TtsPlaybackState.PLAYING) {
+            pausedByAudioFocus = transient
+            pause()
+        }
+    }
+
+    fun onAudioFocusGained() {
+        if (pausedByAudioFocus && _state.value.playbackState == TtsPlaybackState.PAUSED) {
+            pausedByAudioFocus = false
+            play()
+        }
+    }
+
+    private fun speakIndex(index: Int) {
+        val sentence =
+            sentences.getOrNull(index) ?: run {
+                stop()
+                return
+            }
+        val current = _state.value
+        _state.update {
+            it.copy(
+                playbackState = TtsPlaybackState.PLAYING,
+                sentenceIndex = index,
+                currentSentence = sentence,
+                errorMessage = null,
+            )
+        }
+        activeEngine().speak(
+            sentence = sentence,
+            voiceId = current.selectedVoiceId,
+            rate = current.speechRate,
+            pitch = current.pitch,
+            onFinished = {
+                scope.launch {
+                    if (_state.value.playbackState == TtsPlaybackState.PLAYING) {
+                        val next = index + 1
+                        if (next < sentences.size) {
+                            speakIndex(next)
+                        } else {
+                            stop()
+                        }
+                    }
+                }
+            },
+            onError = { message ->
+                scope.launch {
+                    _state.update {
+                        it.copy(
+                            playbackState = TtsPlaybackState.ERROR,
+                            errorMessage = message,
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    companion object {
+        private const val MINUTE_MS = 60_000L
+    }
+}

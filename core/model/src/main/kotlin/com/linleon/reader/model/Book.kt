@@ -1,0 +1,140 @@
+package com.linleon.reader.model
+
+import java.security.MessageDigest
+
+/** Stable book identifier derived deterministically from its canonical source key. */
+@JvmInline
+value class BookId(
+    val value: String,
+) {
+    init {
+        require(value.isNotBlank()) { "BookId must not be blank" }
+    }
+}
+
+/** Supported book file formats. */
+enum class BookFormat(
+    val mimeType: String,
+    val extension: String,
+) {
+    EPUB("application/epub+zip", "epub"),
+    PDF("application/pdf", "pdf"),
+    ;
+
+    companion object {
+        fun fromMimeOrName(
+            mimeType: String?,
+            fileName: String?,
+        ): BookFormat? {
+            val normalizedMime = mimeType?.lowercase().orEmpty()
+            val normalizedName = fileName?.lowercase().orEmpty()
+            return when {
+                normalizedMime.contains("epub") || normalizedName.endsWith(".epub") -> EPUB
+                normalizedMime.contains("pdf") || normalizedName.endsWith(".pdf") -> PDF
+                else -> null
+            }
+        }
+    }
+}
+
+/** Origin of a library entry. */
+enum class BookSourceType {
+    LOCAL_SAF,
+    LOCAL_DOWNLOADED,
+    REMOTE_SMB,
+    REMOTE_OPDS,
+}
+
+/** Download lifecycle state for remote or cached books. */
+enum class DownloadState {
+    REMOTE_ONLY,
+    QUEUED,
+    DOWNLOADING,
+    LOCAL,
+    FAILED,
+}
+
+/** User-edited metadata stored separately from publisher files. */
+data class BookMetadataOverride(
+    val title: String? = null,
+    val author: String? = null,
+    val coverPath: String? = null,
+)
+
+/** Domain model representing a book in the user's library. */
+data class Book(
+    val id: BookId,
+    val sourceType: BookSourceType,
+    val sourceUri: String,
+    val remotePath: String? = null,
+    val sourceProfileId: String? = null,
+    val localFilePath: String? = null,
+    val format: BookFormat,
+    val title: String,
+    val author: String = "",
+    val coverPath: String? = null,
+    val titleOverride: String? = null,
+    val authorOverride: String? = null,
+    val coverOverridePath: String? = null,
+    val downloadState: DownloadState = DownloadState.LOCAL,
+    val downloadProgress: Float = 1f,
+    val fileSizeBytes: Long = 0L,
+    val checksumSha256: String? = null,
+    val addedAtEpochMs: Long = 0L,
+    val lastOpenedAtEpochMs: Long? = null,
+    val accessRevoked: Boolean = false,
+    val collectionIds: Set<String> = emptySet(),
+) {
+    val effectiveTitle: String
+        get() = titleOverride?.takeIf { it.isNotBlank() } ?: title
+
+    val effectiveAuthor: String
+        get() = authorOverride?.takeIf { it.isNotBlank() } ?: author
+
+    val effectiveCoverPath: String?
+        get() = coverOverridePath?.takeIf { it.isNotBlank() } ?: coverPath
+
+    val isLocallyReadable: Boolean
+        get() = downloadState == DownloadState.LOCAL && !accessRevoked
+
+    val isRemote: Boolean
+        get() = sourceType == BookSourceType.REMOTE_SMB || sourceType == BookSourceType.REMOTE_OPDS
+}
+
+/** Deterministic identity helpers for deduplicating imports across restarts. */
+object BookIdentity {
+    private const val HEX_MASK = 0xff
+    private const val HEX_RADIX = 16
+    private const val ID_HEX_LENGTH = 24
+
+    fun canonicalKey(
+        sourceType: BookSourceType,
+        sourceUri: String,
+        remotePath: String? = null,
+        sourceProfileId: String? = null,
+    ): String {
+        val normalizedUri = sourceUri.trim()
+        val normalizedRemote = remotePath?.trim().orEmpty()
+        val normalizedProfile = sourceProfileId?.trim().orEmpty()
+        return "${sourceType.name}|$normalizedProfile|$normalizedUri|$normalizedRemote"
+    }
+
+    fun generateId(
+        sourceType: BookSourceType,
+        sourceUri: String,
+        remotePath: String? = null,
+        sourceProfileId: String? = null,
+    ): BookId {
+        val key = canonicalKey(sourceType, sourceUri, remotePath, sourceProfileId)
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        val hex =
+            buildString(digest.size * 2) {
+                for (byte in digest) {
+                    val value = byte.toInt() and HEX_MASK
+                    if (value < HEX_RADIX) append('0')
+                    append(value.toString(HEX_RADIX))
+                }
+            }
+        return BookId(hex.take(ID_HEX_LENGTH))
+    }
+}

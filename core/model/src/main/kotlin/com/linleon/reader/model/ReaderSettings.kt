@@ -1,0 +1,119 @@
+package com.linleon.reader.model
+
+/** Reader surface theme presets. */
+enum class ReaderThemePreset {
+    LIGHT,
+    WARM_SEPIA,
+    DARK_GRAY,
+    OLED_TRUE_BLACK,
+    CUSTOM,
+}
+
+/** Paragraph alignment options for reflowable publications. */
+enum class TextAlignment {
+    START,
+    JUSTIFIED,
+    CENTER,
+    END,
+}
+
+/** Column layout options for wide/landscape screens. */
+enum class ColumnMode {
+    AUTO,
+    ONE_COLUMN,
+    TWO_COLUMNS,
+}
+
+/** User-imported custom font stored in private app storage. */
+data class CustomFont(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val filePath: String,
+    val format: String,
+    val supportsVariableWeight: Boolean = false,
+)
+
+/** Typed typography, theme, layout and navigation preferences persisted in DataStore. */
+data class ReaderSettings(
+    val themePreset: ReaderThemePreset = ReaderThemePreset.LIGHT,
+    val customBackgroundHex: String = "#FFFFFF",
+    val customTextHex: String = "#1A1A1A",
+    val brightnessOverride: Float? = null,
+    val publisherStyles: Boolean = true,
+    val fontFamily: String = "System Serif",
+    val customFontId: String? = null,
+    val fontSizeScale: Float = DEFAULT_FONT_SCALE,
+    val fontWeight: Int = DEFAULT_FONT_WEIGHT,
+    val lineHeight: Float = DEFAULT_LINE_HEIGHT,
+    val paragraphSpacingEm: Float = DEFAULT_PARAGRAPH_SPACING,
+    val letterSpacingEm: Float = 0f,
+    val horizontalMarginDp: Int = DEFAULT_HORIZONTAL_MARGIN_DP,
+    val verticalMarginDp: Int = DEFAULT_VERTICAL_MARGIN_DP,
+    val textAlignment: TextAlignment = TextAlignment.JUSTIFIED,
+    val hyphenation: Boolean = true,
+    val columnMode: ColumnMode = ColumnMode.AUTO,
+    val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
+    val volumeKeyNavigation: Boolean = true,
+    val animatePageTurns: Boolean = true,
+    val customFonts: List<CustomFont> = emptyList(),
+) {
+    val sanitizedFontSizeScale: Float
+        get() = fontSizeScale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)
+
+    val sanitizedFontWeight: Int
+        get() = fontWeight.coerceIn(MIN_FONT_WEIGHT, MAX_FONT_WEIGHT)
+
+    val sanitizedLineHeight: Float
+        get() = lineHeight.coerceIn(MIN_LINE_HEIGHT, MAX_LINE_HEIGHT)
+
+    val sanitizedParagraphSpacingEm: Float
+        get() = paragraphSpacingEm.coerceIn(0f, MAX_PARAGRAPH_SPACING)
+
+    val sanitizedLetterSpacingEm: Float
+        get() = letterSpacingEm.coerceIn(MIN_LETTER_SPACING, MAX_LETTER_SPACING)
+
+    val sanitizedHorizontalMarginDp: Int
+        get() = horizontalMarginDp.coerceIn(MIN_MARGIN_DP, MAX_MARGIN_DP)
+
+    val sanitizedVerticalMarginDp: Int
+        get() = verticalMarginDp.coerceIn(MIN_MARGIN_DP, MAX_MARGIN_DP)
+
+    companion object {
+        const val MIN_FONT_SCALE = 0.6f
+        const val MAX_FONT_SCALE = 2.5f
+        const val DEFAULT_FONT_SCALE = 1.0f
+
+        const val MIN_FONT_WEIGHT = 100
+        const val MAX_FONT_WEIGHT = 900
+        const val DEFAULT_FONT_WEIGHT = 400
+
+        const val MIN_LINE_HEIGHT = 1.0f
+        const val MAX_LINE_HEIGHT = 2.5f
+        const val DEFAULT_LINE_HEIGHT = 1.5f
+
+        const val MAX_PARAGRAPH_SPACING = 2.5f
+        const val DEFAULT_PARAGRAPH_SPACING = 0.5f
+
+        const val MIN_LETTER_SPACING = -0.05f
+        const val MAX_LETTER_SPACING = 0.25f
+
+        const val MIN_MARGIN_DP = 0
+        const val MAX_MARGIN_DP = 64
+        const val DEFAULT_HORIZONTAL_MARGIN_DP = 20
+        const val DEFAULT_VERTICAL_MARGIN_DP = 16
+
+        private val hexRegex = Regex("^#[0-9A-Fa-f]{6}$")
+
+        fun isValidHexColor(value: String): Boolean = hexRegex.matches(value.trim())
+
+        fun normalizeHexColor(
+            value: String,
+            fallback: String,
+        ): String {
+            val trimmed = value.trim()
+            val candidate = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
+            return if (hexRegex.matches(candidate)) candidate.uppercase() else fallback
+        }
+    }
+}

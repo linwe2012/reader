@@ -1,0 +1,733 @@
+package com.linleon.reader.feature.library
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.components.BookFormatBadge
+import com.linleon.reader.core.ui.components.EmptyStateView
+import com.linleon.reader.core.ui.components.ErrorStateView
+import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookCollection
+import com.linleon.reader.model.BookId
+import com.linleon.reader.model.LibrarySortOrder
+import com.linleon.reader.model.LibraryViewMode
+
+/** Callbacks exposed from LibraryScreen to the host activity / navigation layer. */
+data class LibraryScreenCallbacks(
+    val onOpenBook: (Book) -> Unit,
+    val onPickFile: () -> Unit,
+    val onPickFolder: () -> Unit,
+    val onOpenSources: () -> Unit,
+    val onSearchTextChanged: (String) -> Unit,
+    val onSortOrderChanged: (LibrarySortOrder) -> Unit,
+    val onCollectionSelected: (String?) -> Unit,
+    val onToggleViewMode: () -> Unit,
+    val onCreateCollection: (String) -> Unit,
+    val onSaveMetadata: (BookId, String?, String?) -> Unit,
+    val onSetCollections: (BookId, Set<String>) -> Unit,
+    val onRefreshBook: (BookId) -> Unit,
+    val onRemoveBook: (BookId) -> Unit,
+    val onDownloadBook: (Book) -> Unit,
+    val onDismissStatus: () -> Unit,
+)
+
+@Composable
+fun LibraryScreen(
+    state: LibraryUiState,
+    callbacks: LibraryScreenCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showSearch by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var showCreateCollectionDialog by remember { mutableStateOf(false) }
+    var actionMenuBook by remember { mutableStateOf<Book?>(null) }
+    var editMetadataBook by remember { mutableStateOf<Book?>(null) }
+    var assignCollectionsBook by remember { mutableStateOf<Book?>(null) }
+    var confirmRemoveBook by remember { mutableStateOf<Book?>(null) }
+
+    LaunchedEffect(state.statusMessage) {
+        val message = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        callbacks.onDismissStatus()
+    }
+
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            ReaderTopBar(
+                title = "Library",
+                actions = {
+                    IconButton(onClick = { showSearch = !showSearch }) {
+                        Icon(
+                            imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = if (showSearch) "Close search" else "Search library",
+                        )
+                    }
+                    IconButton(onClick = callbacks.onToggleViewMode) {
+                        Icon(
+                            imageVector =
+                                if (state.viewMode == LibraryViewMode.GRID) {
+                                    Icons.AutoMirrored.Filled.ViewList
+                                } else {
+                                    Icons.Default.GridView
+                                },
+                            contentDescription = "Switch library layout",
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { showSortMenu = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort books")
+                        }
+                        SortDropdownMenu(
+                            expanded = showSortMenu,
+                            current = state.query.sortOrder,
+                            onDismiss = { showSortMenu = false },
+                            onSelect = {
+                                showSortMenu = false
+                                callbacks.onSortOrderChanged(it)
+                            },
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More actions")
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Import EPUB or PDF") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onPickFile()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Import folder") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onPickFolder()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Remote sources") },
+                                leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenSources()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("New collection") },
+                                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showCreateCollectionDialog = true
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+        ) {
+            if (state.isImporting) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            if (showSearch) {
+                OutlinedTextField(
+                    value = state.query.searchText,
+                    onValueChange = callbacks.onSearchTextChanged,
+                    placeholder = { Text("Search title or author") },
+                    singleLine = true,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                )
+            }
+            CollectionChipsBar(
+                collections = state.collections,
+                selectedId = state.query.selectedCollectionId,
+                onSelect = callbacks.onCollectionSelected,
+                onCreateClick = { showCreateCollectionDialog = true },
+            )
+            LibraryContentBody(
+                state = state,
+                onBookClick = { book ->
+                    if (book.isLocallyReadable) {
+                        callbacks.onOpenBook(book)
+                    } else if (book.isRemote) {
+                        callbacks.onDownloadBook(book)
+                    } else {
+                        callbacks.onRefreshBook(book.id)
+                    }
+                },
+                onBookLongPress = { actionMenuBook = it },
+                onImportClick = callbacks.onPickFile,
+                onRetry = callbacks.onDismissStatus,
+            )
+        }
+    }
+
+    actionMenuBook?.let { book ->
+        BookActionsDialog(
+            book = book,
+            onDismiss = { actionMenuBook = null },
+            onEdit = {
+                actionMenuBook = null
+                editMetadataBook = book
+            },
+            onAssignCollections = {
+                actionMenuBook = null
+                assignCollectionsBook = book
+            },
+            onRefresh = {
+                actionMenuBook = null
+                callbacks.onRefreshBook(book.id)
+            },
+            onDownload = {
+                actionMenuBook = null
+                callbacks.onDownloadBook(book)
+            },
+            onRemove = {
+                actionMenuBook = null
+                confirmRemoveBook = book
+            },
+        )
+    }
+
+    editMetadataBook?.let { book ->
+        EditMetadataDialog(
+            book = book,
+            onDismiss = { editMetadataBook = null },
+            onSave = { title, author ->
+                editMetadataBook = null
+                callbacks.onSaveMetadata(book.id, title, author)
+            },
+        )
+    }
+
+    assignCollectionsBook?.let { book ->
+        AssignCollectionsDialog(
+            book = book,
+            collections = state.collections,
+            onDismiss = { assignCollectionsBook = null },
+            onSave = { ids ->
+                assignCollectionsBook = null
+                callbacks.onSetCollections(book.id, ids)
+            },
+        )
+    }
+
+    confirmRemoveBook?.let { book ->
+        AlertDialog(
+            onDismissRequest = { confirmRemoveBook = null },
+            title = { Text("Remove from library?") },
+            text = { Text("\"${book.effectiveTitle}\" will be removed from Reader. The original file will not be deleted.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRemoveBook = null
+                        callbacks.onRemoveBook(book.id)
+                    },
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveBook = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showCreateCollectionDialog) {
+        CreateCollectionDialog(
+            onDismiss = { showCreateCollectionDialog = false },
+            onCreate = { name ->
+                showCreateCollectionDialog = false
+                callbacks.onCreateCollection(name)
+            },
+        )
+    }
+}
+
+@Composable
+private fun LibraryContentBody(
+    state: LibraryUiState,
+    onBookClick: (Book) -> Unit,
+    onBookLongPress: (Book) -> Unit,
+    onImportClick: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val spacing = LocalReaderSpacing.current
+    when {
+        state.isLoading -> LoadingStateView("Loading library")
+        state.errorMessage != null && state.books.isEmpty() ->
+            ErrorStateView(
+                message = state.errorMessage,
+                retryLabel = "Dismiss",
+                onRetry = onRetry,
+            )
+        state.books.isEmpty() -> {
+            val isFiltered = state.query.searchText.isNotBlank() || state.query.selectedCollectionId != null
+            EmptyStateView(
+                title = if (isFiltered) "No matching books" else "Your library is empty",
+                actionLabel = if (isFiltered) null else "Import EPUB or PDF",
+                onAction = if (isFiltered) null else onImportClick,
+            )
+        }
+        state.viewMode == LibraryViewMode.GRID -> {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 148.dp),
+                contentPadding = PaddingValues(spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                items(state.books, key = { it.id.value }) { book ->
+                    BookGridCard(
+                        book = book,
+                        onClick = { onBookClick(book) },
+                        onLongClick = { onBookLongPress(book) },
+                    )
+                }
+            }
+        }
+        else -> {
+            LazyColumn(
+                contentPadding = PaddingValues(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                items(state.books, key = { it.id.value }) { book ->
+                    BookListRow(
+                        book = book,
+                        onClick = { onBookClick(book) },
+                        onLongClick = { onBookLongPress(book) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionChipsBar(
+    collections: List<BookCollection>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+    onCreateClick: () -> Unit,
+) {
+    val spacing = LocalReaderSpacing.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        item(key = "all") {
+            FilterChip(
+                selected = selectedId == null,
+                onClick = { onSelect(null) },
+                label = { Text("All") },
+            )
+        }
+        items(collections, key = { it.id }) { collection ->
+            FilterChip(
+                selected = selectedId == collection.id,
+                onClick = { onSelect(if (selectedId == collection.id) null else collection.id) },
+                label = { Text("${collection.name} (${collection.bookCount})") },
+            )
+        }
+        item(key = "add_collection") {
+            FilterChip(
+                selected = false,
+                onClick = onCreateClick,
+                label = { Text("+ Collection") },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BookGridCard(
+    book: Book,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val spacing = LocalReaderSpacing.current
+    ElevatedCard(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .semantics { contentDescription = book.effectiveTitle },
+    ) {
+        Column(modifier = Modifier.padding(spacing.xs)) {
+            BookCoverThumbnail(
+                coverPath = book.effectiveCoverPath,
+                title = book.effectiveTitle,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(COVER_ASPECT_RATIO)
+                        .clip(RoundedCornerShape(6.dp)),
+            )
+            Spacer(Modifier.height(spacing.xs))
+            Text(
+                text = book.effectiveTitle,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (book.effectiveAuthor.isNotBlank()) {
+                Text(
+                    text = book.effectiveAuthor,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(spacing.xxs))
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                BookFormatBadge(book.format)
+                SourceStateBadge(book.downloadState, book.accessRevoked)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BookListRow(
+    book: Book,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val spacing = LocalReaderSpacing.current
+    ElevatedCard(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BookCoverThumbnail(
+                coverPath = book.effectiveCoverPath,
+                title = book.effectiveTitle,
+                modifier =
+                    Modifier
+                        .size(width = 48.dp, height = 68.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+            )
+            Spacer(Modifier.width(spacing.sm))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = book.effectiveTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (book.effectiveAuthor.isNotBlank()) {
+                    Text(
+                        text = book.effectiveAuthor,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(spacing.xxs))
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    BookFormatBadge(book.format)
+                    SourceStateBadge(book.downloadState, book.accessRevoked)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookCoverThumbnail(
+    coverPath: String?,
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    val bitmap =
+        remember(coverPath) {
+            coverPath?.let { path -> runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
+        }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+        )
+    } else {
+        Box(
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Book,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SortDropdownMenu(
+    expanded: Boolean,
+    current: LibrarySortOrder,
+    onDismiss: () -> Unit,
+    onSelect: (LibrarySortOrder) -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        val options =
+            listOf(
+                LibrarySortOrder.LAST_OPENED to "Last opened",
+                LibrarySortOrder.TITLE_ASC to "Title (A-Z)",
+                LibrarySortOrder.AUTHOR_ASC to "Author (A-Z)",
+                LibrarySortOrder.RECENTLY_ADDED to "Recently added",
+            )
+        for ((order, label) in options) {
+            DropdownMenuItem(
+                text = { Text(if (order == current) "• $label" else label) },
+                onClick = { onSelect(order) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookActionsDialog(
+    book: Book,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onAssignCollections: () -> Unit,
+    onRefresh: () -> Unit,
+    onDownload: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(book.effectiveTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Edit metadata") }
+                TextButton(onClick = onAssignCollections, modifier = Modifier.fillMaxWidth()) {
+                    Text("Assign collections")
+                }
+                if (book.isRemote && !book.isLocallyReadable) {
+                    TextButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) { Text("Download local copy") }
+                } else {
+                    TextButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh metadata") }
+                }
+                TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) { Text("Remove from library") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun EditMetadataDialog(
+    book: Book,
+    onDismiss: () -> Unit,
+    onSave: (String?, String?) -> Unit,
+) {
+    var title by remember(book) { mutableStateOf(book.effectiveTitle) }
+    var author by remember(book) { mutableStateOf(book.effectiveAuthor) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit metadata") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = author,
+                    onValueChange = { author = it },
+                    label = { Text("Author") },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(title, author) }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun AssignCollectionsDialog(
+    book: Book,
+    collections: List<BookCollection>,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit,
+) {
+    var selected by remember(book) { mutableStateOf(book.collectionIds) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Collections") },
+        text = {
+            if (collections.isEmpty()) {
+                Text("Create a collection first from the library bar.")
+            } else {
+                Column {
+                    for (collection in collections) {
+                        val checked = collection.id in selected
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { isChecked ->
+                                    selected = if (isChecked) selected + collection.id else selected - collection.id
+                                },
+                            )
+                            Text(collection.name)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(selected) }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun CreateCollectionDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New collection") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Collection name") },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (name.isNotBlank()) onCreate(name) },
+                enabled = name.isNotBlank(),
+            ) {
+                Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+private const val COVER_ASPECT_RATIO = 0.68f

@@ -1,0 +1,213 @@
+package com.linleon.reader.di
+
+import android.content.Context
+import androidx.room.Room
+import com.linleon.reader.core.database.ReaderDatabase
+import com.linleon.reader.core.database.repository.DataStoreReaderSettingsRepository
+import com.linleon.reader.core.database.repository.RoomBookRepository
+import com.linleon.reader.core.database.repository.RoomBookmarkRepository
+import com.linleon.reader.core.database.repository.RoomCollectionRepository
+import com.linleon.reader.core.database.repository.RoomReadingProgressRepository
+import com.linleon.reader.core.network.NetworkRemoteCatalogRepository
+import com.linleon.reader.core.network.crypto.CredentialVault
+import com.linleon.reader.core.network.crypto.KeystoreCredentialVault
+import com.linleon.reader.core.network.opds.OpdsHttpClient
+import com.linleon.reader.core.network.smb.SmbClientAdapter
+import com.linleon.reader.data.RoomSourceProfileRepository
+import com.linleon.reader.download.WorkManagerBookDownloadManager
+import com.linleon.reader.feature.library.importer.ReadiumMetadataExtractor
+import com.linleon.reader.feature.library.importer.SafBookImporter
+import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
+import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.feature.tts.ReaderTtsController
+import com.linleon.reader.feature.tts.engine.AndroidTtsEngine
+import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
+import com.linleon.reader.feature.tts.engine.SherpaOnnxOfflineEngine
+import com.linleon.reader.model.BookDownloadManager
+import com.linleon.reader.model.BookImporter
+import com.linleon.reader.model.BookRepository
+import com.linleon.reader.model.BookmarkRepository
+import com.linleon.reader.model.CollectionRepository
+import com.linleon.reader.model.ReaderSettingsRepository
+import com.linleon.reader.model.ReadingProgressRepository
+import com.linleon.reader.model.RemoteCatalogRepository
+import com.linleon.reader.model.SourceProfileRepository
+import com.linleon.reader.model.TtsController
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+    @Provides
+    @Singleton
+    fun provideReaderDatabase(
+        @ApplicationContext context: Context,
+    ): ReaderDatabase =
+        Room
+            .databaseBuilder(context, ReaderDatabase::class.java, ReaderDatabase.DATABASE_NAME)
+            .fallbackToDestructiveMigration(dropAllTables = false)
+            .build()
+
+    @Provides
+    @Singleton
+    fun provideBookRepository(database: ReaderDatabase): BookRepository = RoomBookRepository(database.bookDao(), database.collectionDao())
+
+    @Provides
+    @Singleton
+    fun provideCollectionRepository(database: ReaderDatabase): CollectionRepository = RoomCollectionRepository(database.collectionDao())
+
+    @Provides
+    @Singleton
+    fun provideBookmarkRepository(database: ReaderDatabase): BookmarkRepository = RoomBookmarkRepository(database.bookmarkDao())
+
+    @Provides
+    @Singleton
+    fun provideReadingProgressRepository(database: ReaderDatabase): ReadingProgressRepository =
+        RoomReadingProgressRepository(database.readingProgressDao())
+
+    @Provides
+    @Singleton
+    fun provideReaderSettingsRepository(
+        @ApplicationContext context: Context,
+    ): ReaderSettingsRepository = DataStoreReaderSettingsRepository(context)
+
+    @Provides
+    @Singleton
+    fun provideBookImporter(
+        @ApplicationContext context: Context,
+        bookRepository: BookRepository,
+    ): BookImporter =
+        SafBookImporter(
+            context = context,
+            bookRepository = bookRepository,
+            metadataExtractor = ReadiumMetadataExtractor(context),
+        )
+
+    @Provides
+    @Singleton
+    fun provideCredentialVault(
+        @ApplicationContext context: Context,
+    ): CredentialVault = KeystoreCredentialVault(context)
+
+    @Provides
+    @Singleton
+    fun provideSourceProfileRepository(
+        database: ReaderDatabase,
+        credentialVault: CredentialVault,
+    ): SourceProfileRepository =
+        RoomSourceProfileRepository(
+            dao = database.sourceProfileDao(),
+            credentialVault = credentialVault,
+        )
+
+    @Provides
+    @Singleton
+    fun provideOpdsHttpClient(): OpdsHttpClient = OpdsHttpClient()
+
+    @Provides
+    @Singleton
+    fun provideSmbClientAdapter(): SmbClientAdapter = SmbClientAdapter()
+
+    @Provides
+    @Singleton
+    fun provideRemoteCatalogRepository(
+        profileRepository: SourceProfileRepository,
+        opdsHttpClient: OpdsHttpClient,
+        smbClientAdapter: SmbClientAdapter,
+    ): RemoteCatalogRepository =
+        NetworkRemoteCatalogRepository(
+            profileRepository = profileRepository,
+            opdsHttpClient = opdsHttpClient,
+            smbClientAdapter = smbClientAdapter,
+        )
+
+    @Provides
+    @Singleton
+    fun provideBookDownloadManager(
+        @ApplicationContext context: Context,
+        bookRepository: BookRepository,
+    ): BookDownloadManager = WorkManagerBookDownloadManager(context, bookRepository)
+
+    @Provides
+    @Singleton
+    fun providePublicationSession(
+        @ApplicationContext context: Context,
+    ): ReadiumPublicationSession = ReadiumPublicationSession(context)
+
+    @Provides
+    @Singleton
+    fun provideCustomFontImporter(
+        @ApplicationContext context: Context,
+    ): CustomFontImporter = CustomFontImporter(context)
+
+    @Provides
+    @Singleton
+    fun provideTtsController(
+        @ApplicationContext context: Context,
+    ): TtsController {
+        val packManager = OfflineVoicePackManager(context)
+        val androidEngine = AndroidTtsEngine(context)
+        val offlineEngine = SherpaOnnxOfflineEngine(packManager)
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        var activeFocusRequest: android.media.AudioFocusRequest? = null
+        lateinit var controller: ReaderTtsController
+
+        val focusListener =
+            android.media.AudioManager.OnAudioFocusChangeListener { change ->
+                when (change) {
+                    android.media.AudioManager.AUDIOFOCUS_LOSS -> controller.onAudioFocusLost(transient = false)
+                    android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                    android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
+                    -> controller.onAudioFocusLost(transient = true)
+                    android.media.AudioManager.AUDIOFOCUS_GAIN -> controller.onAudioFocusGained()
+                }
+            }
+
+        controller =
+            ReaderTtsController(
+                androidEngine = androidEngine,
+                offlineEngine = offlineEngine,
+                packManager = packManager,
+                onServiceStateChanged = { active ->
+                    val serviceIntent =
+                        android.content.Intent(
+                            context,
+                            com.linleon.reader.feature.tts.service.TtsPlaybackService::class.java,
+                        )
+                    if (active) {
+                        androidx.core.content.ContextCompat
+                            .startForegroundService(context, serviceIntent)
+                    } else {
+                        context.stopService(serviceIntent)
+                    }
+                },
+                onAudioFocusRequest = { acquire ->
+                    val manager = audioManager ?: return@ReaderTtsController
+                    if (acquire) {
+                        val request =
+                            android.media.AudioFocusRequest
+                                .Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                                .setAudioAttributes(
+                                    android.media.AudioAttributes
+                                        .Builder()
+                                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                        .build(),
+                                ).setOnAudioFocusChangeListener(focusListener)
+                                .build()
+                        activeFocusRequest = request
+                        manager.requestAudioFocus(request)
+                    } else {
+                        activeFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+                        activeFocusRequest = null
+                    }
+                },
+            )
+        return controller
+    }
+}

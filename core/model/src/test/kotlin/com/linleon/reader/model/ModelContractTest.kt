@@ -1,0 +1,114 @@
+package com.linleon.reader.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ModelContractTest {
+    @Test
+    fun bookIdentityIsDeterministicAndDeduplicatesWhitespace() {
+        val first =
+            BookIdentity.generateId(
+                sourceType = BookSourceType.LOCAL_SAF,
+                sourceUri = "content://com.android.externalstorage.documents/document/book.epub",
+            )
+        val second =
+            BookIdentity.generateId(
+                sourceType = BookSourceType.LOCAL_SAF,
+                sourceUri = "  content://com.android.externalstorage.documents/document/book.epub  ",
+            )
+        val different =
+            BookIdentity.generateId(
+                sourceType = BookSourceType.LOCAL_SAF,
+                sourceUri = "content://com.android.externalstorage.documents/document/other.epub",
+            )
+        assertEquals(first, second)
+        assertNotEquals(first, different)
+    }
+
+    @Test
+    fun bookEffectiveMetadataPrefersOverrides() {
+        val book =
+            Book(
+                id = BookId("abc123"),
+                sourceType = BookSourceType.LOCAL_SAF,
+                sourceUri = "content://book",
+                format = BookFormat.EPUB,
+                title = "Original Title",
+                author = "Original Author",
+                coverPath = "/orig/cover.png",
+                titleOverride = "Custom Title",
+                authorOverride = "  ",
+                coverOverridePath = "/custom/cover.png",
+            )
+        assertEquals("Custom Title", book.effectiveTitle)
+        assertEquals("Original Author", book.effectiveAuthor)
+        assertEquals("/custom/cover.png", book.effectiveCoverPath)
+    }
+
+    @Test
+    fun locatorCodecRoundTripsEscapedFields() {
+        val original =
+            LocatorData(
+                href = "/OEBPS/ch1.xhtml",
+                type = "application/xhtml+xml",
+                title = "Chapter 1: \"Beginnings\"",
+                progression = 0.42,
+                totalProgression = 0.15,
+                position = 12,
+                highlightText = "Line 1\nLine 2",
+                textBefore = "Before\\slash",
+                textAfter = "After\ttab",
+            )
+        val encoded = LocatorCodec.encode(original)
+        val decoded = LocatorCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(original.href, decoded!!.href)
+        assertEquals(original.type, decoded.type)
+        assertEquals(original.title, decoded.title)
+        assertEquals(original.progression, decoded.progression)
+        assertEquals(original.totalProgression, decoded.totalProgression)
+        assertEquals(original.position, decoded.position)
+        assertEquals(original.highlightText, decoded.highlightText)
+        assertEquals(original.textBefore, decoded.textBefore)
+        assertEquals(original.textAfter, decoded.textAfter)
+    }
+
+    @Test
+    fun tapZoneResolverHandlesLtrAndRtlBoundaries() {
+        assertEquals(TapZone.PREVIOUS, TapZoneResolver.resolve(0.0f))
+        assertEquals(TapZone.PREVIOUS, TapZoneResolver.resolve(0.29f))
+        assertEquals(TapZone.CENTER_OVERLAY, TapZoneResolver.resolve(0.30f))
+        assertEquals(TapZone.CENTER_OVERLAY, TapZoneResolver.resolve(0.50f))
+        assertEquals(TapZone.CENTER_OVERLAY, TapZoneResolver.resolve(0.70f))
+        assertEquals(TapZone.NEXT, TapZoneResolver.resolve(0.71f))
+        assertEquals(TapZone.NEXT, TapZoneResolver.resolve(1.0f))
+
+        assertEquals(TapZone.NEXT, TapZoneResolver.resolve(0.10f, rtl = true))
+        assertEquals(TapZone.CENTER_OVERLAY, TapZoneResolver.resolve(0.50f, rtl = true))
+        assertEquals(TapZone.PREVIOUS, TapZoneResolver.resolve(0.90f, rtl = true))
+    }
+
+    @Test
+    fun readerSettingsNormalizesAndClampsValues() {
+        val settings =
+            ReaderSettings(
+                fontSizeScale = 10f,
+                fontWeight = 50,
+                lineHeight = 0.2f,
+                horizontalMarginDp = -10,
+                verticalMarginDp = 120,
+            )
+        assertEquals(ReaderSettings.MAX_FONT_SCALE, settings.sanitizedFontSizeScale)
+        assertEquals(ReaderSettings.MIN_FONT_WEIGHT, settings.sanitizedFontWeight)
+        assertEquals(ReaderSettings.MIN_LINE_HEIGHT, settings.sanitizedLineHeight)
+        assertEquals(ReaderSettings.MIN_MARGIN_DP, settings.sanitizedHorizontalMarginDp)
+        assertEquals(ReaderSettings.MAX_MARGIN_DP, settings.sanitizedVerticalMarginDp)
+        assertTrue(ReaderSettings.isValidHexColor("#1a2B3c"))
+        assertFalse(ReaderSettings.isValidHexColor("not-a-color"))
+        assertEquals("#AABBCC", ReaderSettings.normalizeHexColor("aabbcc", "#000000"))
+    }
+}

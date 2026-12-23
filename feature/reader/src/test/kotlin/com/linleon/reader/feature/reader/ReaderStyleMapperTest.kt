@@ -1,0 +1,163 @@
+package com.linleon.reader.feature.reader
+
+import com.linleon.reader.feature.reader.style.ReaderStyleMapper
+import com.linleon.reader.model.ColumnMode
+import com.linleon.reader.model.CustomFont
+import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ReaderThemePreset
+import com.linleon.reader.model.ReadingMode
+import com.linleon.reader.model.TextAlignment
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ReaderStyleMapperTest {
+    @Test
+    fun publisherStylesTrueSuppressesOverridePreferencesAndCss() {
+        val settings =
+            ReaderSettings(
+                publisherStyles = true,
+                fontFamily = "Literata",
+                lineHeight = 2.0f,
+                hyphenation = false,
+                textAlignment = TextAlignment.CENTER,
+            )
+        val prefs = ReaderStyleMapper.toEpubPreferences(settings)
+        assertEquals(true, prefs.publisherStyles)
+        assertNull(prefs.fontFamily)
+        assertNull(prefs.lineHeight)
+        assertNull(prefs.hyphens)
+
+        val css = ReaderStyleMapper.generateScopedCss(settings)
+        assertFalse(css.contains("font-family:"))
+        assertFalse(css.contains("line-height:"))
+    }
+
+    @Test
+    fun publisherStylesFalseEmitsEscapedCustomFontAndVariableWeight() {
+        val variableFont =
+            CustomFont(
+                id = "f1",
+                displayName = "My \"Custom\" Serif",
+                fileName = "f1.woff2",
+                filePath = "file:///data/fonts/my font (1).woff2",
+                format = "woff2",
+                supportsVariableWeight = true,
+            )
+        val settings =
+            ReaderSettings(
+                themePreset = ReaderThemePreset.OLED_TRUE_BLACK,
+                publisherStyles = false,
+                customFontId = "f1",
+                customFonts = listOf(variableFont),
+                fontWeight = 600,
+                lineHeight = 1.75f,
+                paragraphSpacingEm = 0.8f,
+                letterSpacingEm = 0.05f,
+                horizontalMarginDp = 24,
+                verticalMarginDp = 18,
+                textAlignment = TextAlignment.JUSTIFIED,
+                hyphenation = true,
+                columnMode = ColumnMode.TWO_COLUMNS,
+                readingMode = ReadingMode.PAGINATED_HORIZONTAL,
+            )
+        val css = ReaderStyleMapper.generateScopedCss(settings, isFixedLayout = false, isLandscape = true)
+        assertTrue(css.contains("#000000"))
+        assertTrue(css.contains("My \\\"Custom\\\" Serif"))
+        assertTrue(css.contains("my%20font%20\\(1\\).woff2"))
+        assertTrue(css.contains("format(\"woff2\")"))
+        assertTrue(css.contains("font-weight: 100 900;"))
+        assertTrue(css.contains("font-weight: 600 !important;"))
+        assertTrue(css.contains("--reader-pad-x: 24px;"))
+        assertTrue(css.contains("--reader-pad-y: 18px;"))
+        assertTrue(css.contains("column-count: 2;"))
+    }
+
+    @Test
+    fun staticCustomFontFallsBackToNormalWeight400() {
+        val staticFont =
+            CustomFont(
+                id = "f2",
+                displayName = "StaticBook",
+                fileName = "f2.ttf",
+                filePath = "file:///data/fonts/f2.ttf",
+                format = "ttf",
+                supportsVariableWeight = false,
+            )
+        val settings =
+            ReaderSettings(
+                publisherStyles = false,
+                customFontId = "f2",
+                customFonts = listOf(staticFont),
+                fontWeight = 800,
+            )
+        assertEquals(400, ReaderStyleMapper.resolveFontWeight(settings, staticFont))
+        val css = ReaderStyleMapper.generateScopedCss(settings)
+        assertTrue(css.contains("font-weight: normal;"))
+        assertTrue(css.contains("font-weight: 400 !important;"))
+    }
+
+    @Test
+    fun fixedLayoutCssOnlySetsBackground() {
+        val settings =
+            ReaderSettings(
+                themePreset = ReaderThemePreset.WARM_SEPIA,
+                publisherStyles = false,
+                lineHeight = 2.2f,
+            )
+        val css = ReaderStyleMapper.generateScopedCss(settings, isFixedLayout = true)
+        assertTrue(css.contains("#F6EFE0"))
+        assertFalse(css.contains("line-height"))
+    }
+
+    @Test
+    fun allThemePresetsResolveDistinctBackgrounds() {
+        val presets =
+            listOf(
+                ReaderThemePreset.LIGHT to "#FFFFFF",
+                ReaderThemePreset.WARM_SEPIA to "#F6EFE0",
+                ReaderThemePreset.DARK_GRAY to "#1F2124",
+                ReaderThemePreset.OLED_TRUE_BLACK to "#000000",
+            )
+        for ((preset, expectedBg) in presets) {
+            val css = ReaderStyleMapper.generateScopedCss(ReaderSettings(themePreset = preset))
+            assertTrue("Expected $expectedBg for $preset", css.contains(expectedBg))
+        }
+    }
+
+    @Test
+    fun inlinesCustomFontDataUriAndBuildsStyleInjectionScript() {
+        val customFont =
+            CustomFont(
+                id = "f3",
+                displayName = "InlineSerif",
+                fileName = "f3.ttf",
+                filePath = "/data/fonts/f3.ttf",
+                format = "ttf",
+                supportsVariableWeight = false,
+            )
+        val settings =
+            ReaderSettings(
+                publisherStyles = false,
+                customFontId = "f3",
+                customFonts = listOf(customFont),
+            )
+        val css =
+            ReaderStyleMapper.generateScopedCss(
+                settings = settings,
+                inlineFontDataUriProvider = { "data:font/ttf;base64,QUJD" },
+            )
+        assertTrue(css.contains("url(\"data:font/ttf;base64,QUJD\")"))
+
+        val script = ReaderStyleMapper.buildStyleInjectionScript(css)
+        assertTrue(script.contains("reader-scoped-style"))
+        assertTrue(script.contains("InlineSerif"))
+    }
+}

@@ -1,0 +1,149 @@
+name: Release AAB
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_internal:
+        description: 'Submit signed AAB to Google Play internal track (requires approval)'
+        type: boolean
+        default: false
+      allow_unsigned_dry_run:
+        description: 'Manual workflow_dispatch only: allow an unsigned AAB dry run when signing secrets are absent'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run verification suite
+        run: ./gradlew --no-daemon --build-cache --configuration-cache ktlintCheck detekt lintDebug :core:model:test testDebugUnitTest
+      - name: Build release APK and Android App Bundle
+        run: ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease :app:bundleRelease
+      - name: Sign and verify release APK and AAB
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EVENT_NAME: ${{ github.event_name }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned_dry_run }}
+          PUBLISH_INTERNAL: ${{ inputs.publish_internal }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          aab=app/build/outputs/bundle/release/app-release.aab
+          apk_unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+          apk_signed=app/build/outputs/apk/release/app-release.apk
+          test -s "$aab"
+          test -s "$apk_unsigned"
+          missing=()
+          [[ -z "$KEYSTORE_B64" ]] && missing+=(ANDROID_KEYSTORE_BASE64)
+          [[ -z "$KEYSTORE_PASS" ]] && missing+=(ANDROID_KEYSTORE_PASSWORD)
+          [[ -z "$KEY_ALIAS" ]] && missing+=(ANDROID_KEY_ALIAS)
+          [[ -z "$KEY_PASS" ]] && missing+=(ANDROID_KEY_PASSWORD)
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            if [[ "$EVENT_NAME" == "workflow_dispatch" && "$ALLOW_UNSIGNED" == "true" && "$PUBLISH_INTERNAL" != "true" ]]; then
+              echo "Missing signing secrets (${missing[*]}): continuing only because allow_unsigned_dry_run=true on manual workflow_dispatch."
+              exit 0
+            fi
+            echo "Release signing failed: missing required secrets: ${missing[*]}" >&2
+            exit 1
+          fi
+          trap 'rm -f /tmp/upload-keystore.jks' EXIT
+          echo "$KEYSTORE_B64" | base64 --decode > /tmp/upload-keystore.jks
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore /tmp/upload-keystore.jks \
+            -storepass "$KEYSTORE_PASS" \
+            -keypass "$KEY_PASS" \
+            "$aab" "$KEY_ALIAS"
+          jarsigner -verify -strict -verbose -certs "$aab"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks /tmp/upload-keystore.jks \
+            --ks-pass "pass:$KEYSTORE_PASS" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out "$apk_signed" \
+            "$apk_unsigned"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk_signed"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('app/build/outputs/apk/release/app-release.apk') != ''
+        with:
+          name: reader-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GitHub Release with downloadable APK and AAB
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "reader-${tag}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "reader-${tag}.aab"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "reader-${tag}.apk" "reader-${tag}.aab" --clobber
+          else
+            gh release create "$tag" "reader-${tag}.apk" "reader-${tag}.aab" \
+              --title "Reader ${tag}" \
+              --generate-notes
+          fi
+
+  publish-play-internal:
+    needs: build-release
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_internal == true
+    runs-on: ubuntu-latest
+    environment: play-internal-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: reader-release-aab
+          path: release-artifacts
+      - name: Verify signed AAB and Play service account secret
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release-artifacts/app-release.aab
+          jarsigner -verify -certs release-artifacts/app-release.aab
+          if [[ -z "$PLAY_JSON" ]]; then
+            echo "PLAY_SERVICE_ACCOUNT_JSON secret is required to publish to Google Play." >&2
+            exit 1
+          fi
+      - name: Upload signed AAB to Google Play internal track
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.linleon.reader
+          releaseFiles: release-artifacts/app-release.aab
+          track: internal
+          status: draft

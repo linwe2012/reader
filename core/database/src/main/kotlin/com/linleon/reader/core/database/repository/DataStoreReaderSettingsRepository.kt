@@ -1,0 +1,195 @@
+package com.linleon.reader.core.database.repository
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.linleon.reader.model.ColumnMode
+import com.linleon.reader.model.CustomFont
+import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ReaderSettingsRepository
+import com.linleon.reader.model.ReaderThemePreset
+import com.linleon.reader.model.ReadingMode
+import com.linleon.reader.model.TextAlignment
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.readerSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "reader_settings",
+)
+
+class DataStoreReaderSettingsRepository(
+    private val dataStore: DataStore<Preferences>,
+) : ReaderSettingsRepository {
+    constructor(context: Context) : this(context.readerSettingsDataStore)
+
+    override val settings: Flow<ReaderSettings> = dataStore.data.map(::fromPreferences)
+
+    override suspend fun update(transform: (ReaderSettings) -> ReaderSettings) {
+        dataStore.edit { prefs ->
+            val updated = transform(fromPreferences(prefs))
+            writePreferences(prefs, updated)
+        }
+    }
+
+    override suspend fun registerCustomFont(font: CustomFont) {
+        update { current ->
+            val filtered = current.customFonts.filterNot { it.id == font.id }
+            current.copy(
+                customFonts = filtered + font,
+                customFontId = font.id,
+                fontFamily = font.displayName,
+                publisherStyles = false,
+            )
+        }
+    }
+
+    override suspend fun removeCustomFont(fontId: String) {
+        update { current ->
+            val remaining = current.customFonts.filterNot { it.id == fontId }
+            val nextSelected = if (current.customFontId == fontId) null else current.customFontId
+            current.copy(
+                customFonts = remaining,
+                customFontId = nextSelected,
+            )
+        }
+    }
+
+    private fun fromPreferences(prefs: Preferences): ReaderSettings {
+        val defaults = ReaderSettings()
+        return ReaderSettings(
+            themePreset =
+                prefs[KEY_THEME_PRESET]
+                    ?.let { runCatching { ReaderThemePreset.valueOf(it) }.getOrNull() }
+                    ?: defaults.themePreset,
+            customBackgroundHex = prefs[KEY_CUSTOM_BG] ?: defaults.customBackgroundHex,
+            customTextHex = prefs[KEY_CUSTOM_TEXT] ?: defaults.customTextHex,
+            brightnessOverride = prefs[KEY_BRIGHTNESS]?.takeIf { it >= 0f },
+            publisherStyles = prefs[KEY_PUBLISHER_STYLES] ?: defaults.publisherStyles,
+            fontFamily = prefs[KEY_FONT_FAMILY] ?: defaults.fontFamily,
+            customFontId = prefs[KEY_CUSTOM_FONT_ID]?.takeIf { it.isNotBlank() },
+            fontSizeScale = prefs[KEY_FONT_SIZE_SCALE] ?: defaults.fontSizeScale,
+            fontWeight = prefs[KEY_FONT_WEIGHT] ?: defaults.fontWeight,
+            lineHeight = prefs[KEY_LINE_HEIGHT] ?: defaults.lineHeight,
+            paragraphSpacingEm = prefs[KEY_PARAGRAPH_SPACING] ?: defaults.paragraphSpacingEm,
+            letterSpacingEm = prefs[KEY_LETTER_SPACING] ?: defaults.letterSpacingEm,
+            horizontalMarginDp = prefs[KEY_HORIZONTAL_MARGIN] ?: defaults.horizontalMarginDp,
+            verticalMarginDp = prefs[KEY_VERTICAL_MARGIN] ?: defaults.verticalMarginDp,
+            textAlignment =
+                prefs[KEY_TEXT_ALIGNMENT]
+                    ?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() }
+                    ?: defaults.textAlignment,
+            hyphenation = prefs[KEY_HYPHENATION] ?: defaults.hyphenation,
+            columnMode =
+                prefs[KEY_COLUMN_MODE]
+                    ?.let { runCatching { ColumnMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.columnMode,
+            readingMode =
+                prefs[KEY_READING_MODE]
+                    ?.let { runCatching { ReadingMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.readingMode,
+            volumeKeyNavigation = prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation,
+            animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
+            customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
+        )
+    }
+
+    private fun writePreferences(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        settings: ReaderSettings,
+    ) {
+        prefs[KEY_THEME_PRESET] = settings.themePreset.name
+        prefs[KEY_CUSTOM_BG] =
+            ReaderSettings.normalizeHexColor(
+                settings.customBackgroundHex,
+                "#FFFFFF",
+            )
+        prefs[KEY_CUSTOM_TEXT] =
+            ReaderSettings.normalizeHexColor(
+                settings.customTextHex,
+                "#1A1A1A",
+            )
+        prefs[KEY_BRIGHTNESS] = settings.brightnessOverride ?: -1f
+        prefs[KEY_PUBLISHER_STYLES] = settings.publisherStyles
+        prefs[KEY_FONT_FAMILY] = settings.fontFamily
+        prefs[KEY_CUSTOM_FONT_ID] = settings.customFontId.orEmpty()
+        prefs[KEY_FONT_SIZE_SCALE] = settings.sanitizedFontSizeScale
+        prefs[KEY_FONT_WEIGHT] = settings.sanitizedFontWeight
+        prefs[KEY_LINE_HEIGHT] = settings.sanitizedLineHeight
+        prefs[KEY_PARAGRAPH_SPACING] = settings.sanitizedParagraphSpacingEm
+        prefs[KEY_LETTER_SPACING] = settings.sanitizedLetterSpacingEm
+        prefs[KEY_HORIZONTAL_MARGIN] = settings.sanitizedHorizontalMarginDp
+        prefs[KEY_VERTICAL_MARGIN] = settings.sanitizedVerticalMarginDp
+        prefs[KEY_TEXT_ALIGNMENT] = settings.textAlignment.name
+        prefs[KEY_HYPHENATION] = settings.hyphenation
+        prefs[KEY_COLUMN_MODE] = settings.columnMode.name
+        prefs[KEY_READING_MODE] = settings.readingMode.name
+        prefs[KEY_VOLUME_KEYS] = settings.volumeKeyNavigation
+        prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
+        prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
+    }
+
+    companion object {
+        private const val FONT_RECORD_SEP = "\n"
+        private const val FONT_FIELD_SEP = "\t"
+        private const val FONT_FIELD_COUNT = 6
+
+        private val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
+        private val KEY_CUSTOM_BG = stringPreferencesKey("custom_bg")
+        private val KEY_CUSTOM_TEXT = stringPreferencesKey("custom_text")
+        private val KEY_BRIGHTNESS = floatPreferencesKey("brightness_override")
+        private val KEY_PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
+        private val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
+        private val KEY_CUSTOM_FONT_ID = stringPreferencesKey("custom_font_id")
+        private val KEY_FONT_SIZE_SCALE = floatPreferencesKey("font_size_scale")
+        private val KEY_FONT_WEIGHT = intPreferencesKey("font_weight")
+        private val KEY_LINE_HEIGHT = floatPreferencesKey("line_height")
+        private val KEY_PARAGRAPH_SPACING = floatPreferencesKey("paragraph_spacing")
+        private val KEY_LETTER_SPACING = floatPreferencesKey("letter_spacing")
+        private val KEY_HORIZONTAL_MARGIN = intPreferencesKey("horizontal_margin")
+        private val KEY_VERTICAL_MARGIN = intPreferencesKey("vertical_margin")
+        private val KEY_TEXT_ALIGNMENT = stringPreferencesKey("text_alignment")
+        private val KEY_HYPHENATION = booleanPreferencesKey("hyphenation")
+        private val KEY_COLUMN_MODE = stringPreferencesKey("column_mode")
+        private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
+        private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
+        private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
+        private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
+
+        internal fun encodeCustomFonts(fonts: List<CustomFont>): String =
+            fonts.joinToString(FONT_RECORD_SEP) { font ->
+                listOf(
+                    font.id,
+                    font.displayName,
+                    font.fileName,
+                    font.filePath,
+                    font.format,
+                    font.supportsVariableWeight.toString(),
+                ).joinToString(FONT_FIELD_SEP) { it.replace(FONT_FIELD_SEP, " ").replace(FONT_RECORD_SEP, " ") }
+            }
+
+        internal fun decodeCustomFonts(raw: String): List<CustomFont> {
+            if (raw.isBlank()) return emptyList()
+            return raw.split(FONT_RECORD_SEP).mapNotNull { line ->
+                val parts = line.split(FONT_FIELD_SEP)
+                if (parts.size < FONT_FIELD_COUNT) {
+                    null
+                } else {
+                    CustomFont(
+                        id = parts[0],
+                        displayName = parts[1],
+                        fileName = parts[2],
+                        filePath = parts[3],
+                        format = parts[4],
+                        supportsVariableWeight = parts[5].toBooleanStrictOrNull() ?: false,
+                    )
+                }
+            }
+        }
+    }
+}

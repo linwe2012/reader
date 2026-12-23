@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.ksp) apply false
+    alias(libs.plugins.hilt) apply false
 }
 
 fun cliConfiguration(name: String) = configurations.create(name) {
@@ -17,7 +19,10 @@ fun cliConfiguration(name: String) = configurations.create(name) {
 val ktlintRuntime = configurations.create("ktlintRuntime") {
     isCanBeConsumed = false
     isCanBeResolved = true
-    attributes.attribute(org.gradle.api.attributes.Bundling.BUNDLING_ATTRIBUTE, objects.named(org.gradle.api.attributes.Bundling.SHADOWED))
+    attributes.attribute(
+        org.gradle.api.attributes.Bundling.BUNDLING_ATTRIBUTE,
+        objects.named(org.gradle.api.attributes.Bundling.SHADOWED),
+    )
 }
 val detektRuntime = cliConfiguration("detektRuntime")
 dependencies {
@@ -45,10 +50,23 @@ tasks.register<JavaExec>("ktlintCheck") {
     args("--relative", "--", *kotlinSourceRoots.toTypedArray())
 }
 
+tasks.register<JavaExec>("ktlintFormat") {
+    group = "formatting"
+    description = "Formats Kotlin source files with ktlint."
+    classpath = ktlintRuntime
+    mainClass.set("com.pinterest.ktlint.Main")
+    args("--format", "--relative", "--", *kotlinSourceRoots.toTypedArray())
+}
+
 tasks.register<JavaExec>("detekt") {
     group = "verification"
     description = "Runs detekt static analysis over Kotlin source files."
     classpath = detektRuntime
     mainClass.set("io.gitlab.arturbosch.detekt.cli.Main")
-    args("--input", kotlinSourceRoots.joinToString(","), "--config", layout.projectDirectory.file("config/detekt.yml").asFile.absolutePath)
+    args(
+        "--input",
+        kotlinSourceRoots.joinToString(","),
+        "--config",
+        layout.projectDirectory.file("config/detekt.yml").asFile.absolutePath,
+    )
 }

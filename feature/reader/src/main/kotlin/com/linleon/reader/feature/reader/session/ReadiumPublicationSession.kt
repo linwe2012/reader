@@ -1,0 +1,189 @@
+package com.linleon.reader.feature.reader.session
+
+import android.content.Context
+import androidx.core.net.toUri
+import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.LocatorCodec
+import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.TocItem
+import com.linleon.reader.model.TtsSentence
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.readium.adapter.pdfium.document.PdfiumDocumentFactory
+import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Link
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.presentation.presentation
+import org.readium.r2.shared.publication.services.content.content
+import org.readium.r2.shared.util.AbsoluteUrl
+import org.readium.r2.shared.util.Try
+import org.readium.r2.shared.util.asset.Asset
+import org.readium.r2.shared.util.asset.AssetRetriever
+import org.readium.r2.shared.util.http.DefaultHttpClient
+import org.readium.r2.shared.util.toUrl
+import org.readium.r2.streamer.PublicationOpener
+import org.readium.r2.streamer.parser.DefaultPublicationParser
+import java.io.File
+
+/** Active Readium publication handle with clean close semantics. */
+class OpenedPublication(
+    val publication: Publication,
+    private val asset: Asset,
+    val isFixedLayout: Boolean,
+    val tocItems: List<TocItem>,
+) : AutoCloseable {
+    override fun close() {
+        publication.close()
+        asset.close()
+    }
+}
+
+/** Opens local SAF or downloaded EPUB/PDF files via Readium off the main thread. */
+class ReadiumPublicationSession(
+    private val context: Context,
+) {
+    private val httpClient by lazy { DefaultHttpClient() }
+    private val assetRetriever by lazy { AssetRetriever(context.contentResolver, httpClient) }
+    private val publicationOpener by lazy {
+        PublicationOpener(
+            publicationParser =
+                DefaultPublicationParser(
+                    context = context,
+                    httpClient = httpClient,
+                    assetRetriever = assetRetriever,
+                    pdfFactory = PdfiumDocumentFactory(context),
+                ),
+        )
+    }
+
+    suspend fun openBook(book: Book): Result<OpenedPublication> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val targetUrl =
+                    resolveAbsoluteUrl(book)
+                        ?: error("Book file is not accessible locally")
+
+                val asset =
+                    when (val result = assetRetriever.retrieve(targetUrl)) {
+                        is Try.Success -> result.value
+                        is Try.Failure -> error("Unable to open book asset: ${result.value.message}")
+                    }
+
+                val publication =
+                    when (val opened = publicationOpener.open(asset, allowUserInteraction = false)) {
+                        is Try.Success -> opened.value
+                        is Try.Failure -> {
+                            asset.close()
+                            error("Unable to parse publication: ${opened.value.message}")
+                        }
+                    }
+
+                val isFixed =
+                    book.format == BookFormat.PDF ||
+                        publication.metadata.presentation.layout
+                            ?.name
+                            .equals("FIXED", ignoreCase = true)
+                OpenedPublication(
+                    publication = publication,
+                    asset = asset,
+                    isFixedLayout = isFixed,
+                    tocItems = flattenToc(publication.tableOfContents),
+                )
+            }
+        }
+
+    @OptIn(ExperimentalReadiumApi::class)
+    suspend fun extractTtsSentences(
+        publication: Publication,
+        maxSentences: Int = MAX_TTS_SENTENCES,
+    ): List<TtsSentence> =
+        withContext(Dispatchers.IO) {
+            val sentences = mutableListOf<TtsSentence>()
+            val content = publication.content() ?: return@withContext sentences
+            val iterator = content.iterator()
+            var index = 0
+            while (iterator.hasNext() && index < maxSentences) {
+                val element = iterator.next()
+                val text = element.toString().trim()
+                if (text.isNotBlank()) {
+                    val locator = toLocatorData(element.locator)
+                    for (chunk in splitIntoSentences(text)) {
+                        if (index >= maxSentences) break
+                        sentences +=
+                            TtsSentence(
+                                index = index++,
+                                text = chunk,
+                                locator = locator.copy(highlightText = chunk),
+                            )
+                    }
+                }
+            }
+            sentences
+        }
+
+    private fun resolveAbsoluteUrl(book: Book): AbsoluteUrl? {
+        val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+        if (localPath != null) {
+            val file = File(localPath)
+            if (file.exists()) {
+                return file.toUrl()
+            }
+        }
+        val uri = book.sourceUri.toUri()
+        return uri.toUrl() as? AbsoluteUrl
+    }
+
+    private fun flattenToc(
+        links: List<Link>,
+        level: Int = 0,
+    ): List<TocItem> {
+        val items = mutableListOf<TocItem>()
+        for (link in links) {
+            items +=
+                TocItem(
+                    href = link.href.toString(),
+                    title = link.title?.takeIf { it.isNotBlank() } ?: link.href.toString(),
+                    level = level,
+                )
+            if (link.children.isNotEmpty()) {
+                items += flattenToc(link.children, level + 1)
+            }
+        }
+        return items
+    }
+
+    companion object {
+        private const val MAX_TTS_SENTENCES = 2_000
+        private val SENTENCE_SPLIT_REGEX = Regex("(?<=[.!?])\\s+")
+
+        fun toLocatorData(locator: Locator): LocatorData =
+            LocatorData(
+                href = locator.href.toString(),
+                type = locator.mediaType.toString(),
+                title = locator.title,
+                progression = locator.locations.progression,
+                totalProgression = locator.locations.totalProgression,
+                position = locator.locations.position,
+                highlightText = locator.text.highlight,
+                textBefore = locator.text.before,
+                textAfter = locator.text.after,
+                rawJson = locator.toJSON().toString(),
+            )
+
+        fun fromLocatorJson(json: String): Locator? =
+            runCatching {
+                Locator.fromJSON(JSONObject(json))
+            }.getOrNull() ?: LocatorCodec.decode(json)?.let { decoded ->
+                runCatching { Locator.fromJSON(JSONObject(LocatorCodec.encode(decoded))) }.getOrNull()
+            }
+
+        internal fun splitIntoSentences(text: String): List<String> =
+            text
+                .split(SENTENCE_SPLIT_REGEX)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+    }
+}

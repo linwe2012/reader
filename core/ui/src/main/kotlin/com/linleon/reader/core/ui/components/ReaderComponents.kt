@@ -1,0 +1,199 @@
+package com.linleon.reader.core.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
+import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.DownloadState
+
+/** Flat, single-line top bar obeying AGENTS.md UI rules. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReaderTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        modifier = modifier,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        navigationIcon = navigationIcon,
+        actions = actions,
+        colors =
+            TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+    )
+}
+
+@Composable
+fun BookFormatBadge(
+    format: BookFormat,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Text(
+            text = format.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xxs),
+        )
+    }
+}
+
+@Composable
+fun SourceStateBadge(
+    downloadState: DownloadState,
+    accessRevoked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    val semantic = LocalReaderSemanticColors.current
+    val (label, bg, fg) =
+        when {
+            accessRevoked -> Triple("Access lost", semantic.warningBg, semantic.warningFg)
+            downloadState == DownloadState.LOCAL -> Triple("Local", semantic.localBadgeBg, semantic.localBadgeFg)
+            downloadState == DownloadState.DOWNLOADING -> Triple("Downloading", semantic.remoteBadgeBg, semantic.remoteBadgeFg)
+            downloadState == DownloadState.QUEUED -> Triple("Queued", semantic.remoteBadgeBg, semantic.remoteBadgeFg)
+            downloadState == DownloadState.FAILED -> Triple("Failed", semantic.warningBg, semantic.warningFg)
+            else -> Triple("Remote", semantic.remoteBadgeBg, semantic.remoteBadgeFg)
+        }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(4.dp),
+        color = bg,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xxs),
+        )
+    }
+}
+
+@Composable
+fun LoadingStateView(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            CircularProgressIndicator()
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+fun EmptyStateView(
+    title: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val spacing = LocalReaderSpacing.current
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .padding(spacing.lg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (actionLabel != null && onAction != null) {
+                Button(onClick = onAction) {
+                    Text(actionLabel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ErrorStateView(
+    message: String,
+    modifier: Modifier = Modifier,
+    retryLabel: String? = null,
+    onRetry: (() -> Unit)? = null,
+) {
+    val spacing = LocalReaderSpacing.current
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .padding(spacing.lg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.error,
+            )
+            if (retryLabel != null && onRetry != null) {
+                Button(onClick = onRetry) {
+                    Text(retryLabel)
+                }
+            }
+        }
+    }
+}

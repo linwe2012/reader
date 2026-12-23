@@ -1,0 +1,608 @@
+package com.linleon.reader.feature.reader
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.linleon.reader.core.ui.components.ErrorStateView
+import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
+import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.session.OpenedPublication
+import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookCollection
+import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.Bookmark
+import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.TocItem
+import kotlin.math.roundToInt
+
+/** Callbacks exposed by ReaderScreen. */
+data class ReaderScreenCallbacks(
+    val onBack: () -> Unit,
+    val onOpenTts: () -> Unit,
+    val onPickCustomFont: () -> Unit,
+    val onDownloadBook: () -> Unit,
+    val onPauseDownload: () -> Unit,
+    val onCancelDownload: () -> Unit,
+    val onLocatorChanged: (LocatorData) -> Unit,
+    val onToggleOverlay: () -> Unit,
+    val onToggleBookmark: () -> Unit,
+    val onDeleteBookmark: (String) -> Unit,
+    val onSetTocVisible: (Boolean) -> Unit,
+    val onSetSettingsVisible: (Boolean) -> Unit,
+    val onSetCollectionsVisible: (Boolean) -> Unit,
+    val onSaveCollections: (Set<String>) -> Unit,
+    val onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    val onDismissZoomImage: () -> Unit,
+    val onDismissStatus: () -> Unit,
+)
+
+@Composable
+fun ReaderScreen(
+    state: ReaderUiState,
+    openedPublication: OpenedPublication?,
+    navigatorController: ReaderNavigatorController,
+    callbacks: ReaderScreenCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    val palette = remember(state.settings) { ReaderThemeResolver.resolve(state.settings) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.statusMessage) {
+        val message = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        callbacks.onDismissStatus()
+    }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(palette.backgroundColor),
+    ) {
+        when {
+            state.isLoading -> LoadingStateView("Opening publication")
+            state.book != null && state.book.downloadState != DownloadState.LOCAL -> {
+                RemoteDownloadGateView(
+                    book = state.book,
+                    onBack = callbacks.onBack,
+                    onDownload = callbacks.onDownloadBook,
+                    onPause = callbacks.onPauseDownload,
+                    onCancel = callbacks.onCancelDownload,
+                )
+            }
+            state.errorMessage != null ->
+                ErrorStateView(
+                    message = state.errorMessage,
+                    retryLabel = "Back to library",
+                    onRetry = callbacks.onBack,
+                )
+            openedPublication != null && state.book != null -> {
+                ReaderNavigatorHost(
+                    openedPublication = openedPublication,
+                    format = state.book.format,
+                    initialLocator = state.currentLocator,
+                    settings = state.settings,
+                    controller = navigatorController,
+                    onLocatorChanged = callbacks.onLocatorChanged,
+                    onToggleOverlay = callbacks.onToggleOverlay,
+                    onBrightnessDelta = { delta ->
+                        callbacks.onUpdateSettings { current ->
+                            val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
+                            current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // Center-tap top and bottom overlay bars
+        AnimatedVisibility(
+            visible = state.showOverlay,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            ReaderTopBar(
+                title = state.book?.effectiveTitle ?: "Reader",
+                navigationIcon = {
+                    IconButton(onClick = callbacks.onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = callbacks.onToggleBookmark) {
+                        Icon(
+                            imageVector =
+                                if (state.isCurrentPositionBookmarked) {
+                                    Icons.Default.Bookmark
+                                } else {
+                                    Icons.Default.BookmarkBorder
+                                },
+                            contentDescription = "Toggle bookmark",
+                        )
+                    }
+                    IconButton(onClick = { callbacks.onSetSettingsVisible(true) }) {
+                        Icon(Icons.Default.Tune, contentDescription = "Display settings")
+                    }
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More reader options")
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Contents & bookmarks") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = null)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onSetTocVisible(true)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Read aloud") },
+                                leadingIcon = { Icon(Icons.Default.Headphones, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenTts()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Assign collections") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onSetCollectionsVisible(true)
+                                },
+                            )
+                            if (state.book?.sourceProfileId != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Re-download remote copy") },
+                                    leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onDownloadBook()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = state.showOverlay && openedPublication != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = OVERLAY_ALPHA),
+                tonalElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs)) {
+                    val percent = (state.currentProgression * PERCENT_SCALE).roundToInt()
+                    val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: "$percent%"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = chapterLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "$percent%",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    Slider(
+                        value = state.currentProgression.toFloat().coerceIn(0f, 1f),
+                        onValueChange = { fraction ->
+                            val pub = openedPublication ?: return@Slider
+                            val order = pub.publication.readingOrder
+                            if (order.isNotEmpty()) {
+                                val targetIndex = (fraction * (order.size - 1)).roundToInt().coerceIn(0, order.lastIndex)
+                                navigatorController.goToHref(
+                                    href = order[targetIndex].href.toString(),
+                                    publication = pub,
+                                    animated = false,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        if (state.showSettingsSheet) {
+            ReaderSettingsSheet(
+                settings = state.settings,
+                isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF,
+                onUpdateSettings = callbacks.onUpdateSettings,
+                onPickCustomFont = callbacks.onPickCustomFont,
+                onDismiss = { callbacks.onSetSettingsVisible(false) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        if (state.showTocSheet && openedPublication != null) {
+            TocAndBookmarksSheet(
+                tocItems = state.tocItems,
+                bookmarks = state.bookmarks,
+                onSelectToc = { item ->
+                    navigatorController.goToHref(item.href, openedPublication, state.settings.animatePageTurns)
+                    callbacks.onSetTocVisible(false)
+                },
+                onSelectBookmark = { bookmark ->
+                    navigatorController.goToLocatorJson(bookmark.locatorJson, state.settings.animatePageTurns)
+                    callbacks.onSetTocVisible(false)
+                },
+                onDeleteBookmark = callbacks.onDeleteBookmark,
+                onDismiss = { callbacks.onSetTocVisible(false) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        if (state.showCollectionsDialog && state.book != null) {
+            QuickCollectionsDialog(
+                currentIds = state.book.collectionIds,
+                collections = state.collections,
+                onDismiss = { callbacks.onSetCollectionsVisible(false) },
+                onSave = callbacks.onSaveCollections,
+            )
+        }
+
+        state.zoomedImageUrl?.let { path ->
+            ZoomableImageDialog(
+                imagePath = path,
+                onDismiss = callbacks.onDismissZoomImage,
+            )
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun RemoteDownloadGateView(
+    book: Book,
+    onBack: () -> Unit,
+    onDownload: () -> Unit,
+    onPause: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val spacing = LocalReaderSpacing.current
+    val isActive = book.downloadState == DownloadState.DOWNLOADING || book.downloadState == DownloadState.QUEUED
+    val percent = (book.downloadProgress * PERCENT_SCALE).roundToInt().coerceIn(0, PERCENT_SCALE.toInt())
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        ReaderTopBar(
+            title = book.effectiveTitle,
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            },
+        )
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(spacing.lg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text =
+                        when (book.downloadState) {
+                            DownloadState.QUEUED -> "Queued for offline download"
+                            DownloadState.DOWNLOADING -> "Downloading ($percent%)"
+                            DownloadState.FAILED -> "Download failed"
+                            else -> "Download this remote book to read offline"
+                        },
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (isActive) {
+                    LinearProgressIndicator(
+                        progress = { book.downloadProgress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        OutlinedButton(onClick = onPause) { Text("Pause") }
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                    }
+                } else {
+                    Button(onClick = onDownload) {
+                        Text(if (book.downloadState == DownloadState.FAILED) "Retry download" else "Download now")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TocAndBookmarksSheet(
+    tocItems: List<TocItem>,
+    bookmarks: List<Bookmark>,
+    onSelectToc: (TocItem) -> Unit,
+    onSelectBookmark: (Bookmark) -> Unit,
+    onDeleteBookmark: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    var selectedTab by remember { mutableIntStateOf(0) }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            PrimaryTabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Contents") })
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Bookmarks (${bookmarks.size})") },
+                )
+            }
+            LazyColumn(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(TOC_SHEET_HEIGHT_DP.dp)
+                        .padding(spacing.sm),
+            ) {
+                if (selectedTab == 0) {
+                    items(tocItems) { item ->
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectToc(item) }
+                                    .padding(
+                                        start = (item.level * TOC_INDENT_DP).dp,
+                                        top = spacing.xs,
+                                        bottom = spacing.xs,
+                                    ),
+                        )
+                    }
+                } else {
+                    items(bookmarks, key = { it.id }) { bookmark ->
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectBookmark(bookmark) }
+                                    .padding(vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = bookmark.chapterTitle.ifBlank { "Bookmark" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (bookmark.excerpt.isNotBlank()) {
+                                    Text(
+                                        text = bookmark.excerpt,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete bookmark")
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickCollectionsDialog(
+    currentIds: Set<String>,
+    collections: List<BookCollection>,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit,
+) {
+    var selected by remember(currentIds) { mutableStateOf(currentIds) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Assign collections") },
+        text = {
+            if (collections.isEmpty()) {
+                Text("No collections created yet.")
+            } else {
+                Column {
+                    for (collection in collections) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = collection.id in selected,
+                                onCheckedChange = { checked ->
+                                    selected = if (checked) selected + collection.id else selected - collection.id
+                                },
+                            )
+                            Text(collection.name)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(selected) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ZoomableImageDialog(
+    imagePath: String,
+    onDismiss: () -> Unit,
+) {
+    val semantic = LocalReaderSemanticColors.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val bitmap =
+        remember(imagePath) {
+            runCatching { BitmapFactory.decodeFile(imagePath)?.asImageBitmap() }.getOrNull()
+        }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(semantic.scrim)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, MAX_IMAGE_ZOOM)
+                            offset = if (scale > 1f) offset + pan else Offset.Zero
+                        }
+                    },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = "Zoomed publication image",
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y,
+                            ),
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(16.dp),
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "Close zoom")
+            }
+        }
+    }
+}
+
+private const val DEFAULT_BRIGHTNESS = 0.5f
+private const val MIN_BRIGHTNESS = 0.05f
+private const val OVERLAY_ALPHA = 0.94f
+private const val PERCENT_SCALE = 100.0
+private const val TOC_SHEET_HEIGHT_DP = 320
+private const val TOC_INDENT_DP = 16
+private const val MAX_IMAGE_ZOOM = 5f
