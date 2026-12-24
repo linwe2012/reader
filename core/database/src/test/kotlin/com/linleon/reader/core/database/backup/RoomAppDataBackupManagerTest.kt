@@ -1,0 +1,230 @@
+package com.linleon.reader.core.database.backup
+
+import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.linleon.reader.core.database.ReaderDatabase
+import com.linleon.reader.core.database.entity.BookCollectionCrossRef
+import com.linleon.reader.core.database.entity.BookEntity
+import com.linleon.reader.core.database.entity.BookHeadingConfigEntity
+import com.linleon.reader.core.database.entity.BookmarkEntity
+import com.linleon.reader.core.database.entity.CollectionEntity
+import com.linleon.reader.core.database.entity.FolderScanConfigEntity
+import com.linleon.reader.core.database.entity.ReadingProgressEntity
+import com.linleon.reader.core.database.entity.SourceProfileEntity
+import com.linleon.reader.core.database.repository.DataStoreReaderSettingsRepository
+import com.linleon.reader.model.AppThemeMode
+import com.linleon.reader.model.ReaderThemePreset
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class RoomAppDataBackupManagerTest {
+    private lateinit var sourceDb: ReaderDatabase
+    private lateinit var targetDb: ReaderDatabase
+    private lateinit var sourceDsFile: File
+    private lateinit var targetDsFile: File
+
+    @Before
+    fun setUp() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        sourceDb =
+            Room
+                .inMemoryDatabaseBuilder(context, ReaderDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+        targetDb =
+            Room
+                .inMemoryDatabaseBuilder(context, ReaderDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+        sourceDsFile = File(context.cacheDir, "backup-src-${System.nanoTime()}.preferences_pb")
+        targetDsFile = File(context.cacheDir, "backup-dst-${System.nanoTime()}.preferences_pb")
+    }
+
+    @After
+    fun tearDown() {
+        sourceDb.close()
+        targetDb.close()
+        sourceDsFile.delete()
+        targetDsFile.delete()
+    }
+
+    @Test
+    fun exportAndImportRestoresAllUserDataAndRemapsByChecksum() =
+        runTest {
+            val testScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+            val sourceSettings =
+                DataStoreReaderSettingsRepository(
+                    PreferenceDataStoreFactory.create(scope = testScope) { sourceDsFile },
+                )
+            val targetSettings =
+                DataStoreReaderSettingsRepository(
+                    PreferenceDataStoreFactory.create(scope = testScope) { targetDsFile },
+                )
+
+            sourceSettings.update {
+                it.copy(
+                    appThemeMode = AppThemeMode.DARK,
+                    themePreset = ReaderThemePreset.WARM_SEPIA,
+                    fontSizeScale = 1.35f,
+                    ttsSpeechRate = 1.5f,
+                    extraDimEnabled = true,
+                    accentColorHex = "#4C6A5B",
+                )
+            }
+            sourceDb.collectionDao().upsertCollection(CollectionEntity("col-1", "Favorites", 100L))
+            sourceDb.bookDao().upsertBook(
+                BookEntity(
+                    id = "book-old",
+                    sourceType = "LOCAL_SAF",
+                    sourceUri = "content://docs/1",
+                    remotePath = null,
+                    sourceProfileId = null,
+                    localFilePath = "/data/user/0/local.txt",
+                    format = "TXT",
+                    title = "raw_name",
+                    author = "",
+                    coverPath = null,
+                    titleOverride = "My Clean Title",
+                    authorOverride = "Author A",
+                    coverOverridePath = null,
+                    downloadState = "LOCAL",
+                    downloadProgress = 1f,
+                    fileSizeBytes = 2048L,
+                    checksumSha256 = "abc123sha",
+                    addedAtEpochMs = 10L,
+                    lastOpenedAtEpochMs = 999L,
+                    accessRevoked = false,
+                ),
+            )
+            sourceDb.collectionDao().insertCrossRef(BookCollectionCrossRef("book-old", "col-1"))
+            sourceDb.readingProgressDao().upsertProgress(
+                ReadingProgressEntity("book-old", """{"href":"chapter1"}""", 0.42, 500L),
+            )
+            sourceDb.bookmarkDao().upsertBookmark(
+                BookmarkEntity("bm-1", "book-old", """{"href":"chapter1"}""", "Ch 1", "Excerpt", 0.42, 600L),
+            )
+            sourceDb.folderScanConfigDao().upsertConfig(
+                FolderScanConfigEntity(
+                    treeUri = "content://tree/books",
+                    displayName = "Books",
+                    includeSubfolders = true,
+                    enabledFormatsCsv = "EPUB,TXT",
+                    discoverTxt = true,
+                    minTxtSizeBytes = 1024L,
+                    includeHiddenFiles = false,
+                    includeHiddenFolders = false,
+                    excludedPathsEncoded = "",
+                    excludedPatternsEncoded = "",
+                    lastScannedAtEpochMs = 123L,
+                ),
+            )
+            sourceDb.bookHeadingConfigDao().upsertConfig(
+                BookHeadingConfigEntity(
+                    bookId = "book-old",
+                    detectChaptersEnabled = true,
+                    suggestTitleEnabled = false,
+                    preset = "CHINESE_CHAPTER",
+                    customRegex = "",
+                    enableLocalLlmSuggestions = true,
+                    acceptedLlmLinesCsv = "10,20",
+                    rejectedLlmLinesCsv = "",
+                    previousConfigJson = null,
+                    updatedAtEpochMs = 700L,
+                    detectionMode = "HEURISTICS",
+                    aiSampleChars = 16000,
+                ),
+            )
+            sourceDb.sourceProfileDao().upsertProfile(
+                SourceProfileEntity(
+                    id = "prof-1",
+                    name = "My NAS",
+                    type = "SMB",
+                    hostOrUrl = "192.168.31.202",
+                    shareName = "books",
+                    basePath = "/",
+                    username = "leon",
+                    domain = "",
+                    hasStoredPassword = true,
+                    createdAtEpochMs = 50L,
+                ),
+            )
+
+            // Pre-populate target DB with the SAME file under a brand new book ID (simulating reinstall + re-scan).
+            targetDb.bookDao().upsertBook(
+                BookEntity(
+                    id = "book-new",
+                    sourceType = "LOCAL_SAF",
+                    sourceUri = "content://docs/rescan",
+                    remotePath = null,
+                    sourceProfileId = null,
+                    localFilePath = "/data/user/0/rescan.txt",
+                    format = "TXT",
+                    title = "raw_name",
+                    author = "",
+                    coverPath = null,
+                    titleOverride = null,
+                    authorOverride = null,
+                    coverOverridePath = null,
+                    downloadState = "LOCAL",
+                    downloadProgress = 1f,
+                    fileSizeBytes = 2048L,
+                    checksumSha256 = "abc123sha",
+                    addedAtEpochMs = 2000L,
+                    lastOpenedAtEpochMs = null,
+                    accessRevoked = false,
+                ),
+            )
+
+            val exporter = RoomAppDataBackupManager(sourceDb, sourceSettings)
+            val json = exporter.exportToJson(appVersion = "0.2.21")
+            assertFalse("Passwords must never be exported", json.contains("hasStoredPassword"))
+
+            val importer = RoomAppDataBackupManager(targetDb, targetSettings)
+            val summary = importer.importFromJson(json)
+            assertTrue(summary.settingsRestored)
+            assertEquals(1, summary.collectionsRestored)
+            assertEquals(1, summary.booksRestored)
+            assertEquals(1, summary.progressRestored)
+            assertEquals(1, summary.bookmarksRestored)
+            assertEquals(1, summary.foldersRestored)
+            assertEquals(1, summary.sourceProfilesRestored)
+            assertEquals(1, summary.headingConfigsRestored)
+
+            val restoredSettings = targetSettings.settings.first()
+            assertEquals(AppThemeMode.DARK, restoredSettings.appThemeMode)
+            assertEquals(ReaderThemePreset.WARM_SEPIA, restoredSettings.themePreset)
+            assertEquals(1.35f, restoredSettings.fontSizeScale, 0.001f)
+            assertEquals(1.5f, restoredSettings.ttsSpeechRate, 0.001f)
+            assertTrue(restoredSettings.extraDimEnabled)
+            assertEquals("#4C6A5B", restoredSettings.accentColorHex)
+
+            val remappedBook = targetDb.bookDao().getBookById("book-new")
+            assertNotNull(remappedBook)
+            assertEquals("My Clean Title", remappedBook?.titleOverride)
+            assertEquals("Author A", remappedBook?.authorOverride)
+            assertEquals(listOf("col-1"), targetDb.collectionDao().getCollectionIdsForBook("book-new"))
+            assertEquals(0.42, targetDb.readingProgressDao().getProgress("book-new")?.progression ?: -1.0, 0.001)
+            assertEquals(1, targetDb.bookmarkDao().getAllBookmarks().count { it.bookId == "book-new" })
+            assertEquals("CHINESE_CHAPTER", targetDb.bookHeadingConfigDao().getConfig("book-new")?.preset)
+            assertFalse(targetDb.sourceProfileDao().getProfile("prof-1")?.hasStoredPassword ?: true)
+        }
+}

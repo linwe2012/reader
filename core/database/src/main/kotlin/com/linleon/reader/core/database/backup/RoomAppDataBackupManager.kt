@@ -1,0 +1,800 @@
+package com.linleon.reader.core.database.backup
+
+import com.linleon.reader.core.database.ReaderDatabase
+import com.linleon.reader.core.database.entity.BookCollectionCrossRef
+import com.linleon.reader.core.database.entity.BookEntity
+import com.linleon.reader.core.database.entity.BookHeadingConfigEntity
+import com.linleon.reader.core.database.entity.BookmarkEntity
+import com.linleon.reader.core.database.entity.CollectionEntity
+import com.linleon.reader.core.database.entity.FolderScanConfigEntity
+import com.linleon.reader.core.database.entity.ReadingProgressEntity
+import com.linleon.reader.core.database.entity.SourceProfileEntity
+import com.linleon.reader.model.AppDataBackupManager
+import com.linleon.reader.model.AppThemeMode
+import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.BackupImportSummary
+import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.BookSourceType
+import com.linleon.reader.model.ColumnMode
+import com.linleon.reader.model.CustomFont
+import com.linleon.reader.model.CustomThemePreset
+import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.ReaderGestureCodec
+import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ReaderSettingsRepository
+import com.linleon.reader.model.ReaderThemePreset
+import com.linleon.reader.model.ReadingMode
+import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TtsUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Exports and imports all non-secret Reader user data as a single human-readable,
+ * versioned JSON document so users can safely reinstall or migrate devices.
+ */
+class RoomAppDataBackupManager(
+    private val database: ReaderDatabase,
+    private val settingsRepository: ReaderSettingsRepository,
+) : AppDataBackupManager {
+    override suspend fun exportToJson(appVersion: String): String =
+        withContext(Dispatchers.IO) {
+            val settings = settingsRepository.settings.first()
+            val books = database.bookDao().getAllBooks()
+            val collections = database.collectionDao().getAllCollections()
+            val crossRefs = database.collectionDao().getAllCrossRefs()
+            val progressList = database.readingProgressDao().getAllProgress()
+            val bookmarks = database.bookmarkDao().getAllBookmarks()
+            val folders = database.folderScanConfigDao().getAllConfigs()
+            val profiles = database.sourceProfileDao().getAllProfiles()
+            val headingConfigs = database.bookHeadingConfigDao().getAllConfigs()
+
+            val checksumByBookId = books.associate { it.id to it.checksumSha256 }
+            val collectionsByBookId =
+                crossRefs.groupBy(
+                    keySelector = { it.bookId },
+                    valueTransform = { it.collectionId },
+                )
+
+            JSONObject()
+                .put("schemaVersion", SCHEMA_VERSION)
+                .put("app", "com.linleon.reader")
+                .put("appVersion", appVersion)
+                .put("exportedAtEpochMs", System.currentTimeMillis())
+                .put("settings", encodeSettings(settings))
+                .put("collections", encodeCollections(collections))
+                .put("folderScanConfigs", encodeFolders(folders))
+                .put("sourceProfiles", encodeSourceProfiles(profiles))
+                .put("books", encodeBooks(books, collectionsByBookId))
+                .put("readingProgress", encodeProgress(progressList, checksumByBookId))
+                .put("bookmarks", encodeBookmarks(bookmarks, checksumByBookId))
+                .put("bookHeadingConfigs", encodeHeadingConfigs(headingConfigs, checksumByBookId))
+                .toString(2)
+        }
+
+    override suspend fun importFromJson(json: String): BackupImportSummary =
+        withContext(Dispatchers.IO) {
+            val root = JSONObject(json)
+            val version = root.optInt("schemaVersion", 0)
+            require(version in 1..SCHEMA_VERSION) {
+                "Unsupported backup schemaVersion: $version"
+            }
+
+            var settingsRestored = false
+            root.optJSONObject("settings")?.let { settingsObj ->
+                settingsRepository.update { current -> decodeSettings(settingsObj, current) }
+                settingsRestored = true
+            }
+
+            val collectionIdMap = restoreCollections(root.optJSONArray("collections"))
+            val foldersRestored = restoreFolders(root.optJSONArray("folderScanConfigs"))
+            val profilesRestored = restoreSourceProfiles(root.optJSONArray("sourceProfiles"))
+            val (booksRestored, bookIdMap) = restoreBooks(root.optJSONArray("books"), collectionIdMap)
+            val progressRestored = restoreProgress(root.optJSONArray("readingProgress"), bookIdMap)
+            val bookmarksRestored = restoreBookmarks(root.optJSONArray("bookmarks"), bookIdMap)
+            val headingsRestored = restoreHeadingConfigs(root.optJSONArray("bookHeadingConfigs"), bookIdMap)
+
+            BackupImportSummary(
+                settingsRestored = settingsRestored,
+                collectionsRestored = collectionIdMap.size,
+                booksRestored = booksRestored,
+                progressRestored = progressRestored,
+                bookmarksRestored = bookmarksRestored,
+                foldersRestored = foldersRestored,
+                sourceProfilesRestored = profilesRestored,
+                headingConfigsRestored = headingsRestored,
+            )
+        }
+
+    private suspend fun restoreCollections(array: JSONArray?): Map<String, String> {
+        if (array == null) return emptyMap()
+        val dao = database.collectionDao()
+        val existingByName = dao.getAllCollections().associateBy { it.name.lowercase() }.toMutableMap()
+        val idMap = mutableMapOf<String, String>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val oldId = obj.optString("id").trim()
+            val name = obj.optString("name").trim()
+            if (oldId.isEmpty() || name.isEmpty()) continue
+            val existing = existingByName[name.lowercase()]
+            if (existing != null) {
+                idMap[oldId] = existing.id
+            } else {
+                val entity =
+                    CollectionEntity(
+                        id = oldId,
+                        name = name,
+                        createdAtEpochMs = obj.optLong("createdAtEpochMs", System.currentTimeMillis()),
+                    )
+                dao.upsertCollection(entity)
+                existingByName[name.lowercase()] = entity
+                idMap[oldId] = entity.id
+            }
+        }
+        return idMap
+    }
+
+    private suspend fun restoreFolders(array: JSONArray?): Int {
+        if (array == null) return 0
+        val dao = database.folderScanConfigDao()
+        var count = 0
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val treeUri = obj.optString("treeUri").trim()
+            if (treeUri.isEmpty()) continue
+            dao.upsertConfig(
+                FolderScanConfigEntity(
+                    treeUri = treeUri,
+                    displayName = obj.optString("displayName", treeUri),
+                    includeSubfolders = obj.optBoolean("includeSubfolders", true),
+                    enabledFormatsCsv = obj.optString("enabledFormatsCsv", BookFormat.entries.joinToString(",") { it.name }),
+                    discoverTxt = obj.optBoolean("discoverTxt", true),
+                    minTxtSizeBytes = obj.optLong("minTxtSizeBytes", 0L).coerceAtLeast(0L),
+                    includeHiddenFiles = obj.optBoolean("includeHiddenFiles", false),
+                    includeHiddenFolders = obj.optBoolean("includeHiddenFolders", false),
+                    excludedPathsEncoded = obj.optString("excludedPathsEncoded", ""),
+                    excludedPatternsEncoded = obj.optString("excludedPatternsEncoded", ""),
+                    lastScannedAtEpochMs = obj.optLongOrNull("lastScannedAtEpochMs"),
+                ),
+            )
+            count += 1
+        }
+        return count
+    }
+
+    private suspend fun restoreSourceProfiles(array: JSONArray?): Int {
+        if (array == null) return 0
+        val dao = database.sourceProfileDao()
+        var count = 0
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id").trim()
+            if (id.isEmpty()) continue
+            val existing = dao.getProfile(id)
+            dao.upsertProfile(
+                SourceProfileEntity(
+                    id = id,
+                    name = obj.optString("name", id),
+                    type = obj.optString("type", "OPDS"),
+                    hostOrUrl = obj.optString("hostOrUrl", ""),
+                    shareName = obj.optStringOrNull("shareName"),
+                    basePath = obj.optString("basePath", "/"),
+                    username = obj.optString("username", ""),
+                    domain = obj.optString("domain", ""),
+                    // Passwords are never exported; preserve flag only if already stored on this device.
+                    hasStoredPassword = existing?.hasStoredPassword ?: false,
+                    createdAtEpochMs = obj.optLong("createdAtEpochMs", System.currentTimeMillis()),
+                ),
+            )
+            count += 1
+        }
+        return count
+    }
+
+    private suspend fun restoreBooks(
+        array: JSONArray?,
+        collectionIdMap: Map<String, String>,
+    ): Pair<Int, Map<String, String>> {
+        if (array == null) return 0 to emptyMap()
+        val bookDao = database.bookDao()
+        val collectionDao = database.collectionDao()
+        val existingBooks = bookDao.getAllBooks()
+        val existingById = existingBooks.associateBy { it.id }.toMutableMap()
+        val existingByChecksum =
+            existingBooks
+                .filter { !it.checksumSha256.isNullOrBlank() }
+                .associateBy { it.checksumSha256!! }
+                .toMutableMap()
+        val bookIdMap = mutableMapOf<String, String>()
+        var count = 0
+
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val oldId = obj.optString("id").trim()
+            if (oldId.isEmpty()) continue
+            val checksum = obj.optStringOrNull("checksumSha256")?.takeIf { it.isNotBlank() }
+            val existing = existingById[oldId] ?: checksum?.let { existingByChecksum[it] }
+            val targetId = existing?.id ?: oldId
+            val titleOverride = obj.optStringOrNull("titleOverride")
+            val authorOverride = obj.optStringOrNull("authorOverride")
+
+            if (existing != null) {
+                bookDao.upsertBook(
+                    existing.copy(
+                        titleOverride = existing.titleOverride ?: titleOverride,
+                        authorOverride = existing.authorOverride ?: authorOverride,
+                        lastOpenedAtEpochMs =
+                            listOfNotNull(
+                                existing.lastOpenedAtEpochMs,
+                                obj.optLongOrNull("lastOpenedAtEpochMs"),
+                            ).maxOrNull(),
+                    ),
+                )
+            } else {
+                val safeSourceType =
+                    obj
+                        .optString("sourceType", BookSourceType.LOCAL_SAF.name)
+                        .takeIf { raw -> runCatching { BookSourceType.valueOf(raw) }.isSuccess }
+                        ?: BookSourceType.LOCAL_SAF.name
+                val safeFormat =
+                    obj
+                        .optString("format", BookFormat.EPUB.name)
+                        .takeIf { raw -> runCatching { BookFormat.valueOf(raw) }.isSuccess }
+                        ?: BookFormat.EPUB.name
+                val restoredEntity =
+                    BookEntity(
+                        id = targetId,
+                        sourceType = safeSourceType,
+                        sourceUri = obj.optString("sourceUri", ""),
+                        remotePath = obj.optStringOrNull("remotePath"),
+                        sourceProfileId = obj.optStringOrNull("sourceProfileId"),
+                        localFilePath = null,
+                        format = safeFormat,
+                        title = obj.optString("title", "Untitled"),
+                        author = obj.optString("author", ""),
+                        coverPath = null,
+                        titleOverride = titleOverride,
+                        authorOverride = authorOverride,
+                        coverOverridePath = null,
+                        downloadState = DownloadState.REMOTE_ONLY.name,
+                        downloadProgress = 0f,
+                        fileSizeBytes = obj.optLong("fileSizeBytes", 0L).coerceAtLeast(0L),
+                        checksumSha256 = checksum,
+                        addedAtEpochMs = obj.optLong("addedAtEpochMs", System.currentTimeMillis()),
+                        lastOpenedAtEpochMs = obj.optLongOrNull("lastOpenedAtEpochMs"),
+                        accessRevoked = false,
+                    )
+                bookDao.upsertBook(restoredEntity)
+                existingById[targetId] = restoredEntity
+                if (checksum != null) existingByChecksum[checksum] = restoredEntity
+            }
+
+            val colIds = obj.optJSONArray("collectionIds")
+            if (colIds != null) {
+                for (j in 0 until colIds.length()) {
+                    val mapped = collectionIdMap[colIds.optString(j)] ?: continue
+                    collectionDao.insertCrossRef(BookCollectionCrossRef(bookId = targetId, collectionId = mapped))
+                }
+            }
+
+            bookIdMap[oldId] = targetId
+            count += 1
+        }
+        return count to bookIdMap
+    }
+
+    private suspend fun restoreProgress(
+        array: JSONArray?,
+        bookIdMap: Map<String, String>,
+    ): Int {
+        if (array == null) return 0
+        val dao = database.readingProgressDao()
+        val bookByChecksum =
+            database
+                .bookDao()
+                .getAllBooks()
+                .filter { !it.checksumSha256.isNullOrBlank() }
+                .associateBy { it.checksumSha256!! }
+        var count = 0
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val oldBookId = obj.optString("bookId")
+            val checksum = obj.optStringOrNull("checksumSha256")
+            val targetId = bookIdMap[oldBookId] ?: checksum?.let { bookByChecksum[it]?.id } ?: continue
+            val locatorJson = obj.optString("locatorJson")
+            if (locatorJson.isBlank()) continue
+            val incomingUpdated = obj.optLong("updatedAtEpochMs", 0L)
+            val existing = dao.getProgress(targetId)
+            if (existing == null || incomingUpdated >= existing.updatedAtEpochMs) {
+                dao.upsertProgress(
+                    ReadingProgressEntity(
+                        bookId = targetId,
+                        locatorJson = locatorJson,
+                        progression = obj.optDouble("progression", 0.0).coerceIn(0.0, 1.0),
+                        updatedAtEpochMs = incomingUpdated,
+                    ),
+                )
+                count += 1
+            }
+        }
+        return count
+    }
+
+    private suspend fun restoreBookmarks(
+        array: JSONArray?,
+        bookIdMap: Map<String, String>,
+    ): Int {
+        if (array == null) return 0
+        val dao = database.bookmarkDao()
+        val bookByChecksum =
+            database
+                .bookDao()
+                .getAllBooks()
+                .filter { !it.checksumSha256.isNullOrBlank() }
+                .associateBy { it.checksumSha256!! }
+        var count = 0
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id").trim()
+            val oldBookId = obj.optString("bookId")
+            val checksum = obj.optStringOrNull("checksumSha256")
+            val targetBookId = bookIdMap[oldBookId] ?: checksum?.let { bookByChecksum[it]?.id } ?: continue
+            val locatorJson = obj.optString("locatorJson")
+            if (id.isEmpty() || locatorJson.isBlank()) continue
+            dao.upsertBookmark(
+                BookmarkEntity(
+                    id = id,
+                    bookId = targetBookId,
+                    locatorJson = locatorJson,
+                    chapterTitle = obj.optString("chapterTitle", ""),
+                    excerpt = obj.optString("excerpt", ""),
+                    progression = obj.optDouble("progression", 0.0).coerceIn(0.0, 1.0),
+                    createdAtEpochMs = obj.optLong("createdAtEpochMs", System.currentTimeMillis()),
+                ),
+            )
+            count += 1
+        }
+        return count
+    }
+
+    private suspend fun restoreHeadingConfigs(
+        array: JSONArray?,
+        bookIdMap: Map<String, String>,
+    ): Int {
+        if (array == null) return 0
+        val dao = database.bookHeadingConfigDao()
+        val bookByChecksum =
+            database
+                .bookDao()
+                .getAllBooks()
+                .filter { !it.checksumSha256.isNullOrBlank() }
+                .associateBy { it.checksumSha256!! }
+        var count = 0
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val oldBookId = obj.optString("bookId")
+            val checksum = obj.optStringOrNull("checksumSha256")
+            val targetBookId = bookIdMap[oldBookId] ?: checksum?.let { bookByChecksum[it]?.id } ?: continue
+            dao.upsertConfig(
+                BookHeadingConfigEntity(
+                    bookId = targetBookId,
+                    detectChaptersEnabled = obj.optBoolean("detectChaptersEnabled", true),
+                    suggestTitleEnabled = obj.optBoolean("suggestTitleEnabled", true),
+                    preset = obj.optString("preset", "ENGLISH_CHAPTER"),
+                    customRegex = obj.optString("customRegex", ""),
+                    enableLocalLlmSuggestions = obj.optBoolean("enableLocalLlmSuggestions", false),
+                    acceptedLlmLinesCsv = obj.optString("acceptedLlmLinesCsv", ""),
+                    rejectedLlmLinesCsv = obj.optString("rejectedLlmLinesCsv", ""),
+                    previousConfigJson = null,
+                    updatedAtEpochMs = obj.optLong("updatedAtEpochMs", System.currentTimeMillis()),
+                    detectionMode = obj.optString("detectionMode", "HEURISTICS"),
+                    aiSampleChars = obj.optInt("aiSampleChars", 16_000).coerceAtLeast(1_000),
+                ),
+            )
+            count += 1
+        }
+        return count
+    }
+
+    private fun encodeSettings(s: ReaderSettings): JSONObject =
+        JSONObject()
+            .put("themePreset", s.themePreset.name)
+            .put("followSystemTheme", s.followSystemTheme)
+            .put("customBackgroundHex", s.customBackgroundHex)
+            .put("customTextHex", s.customTextHex)
+            .put("backgroundTexture", s.backgroundTexture.name)
+            .put("backgroundTextureIntensity", s.backgroundTextureIntensity.toDouble())
+            .put("savedThemePresets", encodeThemePresets(s.savedThemePresets))
+            .put("activeCustomPresetId", s.activeCustomPresetId ?: JSONObject.NULL)
+            .put("brightnessOverride", s.brightnessOverride?.toDouble() ?: JSONObject.NULL)
+            .put("extraDimEnabled", s.extraDimEnabled)
+            .put("extraDimLevel", s.extraDimLevel.toDouble())
+            .put("publisherStyles", s.publisherStyles)
+            .put("fontFamily", s.fontFamily)
+            .put("customFontId", s.customFontId ?: JSONObject.NULL)
+            .put("fontSizeScale", s.fontSizeScale.toDouble())
+            .put("fontWeight", s.fontWeight)
+            .put("headingBold", s.headingBold)
+            .put("headingSizeScale", s.headingSizeScale.toDouble())
+            .put("lineHeight", s.lineHeight.toDouble())
+            .put("paragraphSpacingEm", s.paragraphSpacingEm.toDouble())
+            .put("letterSpacingEm", s.letterSpacingEm.toDouble())
+            .put("horizontalMarginDp", s.horizontalMarginDp)
+            .put("verticalMarginDp", s.verticalMarginDp)
+            .put("textAlignment", s.textAlignment.name)
+            .put("hyphenation", s.hyphenation)
+            .put("columnMode", s.columnMode.name)
+            .put("readingMode", s.readingMode.name)
+            .put("volumeKeyNavigation", s.volumeKeyNavigation)
+            .put("gestureConfig", ReaderGestureCodec.encode(s.gestureConfig))
+            .put("animatePageTurns", s.animatePageTurns)
+            .put("fullScreenMode", s.fullScreenMode)
+            .put("openLastBookOnLaunch", s.openLastBookOnLaunch)
+            .put("keepScreenOnWhileReading", s.keepScreenOnWhileReading)
+            .put("showLibraryBottomBar", s.showLibraryBottomBar)
+            .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
+            .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
+            .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
+            .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
+            .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
+            .put("ttsEnginePackage", s.ttsEnginePackage ?: JSONObject.NULL)
+            .put("ttsMultilingualMode", s.ttsMultilingualMode)
+            .put("ttsLanguageTag", s.ttsLanguageTag)
+            .put("ttsVoiceId", s.ttsVoiceId ?: JSONObject.NULL)
+            .put("ttsSpeechRate", s.ttsSpeechRate.toDouble())
+            .put("ttsPitch", s.ttsPitch.toDouble())
+            .put("showFooterBar", s.showFooterBar)
+            .put("showFooterChapter", s.showFooterChapter)
+            .put("showFooterProgress", s.showFooterProgress)
+            .put("showFooterPageNumber", s.showFooterPageNumber)
+            .put("showFooterProgressBar", s.showFooterProgressBar)
+            .put("localAiBackend", s.localAiBackend.name)
+            .put("selectedLocalAiModelId", s.selectedLocalAiModelId ?: JSONObject.NULL)
+            .put("customFonts", encodeCustomFonts(s.customFonts))
+            .put("appLanguageTag", s.appLanguageTag)
+            .put("appThemeMode", s.appThemeMode.name)
+            .put("accentColorHex", s.accentColorHex ?: JSONObject.NULL)
+            .put("autoCheckUpdates", s.autoCheckUpdates)
+            .put("scanAutostart", s.scanAutostart)
+            .put("scanEverywhereOnDevice", s.scanEverywhereOnDevice)
+            .put("scanInDownloads", s.scanInDownloads)
+            .put("scanInSelectedFolders", s.scanInSelectedFolders)
+            .put("scanDiscoverTxt", s.scanDiscoverTxt)
+            .put("scanMinTxtSizeBytes", s.scanMinTxtSizeBytes)
+            .put("scanIncludeHidden", s.scanIncludeHidden)
+            .put("scanEnabledFormats", JSONArray(s.scanEnabledFormats.map { it.name }))
+            .put("scanExcludedPaths", JSONArray(s.scanExcludedPaths.toList()))
+            .put("scanExcludedPatterns", JSONArray(s.scanExcludedPatterns))
+
+    private fun decodeSettings(
+        o: JSONObject,
+        base: ReaderSettings,
+    ): ReaderSettings =
+        base.copy(
+            themePreset = o.optEnum("themePreset", base.themePreset),
+            followSystemTheme = o.optBoolean("followSystemTheme", base.followSystemTheme),
+            customBackgroundHex = o.optString("customBackgroundHex", base.customBackgroundHex),
+            customTextHex = o.optString("customTextHex", base.customTextHex),
+            backgroundTexture = o.optEnum("backgroundTexture", base.backgroundTexture),
+            backgroundTextureIntensity = o.optFloat("backgroundTextureIntensity", base.backgroundTextureIntensity),
+            savedThemePresets = decodeThemePresets(o.optJSONArray("savedThemePresets")) ?: base.savedThemePresets,
+            activeCustomPresetId = o.optStringOrNull("activeCustomPresetId"),
+            brightnessOverride =
+                if (o.has("brightnessOverride") && !o.isNull("brightnessOverride")) {
+                    o.optDouble("brightnessOverride").toFloat().coerceIn(0.01f, 1f)
+                } else {
+                    null
+                },
+            extraDimEnabled = o.optBoolean("extraDimEnabled", base.extraDimEnabled),
+            extraDimLevel = o.optFloat("extraDimLevel", base.extraDimLevel),
+            publisherStyles = o.optBoolean("publisherStyles", base.publisherStyles),
+            fontFamily = o.optString("fontFamily", base.fontFamily),
+            customFontId = o.optStringOrNull("customFontId"),
+            fontSizeScale = o.optFloat("fontSizeScale", base.fontSizeScale),
+            fontWeight = o.optInt("fontWeight", base.fontWeight),
+            headingBold = o.optBoolean("headingBold", base.headingBold),
+            headingSizeScale = o.optFloat("headingSizeScale", base.headingSizeScale),
+            lineHeight = o.optFloat("lineHeight", base.lineHeight),
+            paragraphSpacingEm = o.optFloat("paragraphSpacingEm", base.paragraphSpacingEm),
+            letterSpacingEm = o.optFloat("letterSpacingEm", base.letterSpacingEm),
+            horizontalMarginDp = o.optInt("horizontalMarginDp", base.horizontalMarginDp),
+            verticalMarginDp = o.optInt("verticalMarginDp", base.verticalMarginDp),
+            textAlignment = o.optEnum("textAlignment", base.textAlignment),
+            hyphenation = o.optBoolean("hyphenation", base.hyphenation),
+            columnMode = o.optEnum("columnMode", base.columnMode),
+            readingMode = o.optEnum("readingMode", base.readingMode),
+            volumeKeyNavigation = o.optBoolean("volumeKeyNavigation", base.volumeKeyNavigation),
+            gestureConfig =
+                o.optStringOrNull("gestureConfig")?.let(ReaderGestureCodec::decode) ?: base.gestureConfig,
+            animatePageTurns = o.optBoolean("animatePageTurns", base.animatePageTurns),
+            fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
+            openLastBookOnLaunch = o.optBoolean("openLastBookOnLaunch", base.openLastBookOnLaunch),
+            keepScreenOnWhileReading = o.optBoolean("keepScreenOnWhileReading", base.keepScreenOnWhileReading),
+            showLibraryBottomBar = o.optBoolean("showLibraryBottomBar", base.showLibraryBottomBar),
+            libraryBarItems =
+                o.optStringList("libraryBarItems")?.filter { it != "scan" }?.toSet() ?: base.libraryBarItems,
+            showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),
+            readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
+            readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
+            readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,
+            ttsEnginePackage = o.optStringOrNull("ttsEnginePackage"),
+            ttsMultilingualMode = o.optBoolean("ttsMultilingualMode", base.ttsMultilingualMode),
+            ttsLanguageTag = o.optString("ttsLanguageTag", base.ttsLanguageTag),
+            ttsVoiceId = o.optStringOrNull("ttsVoiceId"),
+            ttsSpeechRate =
+                o
+                    .optFloat("ttsSpeechRate", base.ttsSpeechRate)
+                    .coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE),
+            ttsPitch =
+                o
+                    .optFloat("ttsPitch", base.ttsPitch)
+                    .coerceIn(TtsUiState.MIN_PITCH, TtsUiState.MAX_PITCH),
+            showFooterBar = o.optBoolean("showFooterBar", base.showFooterBar),
+            showFooterChapter = o.optBoolean("showFooterChapter", base.showFooterChapter),
+            showFooterProgress = o.optBoolean("showFooterProgress", base.showFooterProgress),
+            showFooterPageNumber = o.optBoolean("showFooterPageNumber", base.showFooterPageNumber),
+            showFooterProgressBar = o.optBoolean("showFooterProgressBar", base.showFooterProgressBar),
+            localAiBackend = o.optEnum("localAiBackend", base.localAiBackend),
+            selectedLocalAiModelId = o.optStringOrNull("selectedLocalAiModelId"),
+            customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
+            appLanguageTag = o.optString("appLanguageTag", base.appLanguageTag),
+            appThemeMode = o.optEnum("appThemeMode", base.appThemeMode),
+            accentColorHex = o.optStringOrNull("accentColorHex")?.takeIf { ReaderSettings.isValidHexColor(it) },
+            autoCheckUpdates = o.optBoolean("autoCheckUpdates", base.autoCheckUpdates),
+            scanAutostart = o.optBoolean("scanAutostart", base.scanAutostart),
+            scanEverywhereOnDevice = o.optBoolean("scanEverywhereOnDevice", base.scanEverywhereOnDevice),
+            scanInDownloads = o.optBoolean("scanInDownloads", base.scanInDownloads),
+            scanInSelectedFolders = o.optBoolean("scanInSelectedFolders", base.scanInSelectedFolders),
+            scanDiscoverTxt = o.optBoolean("scanDiscoverTxt", base.scanDiscoverTxt),
+            scanMinTxtSizeBytes = o.optLong("scanMinTxtSizeBytes", base.scanMinTxtSizeBytes).coerceAtLeast(0L),
+            scanIncludeHidden = o.optBoolean("scanIncludeHidden", base.scanIncludeHidden),
+            scanEnabledFormats =
+                o
+                    .optStringList("scanEnabledFormats")
+                    ?.mapNotNull { raw -> runCatching { BookFormat.valueOf(raw) }.getOrNull() }
+                    ?.toSet()
+                    ?.ifEmpty { BookFormat.entries.toSet() }
+                    ?: base.scanEnabledFormats,
+            scanExcludedPaths = o.optStringList("scanExcludedPaths")?.toSet() ?: base.scanExcludedPaths,
+            scanExcludedPatterns = o.optStringList("scanExcludedPatterns") ?: base.scanExcludedPatterns,
+        )
+
+    private fun encodeThemePresets(list: List<CustomThemePreset>): JSONArray =
+        JSONArray().apply {
+            for (p in list) {
+                put(
+                    JSONObject()
+                        .put("id", p.id)
+                        .put("name", p.name)
+                        .put("backgroundHex", p.backgroundHex)
+                        .put("textHex", p.textHex),
+                )
+            }
+        }
+
+    private fun decodeThemePresets(array: JSONArray?): List<CustomThemePreset>? {
+        if (array == null) return null
+        return buildList {
+            for (i in 0 until array.length()) {
+                val o = array.optJSONObject(i) ?: continue
+                add(
+                    CustomThemePreset(
+                        id = o.optString("id"),
+                        name = o.optString("name"),
+                        backgroundHex = o.optString("backgroundHex", "#FFFFFF"),
+                        textHex = o.optString("textHex", "#1A1A1A"),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun encodeCustomFonts(list: List<CustomFont>): JSONArray =
+        JSONArray().apply {
+            for (f in list) {
+                put(
+                    JSONObject()
+                        .put("id", f.id)
+                        .put("displayName", f.displayName)
+                        .put("fileName", f.fileName)
+                        .put("filePath", f.filePath)
+                        .put("format", f.format)
+                        .put("supportsVariableWeight", f.supportsVariableWeight),
+                )
+            }
+        }
+
+    private fun decodeCustomFonts(array: JSONArray?): List<CustomFont>? {
+        if (array == null) return null
+        return buildList {
+            for (i in 0 until array.length()) {
+                val o = array.optJSONObject(i) ?: continue
+                add(
+                    CustomFont(
+                        id = o.optString("id"),
+                        displayName = o.optString("displayName"),
+                        fileName = o.optString("fileName"),
+                        filePath = o.optString("filePath"),
+                        format = o.optString("format"),
+                        supportsVariableWeight = o.optBoolean("supportsVariableWeight", false),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun encodeCollections(list: List<CollectionEntity>): JSONArray =
+        JSONArray().apply {
+            for (c in list) {
+                put(
+                    JSONObject()
+                        .put("id", c.id)
+                        .put("name", c.name)
+                        .put("createdAtEpochMs", c.createdAtEpochMs),
+                )
+            }
+        }
+
+    private fun encodeFolders(list: List<FolderScanConfigEntity>): JSONArray =
+        JSONArray().apply {
+            for (f in list) {
+                put(
+                    JSONObject()
+                        .put("treeUri", f.treeUri)
+                        .put("displayName", f.displayName)
+                        .put("includeSubfolders", f.includeSubfolders)
+                        .put("enabledFormatsCsv", f.enabledFormatsCsv)
+                        .put("discoverTxt", f.discoverTxt)
+                        .put("minTxtSizeBytes", f.minTxtSizeBytes)
+                        .put("includeHiddenFiles", f.includeHiddenFiles)
+                        .put("includeHiddenFolders", f.includeHiddenFolders)
+                        .put("excludedPathsEncoded", f.excludedPathsEncoded)
+                        .put("excludedPatternsEncoded", f.excludedPatternsEncoded)
+                        .put("lastScannedAtEpochMs", f.lastScannedAtEpochMs ?: JSONObject.NULL),
+                )
+            }
+        }
+
+    private fun encodeSourceProfiles(list: List<SourceProfileEntity>): JSONArray =
+        JSONArray().apply {
+            for (p in list) {
+                put(
+                    JSONObject()
+                        .put("id", p.id)
+                        .put("name", p.name)
+                        .put("type", p.type)
+                        .put("hostOrUrl", p.hostOrUrl)
+                        .put("shareName", p.shareName ?: JSONObject.NULL)
+                        .put("basePath", p.basePath)
+                        .put("username", p.username)
+                        .put("domain", p.domain)
+                        .put("createdAtEpochMs", p.createdAtEpochMs),
+                )
+            }
+        }
+
+    private fun encodeBooks(
+        list: List<BookEntity>,
+        collectionsByBookId: Map<String, List<String>>,
+    ): JSONArray =
+        JSONArray().apply {
+            for (b in list) {
+                put(
+                    JSONObject()
+                        .put("id", b.id)
+                        .put("sourceType", b.sourceType)
+                        .put("sourceUri", b.sourceUri)
+                        .put("remotePath", b.remotePath ?: JSONObject.NULL)
+                        .put("sourceProfileId", b.sourceProfileId ?: JSONObject.NULL)
+                        .put("format", b.format)
+                        .put("title", b.title)
+                        .put("author", b.author)
+                        .put("titleOverride", b.titleOverride ?: JSONObject.NULL)
+                        .put("authorOverride", b.authorOverride ?: JSONObject.NULL)
+                        .put("fileSizeBytes", b.fileSizeBytes)
+                        .put("checksumSha256", b.checksumSha256 ?: JSONObject.NULL)
+                        .put("addedAtEpochMs", b.addedAtEpochMs)
+                        .put("lastOpenedAtEpochMs", b.lastOpenedAtEpochMs ?: JSONObject.NULL)
+                        .put("collectionIds", JSONArray(collectionsByBookId[b.id].orEmpty())),
+                )
+            }
+        }
+
+    private fun encodeProgress(
+        list: List<ReadingProgressEntity>,
+        checksumByBookId: Map<String, String?>,
+    ): JSONArray =
+        JSONArray().apply {
+            for (p in list) {
+                put(
+                    JSONObject()
+                        .put("bookId", p.bookId)
+                        .put("checksumSha256", checksumByBookId[p.bookId] ?: JSONObject.NULL)
+                        .put("locatorJson", p.locatorJson)
+                        .put("progression", p.progression)
+                        .put("updatedAtEpochMs", p.updatedAtEpochMs),
+                )
+            }
+        }
+
+    private fun encodeBookmarks(
+        list: List<BookmarkEntity>,
+        checksumByBookId: Map<String, String?>,
+    ): JSONArray =
+        JSONArray().apply {
+            for (b in list) {
+                put(
+                    JSONObject()
+                        .put("id", b.id)
+                        .put("bookId", b.bookId)
+                        .put("checksumSha256", checksumByBookId[b.bookId] ?: JSONObject.NULL)
+                        .put("locatorJson", b.locatorJson)
+                        .put("chapterTitle", b.chapterTitle)
+                        .put("excerpt", b.excerpt)
+                        .put("progression", b.progression)
+                        .put("createdAtEpochMs", b.createdAtEpochMs),
+                )
+            }
+        }
+
+    private fun encodeHeadingConfigs(
+        list: List<BookHeadingConfigEntity>,
+        checksumByBookId: Map<String, String?>,
+    ): JSONArray =
+        JSONArray().apply {
+            for (h in list) {
+                put(
+                    JSONObject()
+                        .put("bookId", h.bookId)
+                        .put("checksumSha256", checksumByBookId[h.bookId] ?: JSONObject.NULL)
+                        .put("detectChaptersEnabled", h.detectChaptersEnabled)
+                        .put("suggestTitleEnabled", h.suggestTitleEnabled)
+                        .put("preset", h.preset)
+                        .put("customRegex", h.customRegex)
+                        .put("enableLocalLlmSuggestions", h.enableLocalLlmSuggestions)
+                        .put("acceptedLlmLinesCsv", h.acceptedLlmLinesCsv)
+                        .put("rejectedLlmLinesCsv", h.rejectedLlmLinesCsv)
+                        .put("updatedAtEpochMs", h.updatedAtEpochMs)
+                        .put("detectionMode", h.detectionMode)
+                        .put("aiSampleChars", h.aiSampleChars),
+                )
+            }
+        }
+
+    companion object {
+        const val SCHEMA_VERSION = 1
+    }
+}
+
+private inline fun <reified T : Enum<T>> JSONObject.optEnum(
+    key: String,
+    default: T,
+): T {
+    if (!has(key) || isNull(key)) return default
+    val raw = optString(key)
+    return runCatching { enumValueOf<T>(raw) }.getOrDefault(default)
+}
+
+private fun JSONObject.optFloat(
+    key: String,
+    default: Float,
+): Float = if (has(key) && !isNull(key)) optDouble(key, default.toDouble()).toFloat() else default
+
+private fun JSONObject.optStringOrNull(key: String): String? =
+    if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
+
+private fun JSONObject.optLongOrNull(key: String): Long? = if (has(key) && !isNull(key)) optLong(key) else null
+
+private fun JSONObject.optStringList(key: String): List<String>? {
+    val array = optJSONArray(key) ?: return null
+    return buildList {
+        for (i in 0 until array.length()) {
+            val value = array.optString(i).trim()
+            if (value.isNotEmpty()) add(value)
+        }
+    }
+}

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -66,6 +67,7 @@ import com.linleon.reader.feature.sources.SourcesViewModel
 import com.linleon.reader.feature.tts.TtsControlsSheet
 import com.linleon.reader.feature.tts.TtsDrawerContent
 import com.linleon.reader.feature.tts.TtsSettingsScreen
+import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookId
@@ -86,8 +88,11 @@ import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.VolumeKeyAction
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -143,6 +148,9 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var localAiModelManager: LocalAiModelManager
 
+    @Inject
+    lateinit var backupManager: AppDataBackupManager
+
     private var activeNavigatorController: ReaderNavigatorController? = null
     private var activeTextNavigatorController: TextReaderNavigatorController? = null
     private var activeReaderViewModel: ReaderViewModel? = null
@@ -181,6 +189,56 @@ class MainActivity : AppCompatActivity() {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
                 var autoOpenedLastBook by remember { mutableStateOf(false) }
+                val exportBackupLauncher =
+                    rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.CreateDocument("application/json"),
+                    ) { uri ->
+                        if (uri != null) {
+                            scope.launch {
+                                val message =
+                                    runCatching {
+                                        val json = backupManager.exportToJson(BuildConfig.VERSION_NAME)
+                                        withContext(Dispatchers.IO) {
+                                            contentResolver.openOutputStream(uri)?.use { out ->
+                                                out.write(json.toByteArray(Charsets.UTF_8))
+                                            } ?: error("Unable to open destination file")
+                                        }
+                                        "Backup exported as JSON"
+                                    }.getOrElse { err ->
+                                        "Export failed: ${err.message ?: "unknown error"}"
+                                    }
+                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                val importBackupLauncher =
+                    rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.OpenDocument(),
+                    ) { uri ->
+                        if (uri != null) {
+                            scope.launch {
+                                val message =
+                                    runCatching {
+                                        val json =
+                                            withContext(Dispatchers.IO) {
+                                                contentResolver.openInputStream(uri)?.use { input ->
+                                                    input.bufferedReader(Charsets.UTF_8).readText()
+                                                } ?: error("Unable to read backup file")
+                                            }
+                                        backupManager.importFromJson(json).toUserMessage()
+                                    }.getOrElse { err ->
+                                        "Import failed: ${err.message ?: "invalid backup file"}"
+                                    }
+                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                val launchExportBackup: () -> Unit = {
+                    exportBackupLauncher.launch("reader-backup-${LocalDate.now()}.json")
+                }
+                val launchImportBackup: () -> Unit = {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
 
                 NavHost(
                     navController = navController,
@@ -453,6 +511,8 @@ class MainActivity : AppCompatActivity() {
                                                 onOpenGestureStudio = {
                                                     navController.navigate(ROUTE_GESTURE_STUDIO)
                                                 },
+                                                onExportBackup = launchExportBackup,
+                                                onImportBackup = launchImportBackup,
                                             )
                                         }
                                         else -> {
@@ -543,6 +603,8 @@ class MainActivity : AppCompatActivity() {
                             onOpenGestureStudio = {
                                 navController.navigate(ROUTE_GESTURE_STUDIO)
                             },
+                            onExportBackup = launchExportBackup,
+                            onImportBackup = launchImportBackup,
                         )
                     }
 

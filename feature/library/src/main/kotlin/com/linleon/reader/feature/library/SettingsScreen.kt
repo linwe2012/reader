@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.LayoutGrid
@@ -53,6 +54,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -98,6 +100,8 @@ fun SettingsScreen(
     onOpenThemeStudio: () -> Unit = {},
     onOpenReaderLayoutStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
@@ -346,6 +350,25 @@ fun SettingsScreen(
                     subtitle = "$bookCount books · Downloads + $folderCount added folder${if (folderCount == 1) "" else "s"}",
                     chrome = chrome,
                     onClick = onOpenFileScan,
+                )
+            }
+
+            SettingsSectionLabel("Backup & data", chrome)
+            QuietGroupCard(chrome = chrome) {
+                QuietSettingsNavRow(
+                    icon = Lucide.Download,
+                    title = "Export data (JSON)",
+                    subtitle = "Save settings, collections, progress, bookmarks & rules",
+                    chrome = chrome,
+                    onClick = onExportBackup,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.Upload,
+                    title = "Import data (JSON)",
+                    subtitle = "Restore after reinstalling (re-scan files to relink books)",
+                    chrome = chrome,
+                    onClick = onImportBackup,
                 )
             }
 

@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.linleon.reader.ai.CompositeLocalLlmAdvisor
 import com.linleon.reader.ai.LocalAiModelStore
 import com.linleon.reader.core.database.ReaderDatabase
+import com.linleon.reader.core.database.backup.RoomAppDataBackupManager
 import com.linleon.reader.core.database.repository.DataStoreReaderSettingsRepository
 import com.linleon.reader.core.database.repository.RoomBookRepository
 import com.linleon.reader.core.database.repository.RoomBookmarkRepository
@@ -28,6 +29,7 @@ import com.linleon.reader.feature.tts.ReaderTtsController
 import com.linleon.reader.feature.tts.engine.AndroidTtsEngine
 import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
 import com.linleon.reader.feature.tts.engine.SherpaOnnxOfflineEngine
+import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookImporter
@@ -186,6 +188,13 @@ object AppModule {
         store: LocalAiModelStore,
         settingsRepository: ReaderSettingsRepository,
     ): LocalLlmAdvisor = CompositeLocalLlmAdvisor(store, settingsRepository)
+
+    @Provides
+    @Singleton
+    fun provideAppDataBackupManager(
+        database: ReaderDatabase,
+        settingsRepository: ReaderSettingsRepository,
+    ): AppDataBackupManager = RoomAppDataBackupManager(database, settingsRepository)
 
     @Provides
     @Singleton
