@@ -17,6 +17,7 @@ import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.FooterTimeFormat
+import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.ReaderGestureCodec
 import com.linleon.reader.model.ReaderGestureConfig
@@ -128,6 +129,10 @@ class DataStoreReaderSettingsRepository(
                                 VolumeKeyAction.SYSTEM_VOLUME
                             },
                     ),
+            verticalGestureConfig =
+                prefs[KEY_VERTICAL_GESTURE_CONFIG]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(ReaderGestureCodec::decode),
             animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
             openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
@@ -135,6 +140,23 @@ class DataStoreReaderSettingsRepository(
             showLibraryBottomBar = prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] ?: defaults.showLibraryBottomBar,
             libraryTitleOnly = prefs[KEY_LIBRARY_TITLE_ONLY] ?: defaults.libraryTitleOnly,
             showLibraryReadProgress = prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] ?: defaults.showLibraryReadProgress,
+            libraryCardFrameMode =
+                prefs[KEY_LIBRARY_CARD_FRAME_MODE]
+                    ?.let { runCatching { LibraryCardFrameMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.libraryCardFrameMode,
+            libraryCardItems =
+                prefs[KEY_LIBRARY_CARD_ITEMS]
+                    ?.let { raw ->
+                        if (raw.isBlank()) {
+                            emptySet()
+                        } else {
+                            raw
+                                .split(',')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .toSet()
+                        }
+                    } ?: defaults.libraryCardItems,
             libraryBarItems =
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
@@ -260,6 +282,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_READING_MODE] = settings.readingMode.name
         prefs[KEY_VOLUME_KEYS] = settings.gestureConfig.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME
         prefs[KEY_GESTURE_CONFIG] = ReaderGestureCodec.encode(settings.gestureConfig)
+        prefs[KEY_VERTICAL_GESTURE_CONFIG] =
+            settings.verticalGestureConfig?.let(ReaderGestureCodec::encode).orEmpty()
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
@@ -267,6 +291,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
         prefs[KEY_LIBRARY_TITLE_ONLY] = settings.libraryTitleOnly
         prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] = settings.showLibraryReadProgress
+        prefs[KEY_LIBRARY_CARD_FRAME_MODE] = settings.libraryCardFrameMode.name
+        prefs[KEY_LIBRARY_CARD_ITEMS] = settings.libraryCardItems.joinToString(",")
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
@@ -344,6 +370,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
         private val KEY_GESTURE_CONFIG = stringPreferencesKey("gesture_config")
+        private val KEY_VERTICAL_GESTURE_CONFIG = stringPreferencesKey("vertical_gesture_config")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
@@ -351,6 +378,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
         private val KEY_LIBRARY_TITLE_ONLY = booleanPreferencesKey("library_title_only")
         private val KEY_SHOW_LIBRARY_READ_PROGRESS = booleanPreferencesKey("show_library_read_progress")
+        private val KEY_LIBRARY_CARD_FRAME_MODE = stringPreferencesKey("library_card_frame_mode")
+        private val KEY_LIBRARY_CARD_ITEMS = stringPreferencesKey("library_card_items")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")

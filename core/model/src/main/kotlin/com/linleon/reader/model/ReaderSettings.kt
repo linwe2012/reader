@@ -14,6 +14,13 @@ enum class FooterTimeFormat {
     HOUR_MINUTE,
 }
 
+/** Border/background framing mode for book cards in the Library grid and list. */
+enum class LibraryCardFrameMode {
+    AUTO,
+    FRAMELESS,
+    CARD,
+}
+
 /** Procedural tactile background textures for distraction-free reading surfaces. */
 enum class BackgroundTexture(
     val label: String,
@@ -100,6 +107,7 @@ data class ReaderSettings(
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
     val volumeKeyNavigation: Boolean = true,
     val gestureConfig: ReaderGestureConfig = ReaderGestureConfig(),
+    val verticalGestureConfig: ReaderGestureConfig? = null,
     val animatePageTurns: Boolean = true,
     val fullScreenMode: Boolean = true,
     val openLastBookOnLaunch: Boolean = false,
@@ -107,6 +115,8 @@ data class ReaderSettings(
     val showLibraryBottomBar: Boolean = true,
     val libraryTitleOnly: Boolean = false,
     val showLibraryReadProgress: Boolean = false,
+    val libraryCardFrameMode: LibraryCardFrameMode = LibraryCardFrameMode.AUTO,
+    val libraryCardItems: Set<String> = DEFAULT_LIBRARY_CARD_ITEMS,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val showReaderBottomTabBar: Boolean = true,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
@@ -174,6 +184,14 @@ data class ReaderSettings(
     val sanitizedExtraDimLevel: Float
         get() = extraDimLevel.coerceIn(MIN_EXTRA_DIM_LEVEL, MAX_EXTRA_DIM_LEVEL)
 
+    /** Returns the gesture config active for [mode] (vertical scroll falls back to horizontal config). */
+    fun effectiveGestureConfig(mode: ReadingMode): ReaderGestureConfig =
+        if (mode == ReadingMode.CONTINUOUS_VERTICAL) {
+            (verticalGestureConfig ?: gestureConfig).sanitized()
+        } else {
+            gestureConfig.sanitized()
+        }
+
     companion object {
         const val MIN_TEXTURE_INTENSITY = 0.1f
         const val MAX_TEXTURE_INTENSITY = 1.0f
@@ -183,6 +201,8 @@ data class ReaderSettings(
         const val MAX_EXTRA_DIM_LEVEL = 0.80f
         const val DEFAULT_EXTRA_DIM_LEVEL = 0.35f
 
+        val DEFAULT_LIBRARY_CARD_ITEMS: Set<String> =
+            setOf("author", "format", "status")
         val DEFAULT_LIBRARY_BAR_ITEMS: Set<String> =
             setOf("collections", "sources", "settings")
         val DEFAULT_READER_BOTTOM_BAR_ITEMS: List<String> =

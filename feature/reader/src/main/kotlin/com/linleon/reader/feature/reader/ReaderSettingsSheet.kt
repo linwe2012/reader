@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -726,54 +728,10 @@ private fun NavigationTabContent(
         )
         if (settings.showFooterBar) {
             QuietHairlineDivider(chrome)
-            QuietSwitchRow(
-                title = "Show chapter title",
-                checked = settings.showFooterChapter,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterChapter = enabled) } },
+            FooterStatusBarBuilder(
+                settings = settings,
                 chrome = chrome,
-            )
-            QuietSwitchRow(
-                title = "Show progress %",
-                checked = settings.showFooterProgress,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterProgress = enabled) } },
-                chrome = chrome,
-            )
-            QuietSwitchRow(
-                title = "Show progress bar",
-                checked = settings.showFooterProgressBar,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterProgressBar = enabled) } },
-                chrome = chrome,
-            )
-            QuietSwitchRow(
-                title = "Show page / line",
-                checked = settings.showFooterPageNumber,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterPageNumber = enabled) } },
-                chrome = chrome,
-            )
-            QuietSwitchRow(
-                title = "Show line separator",
-                subtitle = "Thin divider rule above the bottom bar",
-                checked = settings.showFooterSeparator,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterSeparator = enabled) } },
-                chrome = chrome,
-            )
-            QuietSwitchRow(
-                title = "Show battery %",
-                checked = settings.showFooterBattery,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterBattery = enabled) } },
-                chrome = chrome,
-            )
-            val timeModes = listOf(FooterTimeFormat.OFF, FooterTimeFormat.HOUR, FooterTimeFormat.HOUR_MINUTE)
-            Text(
-                text = "Show current time",
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-            )
-            QuietSegmentedControl(
-                items = listOf("Off", "Hour", "Hour:Min"),
-                selectedIndex = timeModes.indexOf(settings.footerTimeFormat).coerceAtLeast(0),
-                onSelect = { idx -> onUpdateSettings { it.copy(footerTimeFormat = timeModes[idx]) } },
-                chrome = chrome,
+                onUpdateSettings = onUpdateSettings,
             )
         }
     }
@@ -848,6 +806,139 @@ private fun QuietSliderLabelRow(
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = chrome.ink)
         Text(text = valueText, style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FooterStatusBarBuilder(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+) {
+    data class FooterSlot(
+        val key: String,
+        val label: String,
+        val active: Boolean,
+        val onToggle: (Boolean) -> Unit,
+    )
+
+    val slots =
+        listOf(
+            FooterSlot("chapter", "Chapter", settings.showFooterChapter) { v ->
+                onUpdateSettings { it.copy(showFooterChapter = v) }
+            },
+            FooterSlot("progress", "Progress %", settings.showFooterProgress) { v ->
+                onUpdateSettings { it.copy(showFooterProgress = v) }
+            },
+            FooterSlot("page", "Page", settings.showFooterPageNumber) { v ->
+                onUpdateSettings { it.copy(showFooterPageNumber = v) }
+            },
+            FooterSlot("progress_bar", "Bar", settings.showFooterProgressBar) { v ->
+                onUpdateSettings { it.copy(showFooterProgressBar = v) }
+            },
+            FooterSlot("separator", "Divider", settings.showFooterSeparator) { v ->
+                onUpdateSettings { it.copy(showFooterSeparator = v) }
+            },
+            FooterSlot("battery", "Battery %", settings.showFooterBattery) { v ->
+                onUpdateSettings { it.copy(showFooterBattery = v) }
+            },
+            FooterSlot("time_h", "Hour", settings.footerTimeFormat == FooterTimeFormat.HOUR) { v ->
+                onUpdateSettings { it.copy(footerTimeFormat = if (v) FooterTimeFormat.HOUR else FooterTimeFormat.OFF) }
+            },
+            FooterSlot("time_hm", "Hour:Min", settings.footerTimeFormat == FooterTimeFormat.HOUR_MINUTE) { v ->
+                onUpdateSettings {
+                    it.copy(footerTimeFormat = if (v) FooterTimeFormat.HOUR_MINUTE else FooterTimeFormat.OFF)
+                }
+            },
+        )
+    val activeSlots = slots.filter { it.active }
+    val traySlots = slots.filterNot { it.active }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Tap an item below to drop it into the bar, or tap inside the bar to remove it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = chrome.bg,
+            border = BorderStroke(1.dp, chrome.border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Bottom status bar preview",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.inkMuted,
+                )
+                if (activeSlots.isEmpty()) {
+                    Text(
+                        text = "Empty · tap boxes below to add",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (slot in activeSlots) {
+                            FooterSlotChip(
+                                label = slot.label,
+                                inBar = true,
+                                chrome = chrome,
+                                onClick = { slot.onToggle(false) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (traySlots.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (slot in traySlots) {
+                    FooterSlotChip(
+                        label = "+ ${slot.label}",
+                        inBar = false,
+                        chrome = chrome,
+                        onClick = { slot.onToggle(true) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FooterSlotChip(
+    label: String,
+    inBar: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    val bg = if (inBar) chrome.accentSoft else chrome.card
+    val borderColor = if (inBar) chrome.accent else chrome.borderSubtle
+    val textColor = if (inBar) chrome.accent else chrome.ink
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = bg,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
     }
 }
 

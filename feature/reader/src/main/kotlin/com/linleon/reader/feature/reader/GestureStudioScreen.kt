@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -60,6 +61,7 @@ import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderActionCategory
 import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TapZonePreset
 import com.linleon.reader.model.VolumeKeyAction
@@ -84,16 +86,31 @@ fun GestureStudioScreen(
             ink = MaterialTheme.colorScheme.onBackground,
             accent = MaterialTheme.colorScheme.primary,
         )
-    val config = settings.gestureConfig.sanitized()
+    var editingVertical by remember { mutableStateOf(settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL) }
+    val config =
+        if (editingVertical) {
+            (settings.verticalGestureConfig ?: settings.gestureConfig).sanitized()
+        } else {
+            settings.gestureConfig.sanitized()
+        }
     var activePicker by remember { mutableStateOf<GesturePickerTarget?>(null) }
 
     fun updateConfig(transform: (ReaderGestureConfig) -> ReaderGestureConfig) {
         onUpdateSettings { current ->
-            val next = transform(current.gestureConfig.sanitized()).sanitized()
-            current.copy(
-                gestureConfig = next,
-                volumeKeyNavigation = next.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME,
-            )
+            if (editingVertical) {
+                val base = (current.verticalGestureConfig ?: current.gestureConfig).sanitized()
+                val next = transform(base).sanitized()
+                current.copy(
+                    verticalGestureConfig = next,
+                    volumeKeyNavigation = next.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME,
+                )
+            } else {
+                val next = transform(current.gestureConfig.sanitized()).sanitized()
+                current.copy(
+                    gestureConfig = next,
+                    volumeKeyNavigation = next.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME,
+                )
+            }
         }
     }
 
@@ -129,6 +146,20 @@ fun GestureStudioScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            QuietSegmentedControl(
+                items = listOf("Horizontal", "Vertical scroll"),
+                selectedIndex = if (editingVertical) 1 else 0,
+                onSelect = { idx -> editingVertical = idx == 1 },
+                chrome = chrome,
+            )
+            if (editingVertical && settings.verticalGestureConfig == null) {
+                Text(
+                    text = "Using Horizontal settings until you customize Vertical scroll.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
             PresetRow(
                 selectedPreset = config.preset,
                 chrome = chrome,

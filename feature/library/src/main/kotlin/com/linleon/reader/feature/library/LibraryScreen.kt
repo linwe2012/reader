@@ -104,6 +104,7 @@ import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.FolderScanConfig
+import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
 import kotlinx.coroutines.Dispatchers
@@ -587,15 +588,35 @@ private fun LibraryContentBody(
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 items(state.books, key = { it.id.value }) { book ->
+                    val settings = state.readerSettings
+                    val effectiveItems =
+                        if (settings.libraryTitleOnly) {
+                            settings.libraryCardItems.filter { it == "progress" || it == "read_time" }.toSet()
+                        } else {
+                            settings.libraryCardItems
+                        }
+                    val showProgress = settings.showLibraryReadProgress || "progress" in effectiveItems
+                    val showAuthor = !settings.libraryTitleOnly && "author" in effectiveItems
+                    val showFormat = !settings.libraryTitleOnly && "format" in effectiveItems
+                    val showStatus = !settings.libraryTitleOnly && "status" in effectiveItems
+                    val showReadTime = "read_time" in effectiveItems
+                    val extraRowCount =
+                        (if (showAuthor) 1 else 0) +
+                            (if (showFormat || showStatus || showProgress || showReadTime) 1 else 0)
+                    val frameless =
+                        when (settings.libraryCardFrameMode) {
+                            LibraryCardFrameMode.FRAMELESS -> true
+                            LibraryCardFrameMode.CARD -> false
+                            LibraryCardFrameMode.AUTO -> extraRowCount == 0
+                        }
                     BookGridCard(
                         book = book,
-                        titleOnly = state.readerSettings.libraryTitleOnly,
-                        progress =
-                            if (state.readerSettings.showLibraryReadProgress) {
-                                state.bookProgressMap[book.id.value]
-                            } else {
-                                null
-                            },
+                        showAuthor = showAuthor,
+                        showFormat = showFormat,
+                        showStatus = showStatus,
+                        showReadTime = showReadTime,
+                        frameless = frameless,
+                        progress = if (showProgress) state.bookProgressMap[book.id.value] else null,
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -608,15 +629,35 @@ private fun LibraryContentBody(
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 items(state.books, key = { it.id.value }) { book ->
+                    val settings = state.readerSettings
+                    val effectiveItems =
+                        if (settings.libraryTitleOnly) {
+                            settings.libraryCardItems.filter { it == "progress" || it == "read_time" }.toSet()
+                        } else {
+                            settings.libraryCardItems
+                        }
+                    val showProgress = settings.showLibraryReadProgress || "progress" in effectiveItems
+                    val showAuthor = !settings.libraryTitleOnly && "author" in effectiveItems
+                    val showFormat = !settings.libraryTitleOnly && "format" in effectiveItems
+                    val showStatus = !settings.libraryTitleOnly && "status" in effectiveItems
+                    val showReadTime = "read_time" in effectiveItems
+                    val extraRowCount =
+                        (if (showAuthor) 1 else 0) +
+                            (if (showFormat || showStatus || showProgress || showReadTime) 1 else 0)
+                    val frameless =
+                        when (settings.libraryCardFrameMode) {
+                            LibraryCardFrameMode.FRAMELESS -> true
+                            LibraryCardFrameMode.CARD -> false
+                            LibraryCardFrameMode.AUTO -> extraRowCount == 0
+                        }
                     BookListRow(
                         book = book,
-                        titleOnly = state.readerSettings.libraryTitleOnly,
-                        progress =
-                            if (state.readerSettings.showLibraryReadProgress) {
-                                state.bookProgressMap[book.id.value]
-                            } else {
-                                null
-                            },
+                        showAuthor = showAuthor,
+                        showFormat = showFormat,
+                        showStatus = showStatus,
+                        showReadTime = showReadTime,
+                        frameless = frameless,
+                        progress = if (showProgress) state.bookProgressMap[book.id.value] else null,
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -666,16 +707,22 @@ private fun CollectionChipsBar(
 @Composable
 private fun BookGridCard(
     book: Book,
-    titleOnly: Boolean,
+    showAuthor: Boolean,
+    showFormat: Boolean,
+    showStatus: Boolean,
+    showReadTime: Boolean,
+    frameless: Boolean,
     progress: Double?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val spacing = LocalReaderSpacing.current
+    val readTimeLabel = if (showReadTime) book.formattedReadingTime else null
+    val hasBadgeRow = showFormat || showStatus || progress != null || readTimeLabel != null
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
+        border = if (frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -683,7 +730,7 @@ private fun BookGridCard(
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .semantics { contentDescription = book.effectiveTitle },
     ) {
-        Column(modifier = Modifier.padding(spacing.xs)) {
+        Column(modifier = Modifier.padding(if (frameless) 2.dp else spacing.xs)) {
             BookCoverThumbnail(
                 book = book,
                 modifier =
@@ -696,11 +743,11 @@ private fun BookGridCard(
             Text(
                 text = book.effectiveTitle,
                 style = MaterialTheme.typography.titleMedium,
-                minLines = 2,
+                minLines = if (frameless) 1 else 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!titleOnly) {
+            if (showAuthor) {
                 Text(
                     text = book.effectiveAuthor,
                     style = MaterialTheme.typography.bodySmall,
@@ -709,6 +756,8 @@ private fun BookGridCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (hasBadgeRow) {
                 Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -716,16 +765,22 @@ private fun BookGridCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-                        BookFormatBadge(book.format)
-                        SourceStateBadge(book.downloadState, book.accessRevoked)
+                        if (showFormat) BookFormatBadge(book.format)
+                        if (showStatus) SourceStateBadge(book.downloadState, book.accessRevoked)
                     }
-                    if (progress != null) {
-                        ReadProgressBadge(progress)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (readTimeLabel != null) {
+                            Text(
+                                text = readTimeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (progress != null) {
+                            ReadProgressBadge(progress)
+                        }
                     }
                 }
-            } else if (progress != null) {
-                Spacer(Modifier.height(4.dp))
-                ReadProgressBadge(progress)
             }
         }
     }
@@ -735,16 +790,22 @@ private fun BookGridCard(
 @Composable
 private fun BookListRow(
     book: Book,
-    titleOnly: Boolean,
+    showAuthor: Boolean,
+    showFormat: Boolean,
+    showStatus: Boolean,
+    showReadTime: Boolean,
+    frameless: Boolean,
     progress: Double?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val spacing = LocalReaderSpacing.current
+    val readTimeLabel = if (showReadTime) book.formattedReadingTime else null
+    val hasBadgeRow = showFormat || showStatus || progress != null || readTimeLabel != null
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
+        border = if (frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -755,7 +816,7 @@ private fun BookListRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(spacing.sm),
+                    .padding(if (frameless) 4.dp else spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BookCoverThumbnail(
@@ -775,7 +836,7 @@ private fun BookListRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!titleOnly) {
+                if (showAuthor) {
                     Text(
                         text = book.effectiveAuthor,
                         style = MaterialTheme.typography.bodySmall,
@@ -784,6 +845,8 @@ private fun BookListRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (hasBadgeRow) {
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -791,16 +854,22 @@ private fun BookListRow(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                            BookFormatBadge(book.format)
-                            SourceStateBadge(book.downloadState, book.accessRevoked)
+                            if (showFormat) BookFormatBadge(book.format)
+                            if (showStatus) SourceStateBadge(book.downloadState, book.accessRevoked)
                         }
-                        if (progress != null) {
-                            ReadProgressBadge(progress)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (readTimeLabel != null) {
+                                Text(
+                                    text = readTimeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (progress != null) {
+                                ReadProgressBadge(progress)
+                            }
                         }
                     }
-                } else if (progress != null) {
-                    Spacer(Modifier.height(4.dp))
-                    ReadProgressBadge(progress)
                 }
             }
         }

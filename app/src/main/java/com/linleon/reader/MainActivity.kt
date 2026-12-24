@@ -968,6 +968,24 @@ class MainActivity : AppCompatActivity() {
                         volumeKeyAction = state.settings.gestureConfig.volumeKeyAction
                         invertVolumeKeys = state.settings.gestureConfig.invertVolumeKeys
 
+                        val readerLifecycleOwner = LocalLifecycleOwner.current
+                        DisposableEffect(readerLifecycleOwner, readerViewModel) {
+                            readerViewModel.setForegroundActive(true)
+                            val observer =
+                                LifecycleEventObserver { _, event ->
+                                    when (event) {
+                                        Lifecycle.Event.ON_RESUME -> readerViewModel.setForegroundActive(true)
+                                        Lifecycle.Event.ON_PAUSE -> readerViewModel.setForegroundActive(false)
+                                        else -> Unit
+                                    }
+                                }
+                            readerLifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose {
+                                readerLifecycleOwner.lifecycle.removeObserver(observer)
+                                readerViewModel.setForegroundActive(false)
+                            }
+                        }
+
                         // System Back closes any active reader sheet, dialog, overlay, or Focus mode before exiting the book.
                         val hasOpenPopupOrOverlay =
                             showTtsSheet ||

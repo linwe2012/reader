@@ -53,6 +53,7 @@ data class LocalAiModelSpec(
     val downloadUrl: String,
     val description: String,
     val recommendedFor: String,
+    val minRamGb: Int = 4,
     val isImported: Boolean = false,
 )
 
@@ -70,32 +71,100 @@ data class LocalAiModelState(
 
 /** Curated downloadable LiteRT-LM models stored in app filesDir. */
 object LocalAiCatalog {
+    const val GEMMA3_1B_ID = "gemma-3-1b-it"
     const val QWEN3_0_6B_ID = "qwen3-0.6b"
+    const val QWEN3_5_0_8B_ID = "qwen3.5-0.8b"
+    const val QWEN3_5_2B_ID = "qwen3.5-2b"
     const val GEMMA4_E2B_ID = "gemma-4-e2b-it"
+    const val QWEN3_5_4B_ID = "qwen3.5-4b"
+    const val GEMMA4_E4B_ID = "gemma-4-e4b-it"
     const val DEFAULT_AI_SAMPLE_CHARS = 16_000
     val SAMPLE_CHAR_OPTIONS: List<Int> = listOf(8_000, 16_000, 32_000, 64_000)
 
     val models: List<LocalAiModelSpec> =
         listOf(
             LocalAiModelSpec(
+                id = GEMMA3_1B_ID,
+                displayName = "Gemma 3 1B",
+                fileName = "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
+                approxSizeBytes = 584_417_280L,
+                downloadUrl =
+                    "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/" +
+                        "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
+                description = "Ultra-light Q4 model for older phones and fast English scans.",
+                recommendedFor = "4 GB+ RAM · ~0.58 GB",
+                minRamGb = 4,
+            ),
+            LocalAiModelSpec(
                 id = QWEN3_0_6B_ID,
                 displayName = "Qwen3 0.6B",
                 fileName = "Qwen3-0.6B.litertlm",
-                approxSizeBytes = 610_000_000L,
+                approxSizeBytes = 613_722_264L,
                 downloadUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
                 description = "Compact multilingual model for quick pattern discovery and scans.",
-                recommendedFor = "Fast · ~0.6 GB",
+                recommendedFor = "4 GB+ RAM · ~0.61 GB",
+                minRamGb = 4,
+            ),
+            LocalAiModelSpec(
+                id = QWEN3_5_0_8B_ID,
+                displayName = "Qwen3.5 0.8B",
+                fileName = "Qwen3.5-0.8B_int8.litertlm",
+                approxSizeBytes = 964_657_152L,
+                downloadUrl = "https://huggingface.co/litert-community/Qwen3.5-0.8B/resolve/main/Qwen3.5-0.8B_int8.litertlm",
+                description = "Upgraded compact Qwen3.5 with stronger Chinese & English chapter detection.",
+                recommendedFor = "6 GB+ RAM · ~0.96 GB",
+                minRamGb = 6,
+            ),
+            LocalAiModelSpec(
+                id = QWEN3_5_2B_ID,
+                displayName = "Qwen3.5 2B",
+                fileName = "Qwen3.5-2B_int8.litertlm",
+                approxSizeBytes = 2_119_843_840L,
+                downloadUrl = "https://huggingface.co/litert-community/Qwen3.5-2B/resolve/main/Qwen3.5-2B_int8.litertlm",
+                description = "Balanced Qwen3.5 accuracy and speed for mid-range phones.",
+                recommendedFor = "8 GB+ RAM · ~2.1 GB",
+                minRamGb = 8,
             ),
             LocalAiModelSpec(
                 id = GEMMA4_E2B_ID,
                 displayName = "Gemma 4 E2B",
                 fileName = "gemma-4-E2B-it.litertlm",
-                approxSizeBytes = 2_600_000_000L,
+                approxSizeBytes = 2_481_831_936L,
                 downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
-                description = "Higher-accuracy model for tricky or mixed-language books.",
-                recommendedFor = "Accurate · ~2.6 GB",
+                description = "Higher-accuracy Gemma 4 model for tricky or mixed-language books.",
+                recommendedFor = "8 GB+ RAM · ~2.5 GB",
+                minRamGb = 8,
+            ),
+            LocalAiModelSpec(
+                id = QWEN3_5_4B_ID,
+                displayName = "Qwen3.5 4B",
+                fileName = "Qwen3.5-4B_mixed_int4.litertlm",
+                approxSizeBytes = 2_754_166_784L,
+                downloadUrl = "https://huggingface.co/litert-community/Qwen3.5-4B/resolve/main/Qwen3.5-4B_mixed_int4.litertlm",
+                description = "Flagship small Qwen3.5 (int4) for top chapter detection on 12 GB+ phones.",
+                recommendedFor = "12 GB+ RAM · ~2.8 GB",
+                minRamGb = 12,
+            ),
+            LocalAiModelSpec(
+                id = GEMMA4_E4B_ID,
+                displayName = "Gemma 4 E4B",
+                fileName = "gemma-4-E4B-it.litertlm",
+                approxSizeBytes = 3_486_040_064L,
+                downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+                description = "Largest Gemma 4 mobile option for high-RAM flagship devices.",
+                recommendedFor = "16 GB+ RAM · ~3.5 GB",
+                minRamGb = 16,
             ),
         )
+
+    /** Picks the best default model for a device's total RAM in gigabytes. */
+    fun recommendedModelId(totalRamGb: Int): String =
+        when {
+            totalRamGb >= 12 -> QWEN3_5_4B_ID
+            totalRamGb >= 8 -> QWEN3_5_2B_ID
+            totalRamGb >= 6 -> QWEN3_5_0_8B_ID
+            else -> GEMMA3_1B_ID
+        }
 }
 
 /** Availability snapshot describing which on-device AI backend is currently ready. */

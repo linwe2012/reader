@@ -201,7 +201,7 @@ fun TextBookReaderView(
     val latestController by rememberUpdatedState(controller)
     val latestFocusMode by rememberUpdatedState(focusModeEnabled)
     val latestOnExitFocusMode by rememberUpdatedState(onExitFocusMode)
-    val latestGestureConfig by rememberUpdatedState(settings.gestureConfig)
+    val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
 
@@ -782,10 +782,10 @@ fun TextBookReaderView(
             }
 
             val stripWidthDp =
-                settings.gestureConfig
-                    .sanitized()
+                settings
+                    .effectiveGestureConfig(settings.readingMode)
                     .edgeStripWidthDp.dp
-            val leftAction = settings.gestureConfig.leftEdgeDrag
+            val leftAction = settings.effectiveGestureConfig(settings.readingMode).leftEdgeDrag
             if (leftAction != EdgeDragAction.NONE) {
                 Box(
                     modifier =
@@ -806,7 +806,7 @@ fun TextBookReaderView(
                             },
                 )
             }
-            val rightAction = settings.gestureConfig.rightEdgeDrag
+            val rightAction = settings.effectiveGestureConfig(settings.readingMode).rightEdgeDrag
             if (rightAction != EdgeDragAction.NONE) {
                 Box(
                     modifier =

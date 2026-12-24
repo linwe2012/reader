@@ -437,13 +437,18 @@ class RoomAppDataBackupManager(
             .put("readingMode", s.readingMode.name)
             .put("volumeKeyNavigation", s.volumeKeyNavigation)
             .put("gestureConfig", ReaderGestureCodec.encode(s.gestureConfig))
-            .put("animatePageTurns", s.animatePageTurns)
+            .put(
+                "verticalGestureConfig",
+                s.verticalGestureConfig?.let(ReaderGestureCodec::encode) ?: JSONObject.NULL,
+            ).put("animatePageTurns", s.animatePageTurns)
             .put("fullScreenMode", s.fullScreenMode)
             .put("openLastBookOnLaunch", s.openLastBookOnLaunch)
             .put("keepScreenOnWhileReading", s.keepScreenOnWhileReading)
             .put("showLibraryBottomBar", s.showLibraryBottomBar)
             .put("libraryTitleOnly", s.libraryTitleOnly)
             .put("showLibraryReadProgress", s.showLibraryReadProgress)
+            .put("libraryCardFrameMode", s.libraryCardFrameMode.name)
+            .put("libraryCardItems", JSONArray(s.libraryCardItems.toList()))
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
@@ -521,6 +526,8 @@ class RoomAppDataBackupManager(
             volumeKeyNavigation = o.optBoolean("volumeKeyNavigation", base.volumeKeyNavigation),
             gestureConfig =
                 o.optStringOrNull("gestureConfig")?.let(ReaderGestureCodec::decode) ?: base.gestureConfig,
+            verticalGestureConfig =
+                o.optStringOrNull("verticalGestureConfig")?.let(ReaderGestureCodec::decode),
             animatePageTurns = o.optBoolean("animatePageTurns", base.animatePageTurns),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
             openLastBookOnLaunch = o.optBoolean("openLastBookOnLaunch", base.openLastBookOnLaunch),
@@ -528,6 +535,8 @@ class RoomAppDataBackupManager(
             showLibraryBottomBar = o.optBoolean("showLibraryBottomBar", base.showLibraryBottomBar),
             libraryTitleOnly = o.optBoolean("libraryTitleOnly", base.libraryTitleOnly),
             showLibraryReadProgress = o.optBoolean("showLibraryReadProgress", base.showLibraryReadProgress),
+            libraryCardFrameMode = o.optEnum("libraryCardFrameMode", base.libraryCardFrameMode),
+            libraryCardItems = o.optStringList("libraryCardItems")?.toSet() ?: base.libraryCardItems,
             libraryBarItems =
                 o.optStringList("libraryBarItems")?.filter { it != "scan" }?.toSet() ?: base.libraryBarItems,
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),

@@ -1,5 +1,7 @@
 package com.linleon.reader.feature.library
 
+import android.app.ActivityManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,10 +29,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
@@ -159,13 +163,37 @@ fun LocalAiSettingsScreen(
             }
 
             SectionHeader("Downloadable models", chrome)
+            val context = LocalContext.current
+            val totalRamGb =
+                remember(context) {
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    val info = ActivityManager.MemoryInfo()
+                    am?.getMemoryInfo(info)
+                    ((info.totalMem + 512L * 1024L * 1024L) / (1024L * 1024L * 1024L)).toInt().coerceAtLeast(1)
+                }
+            val recommendedId = remember(totalRamGb) { LocalAiCatalog.recommendedModelId(totalRamGb) }
+            val recommendedName =
+                remember(recommendedId) {
+                    LocalAiCatalog.models
+                        .firstOrNull { it.id == recommendedId }
+                        ?.displayName
+                        .orEmpty()
+                }
+            Text(
+                text = "Device RAM: ~$totalRamGb GB · Recommended: $recommendedName",
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
             QuietGroupCard(chrome = chrome) {
                 LocalAiCatalog.models.forEachIndexed { index, spec ->
                     if (index > 0) QuietHairlineDivider(chrome)
                     ModelRow(
                         spec = spec,
                         state = modelStates[spec.id] ?: LocalAiModelState(modelId = spec.id, totalBytes = spec.approxSizeBytes),
-                        isSelected = selectedModelId == spec.id || (selectedModelId == null && index == 0),
+                        isSelected = selectedModelId == spec.id || (selectedModelId == null && spec.id == recommendedId),
+                        isRecommended = spec.id == recommendedId,
+                        exceedsDeviceRam = spec.minRamGb > totalRamGb,
                         chrome = chrome,
                         onSelect = { onSelectModel(spec.id) },
                         onDownload = { onDownloadModel(spec) },
@@ -236,6 +264,8 @@ private fun ModelRow(
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
+    isRecommended: Boolean = false,
+    exceedsDeviceRam: Boolean = false,
 ) {
     Column(
         modifier =
@@ -268,6 +298,20 @@ private fun ModelRow(
                     )
                     Text(
                         text = spec.recommendedFor,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                    )
+                }
+                if (isRecommended) {
+                    Text(
+                        text = "Recommended for your device",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.accent,
+                        fontWeight = FontWeight.Medium,
+                    )
+                } else if (exceedsDeviceRam) {
+                    Text(
+                        text = "Best on ${spec.minRamGb} GB+ RAM devices",
                         style = MaterialTheme.typography.labelSmall,
                         color = chrome.inkMuted,
                     )

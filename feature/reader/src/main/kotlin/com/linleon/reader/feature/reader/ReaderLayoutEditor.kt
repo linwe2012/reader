@@ -1,5 +1,10 @@
 package com.linleon.reader.feature.reader
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -447,6 +453,29 @@ private fun MiniReaderPreviewFrame(
 }
 
 @Composable
+private fun rememberJiggleRotation(
+    seed: Int,
+    active: Boolean,
+    amplitudeDeg: Float,
+): Float {
+    if (!active) return 0f
+    val transition = rememberInfiniteTransition(label = "jiggle_$seed")
+    val durationMs = 135 + ((seed and 0x7FFFFFFF) % 45)
+    val startDelayMs = ((seed and 0x7FFFFFFF) % 7) * 18
+    val angle by transition.animateFloat(
+        initialValue = -amplitudeDeg,
+        targetValue = amplitudeDeg,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = durationMs, delayMillis = startDelayMs),
+                repeatMode = RepeatMode.Reverse,
+            ),
+        label = "jiggle_angle_$seed",
+    )
+    return angle
+}
+
+@Composable
 private fun DraggableBarChip(
     item: ReaderControlItem,
     isDragging: Boolean,
@@ -458,10 +487,12 @@ private fun DraggableBarChip(
     onDragCancel: () -> Unit,
     onTap: () -> Unit,
 ) {
+    val jiggle = rememberJiggleRotation(seed = item.id.hashCode(), active = !isDragging, amplitudeDeg = 1.6f)
     Row(
         modifier =
             Modifier
                 .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                .graphicsLayer { rotationZ = jiggle }
                 .alpha(if (isDragging) DRAG_SOURCE_ALPHA else 1f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(chrome.card)
@@ -505,11 +536,13 @@ private fun DraggableMenuRow(
     onDragCancel: () -> Unit,
     onTap: () -> Unit,
 ) {
+    val jiggle = rememberJiggleRotation(seed = item.id.hashCode(), active = !isDragging, amplitudeDeg = 0.7f)
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                .graphicsLayer { rotationZ = jiggle }
                 .alpha(if (isDragging) DRAG_SOURCE_ALPHA else 1f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (isFoldedFromBottom) chrome.accentSoft.copy(alpha = FOLDED_ROW_ALPHA) else chrome.card)

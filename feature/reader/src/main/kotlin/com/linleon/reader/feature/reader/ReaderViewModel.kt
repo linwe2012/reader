@@ -153,7 +153,7 @@ class ReaderViewModel(
     private var openedLocalPath: String? = null
     private var lastActivityEpochMs: Long = System.currentTimeMillis()
     private var lastTimeTickEpochMs: Long = System.currentTimeMillis()
-    private var isReaderForeground: Boolean = true
+    private var isReaderForeground: Boolean = false
 
     init {
         observeSettings()
@@ -161,7 +161,6 @@ class ReaderViewModel(
         observeCollections()
         observeBookState()
         loadBook()
-        startReadingTimeLoop()
     }
 
     private fun observeSettings() {
@@ -815,14 +814,17 @@ class ReaderViewModel(
         lastActivityEpochMs = nowEpochMs
     }
 
-    /** Tracks foreground/background state for accurate per-book reading time. */
+    /** Tracks foreground/background state and owns the 5-min idle-aware reading timer loop. */
     fun setForegroundActive(active: Boolean) {
         if (!active && isReaderForeground) {
             flushReadingTimeNow()
+            readingTimerJob?.cancel()
+            readingTimerJob = null
         } else if (active && !isReaderForeground) {
             val now = System.currentTimeMillis()
             lastTimeTickEpochMs = now
             lastActivityEpochMs = now
+            startReadingTimeLoop()
         }
         isReaderForeground = active
     }

@@ -118,7 +118,7 @@ fun ReaderNavigatorHost(
     val fragmentTag = remember(openedPublication) { "reader_nav_$containerId" }
     var activeHref by remember(openedPublication) { mutableStateOf<String?>(null) }
     val latestAnimateTurns by rememberUpdatedState(settings.animatePageTurns)
-    val latestGestureConfig by rememberUpdatedState(settings.gestureConfig)
+    val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
     val latestOnToggleOverlay by rememberUpdatedState(onToggleOverlay)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
@@ -284,10 +284,10 @@ fun ReaderNavigatorHost(
         }
 
         val stripWidthDp =
-            settings.gestureConfig
-                .sanitized()
+            settings
+                .effectiveGestureConfig(settings.readingMode)
                 .edgeStripWidthDp.dp
-        val leftAction = settings.gestureConfig.leftEdgeDrag
+        val leftAction = settings.effectiveGestureConfig(settings.readingMode).leftEdgeDrag
         if (leftAction != EdgeDragAction.NONE) {
             Box(
                 modifier =
@@ -308,7 +308,7 @@ fun ReaderNavigatorHost(
                         },
             )
         }
-        val rightAction = settings.gestureConfig.rightEdgeDrag
+        val rightAction = settings.effectiveGestureConfig(settings.readingMode).rightEdgeDrag
         if (rightAction != EdgeDragAction.NONE) {
             Box(
                 modifier =

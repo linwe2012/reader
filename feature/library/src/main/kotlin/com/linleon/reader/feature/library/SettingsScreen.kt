@@ -70,6 +70,7 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.model.AppThemeMode
+import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
@@ -378,8 +379,77 @@ fun SettingsScreen(
                 QuietSwitchRow(
                     title = "Show read progress %",
                     subtitle = "Display reading percentage on library book cards",
-                    checked = settings.showLibraryReadProgress,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryReadProgress = enabled) } },
+                    checked = settings.showLibraryReadProgress || "progress" in settings.libraryCardItems,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { current ->
+                            val nextItems =
+                                if (enabled) {
+                                    current.libraryCardItems + "progress"
+                                } else {
+                                    current.libraryCardItems - "progress"
+                                }
+                            current.copy(showLibraryReadProgress = enabled, libraryCardItems = nextItems)
+                        }
+                    },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                Text(
+                    text = "Show on book cards",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val cardOptions =
+                        listOf(
+                            "author" to "Author",
+                            "format" to "Format",
+                            "status" to "Status",
+                            "progress" to "Progress %",
+                            "read_time" to "Read time",
+                        )
+                    for ((key, label) in cardOptions) {
+                        val selected =
+                            if (key == "progress") {
+                                settings.showLibraryReadProgress || "progress" in settings.libraryCardItems
+                            } else {
+                                key in settings.libraryCardItems
+                            }
+                        QuietSettingsPill(
+                            label = label,
+                            selected = selected,
+                            chrome = chrome,
+                            onClick = {
+                                onUpdateSettings { current ->
+                                    val next =
+                                        if (key in current.libraryCardItems || (key == "progress" && current.showLibraryReadProgress)) {
+                                            current.libraryCardItems - key
+                                        } else {
+                                            current.libraryCardItems + key
+                                        }
+                                    current.copy(
+                                        libraryCardItems = next,
+                                        showLibraryReadProgress = "progress" in next,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+                QuietHairlineDivider(chrome)
+                Text(
+                    text = "Card frame",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                )
+                val frameModes = listOf(LibraryCardFrameMode.AUTO, LibraryCardFrameMode.FRAMELESS, LibraryCardFrameMode.CARD)
+                QuietSegmentedControl(
+                    items = listOf("Auto", "Frameless", "Card"),
+                    selectedIndex = frameModes.indexOf(settings.libraryCardFrameMode).coerceAtLeast(0),
+                    onSelect = { idx -> onUpdateSettings { it.copy(libraryCardFrameMode = frameModes[idx]) } },
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)
