@@ -60,6 +60,7 @@ import com.linleon.reader.feature.sources.SourcesScreen
 import com.linleon.reader.feature.sources.SourcesScreenCallbacks
 import com.linleon.reader.feature.sources.SourcesViewModel
 import com.linleon.reader.feature.tts.TtsControlsSheet
+import com.linleon.reader.feature.tts.TtsSettingsScreen
 import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookId
@@ -77,6 +78,7 @@ import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsUiState
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -150,8 +152,13 @@ class MainActivity : AppCompatActivity() {
                     com.linleon.reader.model.AppThemeMode.LIGHT -> false
                     com.linleon.reader.model.AppThemeMode.DARK -> true
                 }
-            LaunchedEffect(appSettings.ttsMultilingualMode) {
-                ttsController.setMultilingualMode(appSettings.ttsMultilingualMode)
+            LaunchedEffect(Unit) {
+                val initial = settingsRepository.settings.first()
+                ttsController.setMultilingualMode(initial.ttsMultilingualMode)
+                ttsController.setLanguage(initial.ttsLanguageTag)
+                ttsController.setVoice(initial.ttsVoiceId.orEmpty())
+                ttsController.setSpeechRate(initial.ttsSpeechRate)
+                ttsController.setPitch(initial.ttsPitch)
             }
             ReaderTheme(darkTheme = isAppDark, accentColorHex = appSettings.accentColorHex) {
                 val navController = rememberNavController()
@@ -411,12 +418,7 @@ class MainActivity : AppCompatActivity() {
                                                 settings = uiState.readerSettings,
                                                 onUpdateSettings = libraryViewModel::onUpdateScanSettings,
                                                 onOpenTtsSettings = {
-                                                    runCatching {
-                                                        startActivity(
-                                                            Intent("com.android.settings.TTS_SETTINGS")
-                                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                                        )
-                                                    }
+                                                    navController.navigate(ROUTE_TTS_SETTINGS)
                                                 },
                                             )
                                         }
@@ -494,6 +496,65 @@ class MainActivity : AppCompatActivity() {
                             settings = uiState.readerSettings,
                             onUpdateSettings = libraryViewModel::onUpdateScanSettings,
                             onOpenTtsSettings = {
+                                navController.navigate(ROUTE_TTS_SETTINGS)
+                            },
+                        )
+                    }
+
+                    composable(ROUTE_TTS_SETTINGS) {
+                        val ttsState by ttsController.state.collectAsStateWithLifecycle(initialValue = TtsUiState())
+                        val lifecycleOwner = LocalLifecycleOwner.current
+                        LaunchedEffect(Unit) {
+                            ttsController.refreshVoices()
+                        }
+                        DisposableEffect(lifecycleOwner) {
+                            val observer =
+                                LifecycleEventObserver { _, event ->
+                                    if (event == Lifecycle.Event.ON_RESUME) {
+                                        ttsController.refreshVoices()
+                                    }
+                                }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
+                        TtsSettingsScreen(
+                            state = ttsState,
+                            onBack = { navController.popBackStack() },
+                            onSetLanguage = { tag ->
+                                ttsController.setLanguage(tag)
+                                scope.launch {
+                                    settingsRepository.update { it.copy(ttsLanguageTag = tag, ttsVoiceId = null) }
+                                }
+                            },
+                            onSetVoice = { voiceId ->
+                                ttsController.setVoice(voiceId)
+                                scope.launch {
+                                    settingsRepository.update { it.copy(ttsVoiceId = voiceId.ifBlank { null }) }
+                                }
+                            },
+                            onSetMultilingualMode = { enabled ->
+                                ttsController.setMultilingualMode(enabled)
+                                scope.launch {
+                                    settingsRepository.update { it.copy(ttsMultilingualMode = enabled) }
+                                }
+                            },
+                            onSetRate = { rate ->
+                                ttsController.setSpeechRate(rate)
+                                scope.launch {
+                                    settingsRepository.update { it.copy(ttsSpeechRate = rate) }
+                                }
+                            },
+                            onSetPitch = { pitch ->
+                                ttsController.setPitch(pitch)
+                                scope.launch {
+                                    settingsRepository.update { it.copy(ttsPitch = pitch) }
+                                }
+                            },
+                            onSetSleepTimer = ttsController::setSleepTimerMinutes,
+                            onPreviewVoice = ttsController::previewVoice,
+                            onStopPreview = ttsController::stop,
+                            onRefreshVoices = ttsController::refreshVoices,
+                            onOpenSystemTtsSettings = {
                                 runCatching {
                                     startActivity(
                                         Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -796,15 +857,27 @@ class MainActivity : AppCompatActivity() {
                                     onStop = ttsController::stop,
                                     onSkipPrevious = ttsController::skipPrevious,
                                     onSkipNext = ttsController::skipNext,
-                                    onSetRate = ttsController::setSpeechRate,
-                                    onSetPitch = ttsController::setPitch,
+                                    onSetRate = { rate ->
+                                        ttsController.setSpeechRate(rate)
+                                        readerViewModel.updateSettings { it.copy(ttsSpeechRate = rate) }
+                                    },
+                                    onSetPitch = { pitch ->
+                                        ttsController.setPitch(pitch)
+                                        readerViewModel.updateSettings { it.copy(ttsPitch = pitch) }
+                                    },
                                     onSetEngine = ttsController::setEngine,
                                     onSetSleepTimer = ttsController::setSleepTimerMinutes,
                                     onInstallPack = { packId ->
                                         scope.launch { ttsController.installVoicePack(packId) }
                                     },
-                                    onSetLanguage = ttsController::setLanguage,
-                                    onSetVoice = ttsController::setVoice,
+                                    onSetLanguage = { tag ->
+                                        ttsController.setLanguage(tag)
+                                        readerViewModel.updateSettings { it.copy(ttsLanguageTag = tag, ttsVoiceId = null) }
+                                    },
+                                    onSetVoice = { voiceId ->
+                                        ttsController.setVoice(voiceId)
+                                        readerViewModel.updateSettings { it.copy(ttsVoiceId = voiceId.ifBlank { null }) }
+                                    },
                                     onSetMultilingualMode = { enabled ->
                                         ttsController.setMultilingualMode(enabled)
                                         readerViewModel.updateSettings { it.copy(ttsMultilingualMode = enabled) }
@@ -924,6 +997,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val ROUTE_LIBRARY = "library"
         private const val ROUTE_SETTINGS = "settings"
+        private const val ROUTE_TTS_SETTINGS = "tts_settings"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_SOURCES = "sources"
         private const val ARG_BOOK_ID = "bookId"

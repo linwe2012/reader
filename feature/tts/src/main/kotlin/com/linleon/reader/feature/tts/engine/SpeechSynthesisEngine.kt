@@ -181,6 +181,7 @@ class NativeSherpaOnnxRuntime : SherpaOnnxRuntime {
 /** System Android TextToSpeech backend with utterance completion tracking and lazy init queue. */
 class AndroidTtsEngine(
     context: Context,
+    private val onVoicesReady: () -> Unit = {},
 ) : SpeechSynthesisEngine {
     override val engineType: TtsEngineType = TtsEngineType.ANDROID_TTS
 
@@ -216,6 +217,7 @@ class AndroidTtsEngine(
                     }
                     val queued = pendingSpeak
                     pendingSpeak = null
+                    onVoicesReady()
                     queued?.invoke()
                 } else {
                     ready = false

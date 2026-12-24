@@ -159,18 +159,12 @@ fun SettingsScreen(
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(keepScreenOnWhileReading = enabled) } },
                 )
                 CardRowDivider()
-                QuietSettingsToggleRow(
-                    icon = Lucide.Volume2,
-                    title = "Multilingual TTS mode",
-                    subtitle = "Auto-detect Chinese, English, Japanese, and Korean per sentence",
-                    checked = settings.ttsMultilingualMode,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(ttsMultilingualMode = enabled) } },
-                )
-                CardRowDivider()
                 QuietSettingsNavRow(
                     icon = Lucide.Volume2,
-                    title = "System TTS engine settings",
-                    subtitle = "Choose Speech Services by Google or voice packs",
+                    title = "Text-to-speech (TTS)",
+                    subtitle =
+                        "Rate ${"%.2f".format(settings.ttsSpeechRate)}x · " +
+                            "${if (settings.ttsMultilingualMode) "Multilingual" else "Single language"} · Voices & timer",
                     onClick = onOpenTtsSettings,
                 )
             }

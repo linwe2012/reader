@@ -190,7 +190,8 @@ object AppModule {
         @ApplicationContext context: Context,
     ): TtsController {
         val packManager = OfflineVoicePackManager(context)
-        val androidEngine = AndroidTtsEngine(context)
+        var controllerRef: ReaderTtsController? = null
+        val androidEngine = AndroidTtsEngine(context) { controllerRef?.refreshVoices() }
         val offlineEngine = SherpaOnnxOfflineEngine(packManager)
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
         var activeFocusRequest: android.media.AudioFocusRequest? = null
@@ -247,6 +248,7 @@ object AppModule {
                     }
                 },
             )
+        controllerRef = controller
         return controller
     }
 }

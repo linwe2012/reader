@@ -4,6 +4,7 @@ import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
 import com.linleon.reader.feature.tts.engine.SpeechSynthesisEngine
 import com.linleon.reader.feature.tts.service.TtsServiceRegistry
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
@@ -158,6 +159,52 @@ class ReaderTtsController(
         _state.update { it.copy(multilingualMode = enabled) }
     }
 
+    override fun refreshVoices() {
+        _state.update { it.copy(availableVoices = activeEngine().availableVoices()) }
+    }
+
+    override fun previewVoice(sampleText: String) {
+        val text = sampleText.trim()
+        if (text.isEmpty()) return
+        activeEngine().stop()
+        val current = _state.value
+        val sampleSentence =
+            TtsSentence(
+                index = PREVIEW_UTTERANCE_INDEX,
+                text = text,
+                locator = LocatorData(href = "preview"),
+            )
+        _state.update {
+            it.copy(
+                playbackState = TtsPlaybackState.PLAYING,
+                errorMessage = null,
+            )
+        }
+        activeEngine().speak(
+            sentence = sampleSentence,
+            voiceId = current.selectedVoiceId,
+            languageTag = current.selectedLanguageTag,
+            multilingualMode = current.multilingualMode,
+            rate = current.speechRate,
+            pitch = current.pitch,
+            onFinished = {
+                scope.launch {
+                    _state.update { it.copy(playbackState = TtsPlaybackState.IDLE) }
+                }
+            },
+            onError = { message ->
+                scope.launch {
+                    _state.update {
+                        it.copy(
+                            playbackState = TtsPlaybackState.ERROR,
+                            errorMessage = message,
+                        )
+                    }
+                }
+            },
+        )
+    }
+
     override fun setEngine(engineType: TtsEngineType) {
         val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
         activeEngine().stop()
@@ -283,5 +330,6 @@ class ReaderTtsController(
 
     companion object {
         private const val MINUTE_MS = 60_000L
+        private const val PREVIEW_UTTERANCE_INDEX = -1
     }
 }

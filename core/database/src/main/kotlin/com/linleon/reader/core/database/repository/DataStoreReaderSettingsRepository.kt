@@ -21,6 +21,7 @@ import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TtsUiState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -120,6 +121,14 @@ class DataStoreReaderSettingsRepository(
                     ?.toSet()
                     ?: defaults.libraryBarItems,
             ttsMultilingualMode = prefs[KEY_TTS_MULTILINGUAL] ?: defaults.ttsMultilingualMode,
+            ttsLanguageTag = prefs[KEY_TTS_LANGUAGE_TAG] ?: defaults.ttsLanguageTag,
+            ttsVoiceId = prefs[KEY_TTS_VOICE_ID]?.takeIf { it.isNotBlank() },
+            ttsSpeechRate =
+                (prefs[KEY_TTS_SPEECH_RATE] ?: defaults.ttsSpeechRate)
+                    .coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE),
+            ttsPitch =
+                (prefs[KEY_TTS_PITCH] ?: defaults.ttsPitch)
+                    .coerceIn(TtsUiState.MIN_PITCH, TtsUiState.MAX_PITCH),
             showFooterBar = prefs[KEY_SHOW_FOOTER_BAR] ?: defaults.showFooterBar,
             showFooterChapter = prefs[KEY_SHOW_FOOTER_CHAPTER] ?: defaults.showFooterChapter,
             showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
@@ -205,6 +214,10 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_TTS_MULTILINGUAL] = settings.ttsMultilingualMode
+        prefs[KEY_TTS_LANGUAGE_TAG] = settings.ttsLanguageTag
+        prefs[KEY_TTS_VOICE_ID] = settings.ttsVoiceId.orEmpty()
+        prefs[KEY_TTS_SPEECH_RATE] = settings.ttsSpeechRate.coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE)
+        prefs[KEY_TTS_PITCH] = settings.ttsPitch.coerceIn(TtsUiState.MIN_PITCH, TtsUiState.MAX_PITCH)
         prefs[KEY_SHOW_FOOTER_BAR] = settings.showFooterBar
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
@@ -267,6 +280,10 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
         private val KEY_TTS_MULTILINGUAL = booleanPreferencesKey("tts_multilingual_mode")
+        private val KEY_TTS_LANGUAGE_TAG = stringPreferencesKey("tts_language_tag")
+        private val KEY_TTS_VOICE_ID = stringPreferencesKey("tts_voice_id")
+        private val KEY_TTS_SPEECH_RATE = floatPreferencesKey("tts_speech_rate")
+        private val KEY_TTS_PITCH = floatPreferencesKey("tts_pitch")
         private val KEY_SHOW_FOOTER_BAR = booleanPreferencesKey("show_footer_bar")
         private val KEY_SHOW_FOOTER_CHAPTER = booleanPreferencesKey("show_footer_chapter")
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
