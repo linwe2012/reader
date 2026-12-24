@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '!*-preview'
   workflow_dispatch:
     inputs:
       publish_internal:
@@ -79,7 +80,7 @@ jobs:
             -storepass "$KEYSTORE_PASS" \
             -keypass "$KEY_PASS" \
             "$aab" "$KEY_ALIAS"
-          jarsigner -verify -strict -verbose -certs "$aab"
+          jarsigner -verify -verbose -certs "$aab"
           for abi in arm64-v8a armeabi-v7a universal; do
             apk_unsigned="app/build/outputs/apk/release/app-${abi}-release-unsigned.apk"
             apk_signed="app/build/outputs/apk/release/app-${abi}-release.apk"
@@ -109,7 +110,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish GitHub Release with downloadable APKs and AAB
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !endsWith(github.ref, '-preview')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash

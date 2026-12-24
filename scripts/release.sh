@@ -261,7 +261,7 @@ if has_all_signing_secrets; then
   git push origin "$RELEASE_TAG"
   echo "Pushed signed release tag ${RELEASE_TAG}; GitHub Actions release.yml will sign and publish reader-${RELEASE_TAG}.apk and reader-${RELEASE_TAG}.aab."
 else
-  RELEASE_TAG="preview-v${VERSION}"
+  RELEASE_TAG="v${VERSION}-preview"
   TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "$TMP_DIR"' EXIT
   ASSET_ARM64="${TMP_DIR}/reader-v${VERSION}-arm64-v8a-debug.apk"
