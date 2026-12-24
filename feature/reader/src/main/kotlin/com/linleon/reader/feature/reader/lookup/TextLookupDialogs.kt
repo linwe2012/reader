@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +26,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
+import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
+import com.linleon.reader.model.CustomDictionaryRegistry
+import com.linleon.reader.model.DictionaryMatch
 
 /** Target languages supported by the Phase 11 lookup & translation dialog. */
 enum class LookupTargetLanguage(
@@ -45,16 +56,50 @@ fun TextLookupDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
+    LaunchedEffect(context) {
+        CustomDictionaryStore.preload(context)
+    }
+
     var query by remember(initialText) { mutableStateOf(initialText.trim()) }
+    val trimmedQuery = query.trim()
     var targetLanguage by remember { mutableStateOf(LookupTargetLanguage.ENGLISH) }
-    var onlineConsent by remember { mutableStateOf(false) }
-    var resultMessage by remember { mutableStateOf<String?>(null) }
+    var onlineConsent by remember(trimmedQuery) { mutableStateOf(false) }
+    var resultMessage by remember(trimmedQuery) { mutableStateOf<String?>(null) }
+
+    val dictionaryMatch =
+        remember(trimmedQuery, registryState.isLoaded, registryState.entryCount, registryState.aliasCount) {
+            if (registryState.isLoaded && trimmedQuery.isNotEmpty()) {
+                lookupBundledDictionary(trimmedQuery)
+            } else {
+                null
+            }
+        }
+    val suggestedMatch =
+        remember(
+            dictionaryMatch,
+            trimmedQuery,
+            registryState.isLoaded,
+            registryState.entryCount,
+            registryState.aliasCount,
+        ) {
+            if (dictionaryMatch == null && registryState.isLoaded && trimmedQuery.isNotEmpty()) {
+                suggestBundledGoTerm(trimmedQuery)
+            } else {
+                null
+            }
+        }
+    val isDictionaryLoading =
+        trimmedQuery.isNotEmpty() && !registryState.isLoaded && registryState.lastError == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Dictionary & translate") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -62,13 +107,35 @@ fun TextLookupDialog(
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                when {
+                    dictionaryMatch != null -> {
+                        DictionaryEntryCard(
+                            match = dictionaryMatch,
+                            languageTag = targetLanguage.code,
+                        )
+                    }
+                    suggestedMatch != null -> {
+                        val suggestedLabel = suggestedMatch.entry.title.resolve(targetLanguage.code)
+                        AssistChip(
+                            onClick = { query = suggestedMatch.matchedAlias },
+                            label = { Text("Go term: $suggestedLabel") },
+                        )
+                    }
+                    isDictionaryLoading -> {
+                        Text(
+                            text = "Loading bundled dictionary…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     TextButton(
                         onClick = {
-                            val opened = openOfflineDictionary(context, query.trim())
+                            val opened = openOfflineDictionary(context, trimmedQuery)
                             resultMessage =
                                 if (opened) {
                                     "Opened installed dictionary app."
@@ -76,13 +143,13 @@ fun TextLookupDialog(
                                     "No offline dictionary app found on this device."
                                 }
                         },
-                        enabled = query.isNotBlank(),
+                        enabled = trimmedQuery.isNotEmpty(),
                     ) {
-                        Text("Define offline")
+                        Text(if (dictionaryMatch != null) "External dictionary" else "Define offline")
                     }
                     TextButton(
                         onClick = {
-                            val opened = openProcessTextTranslator(context, query.trim())
+                            val opened = openProcessTextTranslator(context, trimmedQuery)
                             resultMessage =
                                 if (opened) {
                                     "Opened installed translator for selected text."
@@ -90,7 +157,7 @@ fun TextLookupDialog(
                                     "No offline translation app installed. Consent below to open an online lookup for this selection only."
                                 }
                         },
-                        enabled = query.isNotBlank(),
+                        enabled = trimmedQuery.isNotEmpty(),
                     ) {
                         Text("Translate offline")
                     }
@@ -116,11 +183,18 @@ fun TextLookupDialog(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = onlineConsent,
+                                role = Role.Checkbox,
+                                onValueChange = { onlineConsent = it },
+                            ),
                 ) {
                     Checkbox(
                         checked = onlineConsent,
-                        onCheckedChange = { onlineConsent = it },
+                        onCheckedChange = null,
                     )
                     Text(
                         text = "Allow sending only this selected text to an online translator",
@@ -130,7 +204,7 @@ fun TextLookupDialog(
                 if (onlineConsent) {
                     TextButton(
                         onClick = {
-                            val opened = openOnlineTranslationConsent(context, query.trim(), targetLanguage)
+                            val opened = openOnlineTranslationConsent(context, trimmedQuery, targetLanguage)
                             resultMessage =
                                 if (opened) {
                                     "Opened online translation for the selected text only."
@@ -138,7 +212,7 @@ fun TextLookupDialog(
                                     "No browser available for online translation."
                                 }
                         },
-                        enabled = query.isNotBlank(),
+                        enabled = trimmedQuery.isNotEmpty(),
                     ) {
                         Text("Translate online (${targetLanguage.label})")
                     }
@@ -156,6 +230,49 @@ fun TextLookupDialog(
             TextButton(onClick = onDismiss) { Text("Done") }
         },
     )
+}
+
+private const val MAX_SUGGESTION_QUERY_LENGTH = 64
+private const val MAX_SUGGESTION_TOKENS = 12
+private val AMBIGUOUS_SUGGESTION_ALIASES =
+    setOf("ko", "liberty", "liberties", "capture", "captures", "ladder")
+
+internal fun lookupBundledDictionary(query: String): DictionaryMatch? = CustomDictionaryStore.lookup(query)?.takeIf { it.isExactMatch }
+
+internal fun suggestBundledGoTerm(query: String): DictionaryMatch? {
+    val normalized = CustomDictionaryRegistry.normalizeQuery(query)
+    if (normalized.isEmpty() || normalized.length > MAX_SUGGESTION_QUERY_LENGTH) return null
+    val tokens = normalized.split(' ').filter { it.isNotEmpty() }.take(MAX_SUGGESTION_TOKENS)
+    if (tokens.size <= 1) return null
+
+    var firstMatch: DictionaryMatch? = null
+    var hasGoContext = false
+    var idx = 0
+    while (idx < tokens.size) {
+        val bigramMatch =
+            if (idx + 1 < tokens.size) {
+                lookupBundledDictionary("${tokens[idx]} ${tokens[idx + 1]}")
+            } else {
+                null
+            }
+        val match = bigramMatch ?: lookupBundledDictionary(tokens[idx])
+        if (match != null) {
+            if (firstMatch == null) firstMatch = match
+            if (isUnambiguousSuggestionAlias(match.matchedAlias)) hasGoContext = true
+            if (hasGoContext) return firstMatch
+        }
+        idx += if (bigramMatch != null) 2 else 1
+    }
+    return null
+}
+
+private fun isUnambiguousSuggestionAlias(alias: String): Boolean {
+    val isAscii = alias.all { it in 'a'..'z' || it in '0'..'9' || it == ' ' }
+    return if (isAscii) {
+        alias !in AMBIGUOUS_SUGGESTION_ALIASES
+    } else {
+        alias.length >= 2
+    }
 }
 
 private fun openOfflineDictionary(

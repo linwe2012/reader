@@ -14,6 +14,7 @@ import com.linleon.reader.model.SvgAnimationFrame
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 
@@ -28,9 +29,18 @@ object DictionaryPackParser {
     private const val MIN_BOARD_SIZE = 3
     private const val MAX_BOARD_SIZE = 19
     private const val DEFAULT_SVG_DIMENSION = 240
+    private const val READ_BUFFER_BYTES = 8 * 1024
+    const val DEFAULT_MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024
 
     /** Reads, transparently decompresses if gzipped, and parses a [DictionaryPack]. */
-    fun parseStream(input: InputStream): DictionaryPack {
+    fun parseStream(input: InputStream): DictionaryPack = parseStream(input, DEFAULT_MAX_DECOMPRESSED_BYTES)
+
+    /** Reads up to [maxDecompressedBytes] UTF-8 bytes, decompressing if gzipped, and parses a [DictionaryPack]. */
+    fun parseStream(
+        input: InputStream,
+        maxDecompressedBytes: Int,
+    ): DictionaryPack {
+        require(maxDecompressedBytes > 0) { "maxDecompressedBytes must be positive" }
         val buffered = BufferedInputStream(input)
         buffered.mark(MAGIC_HEADER_BYTES)
         val b0 = buffered.read()
@@ -38,10 +48,31 @@ object DictionaryPackParser {
         buffered.reset()
         val isGzip = b0 == GZIP_MAGIC_0 && b1 == GZIP_MAGIC_1
         val text =
-            (if (isGzip) GZIPInputStream(buffered) else buffered)
-                .bufferedReader(Charsets.UTF_8)
-                .use { it.readText() }
+            (if (isGzip) GZIPInputStream(buffered) else buffered).use { stream ->
+                readUtf8Bounded(stream, maxDecompressedBytes)
+            }
         return parseJson(text)
+    }
+
+    private fun readUtf8Bounded(
+        input: InputStream,
+        maxBytes: Int,
+    ): String {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(READ_BUFFER_BYTES)
+        var total = 0
+        while (true) {
+            val remaining = maxBytes - total
+            val toRead = minOf(buffer.size, remaining + 1)
+            val count = input.read(buffer, 0, toRead)
+            if (count == -1) break
+            total += count
+            require(total <= maxBytes) {
+                "Dictionary pack exceeds maximum decompressed size of $maxBytes bytes"
+            }
+            output.write(buffer, 0, count)
+        }
+        return output.toString(Charsets.UTF_8.name())
     }
 
     /** Parses a UTF-8 JSON dictionary pack string into a validated [DictionaryPack]. */

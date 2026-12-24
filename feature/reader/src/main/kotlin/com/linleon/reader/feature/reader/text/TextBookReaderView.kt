@@ -3,7 +3,6 @@ package com.linleon.reader.feature.reader.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -166,7 +166,7 @@ fun TextBookReaderView(
     bookmarkRibbonActive: Boolean = false,
     annotations: List<TextInlineAnnotation> = emptyList(),
     onVisibleLineRangeChanged: ((Int, Int) -> Unit)? = null,
-    onBlockLongPress: ((Int, String) -> Unit)? = null,
+    onAddAnnotation: ((AnnotationKind, Int, String) -> Unit)? = null,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
 ) {
@@ -214,11 +214,21 @@ fun TextBookReaderView(
     val latestRibbonActive by rememberUpdatedState(bookmarkRibbonActive)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnVisibleRange by rememberUpdatedState(onVisibleLineRangeChanged)
-    val latestOnBlockLongPress by rememberUpdatedState(onBlockLongPress)
+    val latestOnAddAnnotation by rememberUpdatedState(onAddAnnotation)
+    val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
+    var isSelectionToolbarVisible by remember { mutableStateOf(false) }
     val annotationsByLine = remember(annotations) { annotations.groupBy { it.lineIndex } }
     val highlightBgColor =
         remember(palette.isDark) {
             if (palette.isDark) Color(0x4AD6A84A) else Color(0x55F2C94C)
+        }
+    val toolbarChrome =
+        remember(palette, settings.accentColorHex) {
+            com.linleon.reader.core.ui.theme.QuietReaderPalettes.deriveChrome(
+                bgHex = palette.backgroundHex,
+                inkHex = palette.textHex,
+                accentHex = settings.accentColorHex,
+            )
         }
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
 
@@ -252,6 +262,9 @@ fun TextBookReaderView(
                         var pendingCenterJob: Job? = null
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (isSelectionToolbarVisible) {
+                                return@awaitEachGesture
+                            }
                             val topGuardPx = with(latestDensity) { latestGestureConfig.topEdgeGuardDp.dp.toPx() }
                             if (topGuardPx > 0f && down.position.y < topGuardPx) {
                                 return@awaitEachGesture
@@ -607,32 +620,45 @@ fun TextBookReaderView(
                                         bottom = settings.sanitizedVerticalMarginDp.dp,
                                     ),
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
+                            ReaderSelectionHost(
+                                surfaceColor = toolbarChrome.surface,
+                                inkColor = toolbarChrome.ink,
+                                borderColor = toolbarChrome.border,
+                                accentColor = toolbarChrome.accent,
+                                enabled = !focusModeEnabled,
+                                onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
+                                onDefine = { selected -> latestOnSelectionLookup(selected) },
+                                onHighlight = { selected ->
+                                    val line = resolveLineForSelection(selected, page.blocks)
+                                    latestOnAddAnnotation?.invoke(AnnotationKind.HIGHLIGHT, line, selected)
+                                },
+                                onUnderline = { selected ->
+                                    val line = resolveLineForSelection(selected, page.blocks)
+                                    latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
+                                },
                             ) {
-                                for (block in page.blocks) {
-                                    SingleBlockView(
-                                        block = block,
-                                        format = format,
-                                        bodyStyle = bodyStyle,
-                                        textColor = palette.textColor,
-                                        accentColor = accentColor,
-                                        codeBg = codeBg,
-                                        baseFontSizeSp = baseFontSizeSp,
-                                        headingBold = settings.headingBold,
-                                        headingSizeScale = settings.sanitizedHeadingSizeScale,
-                                        annotations = annotationsByLine[block.lineIndex].orEmpty(),
-                                        highlightBgColor = highlightBgColor,
-                                        onLongPress =
-                                            if (latestOnBlockLongPress != null && !focusModeEnabled) {
-                                                { text -> latestOnBlockLongPress?.invoke(block.lineIndex, text) }
-                                            } else {
-                                                null
-                                            },
-                                    )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
+                                ) {
+                                    for (block in page.blocks) {
+                                        SingleBlockView(
+                                            block = block,
+                                            format = format,
+                                            bodyStyle = bodyStyle,
+                                            textColor = palette.textColor,
+                                            accentColor = accentColor,
+                                            codeBg = codeBg,
+                                            baseFontSizeSp = baseFontSizeSp,
+                                            headingBold = settings.headingBold,
+                                            headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                            annotations = annotationsByLine[block.lineIndex].orEmpty(),
+                                            highlightBgColor = highlightBgColor,
+                                        )
+                                    }
                                 }
                             }
+                            Spacer(modifier = Modifier.weight(1f))
                             if (settings.showFooterBar && !focusModeEnabled) {
                                 ReaderFooterBar(
                                     chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
@@ -771,36 +797,54 @@ fun TextBookReaderView(
                 Column(
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding =
-                            PaddingValues(
-                                horizontal = settings.sanitizedHorizontalMarginDp.dp,
-                                vertical = settings.sanitizedVerticalMarginDp.dp,
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
-                    ) {
-                        itemsIndexed(blocks, key = { _, b -> "${windowBaseKey}_${b.index}" }) { _, block ->
-                            SingleBlockView(
-                                block = block,
-                                format = format,
-                                bodyStyle = bodyStyle,
-                                textColor = palette.textColor,
-                                accentColor = accentColor,
-                                codeBg = codeBg,
-                                baseFontSizeSp = baseFontSizeSp,
-                                headingBold = settings.headingBold,
-                                headingSizeScale = settings.sanitizedHeadingSizeScale,
-                                annotations = annotationsByLine[block.lineIndex].orEmpty(),
-                                highlightBgColor = highlightBgColor,
-                                onLongPress =
-                                    if (latestOnBlockLongPress != null && !focusModeEnabled) {
-                                        { text -> latestOnBlockLongPress?.invoke(block.lineIndex, text) }
-                                    } else {
-                                        null
-                                    },
-                            )
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        ReaderSelectionHost(
+                            surfaceColor = toolbarChrome.surface,
+                            inkColor = toolbarChrome.ink,
+                            borderColor = toolbarChrome.border,
+                            accentColor = toolbarChrome.accent,
+                            enabled = !focusModeEnabled,
+                            onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
+                            onDefine = { selected -> latestOnSelectionLookup(selected) },
+                            onHighlight = { selected ->
+                                val visibleBlocks =
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index) }
+                                val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
+                                latestOnAddAnnotation?.invoke(AnnotationKind.HIGHLIGHT, line, selected)
+                            },
+                            onUnderline = { selected ->
+                                val visibleBlocks =
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index) }
+                                val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
+                                latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
+                            },
+                        ) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding =
+                                    PaddingValues(
+                                        horizontal = settings.sanitizedHorizontalMarginDp.dp,
+                                        vertical = settings.sanitizedVerticalMarginDp.dp,
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
+                            ) {
+                                itemsIndexed(blocks, key = { _, b -> "${windowBaseKey}_${b.index}" }) { _, block ->
+                                    SingleBlockView(
+                                        block = block,
+                                        format = format,
+                                        bodyStyle = bodyStyle,
+                                        textColor = palette.textColor,
+                                        accentColor = accentColor,
+                                        codeBg = codeBg,
+                                        baseFontSizeSp = baseFontSizeSp,
+                                        headingBold = settings.headingBold,
+                                        headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                        annotations = annotationsByLine[block.lineIndex].orEmpty(),
+                                        highlightBgColor = highlightBgColor,
+                                    )
+                                }
+                            }
                         }
                     }
                     if (settings.showFooterBar && !focusModeEnabled) {
@@ -1008,21 +1052,7 @@ private fun SingleBlockView(
     headingSizeScale: Float,
     annotations: List<TextInlineAnnotation> = emptyList(),
     highlightBgColor: Color = Color(0x55F2C94C),
-    onLongPress: ((String) -> Unit)? = null,
 ) {
-    val longPressMod =
-        if (onLongPress != null) {
-            Modifier.pointerInput(block.lineIndex, onLongPress) {
-                detectTapGestures(
-                    onLongPress = {
-                        val plain = extractExcerptFull(block)
-                        if (plain.isNotBlank()) onLongPress(plain)
-                    },
-                )
-            }
-        } else {
-            Modifier
-        }
     when (block) {
         is TextBlock.Heading -> {
             val scale = headingScaleForLevel(block.level, headingSizeScale)
@@ -1040,7 +1070,7 @@ private fun SingleBlockView(
                         fontWeight = if (headingBold) FontWeight.Bold else bodyStyle.fontWeight,
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
                     ),
-                modifier = Modifier.fillMaxWidth().then(longPressMod).padding(top = 6.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
             )
         }
         is TextBlock.Paragraph -> {
@@ -1060,7 +1090,7 @@ private fun SingleBlockView(
                 text = decorated,
                 color = textColor,
                 style = bodyStyle.copy(color = textColor),
-                modifier = Modifier.fillMaxWidth().then(longPressMod),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         is TextBlock.ListItem -> {
@@ -1070,7 +1100,7 @@ private fun SingleBlockView(
                     applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor, accentColor)
                 }
             Row(
-                modifier = Modifier.fillMaxWidth().then(longPressMod).padding(start = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(text = block.marker, color = textColor, style = bodyStyle.copy(color = textColor))
@@ -1111,7 +1141,7 @@ private fun SingleBlockView(
                 text = decorated,
                 color = accentColor,
                 style = bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
-                modifier = Modifier.fillMaxWidth().then(longPressMod).padding(start = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp),
             )
         }
         is TextBlock.ThematicBreak -> {
@@ -1121,6 +1151,26 @@ private fun SingleBlockView(
             )
         }
     }
+}
+
+private fun resolveLineForSelection(
+    selectedText: String,
+    candidates: List<TextBlock>,
+): Int {
+    val needle = selectedText.trim()
+    if (needle.isNotEmpty()) {
+        candidates.firstOrNull { extractExcerptFull(it).contains(needle) }?.let { return it.lineIndex }
+        val firstLine =
+            needle
+                .lineSequence()
+                .firstOrNull()
+                ?.trim()
+                .orEmpty()
+        if (firstLine.isNotEmpty()) {
+            candidates.firstOrNull { extractExcerptFull(it).contains(firstLine) }?.let { return it.lineIndex }
+        }
+    }
+    return candidates.firstOrNull()?.lineIndex ?: 0
 }
 
 private fun extractExcerptFull(block: TextBlock): String =

@@ -206,7 +206,6 @@ fun ReaderScreen(
     var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeSearchIdx by remember { mutableIntStateOf(0) }
-    var longPressSelection by remember { mutableStateOf<Pair<Int, String>?>(null) }
     val book = state.book
     val analyzedTextBook = state.analyzedTextBook
     val headingRuleConfig = state.headingRuleConfig
@@ -530,9 +529,7 @@ fun ReaderScreen(
                             (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
                     annotations = inlineAnnotations,
                     onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
-                    onBlockLongPress = { lineIndex, text ->
-                        longPressSelection = lineIndex to text
-                    },
+                    onAddAnnotation = callbacks.onAddTextAnnotation,
                     onReaderAction = ::executeReaderAction,
                     onEdgeDragDelta = ::handleEdgeDragDelta,
                     modifier = Modifier.fillMaxSize(),
@@ -923,31 +920,6 @@ fun ReaderScreen(
                 collections = state.collections,
                 onDismiss = { callbacks.onSetCollectionsVisible(false) },
                 onSave = callbacks.onSaveCollections,
-            )
-        }
-
-        longPressSelection?.let { (lineIndex, blockText) ->
-            val blockAnns = remember(inlineAnnotations, lineIndex) { inlineAnnotations.filter { it.lineIndex == lineIndex } }
-            TextSelectionActionDialog(
-                blockText = blockText,
-                existingAnnotations = blockAnns,
-                chrome = chrome,
-                onDismiss = { longPressSelection = null },
-                onDefine = { selected ->
-                    longPressSelection = null
-                    callbacks.onOpenLookup(selected)
-                },
-                onHighlight = { selected ->
-                    callbacks.onAddTextAnnotation(AnnotationKind.HIGHLIGHT, lineIndex, selected)
-                    longPressSelection = null
-                },
-                onUnderline = { selected ->
-                    callbacks.onAddTextAnnotation(AnnotationKind.UNDERLINE, lineIndex, selected)
-                    longPressSelection = null
-                },
-                onDeleteAnnotation = { bmId ->
-                    callbacks.onDeleteBookmark(bmId)
-                },
             )
         }
 

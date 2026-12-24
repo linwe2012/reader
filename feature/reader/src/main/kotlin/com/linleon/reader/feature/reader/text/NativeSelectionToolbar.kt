@@ -1,0 +1,353 @@
+package com.linleon.reader.feature.reader.text
+
+import android.content.ClipboardManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.composables.icons.lucide.Copy
+import com.composables.icons.lucide.Highlighter
+import com.composables.icons.lucide.Languages
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Underline
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
+
+/**
+ * Wraps selectable reader prose with Android/Compose's native in-place selection handles
+ * (two draggable cursors) and a custom floating toolbar popup positioned directly above
+ * the selected range — automatically flipping below when there isn't room at the top.
+ *
+ * Implements the public [TextContextMenuProvider] API and captures the exact selected text
+ * for Define / Highlight / Underline via a transient [Clipboard] wrapper without overwriting
+ * the user's real system clipboard.
+ */
+@Composable
+internal fun ReaderSelectionHost(
+    surfaceColor: Color,
+    inkColor: Color,
+    borderColor: Color,
+    accentColor: Color,
+    enabled: Boolean,
+    onToolbarVisibleChanged: (Boolean) -> Unit,
+    onDefine: (String) -> Unit,
+    onHighlight: (String) -> Unit,
+    onUnderline: (String) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        content()
+        return
+    }
+    val realClipboard = LocalClipboard.current
+    val density = LocalDensity.current
+    val latestOnVisible by rememberUpdatedState(onToolbarVisibleChanged)
+    val latestOnDefine by rememberUpdatedState(onDefine)
+    val latestOnHighlight by rememberUpdatedState(onHighlight)
+    val latestOnUnderline by rememberUpdatedState(onUnderline)
+    val captureHolder = remember { CaptureCallbackHolder() }
+    var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var activeMenu by remember { mutableStateOf<ActiveSelectionMenu?>(null) }
+
+    val capturingClipboard =
+        remember(realClipboard, captureHolder) {
+            object : Clipboard {
+                override suspend fun getClipEntry(): ClipEntry? = realClipboard.getClipEntry()
+
+                override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                    val cb = captureHolder.pending
+                    if (cb != null) {
+                        captureHolder.pending = null
+                        val extracted =
+                            clipEntry
+                                ?.clipData
+                                ?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)
+                                ?.text
+                                ?.toString()
+                                .orEmpty()
+                                .trim()
+                        if (extracted.isNotEmpty()) {
+                            cb(extracted)
+                        }
+                    } else {
+                        realClipboard.setClipEntry(clipEntry)
+                    }
+                }
+
+                override val nativeClipboard: ClipboardManager
+                    get() = realClipboard.nativeClipboard
+            }
+        }
+
+    val contextMenuProvider =
+        remember {
+            object : TextContextMenuProvider {
+                override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+                    val coords = anchorCoords ?: return
+                    suspendCancellableCoroutine { cont ->
+                        val session =
+                            object : TextContextMenuSession {
+                                override fun close() {
+                                    activeMenu = null
+                                    if (cont.isActive) cont.resume(Unit)
+                                }
+                            }
+                        activeMenu = ActiveSelectionMenu(session, dataProvider, coords)
+                        cont.invokeOnCancellation {
+                            activeMenu = null
+                        }
+                    }
+                }
+            }
+        }
+
+    CompositionLocalProvider(
+        LocalClipboard provides capturingClipboard,
+        LocalTextContextMenuToolbarProvider provides contextMenuProvider,
+    ) {
+        Box(modifier = Modifier.onGloballyPositioned { anchorCoords = it }) {
+            SelectionContainer {
+                content()
+            }
+
+            activeMenu?.let { menu ->
+                DisposableEffect(menu.session) {
+                    latestOnVisible(true)
+                    onDispose {
+                        captureHolder.pending = null
+                        latestOnVisible(false)
+                    }
+                }
+
+                val positionProvider =
+                    remember(menu, density) {
+                        SelectionPopupPositionProvider(
+                            dataProvider = menu.dataProvider,
+                            anchorCoords = menu.anchorCoords,
+                            gapAbovePx = with(density) { GAP_ABOVE_DP.dp.toPx() },
+                            gapBelowPx = with(density) { GAP_BELOW_DP.dp.toPx() },
+                            topMarginPx = with(density) { TOP_MARGIN_DP.dp.toPx() },
+                            sideMarginPx = with(density) { SIDE_MARGIN_DP.dp.toPx() },
+                        )
+                    }
+
+                val copyItem =
+                    remember(menu) {
+                        menu.dataProvider
+                            .data()
+                            .components
+                            .filterIsInstance<TextContextMenuItem>()
+                            .firstOrNull { it.key == TextContextMenuKeys.CopyKey }
+                    }
+
+                fun captureAndRun(action: (String) -> Unit) {
+                    val copy = copyItem
+                    if (copy != null) {
+                        captureHolder.pending = { selected -> action(selected) }
+                        copy.onClick(menu.session)
+                    }
+                    menu.session.close()
+                }
+
+                Popup(
+                    popupPositionProvider = positionProvider,
+                    properties = PopupProperties(focusable = false),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = surfaceColor,
+                        contentColor = inkColor,
+                        border = BorderStroke(1.dp, borderColor),
+                        shadowElevation = 10.dp,
+                        tonalElevation = 0.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            SelectionActionPill(
+                                icon = Lucide.Languages,
+                                label = "Define",
+                                tint = accentColor,
+                                onClick = { captureAndRun(latestOnDefine) },
+                            )
+                            VerticalDivider(
+                                modifier = Modifier.height(18.dp),
+                                color = borderColor,
+                            )
+                            SelectionActionPill(
+                                icon = Lucide.Highlighter,
+                                label = "Highlight",
+                                tint = inkColor,
+                                onClick = { captureAndRun(latestOnHighlight) },
+                            )
+                            SelectionActionPill(
+                                icon = Lucide.Underline,
+                                label = "Underline",
+                                tint = inkColor,
+                                onClick = { captureAndRun(latestOnUnderline) },
+                            )
+                            if (copyItem != null) {
+                                VerticalDivider(
+                                    modifier = Modifier.height(18.dp),
+                                    color = borderColor,
+                                )
+                                SelectionActionPill(
+                                    icon = Lucide.Copy,
+                                    label = "Copy",
+                                    tint = inkColor,
+                                    onClick = {
+                                        captureHolder.pending = null
+                                        copyItem.onClick(menu.session)
+                                        menu.session.close()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionActionPill(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .clickable(onClick = onClick)
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}
+
+private class CaptureCallbackHolder {
+    var pending: ((String) -> Unit)? = null
+}
+
+private data class ActiveSelectionMenu(
+    val session: TextContextMenuSession,
+    val dataProvider: TextContextMenuDataProvider,
+    val anchorCoords: LayoutCoordinates,
+)
+
+private class SelectionPopupPositionProvider(
+    private val dataProvider: TextContextMenuDataProvider,
+    private val anchorCoords: LayoutCoordinates,
+    private val gapAbovePx: Float,
+    private val gapBelowPx: Float,
+    private val topMarginPx: Float,
+    private val sideMarginPx: Float,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val rect: Rect =
+            if (anchorCoords.isAttached) {
+                val localBounds = dataProvider.contentBounds(anchorCoords)
+                val origin = anchorCoords.localToWindow(Offset.Zero)
+                localBounds.translate(origin)
+            } else {
+                Rect(
+                    left = anchorBounds.left.toFloat(),
+                    top = anchorBounds.top.toFloat(),
+                    right = anchorBounds.right.toFloat(),
+                    bottom = anchorBounds.bottom.toFloat(),
+                )
+            }
+
+        val centerX = (rect.left + rect.right) / 2f
+        val maxX = (windowSize.width - popupContentSize.width - sideMarginPx).coerceAtLeast(sideMarginPx)
+        val x = (centerX - popupContentSize.width / 2f).coerceIn(sideMarginPx, maxX).roundToInt()
+
+        val aboveY = rect.top - popupContentSize.height - gapAbovePx
+        val y =
+            if (aboveY >= topMarginPx) {
+                aboveY
+            } else {
+                val belowY = rect.bottom + gapBelowPx
+                val maxY = (windowSize.height - popupContentSize.height - sideMarginPx).coerceAtLeast(topMarginPx)
+                belowY.coerceIn(topMarginPx, maxY)
+            }.roundToInt()
+
+        return IntOffset(x, y)
+    }
+}
+
+private const val GAP_ABOVE_DP = 10f
+private const val GAP_BELOW_DP = 28f
+private const val TOP_MARGIN_DP = 24f
+private const val SIDE_MARGIN_DP = 10f

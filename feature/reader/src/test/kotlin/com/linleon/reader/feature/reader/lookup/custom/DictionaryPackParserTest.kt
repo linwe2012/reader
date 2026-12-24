@@ -3,10 +3,13 @@ package com.linleon.reader.feature.reader.lookup.custom
 import androidx.test.core.app.ApplicationProvider
 import com.linleon.reader.model.DictionaryVisual
 import com.linleon.reader.model.GoBoardEngine
+import com.linleon.reader.model.GoMarkerType
 import com.linleon.reader.model.GoPoint
+import com.linleon.reader.model.StoneColor
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,16 +38,18 @@ class DictionaryPackParserTest {
                     .use(DictionaryPackParser::parseStream)
 
             assertEquals("builtin-go", pack.packId)
-            assertEquals(5, pack.entries.size)
+            assertTrue("Bundled Go dictionary should contain at least 8 entries", pack.entries.size >= 8)
 
             for (entry in pack.entries) {
-                val visual = entry.visual as DictionaryVisual.GoBoard
-                val snapshots = GoBoardEngine.simulate(entry.id, visual)
-                assertEquals(visual.totalStates, snapshots.size)
+                val visual = entry.visual
+                if (visual is DictionaryVisual.GoBoard) {
+                    val snapshots = GoBoardEngine.simulate(entry.id, visual)
+                    assertEquals(visual.totalStates, snapshots.size)
+                }
                 assertTrue("Entry ${entry.id} should have aliases", entry.aliases.isNotEmpty())
             }
 
-            // Spot-check key teaching facts for the 5 reference entries.
+            // Spot-check key teaching facts for the reference entries.
             val snapback = pack.entries.first { it.id == "snapback" }
             val snapSteps = GoBoardEngine.simulate(snapback.id, snapback.visual as DictionaryVisual.GoBoard)
             assertEquals(1, snapSteps[2].capturedLastMove.size)
@@ -62,11 +67,98 @@ class DictionaryPackParserTest {
             assertEquals(setOf(GoPoint(2, 0), GoPoint(2, 1)), blackLibs)
             assertEquals(blackLibs, whiteLibs)
 
+            val liberty = pack.entries.first { it.id == "liberty" }
+            val libertySteps = GoBoardEngine.simulate(liberty.id, liberty.visual as DictionaryVisual.GoBoard)
+            assertEquals(
+                4,
+                GoBoardEngine.groupAndLiberties(5, libertySteps[0].stones, GoPoint(2, 2)).liberties.size,
+            )
+            assertEquals(
+                3,
+                GoBoardEngine.groupAndLiberties(5, libertySteps[1].stones, GoPoint(2, 2)).liberties.size,
+            )
+            assertEquals(
+                5,
+                GoBoardEngine.groupAndLiberties(5, libertySteps[2].stones, GoPoint(2, 2)).liberties.size,
+            )
+
+            val capture = pack.entries.first { it.id == "capture" }
+            val captureSteps = GoBoardEngine.simulate(capture.id, capture.visual as DictionaryVisual.GoBoard)
+            assertEquals(4, captureSteps.size)
+            assertEquals(StoneColor.BLACK, captureSteps[1].lastMoveColor)
+            assertEquals(0, captureSteps[1].capturedLastMove.size)
+            assertEquals(StoneColor.WHITE, captureSteps[2].lastMoveColor)
+            assertEquals(GoPoint(4, 4), captureSteps[2].lastMove)
+            assertEquals(0, captureSteps[2].capturedLastMove.size)
+            assertTrue(
+                captureSteps[2].markers.any { it.point == GoPoint(3, 2) && it.type == GoMarkerType.DANGER },
+            )
+            assertEquals(StoneColor.BLACK, captureSteps[3].lastMoveColor)
+            assertEquals(setOf(GoPoint(1, 2), GoPoint(2, 2)), captureSteps[3].capturedLastMove)
+            assertEquals("石を取る", capture.title.ja)
+
+            val komi = pack.entries.first { it.id == "komi" }
+            assertEquals(DictionaryVisual.None, komi.visual)
+
+            assertEquals("呼吸点", liberty.title.ja)
+
             CustomDictionaryStore.preload(context)
             assertNotNull(CustomDictionaryStore.lookup("打吃"))
             assertNotNull(CustomDictionaryStore.lookup("シチョウ"))
             assertNotNull(CustomDictionaryStore.lookup("seki"))
+            assertNotNull(CustomDictionaryStore.lookup("liberty"))
+            assertNotNull(CustomDictionaryStore.lookup("气"))
+            assertNotNull(CustomDictionaryStore.lookup("氣"))
+            assertNotNull(CustomDictionaryStore.lookup("呼吸点"))
+            assertNull(CustomDictionaryStore.lookup("口气")?.takeIf { it.isExactMatch })
+            assertNull(CustomDictionaryStore.lookup("气数")?.takeIf { it.isExactMatch })
+            assertEquals("dame", CustomDictionaryStore.lookup("ダメ")?.entry?.id)
+            assertNotNull(CustomDictionaryStore.lookup("提子"))
+            assertNotNull(CustomDictionaryStore.lookup("石を取る"))
+            assertEquals("prisoners", CustomDictionaryStore.lookup("アゲハマ")?.entry?.id)
+            assertEquals("prisoners", CustomDictionaryStore.lookup("agehama")?.entry?.id)
+            assertNotNull(CustomDictionaryStore.lookup("コミ"))
+
+            // Spot-check outcomes for newly added fundamentals, life & death, tactics, and shapes.
+            val suicide = pack.entries.first { it.id == "suicide" }
+            val suicideSteps = GoBoardEngine.simulate(suicide.id, suicide.visual as DictionaryVisual.GoBoard)
+            assertEquals(1, suicideSteps.last().capturedLastMove.size)
+
+            val prisoners = pack.entries.first { it.id == "prisoners" }
+            val prisonerSteps = GoBoardEngine.simulate(prisoners.id, prisoners.visual as DictionaryVisual.GoBoard)
+            assertEquals(2, prisonerSteps[1].capturedLastMove.size)
+
+            val connectAndDie = pack.entries.first { it.id == "connect_and_die" }
+            val cadSteps = GoBoardEngine.simulate(connectAndDie.id, connectAndDie.visual as DictionaryVisual.GoBoard)
+            assertEquals(3, cadSteps.last().capturedLastMove.size)
+
+            val doubleAtari = pack.entries.first { it.id == "double_atari" }
+            val daSteps = GoBoardEngine.simulate(doubleAtari.id, doubleAtari.visual as DictionaryVisual.GoBoard)
+            assertEquals(1, daSteps.last().capturedLastMove.size)
+
+            val ponnuki = pack.entries.first { it.id == "ponnuki" }
+            val ponnukiSteps = GoBoardEngine.simulate(ponnuki.id, ponnuki.visual as DictionaryVisual.GoBoard)
+            assertEquals(1, ponnukiSteps[1].capturedLastMove.size)
+
+            val twoEyes = pack.entries.first { it.id == "two_eyes" }
+            val twoEyesSteps = GoBoardEngine.simulate(twoEyes.id, twoEyes.visual as DictionaryVisual.GoBoard)
+            assertTrue(twoEyesSteps.size >= 2)
+            assertEquals("two_eyes", CustomDictionaryStore.lookup("两眼活棋")?.entry?.id)
+            assertEquals("area_scoring", CustomDictionaryStore.lookup("数子法")?.entry?.id)
+            assertEquals("tengen", CustomDictionaryStore.lookup("天元")?.entry?.id)
         }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsGzipPayloadExceedingMaxDecompressedBytes() {
+        val oversized =
+            """{"schemaVersion":1,"packId":"big","name":{"en":"Big"},"domain":"go","entries":[]}"""
+        val gzBytes =
+            ByteArrayOutputStream()
+                .also { out ->
+                    GZIPOutputStream(out).use { it.write(oversized.toByteArray(Charsets.UTF_8)) }
+                }.toByteArray()
+        DictionaryPackParser.parseStream(ByteArrayInputStream(gzBytes), maxDecompressedBytes = 32)
+    }
 
     @Test
     fun parsesPlainJsonWithSvgFramesVisual() {
