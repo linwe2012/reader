@@ -25,12 +25,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,8 +64,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsControllerCompat
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.Upload
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
@@ -289,7 +296,7 @@ private fun FontTabContent(
         }
         return
     }
-    var fontQuery by remember { mutableStateOf("") }
+    var showManageFontsDialog by remember { mutableStateOf(false) }
     val initialFonts =
         remember {
             SystemFontCatalog.builtInFamilies.map { name ->
@@ -303,7 +310,24 @@ private fun FontTabContent(
                 SystemFontCatalog.listAvailableFonts(settings.customFonts)
             }
     }
-    val filteredFonts = remember(allFonts, fontQuery) { SystemFontCatalog.filterFonts(allFonts, fontQuery) }
+    val curatedSet =
+        remember(settings.curatedFontFamilies) {
+            settings.curatedFontFamilies.map { it.lowercase() }.toSet()
+        }
+    val curatedVisibleFonts =
+        remember(allFonts, curatedSet, settings.fontFamily, settings.customFontId) {
+            val customEntries = allFonts.filter { it.isCustom }
+            val activeLower = settings.fontFamily.lowercase()
+            val curatedEntries =
+                allFonts.filter { font ->
+                    !font.isCustom &&
+                        (
+                            font.displayName.lowercase() in curatedSet ||
+                                (settings.customFontId == null && font.displayName.lowercase() == activeLower)
+                        )
+                }
+            customEntries + curatedEntries
+        }
     val selectedCustom =
         remember(settings.customFonts, settings.customFontId) {
             settings.customFonts.firstOrNull { it.id == settings.customFontId }
@@ -372,12 +396,11 @@ private fun FontTabContent(
             Text("Typeface", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
             Text(settings.fontFamily, style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
         }
-        val visibleFonts = remember(filteredFonts) { filteredFonts.take(MAX_VISIBLE_FONTS) }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            items(visibleFonts, key = { it.id }) { font ->
+            items(curatedVisibleFonts, key = { it.id }) { font ->
                 val isSelected =
                     if (font.isCustom) {
                         settings.customFontId == font.customFontId
@@ -444,7 +467,7 @@ private fun FontTabContent(
                     }
                 }
             }
-            item(key = "import-font-card") {
+            item(key = "manage-fonts-card") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color.Transparent,
@@ -453,7 +476,7 @@ private fun FontTabContent(
                         Modifier
                             .width(86.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onPickCustomFont),
+                            .clickable { showManageFontsDialog = true },
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
@@ -462,12 +485,12 @@ private fun FontTabContent(
                     ) {
                         Icon(
                             Lucide.Plus,
-                            contentDescription = "Import font",
+                            contentDescription = "Add or manage fonts",
                             tint = chrome.accent,
                             modifier = Modifier.size(22.dp),
                         )
                         Text(
-                            text = "Import",
+                            text = "Add",
                             style = MaterialTheme.typography.labelSmall,
                             color = chrome.inkMuted,
                             maxLines = 1,
@@ -476,12 +499,63 @@ private fun FontTabContent(
                 }
             }
         }
-        OutlinedTextField(
-            value = fontQuery,
-            onValueChange = { fontQuery = it },
-            placeholder = { Text("Filter device & imported fonts…", color = chrome.inkMuted) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+    }
+
+    if (showManageFontsDialog) {
+        ManageFontsDialog(
+            allFonts = allFonts,
+            settings = settings,
+            chrome = chrome,
+            onDismiss = { showManageFontsDialog = false },
+            onToggleCurated = { fontName ->
+                onUpdateSettings { current ->
+                    val existing = current.curatedFontFamilies
+                    val isInList = existing.any { it.equals(fontName, ignoreCase = true) }
+                    if (isInList) {
+                        val remaining = existing.filterNot { it.equals(fontName, ignoreCase = true) }
+                        if (remaining.isEmpty()) {
+                            current
+                        } else {
+                            val removedActive =
+                                current.customFontId == null && current.fontFamily.equals(fontName, ignoreCase = true)
+                            current.copy(
+                                curatedFontFamilies = remaining,
+                                fontFamily = if (removedActive) remaining.first() else current.fontFamily,
+                            )
+                        }
+                    } else {
+                        current.copy(curatedFontFamilies = existing + fontName)
+                    }
+                }
+            },
+            onSelectFont = { font ->
+                onUpdateSettings { current ->
+                    if (font.isCustom && font.available) {
+                        current.copy(
+                            fontFamily = font.displayName,
+                            customFontId = font.customFontId,
+                            publisherStyles = false,
+                        )
+                    } else {
+                        val updatedCurated =
+                            if (current.curatedFontFamilies.any { it.equals(font.displayName, ignoreCase = true) }) {
+                                current.curatedFontFamilies
+                            } else {
+                                current.curatedFontFamilies + font.displayName
+                            }
+                        current.copy(
+                            fontFamily = if (font.available) font.displayName else "System Serif",
+                            customFontId = null,
+                            curatedFontFamilies = updatedCurated,
+                            publisherStyles = false,
+                        )
+                    }
+                }
+            },
+            onImportFont = {
+                showManageFontsDialog = false
+                onPickCustomFont()
+            },
         )
     }
 
@@ -978,18 +1052,33 @@ private fun FooterStatusBarBuilder(
                         if (hasRightMetrics) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                val parts =
+                                var renderedAny = false
+                                if (settings.showFooterBattery) {
+                                    renderedAny = true
+                                    val jiggle = rememberJiggleRotation(seed = 606, active = true, amplitudeDeg = 1.6f)
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .graphicsLayer { rotationZ = jiggle }
+                                                .clickable { onUpdateSettings { it.copy(showFooterBattery = false) } }
+                                                .padding(vertical = 2.dp, horizontal = 2.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        BatteryLevelIcon(
+                                            percent = batteryPreview,
+                                            tint = chrome.ink.copy(alpha = 0.72f),
+                                        )
+                                    }
+                                }
+                                val textParts =
                                     buildList {
                                         if (settings.showFooterPageNumber) {
                                             add(Triple(404, "124/318") { onUpdateSettings { it.copy(showFooterPageNumber = false) } })
                                         }
                                         if (settings.showFooterProgress) {
                                             add(Triple(505, "39.0%") { onUpdateSettings { it.copy(showFooterProgress = false) } })
-                                        }
-                                        if (settings.showFooterBattery) {
-                                            add(Triple(606, "$batteryPreview%") { onUpdateSettings { it.copy(showFooterBattery = false) } })
                                         }
                                         when (settings.footerTimeFormat) {
                                             FooterTimeFormat.HOUR ->
@@ -1007,8 +1096,8 @@ private fun FooterStatusBarBuilder(
                                             FooterTimeFormat.OFF -> Unit
                                         }
                                     }
-                                parts.forEachIndexed { idx, (seed, text, onRemove) ->
-                                    if (idx > 0) {
+                                textParts.forEachIndexed { idx, (seed, text, onRemove) ->
+                                    if (renderedAny || idx > 0) {
                                         Text(
                                             text = "·",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1082,12 +1171,151 @@ private fun FooterSlotChip(
     }
 }
 
+@Composable
+private fun ManageFontsDialog(
+    allFonts: List<AvailableFontFamily>,
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    onDismiss: () -> Unit,
+    onToggleCurated: (String) -> Unit,
+    onSelectFont: (AvailableFontFamily) -> Unit,
+    onImportFont: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(allFonts, query) { SystemFontCatalog.filterFonts(allFonts, query) }
+    val curatedLower =
+        remember(settings.curatedFontFamilies) {
+            settings.curatedFontFamilies.map { it.lowercase() }.toSet()
+        }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = chrome.surface,
+        title = { Text("Manage fonts", color = chrome.ink) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search device & imported fonts…", color = chrome.inkMuted) },
+                    leadingIcon = {
+                        Icon(
+                            Lucide.Search,
+                            contentDescription = null,
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Tap a font to use it, or toggle + / × to customize your quick list.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.inkMuted,
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(filtered, key = { it.id }) { font ->
+                        val isCurated = font.isCustom || font.displayName.lowercase() in curatedLower
+                        val isSelected =
+                            if (font.isCustom) {
+                                settings.customFontId == font.customFontId
+                            } else {
+                                settings.customFontId == null && settings.fontFamily.equals(font.displayName, ignoreCase = true)
+                            }
+                        val itemCustom =
+                            remember(settings.customFonts, font.customFontId) {
+                                settings.customFonts.firstOrNull { it.id == font.customFontId }
+                            }
+                        val itemFontFamily =
+                            remember(font.displayName, itemCustom) {
+                                SystemFontCatalog.resolveComposeFontFamily(font.displayName, itemCustom)
+                            }
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) chrome.accentSoft else Color.Transparent)
+                                    .clickable { onSelectFont(font) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = font.displayName,
+                                    fontFamily = itemFontFamily,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) chrome.accent else chrome.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (font.isCustom) {
+                                    Text(
+                                        text = if (font.available) "Imported" else "File missing",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (font.available) chrome.inkMuted else MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            if (font.isCustom) {
+                                if (isSelected) {
+                                    Icon(
+                                        Lucide.Check,
+                                        contentDescription = "Selected",
+                                        tint = chrome.accent,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else {
+                                val canRemove = isCurated && settings.curatedFontFamilies.size > 1
+                                IconButton(
+                                    onClick = { onToggleCurated(font.displayName) },
+                                    enabled = !isCurated || canRemove,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isCurated) Lucide.X else Lucide.Plus,
+                                        contentDescription = if (isCurated) "Remove from list" else "Add to list",
+                                        tint = if (isCurated) chrome.inkMuted else chrome.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onImportFont,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Lucide.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Import .ttf / .otf file")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = chrome.accent)
+            }
+        },
+    )
+}
+
 internal fun formatCountdown(seconds: Int): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 
 private const val PERCENT_SCALE = 100f
 private const val WEIGHT_STEP = 100
 private const val SAMPLE_BASE_SP = 15f
-private const val MAX_VISIBLE_FONTS = 60
 private const val DEFAULT_SAMPLE_TEXT = "The quick brown fox jumps over the lazy dog. 0123456789"
 
 private tailrec fun Context.findReaderActivity(): Activity? =

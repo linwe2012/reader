@@ -131,8 +131,8 @@ class LocalAiModelStore(
                             LocalAiAvailability(
                                 isAvailable = true,
                                 activeBackend = LocalAiBackend.AICORE,
-                                activeLabel = "System AI (AICore)",
-                                detail = "Automatically selected Android's built-in on-device model.",
+                                activeLabel = "Auto → System AI (AICore)",
+                                detail = "Auto chose Android's built-in System AI (AICore) on this device.",
                                 aicoreStatus = aicoreStatus,
                                 installedModelCount = installedSpecs.size,
                             )
@@ -141,8 +141,10 @@ class LocalAiModelStore(
                             LocalAiAvailability(
                                 isAvailable = true,
                                 activeBackend = LocalAiBackend.LITERT_LM,
-                                activeLabel = selectedInstalled.displayName,
-                                detail = "System AI is unavailable; using downloaded LiteRT-LM model.",
+                                activeLabel = "Auto → LiteRT-LM (${selectedInstalled.displayName})",
+                                detail =
+                                    "System AI is unavailable ($aicoreStatus). Auto chose your local " +
+                                        "LiteRT-LM model: ${selectedInstalled.displayName}.",
                                 aicoreStatus = aicoreStatus,
                                 installedModelCount = installedSpecs.size,
                             )
@@ -151,8 +153,10 @@ class LocalAiModelStore(
                             LocalAiAvailability(
                                 isAvailable = false,
                                 activeBackend = LocalAiBackend.OFF,
-                                activeLabel = "No local AI model",
-                                detail = "Download a model or import a .litertlm file. Using heuristics meanwhile.",
+                                activeLabel = "Auto → Heuristics (no AI ready)",
+                                detail =
+                                    "System AI is unavailable ($aicoreStatus) and no LiteRT-LM model is installed. " +
+                                        "Download or import a .litertlm model below to enable AI.",
                                 aicoreStatus = aicoreStatus,
                                 installedModelCount = 0,
                             )

@@ -503,11 +503,6 @@ fun ReaderScreen(
             val fraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
             val batteryPercent = rememberBatteryPercent(state.settings.showFooterBattery)
             val clockLabel = rememberFormattedClock(state.settings.footerTimeFormat)
-            val metaText =
-                buildList {
-                    if (batteryPercent != null) add("$batteryPercent%")
-                    if (clockLabel.isNotBlank()) add(clockLabel)
-                }.joinToString(" · ")
             Column(
                 modifier =
                     Modifier
@@ -545,13 +540,26 @@ fun ReaderScreen(
                         )
                     }
                 }
-                if (metaText.isNotBlank()) {
-                    Text(
-                        text = metaText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textColor.copy(alpha = 0.55f),
+                if (batteryPercent != null || clockLabel.isNotBlank()) {
+                    Row(
                         modifier = Modifier.align(Alignment.End),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (batteryPercent != null) {
+                            BatteryLevelIcon(
+                                percent = batteryPercent,
+                                tint = palette.textColor.copy(alpha = 0.55f),
+                            )
+                        }
+                        if (clockLabel.isNotBlank()) {
+                            Text(
+                                text = clockLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textColor.copy(alpha = 0.55f),
+                            )
+                        }
+                    }
                 }
             }
         }

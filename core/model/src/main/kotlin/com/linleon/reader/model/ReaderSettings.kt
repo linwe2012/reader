@@ -99,6 +99,7 @@ data class ReaderSettings(
     val publisherStyles: Boolean = true,
     val fontFamily: String = "System Serif",
     val customFontId: String? = null,
+    val curatedFontFamilies: List<String> = DEFAULT_CURATED_FONTS,
     val fontSizeScale: Float = DEFAULT_FONT_SCALE,
     val fontWeight: Int = DEFAULT_FONT_WEIGHT,
     val headingBold: Boolean = true,
@@ -248,6 +249,8 @@ data class ReaderSettings(
             listOf("chapters", "style", "voice")
         val DEFAULT_READER_TOP_BAR_ITEMS: List<String> =
             listOf("search", "bookmark")
+        val DEFAULT_CURATED_FONTS: List<String> =
+            listOf("System Serif", "System Sans", "Literata", "Monospace")
         const val MIN_FONT_SCALE = 0.6f
         const val MAX_FONT_SCALE = 2.5f
         const val DEFAULT_FONT_SCALE = 1.0f

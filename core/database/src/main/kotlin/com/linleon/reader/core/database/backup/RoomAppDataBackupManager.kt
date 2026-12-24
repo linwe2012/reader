@@ -422,6 +422,7 @@ class RoomAppDataBackupManager(
             .put("publisherStyles", s.publisherStyles)
             .put("fontFamily", s.fontFamily)
             .put("customFontId", s.customFontId ?: JSONObject.NULL)
+            .put("curatedFontFamilies", JSONArray(s.curatedFontFamilies))
             .put("fontSizeScale", s.fontSizeScale.toDouble())
             .put("fontWeight", s.fontWeight)
             .put("headingBold", s.headingBold)
@@ -514,6 +515,13 @@ class RoomAppDataBackupManager(
             publisherStyles = o.optBoolean("publisherStyles", base.publisherStyles),
             fontFamily = o.optString("fontFamily", base.fontFamily),
             customFontId = o.optStringOrNull("customFontId"),
+            curatedFontFamilies =
+                o
+                    .optStringList("curatedFontFamilies")
+                    ?.filter { it.isNotBlank() }
+                    ?.distinct()
+                    ?.ifEmpty { null }
+                    ?: base.curatedFontFamilies,
             fontSizeScale = o.optFloat("fontSizeScale", base.fontSizeScale),
             fontWeight = o.optInt("fontWeight", base.fontWeight),
             headingBold = o.optBoolean("headingBold", base.headingBold),

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -26,10 +27,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,8 +44,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Trash2
@@ -85,6 +92,8 @@ fun LocalAiSettingsScreen(
             accent = MaterialTheme.colorScheme.primary,
         )
     val backends = listOf(LocalAiBackend.AUTO, LocalAiBackend.AICORE, LocalAiBackend.LITERT_LM, LocalAiBackend.OFF)
+    val systemAiAvailable = availability.aicoreStatus == "Available"
+    var showSystemAiWarningDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier,
@@ -152,14 +161,121 @@ fun LocalAiSettingsScreen(
                 QuietSegmentedControl(
                     items = backends.map { it.label },
                     selectedIndex = backends.indexOf(selectedBackend).coerceAtLeast(0),
-                    onSelect = { idx -> onSelectBackend(backends[idx]) },
+                    onSelect = { idx ->
+                        val picked = backends[idx]
+                        if (picked == LocalAiBackend.AICORE && !systemAiAvailable) {
+                            showSystemAiWarningDialog = true
+                        } else {
+                            onSelectBackend(picked)
+                        }
+                    },
                     chrome = chrome,
                 )
-                Text(
-                    text = "System AI status: ${availability.aicoreStatus}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = chrome.inkMuted,
-                )
+                if (selectedBackend == LocalAiBackend.AUTO) {
+                    val autoChoice =
+                        when (availability.activeBackend) {
+                            LocalAiBackend.AICORE -> "System AI (AICore)"
+                            LocalAiBackend.LITERT_LM -> "LiteRT-LM (${availability.activeLabel.removePrefix(
+                                "Auto → LiteRT-LM (",
+                            ).removeSuffix(")")})"
+                            else -> "Built-in heuristics (no AI engine ready)"
+                        }
+                    Text(
+                        text = "Selected by Auto: $autoChoice",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (availability.isAvailable) chrome.accent else chrome.inkMuted,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (!systemAiAvailable) {
+                        Icon(
+                            Lucide.CircleAlert,
+                            contentDescription = "System AI unavailable",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    Text(
+                        text = "System AI status: ${availability.aicoreStatus}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (systemAiAvailable) chrome.inkMuted else MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (selectedBackend == LocalAiBackend.AICORE && !systemAiAvailable) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Lucide.CircleAlert,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp).padding(top = 1.dp),
+                            )
+                            Text(
+                                text =
+                                    "System AI is disabled or unsupported on this device (${availability.aicoreStatus}). " +
+                                        "Selecting it won't work — switch to Auto or LiteRT-LM instead.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.ink,
+                            )
+                        }
+                    }
+                }
+            }
+
+            SectionHeader("How engines work", chrome)
+            QuietGroupCard(chrome = chrome) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Lucide.Info,
+                        contentDescription = null,
+                        tint = chrome.accent,
+                        modifier = Modifier.size(16.dp).padding(top = 2.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "System AI (AICore)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text =
+                                "Built-in AI service provided by Android on supported devices (no model download in this app). " +
+                                    "It is unavailable when disabled or unsupported by the OS.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                        Text(
+                            text = "LiteRT-LM",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text =
+                                "Not a system-provided AI service. LiteRT-LM is Google's open-source on-device LLM runtime " +
+                                    "bundled inside Reader. It runs .litertlm model files that you download or import locally " +
+                                    "into app storage, so it works offline even when System AI is disabled.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                }
             }
 
             SectionHeader("Downloadable models", chrome)
@@ -251,6 +367,51 @@ fun LocalAiSettingsScreen(
             )
             Spacer(Modifier.height(spacing.lg))
         }
+    }
+
+    if (showSystemAiWarningDialog) {
+        AlertDialog(
+            onDismissRequest = { showSystemAiWarningDialog = false },
+            containerColor = chrome.surface,
+            icon = {
+                Icon(
+                    Lucide.CircleAlert,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            title = { Text("System AI isn't usable here", color = chrome.ink) },
+            text = {
+                Text(
+                    text =
+                        "This device reported: ${availability.aicoreStatus}.\n\n" +
+                            "System AI (AICore) is disabled or unsupported by the OS, so AI heading detection " +
+                            "will not run with it. Choose Auto or LiteRT-LM with a downloaded .litertlm model instead.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = chrome.inkMuted,
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showSystemAiWarningDialog = false
+                        onSelectBackend(LocalAiBackend.AICORE)
+                    },
+                ) {
+                    Text("Select anyway", color = chrome.inkMuted)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSystemAiWarningDialog = false
+                        onSelectBackend(LocalAiBackend.AUTO)
+                    },
+                ) {
+                    Text("Use Auto", color = chrome.accent)
+                }
+            },
+        )
     }
 }
 

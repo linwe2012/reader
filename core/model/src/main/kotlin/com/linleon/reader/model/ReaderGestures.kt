@@ -91,6 +91,7 @@ data class ReaderGestureConfig(
     val leftEdgeDrag: EdgeDragAction = EdgeDragAction.BRIGHTNESS,
     val rightEdgeDrag: EdgeDragAction = EdgeDragAction.NONE,
     val edgeStripWidthDp: Int = DEFAULT_EDGE_STRIP_DP,
+    val topEdgeGuardDp: Int = DEFAULT_TOP_GUARD_DP,
     val volumeKeyAction: VolumeKeyAction = VolumeKeyAction.PAGE_TURN,
     val invertVolumeKeys: Boolean = false,
     val mirrorInRtl: Boolean = true,
@@ -109,6 +110,7 @@ data class ReaderGestureConfig(
             bottomSplit = safeBottom,
             tapGrid = fullGrid,
             edgeStripWidthDp = edgeStripWidthDp.coerceIn(MIN_EDGE_STRIP_DP, MAX_EDGE_STRIP_DP),
+            topEdgeGuardDp = topEdgeGuardDp.coerceIn(MIN_TOP_GUARD_DP, MAX_TOP_GUARD_DP),
         )
     }
 
@@ -147,6 +149,9 @@ data class ReaderGestureConfig(
         const val MIN_EDGE_STRIP_DP = 16
         const val MAX_EDGE_STRIP_DP = 40
         const val DEFAULT_EDGE_STRIP_DP = 24
+        const val MIN_TOP_GUARD_DP = 0
+        const val MAX_TOP_GUARD_DP = 64
+        const val DEFAULT_TOP_GUARD_DP = 5
 
         fun defaultBalancedGrid(): Map<TapGridCell, ReaderAction> =
             mapOf(
@@ -362,6 +367,7 @@ object ReaderGestureCodec {
             safe.volumeKeyAction.name,
             safe.invertVolumeKeys.toString(),
             safe.mirrorInRtl.toString(),
+            safe.topEdgeGuardDp.toString(),
         ).joinToString(FIELD_SEP)
     }
 
@@ -386,6 +392,11 @@ object ReaderGestureCodec {
             volumeKeyAction = enumOr(parts[IDX_VOLUME_ACTION], VolumeKeyAction.PAGE_TURN),
             invertVolumeKeys = parts[IDX_VOLUME_INVERT].toBooleanStrictOrNull() ?: false,
             mirrorInRtl = parts[IDX_MIRROR_RTL].toBooleanStrictOrNull() ?: true,
+            topEdgeGuardDp =
+                parts
+                    .getOrNull(IDX_TOP_GUARD)
+                    ?.toIntOrNull()
+                    ?: ReaderGestureConfig.DEFAULT_TOP_GUARD_DP,
         ).sanitized()
     }
 
@@ -423,4 +434,5 @@ object ReaderGestureCodec {
     private const val IDX_VOLUME_ACTION = 13
     private const val IDX_VOLUME_INVERT = 14
     private const val IDX_MIRROR_RTL = 15
+    private const val IDX_TOP_GUARD = 16
 }

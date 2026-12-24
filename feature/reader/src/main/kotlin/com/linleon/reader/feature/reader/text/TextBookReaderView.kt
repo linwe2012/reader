@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.BatteryLevelIcon
 import com.linleon.reader.feature.reader.rememberBatteryPercent
 import com.linleon.reader.feature.reader.rememberFormattedClock
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
@@ -202,6 +203,7 @@ fun TextBookReaderView(
     val latestFocusMode by rememberUpdatedState(focusModeEnabled)
     val latestOnExitFocusMode by rememberUpdatedState(onExitFocusMode)
     val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
+    val latestDensity by rememberUpdatedState(density)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
 
@@ -235,6 +237,10 @@ fun TextBookReaderView(
                         var pendingCenterJob: Job? = null
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val topGuardPx = with(latestDensity) { latestGestureConfig.topEdgeGuardDp.dp.toPx() }
+                            if (topGuardPx > 0f && down.position.y < topGuardPx) {
+                                return@awaitEachGesture
+                            }
                             val downTime = System.currentTimeMillis()
                             var maxDrag = 0f
                             var maxPointers = 1
@@ -556,7 +562,6 @@ fun TextBookReaderView(
                                 showPageNumber = settings.showFooterPageNumber,
                                 progression = pageProgression,
                                 pageOrLineLabel = pageLabel,
-                                batteryPercent = batteryPercent,
                                 clockLabel = clockLabel,
                             )
                         val accentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
@@ -594,6 +599,7 @@ fun TextBookReaderView(
                                 ReaderFooterBar(
                                     chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
                                     rightLabel = footerRight,
+                                    batteryPercent = batteryPercent,
                                     textColor = palette.textColor,
                                     showProgressBar = settings.showFooterProgressBar,
                                     showSeparator = settings.showFooterSeparator,
@@ -761,12 +767,12 @@ fun TextBookReaderView(
                                 showPageNumber = settings.showFooterPageNumber,
                                 progression = currentScrollProg,
                                 pageOrLineLabel = scrollPageLabel,
-                                batteryPercent = batteryPercent,
                                 clockLabel = clockLabel,
                             )
                         ReaderFooterBar(
                             chapterTitle = if (settings.showFooterChapter) currentScrollChapter else "",
                             rightLabel = rightLabel,
+                            batteryPercent = batteryPercent,
                             textColor = palette.textColor,
                             showProgressBar = settings.showFooterProgressBar,
                             showSeparator = settings.showFooterSeparator,
@@ -781,16 +787,16 @@ fun TextBookReaderView(
                 }
             }
 
-            val stripWidthDp =
-                settings
-                    .effectiveGestureConfig(settings.readingMode)
-                    .edgeStripWidthDp.dp
-            val leftAction = settings.effectiveGestureConfig(settings.readingMode).leftEdgeDrag
+            val activeGesture = settings.effectiveGestureConfig(settings.readingMode)
+            val stripWidthDp = activeGesture.edgeStripWidthDp.dp
+            val topGuardDp = activeGesture.topEdgeGuardDp.dp
+            val leftAction = activeGesture.leftEdgeDrag
             if (leftAction != EdgeDragAction.NONE) {
                 Box(
                     modifier =
                         Modifier
                             .align(Alignment.CenterStart)
+                            .padding(top = topGuardDp)
                             .width(stripWidthDp)
                             .fillMaxHeight()
                             .pointerInput(leftAction) {
@@ -806,12 +812,13 @@ fun TextBookReaderView(
                             },
                 )
             }
-            val rightAction = settings.effectiveGestureConfig(settings.readingMode).rightEdgeDrag
+            val rightAction = activeGesture.rightEdgeDrag
             if (rightAction != EdgeDragAction.NONE) {
                 Box(
                     modifier =
                         Modifier
                             .align(Alignment.CenterEnd)
+                            .padding(top = topGuardDp)
                             .width(stripWidthDp)
                             .fillMaxHeight()
                             .pointerInput(rightAction) {
@@ -835,13 +842,16 @@ fun TextBookReaderView(
 private fun ReaderFooterBar(
     chapterTitle: String,
     rightLabel: String,
+    batteryPercent: Int?,
     textColor: Color,
     showProgressBar: Boolean,
     showSeparator: Boolean,
     progression: Double,
     modifier: Modifier = Modifier,
 ) {
-    if (chapterTitle.isBlank() && rightLabel.isBlank() && !showProgressBar && !showSeparator) return
+    if (chapterTitle.isBlank() && rightLabel.isBlank() && batteryPercent == null && !showProgressBar && !showSeparator) {
+        return
+    }
     val subtleColor = remember(textColor) { textColor.copy(alpha = 0.55f) }
     val trackColor = remember(textColor) { textColor.copy(alpha = 0.14f) }
     val fillColor = remember(textColor) { textColor.copy(alpha = 0.45f) }
@@ -876,7 +886,7 @@ private fun ReaderFooterBar(
                 )
             }
         }
-        if (chapterTitle.isNotBlank() || rightLabel.isNotBlank()) {
+        if (chapterTitle.isNotBlank() || rightLabel.isNotBlank() || batteryPercent != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -890,12 +900,22 @@ private fun ReaderFooterBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (rightLabel.isNotBlank()) {
-                    Text(
-                        text = rightLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = subtleColor,
-                    )
+                if (rightLabel.isNotBlank() || batteryPercent != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (batteryPercent != null) {
+                            BatteryLevelIcon(percent = batteryPercent, tint = subtleColor)
+                        }
+                        if (rightLabel.isNotBlank()) {
+                            Text(
+                                text = rightLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = subtleColor,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -907,7 +927,6 @@ private fun buildFooterMetricText(
     showPageNumber: Boolean,
     progression: Double,
     pageOrLineLabel: String,
-    batteryPercent: Int? = null,
     clockLabel: String = "",
 ): String =
     buildList {
@@ -916,9 +935,6 @@ private fun buildFooterMetricText(
         }
         if (showProgress) {
             add("%.1f%%".format((progression * 100.0).coerceIn(0.0, 100.0)))
-        }
-        if (batteryPercent != null) {
-            add("$batteryPercent%")
         }
         if (clockLabel.isNotBlank()) {
             add(clockLabel)

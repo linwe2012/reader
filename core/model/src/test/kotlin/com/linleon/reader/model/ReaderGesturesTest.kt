@@ -36,10 +36,15 @@ class ReaderGesturesTest {
                 topSplit = 0.01f,
                 bottomSplit = 0.02f,
                 edgeStripWidthDp = 99,
+                topEdgeGuardDp = 99,
             ).sanitized()
         assertTrue(clamped.rightSplit - clamped.leftSplit >= ReaderGestureConfig.MIN_ZONE_SPAN - 0.001f)
         assertTrue(clamped.bottomSplit - clamped.topSplit >= ReaderGestureConfig.MIN_ZONE_SPAN - 0.001f)
         assertEquals(ReaderGestureConfig.MAX_EDGE_STRIP_DP, clamped.edgeStripWidthDp)
+        assertEquals(ReaderGestureConfig.MAX_TOP_GUARD_DP, clamped.topEdgeGuardDp)
+
+        val negativeGuard = ReaderGestureConfig(topEdgeGuardDp = -4).sanitized()
+        assertEquals(ReaderGestureConfig.MIN_TOP_GUARD_DP, negativeGuard.topEdgeGuardDp)
 
         val (l, m, r) = GestureResolver.columnPercentages(ReaderGestureConfig())
         assertEquals(100, l + m + r)
@@ -59,6 +64,7 @@ class ReaderGesturesTest {
                     leftEdgeDrag = EdgeDragAction.EXTRA_DIM,
                     rightEdgeDrag = EdgeDragAction.FONT_SIZE,
                     edgeStripWidthDp = 32,
+                    topEdgeGuardDp = 12,
                     volumeKeyAction = VolumeKeyAction.CHAPTER_JUMP,
                     invertVolumeKeys = true,
                     mirrorInRtl = false,
@@ -68,6 +74,12 @@ class ReaderGesturesTest {
         val decoded = ReaderGestureCodec.decode(encoded)
         assertEquals(custom, decoded)
         assertEquals(ReaderGestureConfig(), ReaderGestureCodec.decode("bad-payload"))
+
+        val legacyEncoded = encoded.substringBeforeLast(";")
+        assertEquals(
+            ReaderGestureConfig.DEFAULT_TOP_GUARD_DP,
+            ReaderGestureCodec.decode(legacyEncoded).topEdgeGuardDp,
+        )
     }
 
     @Test

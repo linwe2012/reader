@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -726,14 +727,15 @@ private fun BookGridCard(
     val readTimeLabel = if (showReadTime) book.formattedReadingTime else null
     val hasBadgeRow = showFormat || showStatus || progress != null || readTimeLabel != null
     val hasAnyText = showTitle || showAuthor || hasBadgeRow
+    val cardShape = if (frameless) RectangleShape else RoundedCornerShape(14.dp)
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = cardShape,
         color = if (frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
         border = if (frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(cardShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .semantics { contentDescription = book.effectiveTitle },
     ) {
@@ -814,14 +816,15 @@ private fun BookListRow(
     val spacing = LocalReaderSpacing.current
     val readTimeLabel = if (showReadTime) book.formattedReadingTime else null
     val hasBadgeRow = showFormat || showStatus || progress != null || readTimeLabel != null
+    val rowShape = if (frameless) RectangleShape else RoundedCornerShape(12.dp)
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = rowShape,
         color = if (frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
         border = if (frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(rowShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(

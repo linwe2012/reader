@@ -188,6 +188,7 @@ fun GestureStudioScreen(
                 onPickLeft = { activePicker = GesturePickerTarget.LeftEdge },
                 onPickRight = { activePicker = GesturePickerTarget.RightEdge },
                 onWidthChange = { widthDp -> updateConfig { it.copy(edgeStripWidthDp = widthDp) } },
+                onTopGuardChange = { guardDp -> updateConfig { it.copy(topEdgeGuardDp = guardDp) } },
             )
 
             MultiTouchCard(
@@ -356,6 +357,13 @@ private fun GesturePreviewCard(
                 if (config.rightEdgeDrag != EdgeDragAction.NONE) {
                     EdgeStripIndicator(config.rightEdgeDrag.shortLabel, chrome, Modifier.align(Alignment.CenterEnd))
                 }
+                if (config.topEdgeGuardDp > 0) {
+                    TopEdgeGuardIndicator(
+                        guardDp = config.topEdgeGuardDp,
+                        chrome = chrome,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
             }
         }
         Text(
@@ -505,6 +513,40 @@ private fun EdgeStripIndicator(
     }
 }
 
+@Composable
+private fun TopEdgeGuardIndicator(
+    guardDp: Int,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val visualHeight = (guardDp * 0.45f).coerceIn(10f, 32f).dp
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(visualHeight)
+                .background(chrome.accent.copy(alpha = TOP_GUARD_ALPHA)),
+    ) {
+        Text(
+            text = "Status bar guard · $guardDp dp",
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = chrome.accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center),
+        )
+        Box(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(chrome.accent.copy(alpha = HANDLE_LINE_ALPHA)),
+        )
+    }
+}
+
 private fun snapSplit(raw: Float): Float = SNAP_STOPS.firstOrNull { abs(it - raw) < SNAP_THRESHOLD } ?: raw
 
 private val SNAP_STOPS = listOf(0.20f, 0.25f, 0.30f, 0.33f, 0.50f, 0.67f, 0.70f, 0.75f, 0.80f)
@@ -519,4 +561,5 @@ private const val MENU_ZONE_ALPHA = 0.85f
 private const val SHORTCUT_ZONE_ALPHA = 0.45f
 private const val DISABLED_ZONE_ALPHA = 0.40f
 private const val EDGE_STRIP_ALPHA = 0.22f
+private const val TOP_GUARD_ALPHA = 0.16f
 private const val SNAP_THRESHOLD = 0.018f

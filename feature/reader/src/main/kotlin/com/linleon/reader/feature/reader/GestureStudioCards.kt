@@ -95,6 +95,7 @@ internal fun EdgeDragCard(
     onPickLeft: () -> Unit,
     onPickRight: () -> Unit,
     onWidthChange: (Int) -> Unit,
+    onTopGuardChange: (Int) -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
         Text("Edge drags", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
@@ -115,6 +116,27 @@ internal fun EdgeDragCard(
             value = config.edgeStripWidthDp.toFloat(),
             valueRange = range,
             onValueChange = { onWidthChange(it.roundToInt()) },
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Top edge OS guard", style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
+            Text("${config.topEdgeGuardDp} dp", style = MaterialTheme.typography.bodySmall, color = chrome.inkMuted)
+        }
+        Text(
+            text = "Keeps a thin top strip untouchable so pulling down opens the system status bar.",
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+        val guardRange =
+            ReaderGestureConfig.MIN_TOP_GUARD_DP.toFloat()..ReaderGestureConfig.MAX_TOP_GUARD_DP.toFloat()
+        QuietThinSlider(
+            value = config.topEdgeGuardDp.toFloat(),
+            valueRange = guardRange,
+            onValueChange = { onTopGuardChange(it.roundToInt()) },
             chrome = chrome,
         )
     }

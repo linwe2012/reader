@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -119,6 +121,7 @@ fun ReaderNavigatorHost(
     var activeHref by remember(openedPublication) { mutableStateOf<String?>(null) }
     val latestAnimateTurns by rememberUpdatedState(settings.animatePageTurns)
     val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
+    val latestDensity by rememberUpdatedState(LocalDensity.current)
     val latestOnToggleOverlay by rememberUpdatedState(onToggleOverlay)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
@@ -192,9 +195,13 @@ fun ReaderNavigatorHost(
                                     ?.takeIf { it > 0 }
                                     ?.toFloat()
                                     ?: latestContainerHeight.toFloat().coerceAtLeast(1f)
+                            val cfg = latestGestureConfig
+                            val topGuardPx = with(latestDensity) { cfg.topEdgeGuardDp.dp.toPx() }
+                            if (topGuardPx > 0f && event.point.y < topGuardPx) {
+                                return false
+                            }
                             val normalizedX = (event.point.x / width).coerceIn(0f, 1f)
                             val normalizedY = (event.point.y / height).coerceIn(0f, 1f)
-                            val cfg = latestGestureConfig
                             val cell = GestureResolver.resolveCell(normalizedX, normalizedY, cfg)
                             val action = cfg.tapGrid[cell] ?: ReaderAction.NONE
                             val dispatch: (ReaderAction) -> Unit = { resolved ->
@@ -283,16 +290,16 @@ fun ReaderNavigatorHost(
             }
         }
 
-        val stripWidthDp =
-            settings
-                .effectiveGestureConfig(settings.readingMode)
-                .edgeStripWidthDp.dp
-        val leftAction = settings.effectiveGestureConfig(settings.readingMode).leftEdgeDrag
+        val activeGesture = settings.effectiveGestureConfig(settings.readingMode)
+        val stripWidthDp = activeGesture.edgeStripWidthDp.dp
+        val topGuardDp = activeGesture.topEdgeGuardDp.dp
+        val leftAction = activeGesture.leftEdgeDrag
         if (leftAction != EdgeDragAction.NONE) {
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.CenterStart)
+                        .padding(top = topGuardDp)
                         .width(stripWidthDp)
                         .fillMaxHeight()
                         .pointerInput(leftAction) {
@@ -308,12 +315,13 @@ fun ReaderNavigatorHost(
                         },
             )
         }
-        val rightAction = settings.effectiveGestureConfig(settings.readingMode).rightEdgeDrag
+        val rightAction = activeGesture.rightEdgeDrag
         if (rightAction != EdgeDragAction.NONE) {
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.CenterEnd)
+                        .padding(top = topGuardDp)
                         .width(stripWidthDp)
                         .fillMaxHeight()
                         .pointerInput(rightAction) {

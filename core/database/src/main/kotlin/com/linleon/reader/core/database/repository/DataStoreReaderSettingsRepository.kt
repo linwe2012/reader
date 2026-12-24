@@ -96,6 +96,14 @@ class DataStoreReaderSettingsRepository(
             publisherStyles = prefs[KEY_PUBLISHER_STYLES] ?: defaults.publisherStyles,
             fontFamily = prefs[KEY_FONT_FAMILY] ?: defaults.fontFamily,
             customFontId = prefs[KEY_CUSTOM_FONT_ID]?.takeIf { it.isNotBlank() },
+            curatedFontFamilies =
+                prefs[KEY_CURATED_FONT_FAMILIES]
+                    ?.split(FONT_RECORD_SEP)
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.distinct()
+                    ?.ifEmpty { defaults.curatedFontFamilies }
+                    ?: defaults.curatedFontFamilies,
             fontSizeScale = prefs[KEY_FONT_SIZE_SCALE] ?: defaults.fontSizeScale,
             fontWeight = prefs[KEY_FONT_WEIGHT] ?: defaults.fontWeight,
             headingBold = prefs[KEY_HEADING_BOLD] ?: defaults.headingBold,
@@ -298,6 +306,13 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_PUBLISHER_STYLES] = settings.publisherStyles
         prefs[KEY_FONT_FAMILY] = settings.fontFamily
         prefs[KEY_CUSTOM_FONT_ID] = settings.customFontId.orEmpty()
+        prefs[KEY_CURATED_FONT_FAMILIES] =
+            settings.curatedFontFamilies
+                .map { it.replace(FONT_RECORD_SEP, " ").trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .ifEmpty { ReaderSettings.DEFAULT_CURATED_FONTS }
+                .joinToString(FONT_RECORD_SEP)
         prefs[KEY_FONT_SIZE_SCALE] = settings.sanitizedFontSizeScale
         prefs[KEY_FONT_WEIGHT] = settings.sanitizedFontWeight
         prefs[KEY_HEADING_BOLD] = settings.headingBold
@@ -390,6 +405,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
         private val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
         private val KEY_CUSTOM_FONT_ID = stringPreferencesKey("custom_font_id")
+        private val KEY_CURATED_FONT_FAMILIES = stringPreferencesKey("curated_font_families")
         private val KEY_FONT_SIZE_SCALE = floatPreferencesKey("font_size_scale")
         private val KEY_FONT_WEIGHT = intPreferencesKey("font_weight")
         private val KEY_HEADING_BOLD = booleanPreferencesKey("heading_bold")
