@@ -148,6 +148,10 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_READER_TOP_BAR_ITEMS]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 } ?: defaults.readerTopBarItems,
+            readerMenuOrder =
+                prefs[KEY_READER_MENU_ORDER]?.let { raw ->
+                    if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                } ?: defaults.readerMenuOrder,
             ttsEnginePackage = prefs[KEY_TTS_ENGINE_PACKAGE]?.takeIf { it.isNotBlank() },
             ttsMultilingualMode = prefs[KEY_TTS_MULTILINGUAL] ?: defaults.ttsMultilingualMode,
             ttsLanguageTag = prefs[KEY_TTS_LANGUAGE_TAG] ?: defaults.ttsLanguageTag,
@@ -256,6 +260,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
+        prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
         prefs[KEY_TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage.orEmpty()
         prefs[KEY_TTS_MULTILINGUAL] = settings.ttsMultilingualMode
         prefs[KEY_TTS_LANGUAGE_TAG] = settings.ttsLanguageTag
@@ -334,6 +339,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
+        private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
         private val KEY_TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
         private val KEY_TTS_MULTILINGUAL = booleanPreferencesKey("tts_multilingual_mode")
         private val KEY_TTS_LANGUAGE_TAG = stringPreferencesKey("tts_language_tag")

@@ -102,6 +102,7 @@ data class ReaderSettings(
     val showReaderBottomTabBar: Boolean = true,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
     val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
+    val readerMenuOrder: List<String> = emptyList(),
     val ttsEnginePackage: String? = null,
     val ttsMultilingualMode: Boolean = true,
     val ttsLanguageTag: String = "",

@@ -45,10 +45,6 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
-import com.linleon.reader.core.ui.components.QuietGroupCard
-import com.linleon.reader.core.ui.components.QuietHairlineDivider
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
-import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 
@@ -90,16 +86,86 @@ internal fun applyControlPlacement(
     settings: ReaderSettings,
     controlId: String,
     placement: ReaderControlPlacement,
+): ReaderSettings = moveControlTo(settings, controlId, placement, targetIndex = null)
+
+internal fun resolveMenuOnlyControls(
+    settings: ReaderSettings,
+    isTextBook: Boolean,
+): List<ReaderControlItem> {
+    val placed = (settings.readerTopBarItems + settings.readerBottomBarItems).toSet()
+    val available = ReaderControlItem.entries.filter { (!it.textBookOnly || isTextBook) && it.id !in placed }
+    val byId = available.associateBy { it.id }
+    val ordered = settings.readerMenuOrder.mapNotNull { byId[it] }.distinct()
+    val orderedSet = ordered.toSet()
+    return ordered + available.filter { it !in orderedSet }
+}
+
+internal fun resolveOverflowControls(
+    settings: ReaderSettings,
+    isTextBook: Boolean,
+): List<ReaderControlItem> {
+    val menuItems = resolveMenuOnlyControls(settings, isTextBook)
+    if (settings.showReaderBottomTabBar) return menuItems
+    val foldedBottom =
+        settings.readerBottomBarItems
+            .mapNotNull(ReaderControlItem::fromId)
+            .filter { !it.textBookOnly || isTextBook }
+            .distinct()
+    val foldedSet = foldedBottom.toSet()
+    return foldedBottom + menuItems.filter { it !in foldedSet }
+}
+
+internal fun moveControlTo(
+    settings: ReaderSettings,
+    controlId: String,
+    target: ReaderControlPlacement,
+    targetIndex: Int? = null,
 ): ReaderSettings {
-    val cleanTop = settings.readerTopBarItems.filterNot { it == controlId }
-    val cleanBottom = settings.readerBottomBarItems.filterNot { it == controlId }
-    return when (placement) {
+    val allIds = ReaderControlItem.entries.map { it.id }
+    if (controlId !in allIds) return settings
+    val cleanTop = settings.readerTopBarItems.filterNot { it == controlId }.distinct()
+    val cleanBottom = settings.readerBottomBarItems.filterNot { it == controlId }.distinct()
+    val placed = (cleanTop + cleanBottom).toSet()
+    val currentMenuIds =
+        buildList {
+            for (id in settings.readerMenuOrder) {
+                if (id != controlId && id !in placed && id in allIds && id !in this) add(id)
+            }
+            for (id in allIds) {
+                if (id != controlId && id !in placed && id !in this) add(id)
+            }
+        }
+
+    fun insertAt(
+        list: List<String>,
+        item: String,
+        index: Int?,
+    ): List<String> {
+        val mut = list.toMutableList()
+        val safeIdx = (index ?: mut.size).coerceIn(0, mut.size)
+        mut.add(safeIdx, item)
+        return mut
+    }
+
+    return when (target) {
         ReaderControlPlacement.TOP ->
-            settings.copy(readerTopBarItems = cleanTop + controlId, readerBottomBarItems = cleanBottom)
+            settings.copy(
+                readerTopBarItems = insertAt(cleanTop, controlId, targetIndex),
+                readerBottomBarItems = cleanBottom,
+                readerMenuOrder = currentMenuIds,
+            )
         ReaderControlPlacement.BOTTOM ->
-            settings.copy(readerTopBarItems = cleanTop, readerBottomBarItems = cleanBottom + controlId)
+            settings.copy(
+                readerTopBarItems = cleanTop,
+                readerBottomBarItems = insertAt(cleanBottom, controlId, targetIndex),
+                readerMenuOrder = currentMenuIds,
+            )
         ReaderControlPlacement.MENU ->
-            settings.copy(readerTopBarItems = cleanTop, readerBottomBarItems = cleanBottom)
+            settings.copy(
+                readerTopBarItems = cleanTop,
+                readerBottomBarItems = cleanBottom,
+                readerMenuOrder = insertAt(currentMenuIds, controlId, targetIndex),
+            )
     }
 }
 
@@ -216,7 +282,7 @@ internal fun ReaderPopoverPanel(
     }
 }
 
-/** Modal Quiet Reader customizer for toggling the bottom tab bar and placing controls across Top / Bottom / ⋯ Menu. */
+/** Modal Quiet Reader customizer with interactive mini-reader drag-and-drop layout editor. */
 @Composable
 internal fun CustomizeReaderControlsDialog(
     settings: ReaderSettings,
@@ -224,11 +290,8 @@ internal fun CustomizeReaderControlsDialog(
     isTextBook: Boolean,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onDismiss: () -> Unit,
+    onOpenGestureStudio: () -> Unit = {},
 ) {
-    val visibleControls =
-        remember(isTextBook) {
-            ReaderControlItem.entries.filter { !it.textBookOnly || isTextBook }
-        }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -258,13 +321,18 @@ internal fun CustomizeReaderControlsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Customize reader",
+                        text = "Customize reader layout",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.ink,
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Lucide.X, contentDescription = "Close", tint = chrome.inkMuted, modifier = Modifier.size(19.dp))
+                        Icon(
+                            Lucide.X,
+                            contentDescription = "Close",
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
                 }
 
@@ -276,68 +344,18 @@ internal fun CustomizeReaderControlsDialog(
                             .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    QuietGroupCard(chrome = chrome) {
-                        QuietSwitchRow(
-                            title = "Show bottom tab bar",
-                            subtitle = "When hidden, bottom bar shows only the progress drawer and controls fold into ⋯",
-                            checked = settings.showReaderBottomTabBar,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(showReaderBottomTabBar = enabled) }
-                            },
-                            chrome = chrome,
-                        )
-                    }
+                    ReaderLayoutEditorBody(
+                        settings = settings,
+                        chrome = chrome,
+                        isTextBook = isTextBook,
+                        onUpdateSettings = onUpdateSettings,
+                    )
 
-                    QuietGroupCard(chrome = chrome) {
-                        Text(
-                            text = "Control placement",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = chrome.ink,
-                        )
-                        Text(
-                            text = "Top bar & ⋯ items open as floating popovers. Bottom items open in the drawer.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
-                        visibleControls.forEachIndexed { index, item ->
-                            if (index > 0) QuietHairlineDivider(chrome)
-                            val placement = resolveControlPlacement(item.id, settings)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    ReaderControlIcon(item = item, isBookmarked = false, tint = chrome.inkMuted, iconSize = 16.dp)
-                                    Text(
-                                        text = item.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = chrome.ink,
-                                    )
-                                }
-                                QuietSegmentedControl(
-                                    items = listOf("Top", "Bottom", "⋯ Menu"),
-                                    selectedIndex =
-                                        when (placement) {
-                                            ReaderControlPlacement.TOP -> 0
-                                            ReaderControlPlacement.BOTTOM -> 1
-                                            ReaderControlPlacement.MENU -> 2
-                                        },
-                                    onSelect = { idx ->
-                                        val nextPlacement =
-                                            when (idx) {
-                                                0 -> ReaderControlPlacement.TOP
-                                                1 -> ReaderControlPlacement.BOTTOM
-                                                else -> ReaderControlPlacement.MENU
-                                            }
-                                        onUpdateSettings { current ->
-                                            applyControlPlacement(current, item.id, nextPlacement)
-                                        }
-                                    },
-                                    chrome = chrome,
-                                )
-                            }
-                        }
+                    TextButton(
+                        onClick = onOpenGestureStudio,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Gestures & tap zones", color = chrome.accent)
                     }
                 }
 
@@ -353,6 +371,7 @@ internal fun CustomizeReaderControlsDialog(
                                     showReaderBottomTabBar = true,
                                     readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
                                     readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
+                                    readerMenuOrder = emptyList(),
                                 )
                             }
                         },

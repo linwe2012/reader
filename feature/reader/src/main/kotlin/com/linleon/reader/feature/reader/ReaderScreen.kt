@@ -218,9 +218,17 @@ fun ReaderScreen(
             }
         }
     val overflowControls =
-        remember(topControls, bottomControls, isTextBook) {
-            val placed = (topControls + bottomControls).toSet()
-            ReaderControlItem.entries.filter { (!it.textBookOnly || isTextBook) && it !in placed }
+        remember(
+            topControls,
+            bottomControls,
+            state.settings.readerMenuOrder,
+            state.settings.readerBottomBarItems,
+            isTextBook,
+        ) {
+            resolveOverflowControls(
+                settings = state.settings,
+                isTextBook = isTextBook,
+            )
         }
 
     fun selectTocItem(item: TocItem) {
@@ -700,6 +708,10 @@ fun ReaderScreen(
                 isTextBook = isTextBook,
                 onUpdateSettings = callbacks.onUpdateSettings,
                 onDismiss = { showCustomizeControls = false },
+                onOpenGestureStudio = {
+                    showCustomizeControls = false
+                    callbacks.onOpenGestureStudio()
+                },
             )
         }
 

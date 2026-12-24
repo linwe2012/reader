@@ -51,6 +51,7 @@ import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.QuietGroupCard
@@ -95,6 +96,7 @@ fun SettingsScreen(
     onOpenTtsSettings: () -> Unit = {},
     onOpenLocalAiSettings: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
+    onOpenReaderLayoutStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
@@ -296,6 +298,19 @@ fun SettingsScreen(
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.LayoutGrid,
+                    title = "Reader layout & bars",
+                    subtitle =
+                        if (settings.showReaderBottomTabBar) {
+                            "Top: ${settings.readerTopBarItems.size} · Bottom: ${settings.readerBottomBarItems.size}"
+                        } else {
+                            "Bottom bar hidden · items folded into ⋯"
+                        },
+                    chrome = chrome,
+                    onClick = onOpenReaderLayoutStudio,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.SlidersHorizontal,
                     title = "Gestures & tap zones",
                     subtitle =
                         "${settings.gestureConfig.preset.label} · " +

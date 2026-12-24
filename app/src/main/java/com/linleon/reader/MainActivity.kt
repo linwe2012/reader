@@ -52,6 +52,7 @@ import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
 import com.linleon.reader.feature.reader.GestureStudioScreen
+import com.linleon.reader.feature.reader.ReaderLayoutStudioScreen
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
@@ -446,6 +447,9 @@ class MainActivity : AppCompatActivity() {
                                                 onOpenThemeStudio = {
                                                     navController.navigate(ROUTE_THEME_STUDIO)
                                                 },
+                                                onOpenReaderLayoutStudio = {
+                                                    navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
+                                                },
                                                 onOpenGestureStudio = {
                                                     navController.navigate(ROUTE_GESTURE_STUDIO)
                                                 },
@@ -532,6 +536,28 @@ class MainActivity : AppCompatActivity() {
                             },
                             onOpenThemeStudio = {
                                 navController.navigate(ROUTE_THEME_STUDIO)
+                            },
+                            onOpenReaderLayoutStudio = {
+                                navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
+                            },
+                            onOpenGestureStudio = {
+                                navController.navigate(ROUTE_GESTURE_STUDIO)
+                            },
+                        )
+                    }
+
+                    composable(ROUTE_READER_LAYOUT_STUDIO) {
+                        val settings by settingsRepository.settings.collectAsStateWithLifecycle(
+                            initialValue =
+                                com.linleon.reader.model
+                                    .ReaderSettings(),
+                        )
+                        val scope = rememberCoroutineScope()
+                        ReaderLayoutStudioScreen(
+                            settings = settings,
+                            onBack = { navController.popBackStack() },
+                            onUpdateSettings = { transform ->
+                                scope.launch { settingsRepository.update(transform) }
                             },
                             onOpenGestureStudio = {
                                 navController.navigate(ROUTE_GESTURE_STUDIO)
@@ -1293,6 +1319,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_LIBRARY = "library"
         private const val ROUTE_SETTINGS = "settings"
         private const val ROUTE_THEME_STUDIO = "theme_studio"
+        private const val ROUTE_READER_LAYOUT_STUDIO = "reader_layout_studio"
         private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
         private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
