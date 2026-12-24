@@ -84,11 +84,15 @@ class DataStoreReaderSettingsRepository(
             savedThemePresets = decodeThemePresets(prefs[KEY_SAVED_THEME_PRESETS].orEmpty()),
             activeCustomPresetId = prefs[KEY_ACTIVE_CUSTOM_PRESET_ID]?.takeIf { it.isNotBlank() },
             brightnessOverride = prefs[KEY_BRIGHTNESS]?.takeIf { it >= 0f },
+            extraDimEnabled = prefs[KEY_EXTRA_DIM_ENABLED] ?: defaults.extraDimEnabled,
+            extraDimLevel = prefs[KEY_EXTRA_DIM_LEVEL] ?: defaults.extraDimLevel,
             publisherStyles = prefs[KEY_PUBLISHER_STYLES] ?: defaults.publisherStyles,
             fontFamily = prefs[KEY_FONT_FAMILY] ?: defaults.fontFamily,
             customFontId = prefs[KEY_CUSTOM_FONT_ID]?.takeIf { it.isNotBlank() },
             fontSizeScale = prefs[KEY_FONT_SIZE_SCALE] ?: defaults.fontSizeScale,
             fontWeight = prefs[KEY_FONT_WEIGHT] ?: defaults.fontWeight,
+            headingBold = prefs[KEY_HEADING_BOLD] ?: defaults.headingBold,
+            headingSizeScale = prefs[KEY_HEADING_SIZE_SCALE] ?: defaults.headingSizeScale,
             lineHeight = prefs[KEY_LINE_HEIGHT] ?: defaults.lineHeight,
             paragraphSpacingEm = prefs[KEY_PARAGRAPH_SPACING] ?: defaults.paragraphSpacingEm,
             letterSpacingEm = prefs[KEY_LETTER_SPACING] ?: defaults.letterSpacingEm,
@@ -120,6 +124,16 @@ class DataStoreReaderSettingsRepository(
                     ?.filter { it.isNotEmpty() && it != "scan" }
                     ?.toSet()
                     ?: defaults.libraryBarItems,
+            showReaderBottomTabBar = prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] ?: defaults.showReaderBottomTabBar,
+            readerBottomBarItems =
+                prefs[KEY_READER_BOTTOM_BAR_ITEMS]?.let { raw ->
+                    if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                } ?: defaults.readerBottomBarItems,
+            readerTopBarItems =
+                prefs[KEY_READER_TOP_BAR_ITEMS]?.let { raw ->
+                    if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                } ?: defaults.readerTopBarItems,
+            ttsEnginePackage = prefs[KEY_TTS_ENGINE_PACKAGE]?.takeIf { it.isNotBlank() },
             ttsMultilingualMode = prefs[KEY_TTS_MULTILINGUAL] ?: defaults.ttsMultilingualMode,
             ttsLanguageTag = prefs[KEY_TTS_LANGUAGE_TAG] ?: defaults.ttsLanguageTag,
             ttsVoiceId = prefs[KEY_TTS_VOICE_ID]?.takeIf { it.isNotBlank() },
@@ -133,6 +147,7 @@ class DataStoreReaderSettingsRepository(
             showFooterChapter = prefs[KEY_SHOW_FOOTER_CHAPTER] ?: defaults.showFooterChapter,
             showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
             showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
+            showFooterProgressBar = prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] ?: defaults.showFooterProgressBar,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             appThemeMode =
@@ -192,11 +207,15 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SAVED_THEME_PRESETS] = encodeThemePresets(settings.savedThemePresets)
         prefs[KEY_ACTIVE_CUSTOM_PRESET_ID] = settings.activeCustomPresetId.orEmpty()
         prefs[KEY_BRIGHTNESS] = settings.brightnessOverride ?: -1f
+        prefs[KEY_EXTRA_DIM_ENABLED] = settings.extraDimEnabled
+        prefs[KEY_EXTRA_DIM_LEVEL] = settings.sanitizedExtraDimLevel
         prefs[KEY_PUBLISHER_STYLES] = settings.publisherStyles
         prefs[KEY_FONT_FAMILY] = settings.fontFamily
         prefs[KEY_CUSTOM_FONT_ID] = settings.customFontId.orEmpty()
         prefs[KEY_FONT_SIZE_SCALE] = settings.sanitizedFontSizeScale
         prefs[KEY_FONT_WEIGHT] = settings.sanitizedFontWeight
+        prefs[KEY_HEADING_BOLD] = settings.headingBold
+        prefs[KEY_HEADING_SIZE_SCALE] = settings.sanitizedHeadingSizeScale
         prefs[KEY_LINE_HEIGHT] = settings.sanitizedLineHeight
         prefs[KEY_PARAGRAPH_SPACING] = settings.sanitizedParagraphSpacingEm
         prefs[KEY_LETTER_SPACING] = settings.sanitizedLetterSpacingEm
@@ -213,6 +232,10 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
+        prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
+        prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
+        prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
+        prefs[KEY_TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage.orEmpty()
         prefs[KEY_TTS_MULTILINGUAL] = settings.ttsMultilingualMode
         prefs[KEY_TTS_LANGUAGE_TAG] = settings.ttsLanguageTag
         prefs[KEY_TTS_VOICE_ID] = settings.ttsVoiceId.orEmpty()
@@ -222,6 +245,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
         prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
+        prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] = settings.showFooterProgressBar
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_APP_THEME_MODE] = settings.appThemeMode.name
@@ -258,11 +282,15 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SAVED_THEME_PRESETS = stringPreferencesKey("saved_theme_presets")
         private val KEY_ACTIVE_CUSTOM_PRESET_ID = stringPreferencesKey("active_custom_preset_id")
         private val KEY_BRIGHTNESS = floatPreferencesKey("brightness_override")
+        private val KEY_EXTRA_DIM_ENABLED = booleanPreferencesKey("extra_dim_enabled")
+        private val KEY_EXTRA_DIM_LEVEL = floatPreferencesKey("extra_dim_level")
         private val KEY_PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
         private val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
         private val KEY_CUSTOM_FONT_ID = stringPreferencesKey("custom_font_id")
         private val KEY_FONT_SIZE_SCALE = floatPreferencesKey("font_size_scale")
         private val KEY_FONT_WEIGHT = intPreferencesKey("font_weight")
+        private val KEY_HEADING_BOLD = booleanPreferencesKey("heading_bold")
+        private val KEY_HEADING_SIZE_SCALE = floatPreferencesKey("heading_size_scale")
         private val KEY_LINE_HEIGHT = floatPreferencesKey("line_height")
         private val KEY_PARAGRAPH_SPACING = floatPreferencesKey("paragraph_spacing")
         private val KEY_LETTER_SPACING = floatPreferencesKey("letter_spacing")
@@ -279,6 +307,10 @@ class DataStoreReaderSettingsRepository(
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
+        private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
+        private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
+        private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
+        private val KEY_TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
         private val KEY_TTS_MULTILINGUAL = booleanPreferencesKey("tts_multilingual_mode")
         private val KEY_TTS_LANGUAGE_TAG = stringPreferencesKey("tts_language_tag")
         private val KEY_TTS_VOICE_ID = stringPreferencesKey("tts_voice_id")
@@ -288,6 +320,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_CHAPTER = booleanPreferencesKey("show_footer_chapter")
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
+        private val KEY_SHOW_FOOTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_progress_bar")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")

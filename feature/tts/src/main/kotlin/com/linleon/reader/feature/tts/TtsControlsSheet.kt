@@ -2,8 +2,11 @@ package com.linleon.reader.feature.tts
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,24 +19,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Lucide
@@ -43,16 +45,28 @@ import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
-import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
 import java.util.Locale
+import kotlin.math.abs
 
-/** ReadEra-inspired Read Aloud panel with Language, Voice, Multilingual mode, Rate, Pitch, and Timer. */
+/**
+ * Embeddable Voice (`🔊`) panel for the unified 3-tab bottom drawer in the Reader.
+ * Styled to match the Quiet Reader restrained paper-and-mineral voice drawer.
+ */
 @Composable
-fun TtsControlsSheet(
+fun TtsDrawerContent(
     state: TtsUiState,
+    chrome: QuietChromeTokens,
+    chapterTitle: String,
     onPlay: () -> Unit,
     onPause: () -> Unit,
     onStop: () -> Unit,
@@ -60,17 +74,15 @@ fun TtsControlsSheet(
     onSkipNext: () -> Unit,
     onSetRate: (Float) -> Unit,
     onSetPitch: (Float) -> Unit,
-    onSetEngine: (TtsEngineType) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
-    onInstallPack: (String) -> Unit,
-    onDismiss: () -> Unit,
+    onSetLanguage: (String) -> Unit,
+    onSetVoice: (String) -> Unit,
+    onSetMultilingualMode: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    onSetLanguage: (String) -> Unit = {},
-    onSetVoice: (String) -> Unit = {},
-    onSetMultilingualMode: (Boolean) -> Unit = {},
+    onSetAndroidEngine: (String?) -> Unit = {},
 ) {
-    val spacing = LocalReaderSpacing.current
     val context = LocalContext.current
+    val isPlaying = state.playbackState == TtsPlaybackState.PLAYING
 
     val availableLanguages =
         remember(state.availableVoices) {
@@ -100,189 +112,241 @@ fun TtsControlsSheet(
             }
         }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 0.dp,
-        shadowElevation = 10.dp,
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(spacing.md),
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
-        ) {
+        // Playback status header card with circular mineral-accent Play/Pause button
+        QuietGroupCard(chrome = chrome) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Read Aloud", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onDismiss) { Text("Close") }
-            }
-
-            state.currentSentence?.let { sentence ->
-                Text(
-                    text = sentence.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Box(
+                    modifier =
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(chrome.accent)
+                            .clickable { if (isPlaying) onPause() else onPlay() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
+                        contentDescription = if (isPlaying) "Pause speech" else "Play speech",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (isPlaying) "Reading aloud" else "Voice read aloud",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text =
+                            state.currentSentence
+                                ?.text
+                                ?.takeIf { it.isNotBlank() }
+                                ?: chapterTitle.ifBlank { "Tap play to start reading" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(chrome.card)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text =
+                            when (state.playbackState) {
+                                TtsPlaybackState.PLAYING -> "Playing"
+                                TtsPlaybackState.PAUSED -> "Paused"
+                                else -> "Ready"
+                            },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                    )
+                }
             }
 
             state.errorMessage?.let { error ->
-                Text(text = error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onSkipPrevious) {
-                    Icon(Lucide.SkipBack, contentDescription = "Previous sentence")
-                }
-                if (state.playbackState == TtsPlaybackState.PLAYING) {
-                    IconButton(onClick = onPause) {
-                        Icon(Lucide.Pause, contentDescription = "Pause speech")
-                    }
-                } else {
-                    IconButton(onClick = onPlay) {
-                        Icon(Lucide.Play, contentDescription = "Play speech")
-                    }
-                }
-                IconButton(onClick = onStop) {
-                    Icon(Lucide.Square, contentDescription = "Stop speech")
-                }
-                IconButton(onClick = onSkipNext) {
-                    Icon(Lucide.SkipForward, contentDescription = "Next sentence")
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Multilingual mode (auto-switch voice between Chinese / English / Japanese / Korean)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text("Multilingual mode", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "Auto-detect language per sentence",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = state.multilingualMode,
-                    onCheckedChange = onSetMultilingualMode,
+                Text(
+                    text = error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
 
-            // Language picker
-            if (availableLanguages.isNotEmpty()) {
-                Text("Language", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = state.selectedLanguageTag.isBlank(),
-                            onClick = { onSetLanguage("") },
-                            label = { Text("Auto") },
-                        )
-                    }
-                    items(availableLanguages, key = { it.first }) { (tag, label) ->
-                        FilterChip(
-                            selected = state.selectedLanguageTag.equals(tag, ignoreCase = true),
-                            onClick = { onSetLanguage(tag) },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-            }
-
-            // Voice picker
-            if (filteredVoices.isNotEmpty()) {
-                Text("Voice", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = state.selectedVoiceId == null,
-                            onClick = { onSetVoice("") },
-                            label = { Text("System default") },
-                        )
-                    }
-                    items(filteredVoices.take(24), key = { it.id }) { voice ->
-                        val shortName =
-                            voice.name
-                                .substringAfterLast('-')
-                                .substringAfterLast('_')
-                                .ifBlank { voice.name }
-                        FilterChip(
-                            selected = state.selectedVoiceId == voice.id,
-                            onClick = { onSetVoice(voice.id) },
-                            label = { Text("$shortName (${voice.locale})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Speech rate slider + quick chips
-            Text("Speech rate: ${"%.2f".format(state.speechRate)}x", style = MaterialTheme.typography.labelMedium)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (speed in listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f)) {
-                    FilterChip(
-                        selected = kotlin.math.abs(state.speechRate - speed) < 0.05f,
-                        onClick = { onSetRate(speed) },
-                        label = { Text("${speed}x") },
-                    )
+                IconButton(onClick = onSkipPrevious) {
+                    Icon(Lucide.SkipBack, contentDescription = "Previous sentence", tint = chrome.ink)
+                }
+                IconButton(onClick = onStop) {
+                    Icon(Lucide.Square, contentDescription = "Stop speech", tint = chrome.inkMuted)
+                }
+                IconButton(onClick = onSkipNext) {
+                    Icon(Lucide.SkipForward, contentDescription = "Next sentence", tint = chrome.ink)
                 }
             }
-            Slider(
-                value = state.speechRate,
-                onValueChange = onSetRate,
-                valueRange = TtsUiState.MIN_RATE..TtsUiState.MAX_RATE,
-            )
+        }
 
-            Text("Pitch: ${"%.2f".format(state.pitch)}", style = MaterialTheme.typography.labelMedium)
-            Slider(
-                value = state.pitch,
-                onValueChange = onSetPitch,
-                valueRange = TtsUiState.MIN_PITCH..TtsUiState.MAX_PITCH,
-            )
-
-            Text("Sleep timer", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val timerOptions = listOf(null to "Off", 15 to "15m", 30 to "30m", 60 to "60m")
-                for ((minutes, label) in timerOptions) {
-                    FilterChip(
-                        selected = state.sleepTimerRemainingMinutes == minutes,
-                        onClick = { onSetSleepTimer(minutes) },
-                        label = { Text(label) },
+        // Voice & Language selector card
+        if (availableLanguages.isNotEmpty() || filteredVoices.isNotEmpty()) {
+            QuietGroupCard(chrome = chrome) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Voice & language", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                    val activeVoiceLabel =
+                        filteredVoices
+                            .firstOrNull { it.id == state.selectedVoiceId }
+                            ?.name
+                            ?.substringAfterLast('-')
+                            ?.substringAfterLast('_')
+                            ?: "System default"
+                    Text(
+                        text = activeVoiceLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = chrome.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (availableLanguages.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            VoiceSelectPill(
+                                label = "Auto",
+                                selected = state.selectedLanguageTag.isBlank(),
+                                chrome = chrome,
+                                onClick = { onSetLanguage("") },
+                            )
+                        }
+                        items(availableLanguages, key = { it.first }) { (tag, label) ->
+                            VoiceSelectPill(
+                                label = label,
+                                selected = state.selectedLanguageTag.equals(tag, ignoreCase = true),
+                                chrome = chrome,
+                                onClick = { onSetLanguage(tag) },
+                            )
+                        }
+                    }
+                }
+                if (filteredVoices.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            VoiceOptionCard(
+                                title = "System default",
+                                subtitle = "Active device voice",
+                                selected = state.selectedVoiceId == null,
+                                chrome = chrome,
+                                onClick = { onSetVoice("") },
+                            )
+                        }
+                        items(filteredVoices.take(24), key = { it.id }) { voice ->
+                            val shortName =
+                                voice.name
+                                    .substringAfterLast('-')
+                                    .substringAfterLast('_')
+                                    .ifBlank { voice.name }
+                            VoiceOptionCard(
+                                title = shortName,
+                                subtitle = voice.locale,
+                                selected = state.selectedVoiceId == voice.id,
+                                chrome = chrome,
+                                onClick = { onSetVoice(voice.id) },
+                            )
+                        }
+                    }
+                }
             }
+        }
 
+        // Speech Speed segmented control (0.85x · 1.0x · 1.25x · 1.5x · 2.0x)
+        QuietGroupCard(chrome = chrome) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Engine: System TTS", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Reading speed", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                Text("${"%.2f".format(state.speechRate)}×", style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
+            }
+            val speeds = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
+            val speedLabels = listOf("0.85×", "1.0×", "1.25×", "1.5×", "2.0×")
+            val selectedSpeedIdx =
+                speeds.indices.minByOrNull { abs(speeds[it] - state.speechRate) } ?: 1
+            QuietSegmentedControl(
+                items = speedLabels,
+                selectedIndex = selectedSpeedIdx,
+                onSelect = { idx -> onSetRate(speeds[idx]) },
+                chrome = chrome,
+            )
+            QuietHairlineDivider(chrome)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Pitch", style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
+                Text("${"%.2f".format(state.pitch)}", style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
+            }
+            QuietThinSlider(
+                value = state.pitch,
+                onValueChange = onSetPitch,
+                chrome = chrome,
+                valueRange = TtsUiState.MIN_PITCH..TtsUiState.MAX_PITCH,
+            )
+        }
+
+        // Sleep Timer + Multilingual Auto-Detect + Engine Settings
+        QuietGroupCard(chrome = chrome) {
+            Text("Sleep timer", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+            val timerValues = listOf(null, 15, 30, 60)
+            val timerLabels = listOf("Off", "15m", "30m", "60m")
+            val selectedTimerIdx = timerValues.indexOf(state.sleepTimerRemainingMinutes).coerceAtLeast(0)
+            QuietSegmentedControl(
+                items = timerLabels,
+                selectedIndex = selectedTimerIdx,
+                onSelect = { idx -> onSetSleepTimer(timerValues[idx]) },
+                chrome = chrome,
+            )
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = "Multilingual auto-detect",
+                subtitle = "Switch voice automatically per sentence",
+                checked = state.multilingualMode,
+                onCheckedChange = onSetMultilingualMode,
+                chrome = chrome,
+            )
+            QuietHairlineDivider(chrome)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Speech engine", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
                 OutlinedButton(
                     onClick = {
                         runCatching {
@@ -291,12 +355,167 @@ fun TtsControlsSheet(
                             )
                         }
                     },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, chrome.border),
                 ) {
-                    Icon(Lucide.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Lucide.Settings, contentDescription = null, modifier = Modifier.size(15.dp), tint = chrome.ink)
                     Spacer(Modifier.width(6.dp))
-                    Text("Engine settings")
+                    Text("System settings", color = chrome.ink, style = MaterialTheme.typography.labelMedium)
                 }
             }
+            if (state.availableAndroidEngines.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        VoiceSelectPill(
+                            label = "System default",
+                            selected = state.selectedAndroidEnginePackage == null,
+                            chrome = chrome,
+                            onClick = { onSetAndroidEngine(null) },
+                        )
+                    }
+                    items(state.availableAndroidEngines, key = { it.packageName }) { engine ->
+                        VoiceSelectPill(
+                            label = engine.label,
+                            selected = state.selectedAndroidEnginePackage == engine.packageName,
+                            chrome = chrome,
+                            onClick = { onSetAndroidEngine(engine.packageName) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSelectPill(
+    label: String,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(if (selected) chrome.card else Color.Transparent)
+                .border(
+                    width = if (selected) 1.25.dp else 1.dp,
+                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) chrome.ink else chrome.inkMuted,
+        )
+    }
+}
+
+@Composable
+private fun VoiceOptionCard(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier =
+            Modifier
+                .width(138.dp)
+                .clip(shape)
+                .background(if (selected) chrome.card else Color.Transparent)
+                .border(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = chrome.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = chrome.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Standalone sheet wrapper kept for backward compatibility. */
+@Composable
+fun TtsControlsSheet(
+    state: TtsUiState,
+    onPlay: () -> Unit,
+    onPause: () -> Unit,
+    onStop: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSetRate: (Float) -> Unit,
+    onSetPitch: (Float) -> Unit,
+    onSetEngine: (TtsEngineType) -> Unit,
+    onSetSleepTimer: (Int?) -> Unit,
+    onInstallPack: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSetLanguage: (String) -> Unit = {},
+    onSetVoice: (String) -> Unit = {},
+    onSetMultilingualMode: (Boolean) -> Unit = {},
+    onSetAndroidEngine: (String?) -> Unit = {},
+) {
+    val chrome =
+        QuietReaderPalettes.deriveChrome(
+            bg = MaterialTheme.colorScheme.background,
+            ink = MaterialTheme.colorScheme.onBackground,
+            accent = MaterialTheme.colorScheme.primary,
+        )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        color = chrome.surface,
+        contentColor = chrome.ink,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .navigationBarsPadding(),
+        ) {
+            TtsDrawerContent(
+                state = state,
+                chrome = chrome,
+                chapterTitle = "",
+                onPlay = onPlay,
+                onPause = onPause,
+                onStop = onStop,
+                onSkipPrevious = onSkipPrevious,
+                onSkipNext = onSkipNext,
+                onSetRate = onSetRate,
+                onSetPitch = onSetPitch,
+                onSetSleepTimer = onSetSleepTimer,
+                onSetLanguage = onSetLanguage,
+                onSetVoice = onSetVoice,
+                onSetMultilingualMode = onSetMultilingualMode,
+                onSetAndroidEngine = onSetAndroidEngine,
+            )
         }
     }
 }

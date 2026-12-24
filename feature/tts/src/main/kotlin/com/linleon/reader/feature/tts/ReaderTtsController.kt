@@ -35,6 +35,8 @@ class ReaderTtsController(
     private val _state =
         MutableStateFlow(
             TtsUiState(
+                availableAndroidEngines = androidEngine.availableAndroidEngines(),
+                selectedAndroidEnginePackage = androidEngine.selectedAndroidEnginePackage(),
                 voicePacks = packManager?.catalog().orEmpty(),
             ),
         )
@@ -160,7 +162,13 @@ class ReaderTtsController(
     }
 
     override fun refreshVoices() {
-        _state.update { it.copy(availableVoices = activeEngine().availableVoices()) }
+        _state.update {
+            it.copy(
+                availableAndroidEngines = androidEngine.availableAndroidEngines(),
+                selectedAndroidEnginePackage = androidEngine.selectedAndroidEnginePackage(),
+                availableVoices = activeEngine().availableVoices(),
+            )
+        }
     }
 
     override fun previewVoice(sampleText: String) {
@@ -221,6 +229,23 @@ class ReaderTtsController(
                 errorMessage = null,
             )
         }
+        if (wasPlaying) play()
+    }
+
+    override fun setAndroidEngine(packageName: String?) {
+        val normalized = packageName?.takeIf { it.isNotBlank() }
+        val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
+        androidEngine.stop()
+        _state.update {
+            it.copy(
+                availableAndroidEngines = androidEngine.availableAndroidEngines(),
+                selectedAndroidEnginePackage = normalized,
+                selectedVoiceId = null,
+                availableVoices = emptyList(),
+                errorMessage = null,
+            )
+        }
+        androidEngine.selectAndroidEngine(normalized)
         if (wasPlaying) play()
     }
 

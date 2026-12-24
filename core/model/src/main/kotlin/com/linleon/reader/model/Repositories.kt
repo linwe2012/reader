@@ -181,6 +181,8 @@ interface TtsController {
 
     fun setEngine(engineType: TtsEngineType)
 
+    fun setAndroidEngine(packageName: String?) = Unit
+
     fun setSleepTimerMinutes(minutes: Int?)
 
     suspend fun installVoicePack(packId: String): Result<TtsVoicePack>

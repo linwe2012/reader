@@ -2,6 +2,7 @@ package com.linleon.reader.core.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.linleon.reader.model.BackgroundTexture
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -16,6 +17,7 @@ data class QuietThemePreset(
     val textHex: String,
     val baseSliderPos: Float,
     val inkSliderPos: Float,
+    val recommendedTexture: BackgroundTexture? = null,
 )
 
 /** A restrained mineral or botanical accent swatch for app chrome. */
@@ -24,6 +26,25 @@ data class MineralAccentSwatch(
     val label: String,
     val hex: String?,
     val previewColor: Color,
+)
+
+/**
+ * Harmonized semantic chrome colors derived directly from the active reading (bg, ink, accent).
+ * Used across the Reader overlay, unified 3-tab bottom drawer, Voice panel, and Theme Studio.
+ */
+@Immutable
+data class QuietChromeTokens(
+    val bg: Color,
+    val surface: Color,
+    val card: Color,
+    val groupBg: Color,
+    val ink: Color,
+    val inkMuted: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val border: Color,
+    val borderSubtle: Color,
+    val isDark: Boolean,
 )
 
 /** Single source of truth for the Quiet Reader 60-30-10 paper, ink, and mineral palette. */
@@ -41,84 +62,97 @@ object QuietReaderPalettes {
     private const val LUMA_BLUE = 0.0722
     private const val CONTRAST_OFFSET = 0.05
     private const val LIGHT_BG_LUMA_THRESHOLD = 0.35
+    private const val DARK_CHROME_LUMA_THRESHOLD = 0.24
     private const val DARK_INK_BLEND = 0.65f
     private const val LIGHT_INK_BLEND = 0.72f
+    private const val DEFAULT_ACCENT_HEX = "#8C98A0"
 
-    /** Curated 6 restrained reading presets (Paper Base · Mineral Accent · Soft Ink). */
+    /** Curated restrained reading presets (Paper Base · Mineral Accent · Soft Ink). */
     val readingPresets: List<QuietThemePreset> =
         listOf(
             QuietThemePreset(
-                id = "mist-blue",
-                name = "Mist Morning",
-                subtitle = "Quiet cool dawn linen",
-                backgroundHex = "#EEE8DE",
-                accentHex = "#AAB5BE",
-                textHex = "#4A4D54",
-                baseSliderPos = 0.12f,
-                inkSliderPos = 0.58f,
-            ),
-            QuietThemePreset(
                 id = "oat-ebony",
                 name = "Oat Study",
-                subtitle = "Warm afternoon paper & ink",
+                subtitle = "Warm afternoon paper & ebony ink",
                 backgroundHex = "#DCCFBE",
                 accentHex = "#8C98A0",
                 textHex = "#4E463E",
-                baseSliderPos = 0.32f,
-                inkSliderPos = 0.32f,
+                baseSliderPos = 0.36f,
+                inkSliderPos = 0.56f,
+            ),
+            QuietThemePreset(
+                id = "mist-blue",
+                name = "Mist Morning",
+                subtitle = "Clear linen white & cool mist blue",
+                backgroundHex = "#EEE8DE",
+                accentHex = "#AAB5BE",
+                textHex = "#484B52",
+                baseSliderPos = 0.18f,
+                inkSliderPos = 0.52f,
             ),
             QuietThemePreset(
                 id = "old-paper",
                 name = "Aged Paper",
-                subtitle = "Classic eye-care scroll",
+                subtitle = "Classic archival paper & slate accent",
                 backgroundHex = "#F4F0E7",
                 accentHex = "#707A7D",
                 textHex = "#342F2B",
                 baseSliderPos = 0.04f,
-                inkSliderPos = 0.10f,
+                inkSliderPos = 0.28f,
+            ),
+            QuietThemePreset(
+                id = "warm-night",
+                name = "Warm Night",
+                subtitle = "Warm dark paper & amber-gray ink",
+                backgroundHex = "#231F1A",
+                accentHex = "#B29A78",
+                textHex = "#C4B8A2",
+                baseSliderPos = 0.98f,
+                inkSliderPos = 0.62f,
+                recommendedTexture = BackgroundTexture.PAPER_GRAIN,
             ),
             QuietThemePreset(
                 id = "ink-night",
                 name = "Ink Night",
-                subtitle = "Low-glare deep slate",
-                backgroundHex = "#2C3439",
-                accentHex = "#A59E95",
-                textHex = "#EFEAE2",
-                baseSliderPos = 0.96f,
-                inkSliderPos = 0.95f,
+                subtitle = "Low-blue-light deep ink slate",
+                backgroundHex = "#2B3338",
+                accentHex = "#8C98A0",
+                textHex = "#E6E0D6",
+                baseSliderPos = 0.86f,
+                inkSliderPos = 0.32f,
             ),
             QuietThemePreset(
                 id = "mist-pink",
                 name = "Rose Clay",
-                subtitle = "Soft muted terracotta",
-                backgroundHex = "#E3D7CE",
-                accentHex = "#B59B94",
-                textHex = "#574D49",
-                baseSliderPos = 0.48f,
-                inkSliderPos = 0.42f,
+                subtitle = "Soft sandstone & muted cocoa",
+                backgroundHex = "#EAE2DC",
+                accentHex = "#C8B7B2",
+                textHex = "#574E4A",
+                baseSliderPos = 0.44f,
+                inkSliderPos = 0.64f,
             ),
             QuietThemePreset(
                 id = "sage-slate",
                 name = "Sage Paper",
-                subtitle = "Calm botanical gray",
+                subtitle = "Calm botanical sage & charcoal",
                 backgroundHex = "#F2EDE3",
-                accentHex = "#8E9985",
-                textHex = "#3C413E",
+                accentHex = "#829285",
+                textHex = "#363B34",
                 baseSliderPos = 0.08f,
-                inkSliderPos = 0.22f,
+                inkSliderPos = 0.30f,
             ),
         )
 
     /** Restrained mineral & botanical accent colors for Settings and chrome controls. */
     val mineralAccents: List<MineralAccentSwatch> =
         listOf(
-            MineralAccentSwatch("Mist Slate", null, Color(0xFF5E6D75)),
-            MineralAccentSwatch("Cold Mist", "#707A7D", Color(0xFF707A7D)),
-            MineralAccentSwatch("Sage Gray", "#7A8772", Color(0xFF7A8772)),
+            MineralAccentSwatch("Mist Slate", null, Color(0xFF8C98A0)),
+            MineralAccentSwatch("Cold Mist", "#AAB5BE", Color(0xFFAAB5BE)),
+            MineralAccentSwatch("Slate Tile", "#707A7D", Color(0xFF707A7D)),
+            MineralAccentSwatch("Sage Gray", "#9CA394", Color(0xFF9CA394)),
+            MineralAccentSwatch("Dusty Rose", "#C8B7B2", Color(0xFFC8B7B2)),
             MineralAccentSwatch("Clay Brown", "#8F7564", Color(0xFF8F7564)),
-            MineralAccentSwatch("Dusty Rose", "#9E827C", Color(0xFF9E827C)),
             MineralAccentSwatch("Ink Slate", "#384248", Color(0xFF384248)),
-            MineralAccentSwatch("Ebony", "#4E463E", Color(0xFF4E463E)),
             MineralAccentSwatch("Deep Moss", "#546356", Color(0xFF546356)),
         )
 
@@ -126,54 +160,87 @@ object QuietReaderPalettes {
     val paperBaseStops: List<Pair<Float, String>> =
         listOf(
             0.00f to "#F5F1E8",
-            0.32f to "#DCCFBE",
-            0.55f to "#D9CDBD",
-            0.78f to "#C8D0D5",
-            1.00f to "#283035",
+            0.18f to "#EEE8DE",
+            0.36f to "#DCCFBE",
+            0.54f to "#C8B7B2",
+            0.70f to "#9CA394",
+            0.86f to "#2B3338",
+            1.00f to "#231F1A",
         )
 
-    /** Continuous gradient stops for the Ink Density restrained studio slider. */
-    val inkDensityStops: List<Pair<Float, String>> =
+    /** Continuous gradient stops for the Ink Density slider on light paper. */
+    val inkLightStops: List<Pair<Float, String>> =
         listOf(
-            0.00f to "#2B2622",
-            0.35f to "#4E463E",
-            0.68f to "#6A6C73",
-            1.00f to "#EAE4DA",
+            0.00f to "#2B2724",
+            0.28f to "#342F2B",
+            0.56f to "#4E463E",
+            0.82f to "#6A6C73",
+            1.00f to "#8A8680",
         )
 
-    /** Curated restrained paper base swatches for quick selection. */
-    val paperSwatches: List<String> =
+    /** Continuous gradient stops for the Ink Density slider on dark paper. */
+    val inkDarkStops: List<Pair<Float, String>> =
         listOf(
-            "#F5F1E8",
-            "#F4F0E7",
-            "#EEE8DE",
-            "#F2EDE3",
-            "#DCCFBE",
-            "#E3D7CE",
-            "#C8D0D5",
-            "#384248",
-            "#2C3439",
-            "#242428",
-            "#1F2124",
-            "#000000",
+            0.00f to "#EFE7D8",
+            0.35f to "#DCD1BC",
+            0.65f to "#C4B8A2",
+            1.00f to "#9E9381",
         )
 
-    /** Curated restrained ink swatches for quick selection. */
-    val inkSwatches: List<String> =
+    /** Continuous gradient stops for the Mineral Accent slider. */
+    val accentStops: List<Pair<Float, String>> =
         listOf(
-            "#2B2622",
-            "#342F2B",
-            "#4E463E",
-            "#3C413E",
-            "#4A4D54",
-            "#574D49",
-            "#6A6C73",
-            "#EFEAE2",
-            "#EAE4DA",
-            "#E2E4E8",
-            "#D8D8D8",
-            "#F4F0E7",
+            0.00f to "#AAB5BE",
+            0.25f to "#8C98A0",
+            0.45f to "#707A7D",
+            0.65f to "#9CA394",
+            0.84f to "#C8B7B2",
+            1.00f to "#8F7564",
         )
+
+    /** Backward-compatible alias for light ink stops. */
+    val inkDensityStops: List<Pair<Float, String>> = inkLightStops
+
+    /** Derives harmonized UI chrome tokens from any reading paper, ink, and mineral accent. */
+    fun deriveChrome(
+        bgHex: String,
+        inkHex: String,
+        accentHex: String? = null,
+    ): QuietChromeTokens {
+        val bg = parseHexColor(bgHex)
+        val ink = parseHexColor(inkHex)
+        val accent = parseHexColor(accentHex?.takeIf { it.isNotBlank() } ?: DEFAULT_ACCENT_HEX)
+        return deriveChrome(bg = bg, ink = ink, accent = accent)
+    }
+
+    /** Derives harmonized UI chrome tokens from Compose [Color] values. */
+    fun deriveChrome(
+        bg: Color,
+        ink: Color,
+        accent: Color = parseHexColor(DEFAULT_ACCENT_HEX),
+    ): QuietChromeTokens {
+        val isDark = relativeLuminance(bg) < DARK_CHROME_LUMA_THRESHOLD
+        val surface = if (isDark) mixColor(bg, Color.White, 0.07f) else mixColor(bg, Color.White, 0.44f)
+        val card = if (isDark) mixColor(bg, Color.White, 0.11f) else mixColor(bg, Color.White, 0.62f)
+        val groupBg = if (isDark) Color(0x0BFFFFFF) else Color(0x0A342F2B)
+        val inkMuted = mixColor(ink, bg, 0.38f)
+        val accentSoft = accent.copy(alpha = if (isDark) 0.24f else 0.15f)
+        val border = if (isDark) Color(0x1AF4F0E7) else Color(0x17342F2B)
+        val borderSubtle = if (isDark) Color(0x0EF4F0E7) else Color(0x0E342F2B)
+        return QuietChromeTokens(
+            bg = bg,
+            surface = surface,
+            card = card,
+            groupBg = groupBg,
+            ink = ink,
+            inkMuted = inkMuted,
+            accent = accent,
+            accentSoft = accentSoft,
+            border = border,
+            borderSubtle = borderSubtle,
+            isDark = isDark,
+        )
+    }
 
     fun parseHexColor(hex: String): Color {
         val clean = hex.trim().removePrefix("#")
@@ -181,17 +248,29 @@ object QuietReaderPalettes {
         return Color(ALPHA_OPAQUE or rgb)
     }
 
+    fun mixColor(
+        c1: Color,
+        c2: Color,
+        fraction: Float,
+    ): Color {
+        val t = fraction.coerceIn(0f, 1f)
+        return Color(
+            red = (c1.red + (c2.red - c1.red) * t).coerceIn(0f, 1f),
+            green = (c1.green + (c2.green - c1.green) * t).coerceIn(0f, 1f),
+            blue = (c1.blue + (c2.blue - c1.blue) * t).coerceIn(0f, 1f),
+            alpha = (c1.alpha + (c2.alpha - c1.alpha) * t).coerceIn(0f, 1f),
+        )
+    }
+
     fun mixHexColors(
         hex1: String,
         hex2: String,
         fraction: Float,
     ): String {
-        val t = fraction.coerceIn(0f, 1f)
-        val c1 = parseHexColor(hex1)
-        val c2 = parseHexColor(hex2)
-        val r = ((c1.red + (c2.red - c1.red) * t) * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
-        val g = ((c1.green + (c2.green - c1.green) * t) * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
-        val b = ((c1.blue + (c2.blue - c1.blue) * t) * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
+        val mixed = mixColor(parseHexColor(hex1), parseHexColor(hex2), fraction)
+        val r = (mixed.red * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
+        val g = (mixed.green * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
+        val b = (mixed.blue * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
         return "#%02X%02X%02X".format(r, g, b)
     }
 
@@ -210,6 +289,30 @@ object QuietReaderPalettes {
             }
         }
         return stops.last().second
+    }
+
+    /** Finds the approximate slider position [0..1] whose sampled color is closest to [targetHex]. */
+    fun estimateSliderPosition(
+        stops: List<Pair<Float, String>>,
+        targetHex: String,
+    ): Float {
+        val target = parseHexColor(targetHex)
+        var bestPos = 0.35f
+        var bestDist = Float.MAX_VALUE
+        val samples = 40
+        for (i in 0..samples) {
+            val pos = i / samples.toFloat()
+            val sampled = parseHexColor(sampleHexGradient(stops, pos))
+            val dr = sampled.red - target.red
+            val dg = sampled.green - target.green
+            val db = sampled.blue - target.blue
+            val dist = dr * dr + dg * dg + db * db
+            if (dist < bestDist) {
+                bestDist = dist
+                bestPos = pos
+            }
+        }
+        return bestPos
     }
 
     fun relativeLuminance(color: Color): Double {
@@ -251,14 +354,5 @@ object QuietReaderPalettes {
         } else {
             mixHexColors(currentInkHex, "#F4F0E7", LIGHT_INK_BLEND)
         }
-    }
-
-    /** Generates a harmonious restrained paper + ink pair. */
-    fun randomHarmoniousPair(seedIndex: Int): Pair<String, String> {
-        val bases = listOf("#F5F1E8", "#EEE8DE", "#DCCFBE", "#E3D7CE", "#F2EDE3", "#2C3439", "#292420")
-        val bg = bases[Math.floorMod(seedIndex, bases.size)]
-        val isDark = relativeLuminance(parseHexColor(bg)) < 0.25
-        val ink = if (isDark) "#EAE4DA" else "#3A342F"
-        return bg to ink
     }
 }

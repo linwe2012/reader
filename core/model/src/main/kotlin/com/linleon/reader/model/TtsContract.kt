@@ -43,11 +43,19 @@ data class TtsSentence(
     val locator: LocatorData,
 )
 
+/** Installed Android TextToSpeech engine package and display label. */
+data class TtsAndroidEngineInfo(
+    val packageName: String,
+    val label: String,
+)
+
 /** Immutable state snapshot for TTS controls. */
 data class TtsUiState(
     val bookId: BookId? = null,
     val playbackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     val engineType: TtsEngineType = TtsEngineType.ANDROID_TTS,
+    val availableAndroidEngines: List<TtsAndroidEngineInfo> = emptyList(),
+    val selectedAndroidEnginePackage: String? = null,
     val selectedVoiceId: String? = null,
     val selectedLanguageTag: String = "",
     val multilingualMode: Boolean = true,

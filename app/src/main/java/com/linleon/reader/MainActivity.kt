@@ -48,6 +48,7 @@ import com.linleon.reader.feature.library.LibraryScreen
 import com.linleon.reader.feature.library.LibraryScreenCallbacks
 import com.linleon.reader.feature.library.LibraryViewModel
 import com.linleon.reader.feature.library.SettingsScreen
+import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
@@ -60,6 +61,7 @@ import com.linleon.reader.feature.sources.SourcesScreen
 import com.linleon.reader.feature.sources.SourcesScreenCallbacks
 import com.linleon.reader.feature.sources.SourcesViewModel
 import com.linleon.reader.feature.tts.TtsControlsSheet
+import com.linleon.reader.feature.tts.TtsDrawerContent
 import com.linleon.reader.feature.tts.TtsSettingsScreen
 import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.BookDownloadManager
@@ -154,13 +156,18 @@ class MainActivity : AppCompatActivity() {
                 }
             LaunchedEffect(Unit) {
                 val initial = settingsRepository.settings.first()
+                ttsController.setAndroidEngine(initial.ttsEnginePackage)
                 ttsController.setMultilingualMode(initial.ttsMultilingualMode)
                 ttsController.setLanguage(initial.ttsLanguageTag)
                 ttsController.setVoice(initial.ttsVoiceId.orEmpty())
                 ttsController.setSpeechRate(initial.ttsSpeechRate)
                 ttsController.setPitch(initial.ttsPitch)
             }
-            ReaderTheme(darkTheme = isAppDark, accentColorHex = appSettings.accentColorHex) {
+            ReaderTheme(
+                darkTheme = isAppDark,
+                accentColorHex = appSettings.accentColorHex,
+                extraDimAlpha = if (appSettings.extraDimEnabled) appSettings.sanitizedExtraDimLevel else 0f,
+            ) {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
                 var autoOpenedLastBook by remember { mutableStateOf(false) }
@@ -424,6 +431,9 @@ class MainActivity : AppCompatActivity() {
                                                 onOpenTtsSettings = {
                                                     navController.navigate(ROUTE_TTS_SETTINGS)
                                                 },
+                                                onOpenThemeStudio = {
+                                                    navController.navigate(ROUTE_THEME_STUDIO)
+                                                },
                                             )
                                         }
                                         else -> {
@@ -502,6 +512,42 @@ class MainActivity : AppCompatActivity() {
                             onOpenTtsSettings = {
                                 navController.navigate(ROUTE_TTS_SETTINGS)
                             },
+                            onOpenThemeStudio = {
+                                navController.navigate(ROUTE_THEME_STUDIO)
+                            },
+                        )
+                    }
+
+                    composable(ROUTE_THEME_STUDIO) {
+                        val parentEntry =
+                            remember(it) {
+                                navController.getBackStackEntry(ROUTE_LIBRARY)
+                            }
+                        val libraryViewModel: LibraryViewModel =
+                            viewModel(
+                                viewModelStoreOwner = parentEntry,
+                                factory =
+                                    simpleFactory {
+                                        LibraryViewModel(
+                                            bookRepository = bookRepository,
+                                            collectionRepository = collectionRepository,
+                                            bookImporter = bookImporter,
+                                            downloadManager = downloadManager,
+                                            folderScanRepository = folderScanRepository,
+                                            settingsRepository = settingsRepository,
+                                            updateChecker = appUpdateChecker,
+                                            currentVersion = BuildConfig.VERSION_NAME,
+                                        )
+                                    },
+                            )
+                        val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+
+                        ThemeStudioScreen(
+                            settings = uiState.readerSettings,
+                            accentColorHex = uiState.readerSettings.accentColorHex,
+                            onBack = { navController.popBackStack() },
+                            onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
+                            onUpdateSettings = libraryViewModel::onUpdateScanSettings,
                         )
                     }
 
@@ -558,6 +604,14 @@ class MainActivity : AppCompatActivity() {
                             onPreviewVoice = ttsController::previewVoice,
                             onStopPreview = ttsController::stop,
                             onRefreshVoices = ttsController::refreshVoices,
+                            onSetAndroidEngine = { pkg ->
+                                ttsController.setAndroidEngine(pkg)
+                                scope.launch {
+                                    settingsRepository.update {
+                                        it.copy(ttsEnginePackage = pkg?.ifBlank { null }, ttsVoiceId = null)
+                                    }
+                                }
+                            },
                             onOpenSystemTtsSettings = {
                                 runCatching {
                                     startActivity(
@@ -745,14 +799,30 @@ class MainActivity : AppCompatActivity() {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                             }
                         }
-                        // Full-screen reading mode or Focus mode hides system bars when overlay is hidden.
-                        LaunchedEffect(state.settings.fullScreenMode, state.focusModeEnabled, state.showOverlay) {
+                        // True immersive mode: extend into display cutout / status bar area and keep
+                        // system bars hidden while reading so text renders into the status bar region
+                        // without jumping when toggling the reader overlay.
+                        LaunchedEffect(state.settings.fullScreenMode, state.focusModeEnabled) {
+                            val immersive = state.settings.fullScreenMode || state.focusModeEnabled
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                val cutoutMode =
+                                    if (immersive) {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                                        } else {
+                                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                                        }
+                                    } else {
+                                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                                    }
+                                window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutMode }
+                            }
                             val controller =
                                 androidx.core.view.WindowCompat
                                     .getInsetsController(window, window.decorView)
                             controller.systemBarsBehavior =
                                 androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            if ((state.settings.fullScreenMode || state.focusModeEnabled) && !state.showOverlay) {
+                            if (immersive) {
                                 controller.hide(
                                     androidx.core.view.WindowInsetsCompat.Type
                                         .systemBars(),
@@ -767,6 +837,13 @@ class MainActivity : AppCompatActivity() {
                         DisposableEffect(Unit) {
                             onDispose {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                    window.attributes =
+                                        window.attributes.apply {
+                                            layoutInDisplayCutoutMode =
+                                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                                        }
+                                }
                                 val controller =
                                     androidx.core.view.WindowCompat
                                         .getInsetsController(window, window.decorView)
@@ -802,6 +879,51 @@ class MainActivity : AppCompatActivity() {
                                 openedPublication = openedPub,
                                 navigatorController = navigatorController,
                                 textNavigatorController = textNavigatorController,
+                                voiceDrawerContent = { chrome ->
+                                    TtsDrawerContent(
+                                        state = ttsState,
+                                        chrome = chrome,
+                                        chapterTitle = state.currentLocator?.title.orEmpty(),
+                                        onPlay = {
+                                            if (ttsState.currentSentence == null) {
+                                                readerViewModel.startReadAloud()
+                                            } else {
+                                                ttsController.play()
+                                            }
+                                        },
+                                        onPause = ttsController::pause,
+                                        onStop = ttsController::stop,
+                                        onSkipPrevious = ttsController::skipPrevious,
+                                        onSkipNext = ttsController::skipNext,
+                                        onSetRate = { rate ->
+                                            ttsController.setSpeechRate(rate)
+                                            readerViewModel.updateSettings { it.copy(ttsSpeechRate = rate) }
+                                        },
+                                        onSetPitch = { pitch ->
+                                            ttsController.setPitch(pitch)
+                                            readerViewModel.updateSettings { it.copy(ttsPitch = pitch) }
+                                        },
+                                        onSetSleepTimer = ttsController::setSleepTimerMinutes,
+                                        onSetLanguage = { tag ->
+                                            ttsController.setLanguage(tag)
+                                            readerViewModel.updateSettings { it.copy(ttsLanguageTag = tag, ttsVoiceId = null) }
+                                        },
+                                        onSetVoice = { voiceId ->
+                                            ttsController.setVoice(voiceId)
+                                            readerViewModel.updateSettings { it.copy(ttsVoiceId = voiceId.ifBlank { null }) }
+                                        },
+                                        onSetMultilingualMode = { enabled ->
+                                            ttsController.setMultilingualMode(enabled)
+                                            readerViewModel.updateSettings { it.copy(ttsMultilingualMode = enabled) }
+                                        },
+                                        onSetAndroidEngine = { pkg ->
+                                            ttsController.setAndroidEngine(pkg)
+                                            readerViewModel.updateSettings {
+                                                it.copy(ttsEnginePackage = pkg?.ifBlank { null }, ttsVoiceId = null)
+                                            }
+                                        },
+                                    )
+                                },
                                 callbacks =
                                     ReaderScreenCallbacks(
                                         onBack = {
@@ -842,6 +964,7 @@ class MainActivity : AppCompatActivity() {
                                         onRequestWindowForProgression = readerViewModel::requestTextWindowForProgression,
                                         onRequestWindowShift = readerViewModel::requestTextWindowShift,
                                         onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                                        onOpenThemeStudio = { navController.navigate(ROUTE_THEME_STUDIO) },
                                         onSetFocusMode = readerViewModel::setFocusMode,
                                     ),
                             )
@@ -894,6 +1017,12 @@ class MainActivity : AppCompatActivity() {
                                     onSetMultilingualMode = { enabled ->
                                         ttsController.setMultilingualMode(enabled)
                                         readerViewModel.updateSettings { it.copy(ttsMultilingualMode = enabled) }
+                                    },
+                                    onSetAndroidEngine = { pkg ->
+                                        ttsController.setAndroidEngine(pkg)
+                                        readerViewModel.updateSettings {
+                                            it.copy(ttsEnginePackage = pkg?.ifBlank { null }, ttsVoiceId = null)
+                                        }
                                     },
                                     onDismiss = { showTtsSheet = false },
                                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -1010,6 +1139,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val ROUTE_LIBRARY = "library"
         private const val ROUTE_SETTINGS = "settings"
+        private const val ROUTE_THEME_STUDIO = "theme_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_SOURCES = "sources"

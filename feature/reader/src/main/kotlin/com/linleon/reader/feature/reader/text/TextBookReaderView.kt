@@ -10,15 +10,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -110,6 +115,7 @@ private data class PageMetrics(
     val usableHeightPx: Float,
     val lineHeightPx: Float,
     val paragraphGapPx: Float,
+    val headingSizeScale: Float,
 )
 
 private data class RenderedPage(
@@ -127,6 +133,7 @@ private data class RenderedPage(
  * - Smooth 120 FPS finger-tracking HorizontalPager without competing scroll/selection subtrees.
  * - Guaranteed high-contrast surface/text palette matching system theme when following system.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextBookReaderView(
     analyzedBook: AnalyzedTextBook,
@@ -186,6 +193,16 @@ fun TextBookReaderView(
     val latestFocusMode by rememberUpdatedState(focusModeEnabled)
     val latestOnExitFocusMode by rememberUpdatedState(onExitFocusMode)
 
+    val isImmersive = settings.fullScreenMode || focusModeEnabled
+    val readerInsets =
+        if (isImmersive) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            WindowInsets.statusBarsIgnoringVisibility
+                .union(WindowInsets.displayCutout)
+                .union(WindowInsets.navigationBarsIgnoringVisibility)
+        }
+
     CompositionLocalProvider(LocalContentColor provides palette.textColor) {
         Box(
             modifier =
@@ -196,8 +213,7 @@ fun TextBookReaderView(
                         texture = settings.backgroundTexture,
                         intensity = settings.sanitizedTextureIntensity,
                         isDark = palette.isDark,
-                    ).statusBarsPadding()
-                    .navigationBarsPadding()
+                    ).windowInsetsPadding(readerInsets)
                     // Non-blocking Initial-pass tap detector:
                     // - Normal mode: single tap fires immediately (no competing drag consumption).
                     // - Focus mode: single center tap is ignored; two-finger double-tap exits Focus mode.
@@ -251,8 +267,10 @@ fun TextBookReaderView(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val horizontalPadPx = with(density) { settings.sanitizedHorizontalMarginDp.dp.toPx() }
                     val verticalPadPx = with(density) { settings.sanitizedVerticalMarginDp.dp.toPx() }
+                    val footerReserveDp =
+                        if (settings.showFooterProgressBar) FOOTER_WITH_BAR_HEIGHT_DP else FOOTER_HEIGHT_DP
                     val footerReservePx =
-                        if (settings.showFooterBar && !focusModeEnabled) with(density) { FOOTER_HEIGHT_DP.dp.toPx() } else 0f
+                        if (settings.showFooterBar && !focusModeEnabled) with(density) { footerReserveDp.dp.toPx() } else 0f
                     val gapPx = with(density) { paragraphGapDp.dp.toPx() }
                     val contentWidthPx = (constraints.maxWidth - horizontalPadPx * 2f).coerceAtLeast(120f)
                     val contentHeightPx = (constraints.maxHeight - verticalPadPx * 2f - footerReservePx).coerceAtLeast(120f)
@@ -266,6 +284,7 @@ fun TextBookReaderView(
                             gapPx,
                             fontFamily,
                             settings.sanitizedLetterSpacingEm,
+                            settings.sanitizedHeadingSizeScale,
                         ) {
                             val cjkWidth =
                                 textMeasurer
@@ -283,6 +302,7 @@ fun TextBookReaderView(
                                 usableHeightPx = contentHeightPx,
                                 lineHeightPx = measuredLineHeight,
                                 paragraphGapPx = gapPx,
+                                headingSizeScale = settings.sanitizedHeadingSizeScale,
                             )
                         }
 
@@ -434,18 +454,19 @@ fun TextBookReaderView(
                                     ?.text
                                     .orEmpty()
                             }
+                        val pageProgression =
+                            if (textWindow != null && textWindow.totalLines > 1) {
+                                (page.firstLineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
+                            } else if (pages.size <= 1) {
+                                0.0
+                            } else {
+                                pageIdx.toDouble() / (pages.size - 1)
+                            }
                         val footerRight =
                             buildFooterMetricText(
                                 showProgress = settings.showFooterProgress,
                                 showPageNumber = settings.showFooterPageNumber,
-                                progression =
-                                    if (textWindow != null && textWindow.totalLines > 1) {
-                                        (page.firstLineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
-                                    } else if (pages.size <= 1) {
-                                        0.0
-                                    } else {
-                                        pageIdx.toDouble() / (pages.size - 1)
-                                    },
+                                progression = pageProgression,
                                 pageOrLineLabel =
                                     if (textWindow != null) {
                                         "L${page.firstLineIndex + 1}"
@@ -479,6 +500,8 @@ fun TextBookReaderView(
                                         accentColor = accentColor,
                                         codeBg = codeBg,
                                         baseFontSizeSp = baseFontSizeSp,
+                                        headingBold = settings.headingBold,
+                                        headingSizeScale = settings.sanitizedHeadingSizeScale,
                                     )
                                 }
                             }
@@ -487,6 +510,8 @@ fun TextBookReaderView(
                                     chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
                                     rightLabel = footerRight,
                                     textColor = palette.textColor,
+                                    showProgressBar = settings.showFooterProgressBar,
+                                    progression = pageProgression,
                                 )
                             }
                         }
@@ -627,6 +652,8 @@ fun TextBookReaderView(
                                 accentColor = accentColor,
                                 codeBg = codeBg,
                                 baseFontSizeSp = baseFontSizeSp,
+                                headingBold = settings.headingBold,
+                                headingSizeScale = settings.sanitizedHeadingSizeScale,
                             )
                         }
                     }
@@ -647,6 +674,8 @@ fun TextBookReaderView(
                             chapterTitle = if (settings.showFooterChapter) currentScrollChapter else "",
                             rightLabel = rightLabel,
                             textColor = palette.textColor,
+                            showProgressBar = settings.showFooterProgressBar,
+                            progression = currentScrollProg,
                             modifier =
                                 Modifier.padding(
                                     horizontal = settings.sanitizedHorizontalMarginDp.dp,
@@ -679,29 +708,57 @@ private fun ReaderFooterBar(
     chapterTitle: String,
     rightLabel: String,
     textColor: Color,
+    showProgressBar: Boolean,
+    progression: Double,
     modifier: Modifier = Modifier,
 ) {
-    if (chapterTitle.isBlank() && rightLabel.isBlank()) return
+    if (chapterTitle.isBlank() && rightLabel.isBlank() && !showProgressBar) return
     val subtleColor = remember(textColor) { textColor.copy(alpha = 0.55f) }
-    Row(
+    val trackColor = remember(textColor) { textColor.copy(alpha = 0.14f) }
+    val fillColor = remember(textColor) { textColor.copy(alpha = 0.45f) }
+    Column(
         modifier = modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = chapterTitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = subtleColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (rightLabel.isNotBlank()) {
-            Text(
-                text = rightLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = subtleColor,
-            )
+        if (showProgressBar) {
+            val fraction = progression.toFloat().coerceIn(0f, 1f)
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .background(trackColor, RoundedCornerShape(999.dp)),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(fraction.coerceAtLeast(0.005f))
+                            .background(fillColor, RoundedCornerShape(999.dp))
+                            .padding(vertical = 1.dp),
+                )
+            }
+        }
+        if (chapterTitle.isNotBlank() || rightLabel.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = chapterTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = subtleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (rightLabel.isNotBlank()) {
+                    Text(
+                        text = rightLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = subtleColor,
+                    )
+                }
+            }
         }
     }
 }
@@ -730,16 +787,12 @@ private fun SingleBlockView(
     accentColor: Color,
     codeBg: Color,
     baseFontSizeSp: Float,
+    headingBold: Boolean,
+    headingSizeScale: Float,
 ) {
     when (block) {
         is TextBlock.Heading -> {
-            val scale =
-                when (block.level) {
-                    1 -> 1.45f
-                    2 -> 1.28f
-                    3 -> 1.15f
-                    else -> 1.06f
-                }
+            val scale = headingScaleForLevel(block.level, headingSizeScale)
             Text(
                 text = block.text,
                 color = textColor,
@@ -747,7 +800,7 @@ private fun SingleBlockView(
                     bodyStyle.copy(
                         color = textColor,
                         fontSize = (baseFontSizeSp * scale).sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = if (headingBold) FontWeight.Bold else bodyStyle.fontWeight,
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
                     ),
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
@@ -981,13 +1034,24 @@ private fun takePrefixForLines(
     return text.length
 }
 
+private fun headingScaleForLevel(
+    level: Int,
+    baseScale: Float,
+): Float =
+    when (level) {
+        1 -> (baseScale * 1.13f).coerceAtLeast(1.0f)
+        2 -> baseScale
+        3 -> (baseScale * 0.90f).coerceAtLeast(1.0f)
+        else -> (baseScale * 0.83f).coerceAtLeast(1.0f)
+    }
+
 private fun estimateOtherBlockHeight(
     block: TextBlock,
     metrics: PageMetrics,
 ): Float =
     when (block) {
         is TextBlock.Heading -> {
-            val scale = if (block.level == 1) 1.45f else 1.28f
+            val scale = headingScaleForLevel(block.level, metrics.headingSizeScale)
             val lines = estimateWrappedLines(block.text, (metrics.widthUnitsPerLine / scale).coerceAtLeast(4.0))
             lines * metrics.lineHeightPx * scale + metrics.lineHeightPx * 0.4f
         }
@@ -1137,6 +1201,7 @@ private fun extractExcerpt(block: TextBlock): String =
 
 private const val BASE_FONT_SIZE_SP = 15.5f
 private const val FOOTER_HEIGHT_DP = 28f
+private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L
 private const val TWO_FINGER_DOUBLE_TAP_MS = 550L

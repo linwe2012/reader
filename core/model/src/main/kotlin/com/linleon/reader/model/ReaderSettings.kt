@@ -73,11 +73,15 @@ data class ReaderSettings(
     val savedThemePresets: List<CustomThemePreset> = emptyList(),
     val activeCustomPresetId: String? = null,
     val brightnessOverride: Float? = null,
+    val extraDimEnabled: Boolean = false,
+    val extraDimLevel: Float = DEFAULT_EXTRA_DIM_LEVEL,
     val publisherStyles: Boolean = true,
     val fontFamily: String = "System Serif",
     val customFontId: String? = null,
     val fontSizeScale: Float = DEFAULT_FONT_SCALE,
     val fontWeight: Int = DEFAULT_FONT_WEIGHT,
+    val headingBold: Boolean = true,
+    val headingSizeScale: Float = DEFAULT_HEADING_SIZE_SCALE,
     val lineHeight: Float = DEFAULT_LINE_HEIGHT,
     val paragraphSpacingEm: Float = DEFAULT_PARAGRAPH_SPACING,
     val letterSpacingEm: Float = 0f,
@@ -94,6 +98,10 @@ data class ReaderSettings(
     val keepScreenOnWhileReading: Boolean = false,
     val showLibraryBottomBar: Boolean = true,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
+    val showReaderBottomTabBar: Boolean = true,
+    val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
+    val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
+    val ttsEnginePackage: String? = null,
     val ttsMultilingualMode: Boolean = true,
     val ttsLanguageTag: String = "",
     val ttsVoiceId: String? = null,
@@ -103,6 +111,7 @@ data class ReaderSettings(
     val showFooterChapter: Boolean = true,
     val showFooterProgress: Boolean = true,
     val showFooterPageNumber: Boolean = true,
+    val showFooterProgressBar: Boolean = false,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -125,6 +134,9 @@ data class ReaderSettings(
     val sanitizedFontWeight: Int
         get() = fontWeight.coerceIn(MIN_FONT_WEIGHT, MAX_FONT_WEIGHT)
 
+    val sanitizedHeadingSizeScale: Float
+        get() = headingSizeScale.coerceIn(MIN_HEADING_SIZE_SCALE, MAX_HEADING_SIZE_SCALE)
+
     val sanitizedLineHeight: Float
         get() = lineHeight.coerceIn(MIN_LINE_HEIGHT, MAX_LINE_HEIGHT)
 
@@ -143,13 +155,24 @@ data class ReaderSettings(
     val sanitizedTextureIntensity: Float
         get() = backgroundTextureIntensity.coerceIn(MIN_TEXTURE_INTENSITY, MAX_TEXTURE_INTENSITY)
 
+    val sanitizedExtraDimLevel: Float
+        get() = extraDimLevel.coerceIn(MIN_EXTRA_DIM_LEVEL, MAX_EXTRA_DIM_LEVEL)
+
     companion object {
         const val MIN_TEXTURE_INTENSITY = 0.1f
         const val MAX_TEXTURE_INTENSITY = 1.0f
         const val DEFAULT_TEXTURE_INTENSITY = 0.45f
 
+        const val MIN_EXTRA_DIM_LEVEL = 0.05f
+        const val MAX_EXTRA_DIM_LEVEL = 0.80f
+        const val DEFAULT_EXTRA_DIM_LEVEL = 0.35f
+
         val DEFAULT_LIBRARY_BAR_ITEMS: Set<String> =
             setOf("collections", "sources", "settings")
+        val DEFAULT_READER_BOTTOM_BAR_ITEMS: List<String> =
+            listOf("chapters", "style", "voice")
+        val DEFAULT_READER_TOP_BAR_ITEMS: List<String> =
+            listOf("search", "bookmark")
         const val MIN_FONT_SCALE = 0.6f
         const val MAX_FONT_SCALE = 2.5f
         const val DEFAULT_FONT_SCALE = 1.0f
@@ -157,6 +180,10 @@ data class ReaderSettings(
         const val MIN_FONT_WEIGHT = 100
         const val MAX_FONT_WEIGHT = 900
         const val DEFAULT_FONT_WEIGHT = 400
+
+        const val MIN_HEADING_SIZE_SCALE = 1.0f
+        const val MAX_HEADING_SIZE_SCALE = 2.0f
+        const val DEFAULT_HEADING_SIZE_SCALE = 1.28f
 
         const val MIN_LINE_HEIGHT = 1.0f
         const val MAX_LINE_HEIGHT = 2.5f

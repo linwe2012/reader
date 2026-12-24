@@ -22,8 +22,10 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 /** Cached procedural paper and fabric textures shared by native text pages and EPUB CSS. */
@@ -42,9 +44,9 @@ fun Modifier.readerBackgroundTexture(
             if (texture == BackgroundTexture.PARCHMENT_VIGNETTE) {
                 val edgeColor =
                     if (isDark) {
-                        Color(0xFF130E09).copy(alpha = 0.20f * clampedIntensity)
+                        Color(0xFF130E09).copy(alpha = 0.22f * clampedIntensity)
                     } else {
-                        Color(0xFF7B4B24).copy(alpha = 0.12f * clampedIntensity)
+                        Color(0xFF7B4B24).copy(alpha = 0.14f * clampedIntensity)
                     }
                 drawRect(
                     brush =
@@ -112,6 +114,12 @@ internal fun textureDataUri(
 
 private val textureUriCache = LinkedHashMap<String, String>(TEXTURE_URI_CACHE_SIZE, .75f, true)
 
+private data class TextureTone(
+    val shadow: Int,
+    val highlight: Int,
+    val shadowBias: Float,
+)
+
 private fun createTextureTile(
     texture: BackgroundTexture,
     intensity: Float,
@@ -120,155 +128,325 @@ private fun createTextureTile(
     val bitmap = Bitmap.createBitmap(TILE_SIZE, TILE_SIZE, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    val scale = intensity.coerceIn(0.1f, 1f).pow(TEXTURE_ALPHA_CURVE)
     val random = Random(0x51A7 + texture.ordinal * 997 + (intensity * 100).roundToInt() * 31 + if (isDark) 1 else 0)
-    val shadow = if (isDark) 0x000000 else 0x60472F
-    val highlight = if (isDark) 0xD8BE93 else 0xFFF5DC
+    val palette =
+        TextureTone(
+            shadow = if (isDark) 0x090704 else 0x5A432B,
+            highlight = if (isDark) 0xE6D2AE else 0xFFF8EA,
+            shadowBias = if (isDark) 0.32f else 0.58f,
+        )
     when (texture) {
         BackgroundTexture.NONE -> Unit
-        BackgroundTexture.PAPER_GRAIN -> {
-            // Quiet, irregular pulp clouds keep the field from looking digitally uniform.
-            repeat(45) {
-                val x = random.nextFloat() * TILE_SIZE
-                val y = random.nextFloat() * TILE_SIZE
-                val radius = 1.5f + random.nextFloat() * 5f
-                paint.color = tone(random, shadow, highlight, (2 + intensity * 6).roundToInt())
-                canvas.drawOval(x - radius * 1.5f, y - radius * .55f, x + radius * 1.5f, y + radius * .55f, paint)
-            }
-            drawFibers(canvas, paint, random, intensity, shadow, highlight, 270, 3f..19f, 0.45f)
-            repeat(350) {
-                val x = random.nextFloat() * TILE_SIZE
-                val y = random.nextFloat() * TILE_SIZE
-                paint.color = tone(random, shadow, highlight, (7 + intensity * 16).roundToInt())
-                val radius = if (random.nextFloat() < .12f) 1.2f else .48f
-                canvas.drawCircle(x, y, radius, paint)
-            }
-        }
-        BackgroundTexture.LINEN -> {
-            // Softly varying yarns: aligned enough to read as cloth, uneven enough to avoid a grid.
-            var y = -5f
-            while (y < TILE_SIZE + 5) {
-                val spacing = 5.4f + random.nextFloat() * 2.8f
-                val alpha = (8 + intensity * 19).roundToInt()
-                paint.strokeWidth = 0.55f + random.nextFloat() * 0.75f
-                paint.color = tone(random, shadow, highlight, alpha)
-                val path =
-                    Path().apply {
-                        moveTo(0f, y + random.nextFloat() * 2f)
-                        var x = 0f
-                        while (x < TILE_SIZE) {
-                            x += 30f + random.nextFloat() * 24f
-                            quadTo(x - 12f, y + random.nextFloat() * 1.8f, x, y + random.nextFloat() * 2f)
-                        }
-                    }
-                canvas.drawPath(path, paint)
-                y += spacing
-            }
-            var x = -5f
-            while (x < TILE_SIZE + 5) {
-                val spacing = 5.6f + random.nextFloat() * 2.9f
-                paint.strokeWidth = 0.5f + random.nextFloat() * 0.65f
-                paint.color = tone(random, shadow, highlight, (7 + intensity * 17).roundToInt())
-                val path =
-                    Path().apply {
-                        moveTo(x + random.nextFloat() * 2f, 0f)
-                        var y = 0f
-                        while (y < TILE_SIZE) {
-                            y += 28f + random.nextFloat() * 23f
-                            quadTo(x + random.nextFloat() * 1.8f, y - 10f, x + random.nextFloat() * 2f, y)
-                        }
-                    }
-                canvas.drawPath(path, paint)
-                x += spacing
-            }
-            drawFibers(canvas, paint, random, intensity * .7f, shadow, highlight, 65, 4f..13f, 0.3f)
-        }
-        BackgroundTexture.NEWSPRINT -> {
-            drawFibers(canvas, paint, random, intensity, shadow, highlight, 130, 3f..13f, 0.22f)
-            repeat(700) {
-                val x = random.nextFloat() * TILE_SIZE
-                val y = random.nextFloat() * TILE_SIZE
-                paint.color = tone(random, shadow, highlight, (4 + intensity * 12).roundToInt())
-                canvas.drawCircle(x, y, if (random.nextFloat() < .1f) .9f else .42f, paint)
-            }
-            // Broken, low contrast press marks (never continuous rules).
-            repeat(30) {
-                val y = random.nextFloat() * TILE_SIZE
-                val x = random.nextFloat() * TILE_SIZE
-                paint.strokeWidth = .45f
-                paint.color = tone(random, shadow, highlight, (3 + intensity * 8).roundToInt())
-                canvas.drawLine(
-                    x,
-                    y,
-                    (x + 12f + random.nextFloat() * 38f).coerceAtMost(TILE_SIZE.toFloat()),
-                    y + random.nextFloat() * 1.2f,
-                    paint,
-                )
-            }
-        }
-        BackgroundTexture.RULED -> {
-            paint.strokeWidth = .7f
-            var y = 28f
-            while (y < TILE_SIZE) {
-                paint.color = tone(random, shadow, highlight, (7 + intensity * 13).roundToInt())
-                canvas.drawLine(0f, y, TILE_SIZE.toFloat(), y + random.nextFloat() * .6f, paint)
-                y += 58f
-            }
-        }
-        BackgroundTexture.DOT_GRID -> {
-            paint.color = tone(random, shadow, highlight, (8 + intensity * 12).roundToInt())
-            var y = 24f
-            while (y < TILE_SIZE) {
-                var x = 24f
-                while (x < TILE_SIZE) {
-                    canvas.drawCircle(x + random.nextFloat(), y + random.nextFloat(), .75f, paint)
-                    x += 32f
-                }
-                y += 32f
-            }
-        }
-        BackgroundTexture.PARCHMENT_VIGNETTE -> {
-            // Larger warm mineral blooms and scattered ragged flecks give parchment its own character.
-            repeat(165) {
-                val x = random.nextFloat() * TILE_SIZE
-                val y = random.nextFloat() * TILE_SIZE
-                val radius = 4f + random.nextFloat() * 17f
-                paint.color = tone(random, 0x70451F, 0xE9C98D, (5 + intensity * 15).roundToInt())
-                canvas.drawOval(x - radius * (0.7f + random.nextFloat()), y - radius * .45f, x + radius * 1.3f, y + radius * .55f, paint)
-            }
-            drawFibers(canvas, paint, random, intensity, 0x76502C, 0xE8D0A1, 110, 5f..21f, .35f)
-            repeat(420) {
-                val x = random.nextFloat() * TILE_SIZE
-                val y = random.nextFloat() * TILE_SIZE
-                paint.color = tone(random, 0x76502C, 0xE8D0A1, (7 + intensity * 19).roundToInt())
-                val radius = .45f + random.nextFloat() * if (random.nextFloat() < .12f) 1.4f else .55f
-                canvas.drawOval(x - radius, y - radius * .55f, x + radius * 1.4f, y + radius * .7f, paint)
-            }
-        }
+        BackgroundTexture.PAPER_GRAIN -> drawPaperGrain(bitmap, canvas, paint, random, scale, palette, isDark)
+        BackgroundTexture.LINEN -> drawLinen(canvas, paint, random, scale, palette)
+        BackgroundTexture.NEWSPRINT -> drawNewsprint(bitmap, canvas, paint, random, scale, palette, isDark)
+        BackgroundTexture.RULED -> drawRuled(canvas, paint, random, scale, palette)
+        BackgroundTexture.DOT_GRID -> drawDotGrid(canvas, paint, random, scale, palette)
+        BackgroundTexture.PARCHMENT_VIGNETTE -> drawParchment(bitmap, canvas, paint, random, scale, isDark)
     }
     return bitmap
+}
+
+private fun drawPaperGrain(
+    bitmap: Bitmap,
+    canvas: Canvas,
+    paint: Paint,
+    random: Random,
+    scale: Float,
+    palette: TextureTone,
+    isDark: Boolean,
+) {
+    fillPaperTooth(
+        bitmap = bitmap,
+        random = random,
+        scale = scale,
+        palette = palette,
+        isDark = isDark,
+        grainStrength = 1.0f,
+        coarse = false,
+    )
+    drawFibers(
+        canvas = canvas,
+        paint = paint,
+        random = random,
+        scale = scale,
+        palette = palette,
+        count = 320,
+        length = 5f..22f,
+        diagonalBias = 0.55f,
+    )
+    paint.style = Paint.Style.FILL
+    repeat(420) {
+        val x = random.nextFloat() * TILE_SIZE
+        val y = random.nextFloat() * TILE_SIZE
+        paint.color = tone(random, palette, (14 + scale * 38).roundToInt())
+        val radius = if (random.nextFloat() < .15f) 1.35f else .65f
+        canvas.drawCircle(x, y, radius, paint)
+    }
+}
+
+private fun drawLinen(
+    canvas: Canvas,
+    paint: Paint,
+    random: Random,
+    scale: Float,
+    palette: TextureTone,
+) {
+    paint.style = Paint.Style.STROKE
+    var y = -5f
+    while (y < TILE_SIZE + 5) {
+        val spacing = 5.4f + random.nextFloat() * 2.8f
+        paint.strokeWidth = 0.7f + random.nextFloat() * 0.75f
+        paint.color = tone(random, palette, (10 + scale * 26).roundToInt())
+        val path =
+            Path().apply {
+                moveTo(0f, y + random.nextFloat() * 2f)
+                var x = 0f
+                while (x < TILE_SIZE) {
+                    x += 30f + random.nextFloat() * 24f
+                    quadTo(x - 12f, y + random.nextFloat() * 1.8f, x, y + random.nextFloat() * 2f)
+                }
+            }
+        canvas.drawPath(path, paint)
+        y += spacing
+    }
+    var x = -5f
+    while (x < TILE_SIZE + 5) {
+        val spacing = 5.6f + random.nextFloat() * 2.9f
+        paint.strokeWidth = 0.65f + random.nextFloat() * 0.65f
+        paint.color = tone(random, palette, (9 + scale * 23).roundToInt())
+        val path =
+            Path().apply {
+                moveTo(x + random.nextFloat() * 2f, 0f)
+                var cy = 0f
+                while (cy < TILE_SIZE) {
+                    cy += 28f + random.nextFloat() * 23f
+                    quadTo(x + random.nextFloat() * 1.8f, cy - 10f, x + random.nextFloat() * 2f, cy)
+                }
+            }
+        canvas.drawPath(path, paint)
+        x += spacing
+    }
+    drawFibers(canvas, paint, random, scale * .75f, palette, 70, 4f..14f, 0.3f)
+}
+
+private fun drawNewsprint(
+    bitmap: Bitmap,
+    canvas: Canvas,
+    paint: Paint,
+    random: Random,
+    scale: Float,
+    palette: TextureTone,
+    isDark: Boolean,
+) {
+    fillPaperTooth(
+        bitmap = bitmap,
+        random = random,
+        scale = scale,
+        palette = palette,
+        isDark = isDark,
+        grainStrength = 1.15f,
+        coarse = true,
+    )
+    drawFibers(canvas, paint, random, scale, palette, 180, 3f..14f, 0.25f)
+    paint.style = Paint.Style.FILL
+    repeat(750) {
+        val x = random.nextFloat() * TILE_SIZE
+        val y = random.nextFloat() * TILE_SIZE
+        paint.color = tone(random, palette, (12 + scale * 32).roundToInt())
+        canvas.drawCircle(x, y, if (random.nextFloat() < .14f) 1.15f else .55f, paint)
+    }
+    paint.style = Paint.Style.STROKE
+    repeat(36) {
+        val y = random.nextFloat() * TILE_SIZE
+        val x = random.nextFloat() * TILE_SIZE
+        paint.strokeWidth = .65f
+        paint.color = tone(random, palette, (8 + scale * 18).roundToInt())
+        canvas.drawLine(
+            x,
+            y,
+            (x + 12f + random.nextFloat() * 38f).coerceAtMost(TILE_SIZE.toFloat()),
+            y + random.nextFloat() * 1.2f,
+            paint,
+        )
+    }
+}
+
+private fun drawRuled(
+    canvas: Canvas,
+    paint: Paint,
+    random: Random,
+    scale: Float,
+    palette: TextureTone,
+) {
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = .9f
+    var y = 28f
+    while (y < TILE_SIZE) {
+        paint.color = tone(random, palette, (12 + scale * 22).roundToInt())
+        canvas.drawLine(0f, y, TILE_SIZE.toFloat(), y + random.nextFloat() * .6f, paint)
+        y += 58f
+    }
+}
+
+private fun drawDotGrid(
+    canvas: Canvas,
+    paint: Paint,
+    random: Random,
+    scale: Float,
+    palette: TextureTone,
+) {
+    paint.style = Paint.Style.FILL
+    paint.color = tone(random, palette, (14 + scale * 24).roundToInt())
+    var y = 24f
+    while (y < TILE_SIZE) {
+        var x = 24f
+        while (x < TILE_SIZE) {
+            canvas.drawCircle(x + random.nextFloat(), y + random.nextFloat(), .95f, paint)
+            x += 32f
+        }
+        y += 32f
+    }
+}
+
+private fun drawParchment(
+    bitmap: Bitmap,
+    canvas: Canvas,
+    paint: Paint,
+    random: Random,
+    scale: Float,
+    isDark: Boolean,
+) {
+    val parchmentTone =
+        TextureTone(
+            shadow = if (isDark) 0x0B0805 else 0x70451F,
+            highlight = 0xE9C98D,
+            shadowBias = if (isDark) 0.35f else 0.55f,
+        )
+    fillPaperTooth(
+        bitmap = bitmap,
+        random = random,
+        scale = scale,
+        palette = parchmentTone,
+        isDark = isDark,
+        grainStrength = 0.85f,
+        coarse = false,
+    )
+    paint.style = Paint.Style.FILL
+    repeat(165) {
+        val x = random.nextFloat() * TILE_SIZE
+        val y = random.nextFloat() * TILE_SIZE
+        val radius = 4f + random.nextFloat() * 17f
+        paint.color = tone(random, parchmentTone, (6 + scale * 18).roundToInt())
+        canvas.drawOval(x - radius * (0.7f + random.nextFloat()), y - radius * .45f, x + radius * 1.3f, y + radius * .55f, paint)
+    }
+    drawFibers(canvas, paint, random, scale, parchmentTone, 140, 5f..21f, .35f)
+    paint.style = Paint.Style.FILL
+    repeat(420) {
+        val x = random.nextFloat() * TILE_SIZE
+        val y = random.nextFloat() * TILE_SIZE
+        paint.color = tone(random, parchmentTone, (12 + scale * 28).roundToInt())
+        val radius = .55f + random.nextFloat() * if (random.nextFloat() < .12f) 1.4f else .6f
+        canvas.drawOval(x - radius, y - radius * .55f, x + radius * 1.4f, y + radius * .7f, paint)
+    }
+}
+
+/**
+ * Generates a seamless periodic paper-tooth field combining low-frequency pulp clouds,
+ * medium felt texture, and fine pixel grain.
+ */
+private fun fillPaperTooth(
+    bitmap: Bitmap,
+    random: Random,
+    scale: Float,
+    palette: TextureTone,
+    isDark: Boolean,
+    grainStrength: Float,
+    coarse: Boolean,
+) {
+    val cloudGrid = FloatArray(CLOUD_GRID * CLOUD_GRID) { random.nextFloat() * 2f - 1f }
+    val midGrid = FloatArray(MID_GRID * MID_GRID) { random.nextFloat() * 2f - 1f }
+    val fineGrid =
+        if (coarse) {
+            FloatArray(COARSE_FINE_GRID * COARSE_FINE_GRID) { random.nextFloat() * 2f - 1f }
+        } else {
+            null
+        }
+    val pixels = IntArray(TILE_SIZE * TILE_SIZE)
+    val highlightMax = (if (isDark) 52f else 42f) * grainStrength * scale
+    val shadowMax = (if (isDark) 62f else 38f) * grainStrength * scale
+
+    for (y in 0 until TILE_SIZE) {
+        val cy = y * CLOUD_GRID / TILE_SIZE.toFloat()
+        val my = y * MID_GRID / TILE_SIZE.toFloat()
+        val fy = (y shr 1) * COARSE_FINE_GRID
+        val rowOffset = y * TILE_SIZE
+        for (x in 0 until TILE_SIZE) {
+            val cloud = samplePeriodic(cloudGrid, CLOUD_GRID, x * CLOUD_GRID / TILE_SIZE.toFloat(), cy)
+            val mid = samplePeriodic(midGrid, MID_GRID, x * MID_GRID / TILE_SIZE.toFloat(), my)
+            val fine =
+                if (fineGrid != null) {
+                    fineGrid[fy + (x shr 1)] * 0.65f + (random.nextFloat() * 2f - 1f) * 0.35f
+                } else {
+                    random.nextFloat() * 2f - 1f
+                }
+            val value = (cloud * 0.34f + mid * 0.30f + fine * 0.36f).coerceIn(-1f, 1f)
+            pixels[rowOffset + x] =
+                if (value >= 0f) {
+                    val alpha = (value * highlightMax).roundToInt().coerceIn(0, MAX_GRAIN_ALPHA)
+                    (alpha shl 24) or palette.highlight
+                } else {
+                    val alpha = (-value * shadowMax).roundToInt().coerceIn(0, MAX_GRAIN_ALPHA)
+                    (alpha shl 24) or palette.shadow
+                }
+        }
+    }
+    bitmap.setPixels(pixels, 0, TILE_SIZE, 0, 0, TILE_SIZE, TILE_SIZE)
+}
+
+private fun samplePeriodic(
+    grid: FloatArray,
+    size: Int,
+    gx: Float,
+    gy: Float,
+): Float {
+    val x0 = gx.toInt()
+    val y0 = gy.toInt()
+    val x1 = (x0 + 1) % size
+    val y1 = (y0 + 1) % size
+    val fx = gx - x0
+    val fy = gy - y0
+    val sx = fx * fx * (3f - 2f * fx)
+    val sy = fy * fy * (3f - 2f * fy)
+    val row0 = y0 * size
+    val row1 = y1 * size
+    val top = grid[row0 + x0] + (grid[row0 + x1] - grid[row0 + x0]) * sx
+    val bottom = grid[row1 + x0] + (grid[row1 + x1] - grid[row1 + x0]) * sx
+    return top + (bottom - top) * sy
 }
 
 private fun drawFibers(
     canvas: Canvas,
     paint: Paint,
     random: Random,
-    intensity: Float,
-    shadow: Int,
-    highlight: Int,
+    scale: Float,
+    palette: TextureTone,
     count: Int,
     length: ClosedFloatingPointRange<Float>,
     diagonalBias: Float,
 ) {
+    paint.style = Paint.Style.STROKE
     repeat(count) {
         val x = random.nextFloat() * TILE_SIZE
         val y = random.nextFloat() * TILE_SIZE
         val angle = (random.nextFloat() - .5f) * diagonalBias + if (random.nextBoolean()) .12f else 1.45f
         val fiberLength = length.start + random.nextFloat() * (length.endInclusive - length.start)
-        val dx = (kotlin.math.cos(angle.toDouble()) * fiberLength).toFloat()
-        val dy = (kotlin.math.sin(angle.toDouble()) * fiberLength).toFloat()
-        val alpha = (9 + intensity * 28).roundToInt()
-        paint.color = tone(random, shadow, highlight, alpha)
-        paint.strokeWidth = .45f + random.nextFloat() * .65f
+        val dx = (cos(angle.toDouble()) * fiberLength).toFloat()
+        val dy = (sin(angle.toDouble()) * fiberLength).toFloat()
+        val alpha = (14 + scale * 34).roundToInt()
+        paint.color = tone(random, palette, alpha)
+        paint.strokeWidth = .55f + random.nextFloat() * .75f
         val bend = (random.nextFloat() - .5f) * 2.5f
         val path =
             Path().apply {
@@ -281,15 +459,19 @@ private fun drawFibers(
 
 private fun tone(
     random: Random,
-    shadow: Int,
-    highlight: Int,
+    palette: TextureTone,
     alpha: Int,
 ): Int {
-    val channel = if (random.nextFloat() < .58f) shadow else highlight
-    return (alpha.coerceIn(1, 70) shl 24) or channel
+    val channel = if (random.nextFloat() < palette.shadowBias) palette.shadow else palette.highlight
+    return (alpha.coerceIn(1, MAX_MARK_ALPHA) shl 24) or channel
 }
 
 private const val TILE_SIZE = 512
+private const val CLOUD_GRID = 16
+private const val MID_GRID = 64
+private const val COARSE_FINE_GRID = 256
+private const val MAX_GRAIN_ALPHA = 96
+private const val MAX_MARK_ALPHA = 84
 private const val TEXTURE_URI_CACHE_SIZE = 16
 private const val TEXTURE_STRENGTH_STEPS = 10f
 private const val TEXTURE_ALPHA_CURVE = 0.7f

@@ -1,12 +1,14 @@
 package com.linleon.reader.feature.tts.engine
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.linleon.reader.model.TtsAndroidEngineInfo
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsSentence
 import com.linleon.reader.model.TtsVoice
@@ -28,6 +30,12 @@ interface SpeechSynthesisEngine {
     val engineType: TtsEngineType
 
     fun availableVoices(): List<TtsVoice>
+
+    fun availableAndroidEngines(): List<TtsAndroidEngineInfo> = emptyList()
+
+    fun selectedAndroidEnginePackage(): String? = null
+
+    fun selectAndroidEngine(packageName: String?) = Unit
 
     fun speak(
         sentence: TtsSentence,
@@ -178,18 +186,26 @@ class NativeSherpaOnnxRuntime : SherpaOnnxRuntime {
     override fun release() = Unit
 }
 
-/** System Android TextToSpeech backend with utterance completion tracking and lazy init queue. */
+/** System Android TextToSpeech backend with automatic engine fallback and lazy init queue. */
 class AndroidTtsEngine(
     context: Context,
     private val onVoicesReady: () -> Unit = {},
 ) : SpeechSynthesisEngine {
     override val engineType: TtsEngineType = TtsEngineType.ANDROID_TTS
 
+    private val appCtx: Context = context.applicationContext
+
     @Volatile
     private var ready = false
 
     @Volatile
     private var initFailed = false
+
+    @Volatile
+    private var binding = false
+
+    @Volatile
+    private var preferredEnginePackage: String? = null
 
     @Volatile
     private var pendingSpeak: (() -> Unit)? = null
@@ -203,10 +219,70 @@ class AndroidTtsEngine(
     private var tts: TextToSpeech? = null
 
     init {
-        val appCtx = context.applicationContext
-        val instance =
-            TextToSpeech(appCtx) { status ->
+        startBindSequence()
+    }
+
+    override fun availableAndroidEngines(): List<TtsAndroidEngineInfo> = discoverInstalledEngines()
+
+    override fun selectedAndroidEnginePackage(): String? = preferredEnginePackage
+
+    override fun selectAndroidEngine(packageName: String?) {
+        val target = packageName?.takeIf { it.isNotBlank() }
+        if (target == preferredEnginePackage && ready && !initFailed) {
+            onVoicesReady()
+            return
+        }
+        preferredEnginePackage = target
+        stop()
+        binding = false
+        startBindSequence()
+    }
+
+    private fun startBindSequence() {
+        if (binding) return
+        binding = true
+        ready = false
+        initFailed = false
+        val fallbacks = discoverInstalledEngines().map { it.packageName }
+        val preferred = preferredEnginePackage
+        if (preferred != null) {
+            bindEngine(enginePackage = preferred, remainingFallbacks = fallbacks.filterNot { it == preferred })
+        } else {
+            bindEngine(enginePackage = null, remainingFallbacks = fallbacks)
+        }
+    }
+
+    private fun discoverInstalledEngines(): List<TtsAndroidEngineInfo> =
+        runCatching {
+            val pm = appCtx.packageManager
+            val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+            val resolved = pm.queryIntentServices(intent, 0)
+            resolved
+                .mapNotNull { info ->
+                    val pkg = info.serviceInfo?.packageName?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    val label =
+                        runCatching { info.loadLabel(pm)?.toString()?.trim() }
+                            .getOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: pkg
+                    TtsAndroidEngineInfo(packageName = pkg, label = label)
+                }.distinctBy { it.packageName }
+                .sortedWith(
+                    compareBy<TtsAndroidEngineInfo> { if (it.packageName == GOOGLE_TTS_PACKAGE) 0 else 1 }
+                        .thenBy { it.label.lowercase(Locale.ROOT) },
+                )
+        }.getOrDefault(emptyList())
+
+    private fun bindEngine(
+        enginePackage: String?,
+        remainingFallbacks: List<String>,
+    ) {
+        runCatching { tts?.shutdown() }
+        tts = null
+        val listener =
+            TextToSpeech.OnInitListener { status ->
                 if (status == TextToSpeech.SUCCESS) {
+                    binding = false
                     ready = true
                     initFailed = false
                     runCatching {
@@ -219,14 +295,24 @@ class AndroidTtsEngine(
                     pendingSpeak = null
                     onVoicesReady()
                     queued?.invoke()
+                } else if (remainingFallbacks.isNotEmpty()) {
+                    val nextEngine = remainingFallbacks.first()
+                    bindEngine(nextEngine, remainingFallbacks.drop(1))
                 } else {
+                    binding = false
                     ready = false
                     initFailed = true
                     pendingSpeak = null
                     activeErrorCallback?.invoke(
-                        "Android TextToSpeech is not configured. Open System TTS settings to select Speech Services by Google.",
+                        "No working Android TextToSpeech engine found. Install or enable a TTS engine in System settings.",
                     )
                 }
+            }
+        val instance =
+            if (enginePackage == null) {
+                TextToSpeech(appCtx, listener)
+            } else {
+                TextToSpeech(appCtx, listener, enginePackage)
             }
         instance.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
@@ -300,7 +386,10 @@ class AndroidTtsEngine(
         activeCallback = onFinished
         activeErrorCallback = onError
         if (initFailed) {
-            onError("Android TextToSpeech is not configured. Open System TTS settings to choose an engine.")
+            pendingSpeak = {
+                speakNow(sentence, voiceId, languageTag, multilingualMode, rate, pitch, onError)
+            }
+            startBindSequence()
             return
         }
         if (!ready) {
@@ -389,6 +478,10 @@ class AndroidTtsEngine(
         stop()
         runCatching { tts?.shutdown() }
         tts = null
+    }
+
+    companion object {
+        private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
     }
 }
 

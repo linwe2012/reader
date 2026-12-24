@@ -1,6 +1,8 @@
 package com.linleon.reader.core.ui.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -10,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -309,6 +312,7 @@ object ReaderThemeResolver {
 fun ReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accentColorHex: String? = null,
+    extraDimAlpha: Float = 0f,
     content: @Composable () -> Unit,
 ) {
     val baseColorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
@@ -319,6 +323,7 @@ fun ReaderTheme(
             baseColorScheme
         }
     val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
+    val clampedDimAlpha = extraDimAlpha.coerceIn(0f, ReaderSettings.MAX_EXTRA_DIM_LEVEL)
     CompositionLocalProvider(
         LocalReaderSpacing provides ReaderSpacing(),
         LocalReaderSemanticColors provides semanticColors,
@@ -327,8 +332,19 @@ fun ReaderTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = ReaderCompactTypography,
-            content = content,
-        )
+        ) {
+            Box {
+                content()
+                if (clampedDimAlpha > 0f) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .matchParentSize()
+                                .background(Color.Black.copy(alpha = clampedDimAlpha)),
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -63,8 +63,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Dedicated ReadEra-inspired Text-to-Speech settings screen backed by Android's system
- * TextToSpeech engine (offline when language voice packs are downloaded locally).
+ * Dedicated Text-to-Speech settings screen backed by Android's system TextToSpeech engines.
  */
 @Composable
 fun TtsSettingsScreen(
@@ -81,6 +80,7 @@ fun TtsSettingsScreen(
     onRefreshVoices: () -> Unit,
     onOpenSystemTtsSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onSetAndroidEngine: (String?) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
 
@@ -329,7 +329,7 @@ fun TtsSettingsScreen(
                     )
                     if (availableLanguages.isEmpty()) {
                         Text(
-                            text = "No system voices loaded yet. Tap refresh or configure Speech Services by Google below.",
+                            text = "No voices loaded yet. Tap refresh or open system TTS settings below.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -386,8 +386,28 @@ fun TtsSettingsScreen(
                 }
             }
 
-            TtsSectionLabel("System engine")
+            TtsSectionLabel("Speech engine")
             TtsSettingsCard {
+                if (state.availableAndroidEngines.isNotEmpty()) {
+                    VoiceOptionRow(
+                        title = "System default",
+                        subtitle = "Use your device's preferred speech engine",
+                        selected = state.selectedAndroidEnginePackage == null,
+                        onClick = { onSetAndroidEngine(null) },
+                    )
+                    for (engine in state.availableAndroidEngines) {
+                        VoiceOptionRow(
+                            title = engine.label,
+                            subtitle = engine.packageName,
+                            selected = state.selectedAndroidEnginePackage == engine.packageName,
+                            onClick = { onSetAndroidEngine(engine.packageName) },
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                }
                 Row(
                     modifier =
                         Modifier
@@ -398,9 +418,9 @@ fun TtsSettingsScreen(
                 ) {
                     TtsIconBadge(Lucide.Settings)
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("Android TTS engine settings", style = MaterialTheme.typography.bodyLarge)
+                        Text("System TTS settings", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            text = "${state.availableVoices.size} installed voices · Switch engine or download offline voices",
+                            text = "${state.availableVoices.size} installed voices · Download offline voice data",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -413,14 +433,6 @@ fun TtsSettingsScreen(
                     )
                 }
             }
-            Text(
-                text =
-                    "Like ReadEra, Reader uses your device's system Text-to-Speech engine " +
-                        "so voices work offline and keep the APK small.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
             Spacer(Modifier.height(spacing.lg))
         }
     }

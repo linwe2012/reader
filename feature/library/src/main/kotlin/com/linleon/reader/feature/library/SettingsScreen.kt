@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,28 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,33 +42,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
-import com.composables.icons.lucide.BookOpen
-import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
-import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Maximize2
-import com.composables.icons.lucide.Monitor
-import com.composables.icons.lucide.Moon
-import com.composables.icons.lucide.Sun
+import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Volume2
+import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
+import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.QuietThemeSwatchCapsules
+import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.ReaderSettings
-import com.linleon.reader.model.ReaderThemePreset
+import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 /**
- * Quiet Reader Settings page built around grouped warm-paper cards, restrained mineral accents,
- * and quick access to default reading paper presets, reading behavior, scanning, and updates.
+ * Quiet Reader Settings page with grouped cards for Appearance (including secondary
+ * Theme Customization Studio), Reading, Library & Scanning, Language, and About & Updates.
  */
 @Composable
 fun SettingsScreen(
@@ -94,11 +91,21 @@ fun SettingsScreen(
     settings: ReaderSettings = ReaderSettings(),
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = {},
     onOpenTtsSettings: () -> Unit = {},
+    onOpenThemeStudio: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     var showAboutDialog by remember { mutableStateOf(false) }
     val hasUpdate = updateState.availableUpdate != null
+    val systemDark = LocalReaderIsDark.current
+    val resolvedPaper = remember(settings, systemDark) { ReaderThemeResolver.resolve(settings, systemDark) }
+    val activeAccentHex = accentColorHex?.takeIf { ReaderSettings.isValidHexColor(it) } ?: "#8C98A0"
+    val chrome =
+        QuietReaderPalettes.deriveChrome(
+            bg = MaterialTheme.colorScheme.background,
+            ink = MaterialTheme.colorScheme.onBackground,
+            accent = MaterialTheme.colorScheme.primary,
+        )
 
     Scaffold(
         modifier = modifier,
@@ -109,7 +116,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(onClick = onBack) {
-                            Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                            Icon(Lucide.ArrowLeft, contentDescription = "Back", tint = chrome.ink)
                         }
                     }
                 },
@@ -123,394 +130,110 @@ fun SettingsScreen(
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SettingsSectionLabel("Appearance & Palette")
-            AppearancePaletteCard(
-                settings = settings,
-                accentColorHex = accentColorHex,
-                onUpdateAccentColor = onUpdateAccentColor,
-                onUpdateSettings = onUpdateSettings,
-            )
-
-            SettingsSectionLabel("Reading")
-            QuietSettingsCard {
-                QuietSettingsToggleRow(
-                    icon = Lucide.Maximize2,
-                    title = "Full-screen mode",
-                    subtitle = "Hide status and navigation bars while reading",
-                    checked = settings.fullScreenMode,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(fullScreenMode = enabled) } },
-                )
-                CardRowDivider()
-                QuietSettingsToggleRow(
-                    icon = Lucide.BookOpen,
-                    title = "Open last book on launch",
-                    subtitle = "Resume your most recently read book automatically",
-                    checked = settings.openLastBookOnLaunch,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(openLastBookOnLaunch = enabled) } },
-                )
-                CardRowDivider()
-                QuietSettingsToggleRow(
-                    icon = Lucide.Sun,
-                    title = stringResource(UiR.string.keep_screen_on_10m),
-                    subtitle = "Prevent screen sleep while reading a book",
-                    checked = settings.keepScreenOnWhileReading,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(keepScreenOnWhileReading = enabled) } },
-                )
-                CardRowDivider()
-                QuietSettingsNavRow(
-                    icon = Lucide.Volume2,
-                    title = "Text-to-speech (TTS)",
-                    subtitle =
-                        "Rate ${"%.2f".format(settings.ttsSpeechRate)}x · " +
-                            "${if (settings.ttsMultilingualMode) "Multilingual" else "Single language"} · Voices & timer",
-                    onClick = onOpenTtsSettings,
-                )
-            }
-
-            SettingsSectionLabel("Library & Scanning")
-            QuietSettingsCard {
-                QuietSettingsNavRow(
-                    icon = Lucide.FolderOpen,
-                    title = "File scan",
-                    subtitle = "$bookCount books · Downloads + $folderCount added folder${if (folderCount == 1) "" else "s"}",
-                    onClick = onOpenFileScan,
-                )
-            }
-
-            SettingsSectionLabel(stringResource(UiR.string.interface_language))
-            QuietSettingsCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        for ((tag, label) in SUPPORTED_APP_LANGUAGES) {
-                            FilterChip(
-                                selected = selectedLanguageTag == tag,
-                                onClick = { onSelectLanguage(tag) },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Book text, reading position, and speech voice stay unchanged.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            SettingsSectionLabel("About")
-            QuietSettingsCard {
+            SettingsSectionLabel("Appearance", chrome)
+            QuietGroupCard(chrome = chrome) {
                 Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clickable { showAboutDialog = true }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .clickable(onClick = onOpenThemeStudio)
+                            .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SettingsIconBadge(Lucide.Info)
+                    SettingsIconBadge(Lucide.Palette, chrome)
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("Reader v${updateState.currentVersion}", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            text =
-                                if (hasUpdate) {
-                                    "Update available: v${updateState.availableUpdate.version}"
-                                } else {
-                                    "Version info & software updates"
-                                },
+                            text = "Theme customization",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text = "${resolvedPaper.backgroundHex} · ${settings.backgroundTexture.label}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (hasUpdate) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = chrome.inkMuted,
                         )
                     }
-                    if (hasUpdate) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.error),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "!",
-                                color = MaterialTheme.colorScheme.onError,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                    }
+                    QuietThemeSwatchCapsules(
+                        bgHex = resolvedPaper.backgroundHex,
+                        accentHex = activeAccentHex,
+                        inkHex = resolvedPaper.textHex,
+                        borderColor = chrome.border,
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Icon(
                         Lucide.ChevronRight,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = chrome.inkMuted,
                     )
                 }
-            }
-            Text(
-                text = "Your books, bookmarks, and notes stay locally on your device.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            Spacer(Modifier.height(spacing.lg))
-        }
-    }
-
-    if (showAboutDialog) {
-        AboutAndUpdatesDialog(
-            updateState = updateState,
-            onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
-            onCheckForUpdates = onCheckForUpdates,
-            onOpenUpdateUrl = onOpenUpdateUrl,
-            onDismiss = { showAboutDialog = false },
-        )
-    }
-}
-
-@Composable
-private fun AppearancePaletteCard(
-    settings: ReaderSettings,
-    accentColorHex: String?,
-    onUpdateAccentColor: (String?) -> Unit,
-    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
-) {
-    var hexInput by remember(accentColorHex) { mutableStateOf(accentColorHex.orEmpty()) }
-    QuietSettingsCard {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Segmented app theme mode selector (System / Light / Dark)
-            Text("Theme mode", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            ThemeModeSegmentedControl(
-                selected = settings.appThemeMode,
-                onSelect = { mode -> onUpdateSettings { it.copy(appThemeMode = mode) } },
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Quiet Reader default reading paper presets (3-swatch capsules)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Default reading paper", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    text = "Restrained paper, ink, and mineral presets shared with the reader sheet",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                QuietHairlineDivider(chrome)
+                Text("App theme", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                val modes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK)
+                QuietSegmentedControl(
+                    items = listOf("System", "Light", "Dark"),
+                    selectedIndex = modes.indexOf(settings.appThemeMode).coerceAtLeast(0),
+                    onSelect = { idx -> onUpdateSettings { it.copy(appThemeMode = modes[idx]) } },
+                    chrome = chrome,
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(QuietReaderPalettes.readingPresets, key = { it.id }) { preset ->
-                        val isActive =
-                            !settings.followSystemTheme &&
-                                settings.themePreset == ReaderThemePreset.CUSTOM &&
-                                settings.customBackgroundHex.equals(preset.backgroundHex, ignoreCase = true) &&
-                                settings.customTextHex.equals(preset.textHex, ignoreCase = true)
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color =
-                                if (isActive) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
-                            modifier =
-                                Modifier
-                                    .border(
-                                        width = if (isActive) 1.5.dp else 1.dp,
-                                        color =
-                                            if (isActive) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outlineVariant
-                                            },
-                                        shape = RoundedCornerShape(14.dp),
-                                    ).clickable {
-                                        onUpdateSettings {
-                                            it.copy(
-                                                themePreset = ReaderThemePreset.CUSTOM,
-                                                followSystemTheme = false,
-                                                customBackgroundHex = preset.backgroundHex,
-                                                customTextHex = preset.textHex,
-                                                activeCustomPresetId = null,
-                                            )
-                                        }
-                                    },
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    SwatchPillDot(preset.backgroundHex)
-                                    SwatchPillDot(preset.accentHex)
-                                    SwatchPillDot(preset.textHex)
-                                }
-                                Text(
-                                    text = preset.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = "Extra dim",
+                    subtitle = "Dark screen filter below minimum brightness",
+                    checked = settings.extraDimEnabled,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(extraDimEnabled = enabled) } },
+                    chrome = chrome,
+                )
+                if (settings.extraDimEnabled) {
+                    var dimLevel by remember(settings.sanitizedExtraDimLevel) {
+                        mutableFloatStateOf(settings.sanitizedExtraDimLevel)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Dim filter strength",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.inkMuted,
+                        )
+                        Text(
+                            text = "${(dimLevel * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                    QuietThinSlider(
+                        value = dimLevel,
+                        onValueChange = {
+                            dimLevel = it
+                            onUpdateSettings { current ->
+                                current.copy(
+                                    extraDimLevel =
+                                        it.coerceIn(ReaderSettings.MIN_EXTRA_DIM_LEVEL, ReaderSettings.MAX_EXTRA_DIM_LEVEL),
                                 )
                             }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Restrained mineral accent swatches
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Mineral accent", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                ) {
-                    items(QuietReaderPalettes.mineralAccents, key = { it.label }) { swatch ->
-                        val isSelected =
-                            if (swatch.hex == null) {
-                                accentColorHex.isNullOrBlank()
-                            } else {
-                                swatch.hex.equals(accentColorHex, ignoreCase = true)
-                            }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier =
-                                Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        hexInput = swatch.hex.orEmpty()
-                                        onUpdateAccentColor(swatch.hex)
-                                    }.padding(horizontal = 2.dp, vertical = 2.dp),
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(swatch.previewColor)
-                                        .border(
-                                            width = if (isSelected) 2.5.dp else 1.dp,
-                                            color =
-                                                if (isSelected) {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                } else {
-                                                    MaterialTheme.colorScheme.outlineVariant
-                                                },
-                                            shape = CircleShape,
-                                        ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isSelected) {
-                                    val luma =
-                                        0.299f * swatch.previewColor.red +
-                                            0.587f * swatch.previewColor.green +
-                                            0.114f * swatch.previewColor.blue
-                                    Icon(
-                                        Lucide.Check,
-                                        contentDescription = swatch.label,
-                                        tint = if (luma > 0.55f) Color(0xFF1F2428) else Color(0xFFFAF7F2),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = swatch.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color =
-                                    if (isSelected) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    OutlinedTextField(
-                        value = hexInput,
-                        onValueChange = { raw ->
-                            hexInput = raw
-                            if (ReaderSettings.isValidHexColor(raw)) {
-                                onUpdateAccentColor(raw.trim().uppercase())
-                            }
                         },
-                        label = { Text("Custom accent hex") },
-                        placeholder = { Text("#5E6D75") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!accentColorHex.isNullOrBlank()) {
-                        TextButton(
-                            onClick = {
-                                hexInput = ""
-                                onUpdateAccentColor(null)
-                            },
-                        ) {
-                            Text("Reset")
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Front-page bottom tab bar customization
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                onUpdateSettings { it.copy(showLibraryBottomBar = !settings.showLibraryBottomBar) }
-                            }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SettingsIconBadge(Lucide.LayoutGrid)
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(
-                            text = "Front-page bottom bar",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Show quick navigation tabs on the Library screen",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = settings.showLibraryBottomBar,
-                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
+                        chrome = chrome,
+                        valueRange = ReaderSettings.MIN_EXTRA_DIM_LEVEL..ReaderSettings.MAX_EXTRA_DIM_LEVEL,
                     )
                 }
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = "Front-page bottom bar",
+                    subtitle = "Show quick navigation tabs on the Library screen",
+                    checked = settings.showLibraryBottomBar,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
+                    chrome = chrome,
+                )
                 if (settings.showLibraryBottomBar) {
                     Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val barOptions =
                             listOf(
@@ -520,8 +243,10 @@ private fun AppearancePaletteCard(
                             )
                         for ((key, label) in barOptions) {
                             val active = key in settings.libraryBarItems
-                            FilterChip(
+                            QuietSettingsPill(
+                                label = label,
                                 selected = active,
+                                chrome = chrome,
                                 onClick = {
                                     onUpdateSettings { current ->
                                         val next =
@@ -533,168 +258,207 @@ private fun AppearancePaletteCard(
                                         current.copy(libraryBarItems = next)
                                     }
                                 },
-                                label = { Text(label) },
                             )
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun ThemeModeSegmentedControl(
-    selected: AppThemeMode,
-    onSelect: (AppThemeMode) -> Unit,
-) {
-    val modes =
-        listOf(
-            Triple(AppThemeMode.SYSTEM, "System", Lucide.Monitor),
-            Triple(AppThemeMode.LIGHT, "Light", Lucide.Sun),
-            Triple(AppThemeMode.DARK, "Dark", Lucide.Moon),
-        )
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            for ((mode, label, icon) in modes) {
-                val active = selected == mode
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    shadowElevation = if (active) 1.dp else 0.dp,
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelect(mode) },
+            SettingsSectionLabel("Reading", chrome)
+            QuietGroupCard(chrome = chrome) {
+                QuietSwitchRow(
+                    title = "Full-screen mode",
+                    subtitle = "Hide status and navigation bars while reading",
+                    checked = settings.fullScreenMode,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(fullScreenMode = enabled) } },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = "Open last book on launch",
+                    subtitle = "Resume your most recently read book automatically",
+                    checked = settings.openLastBookOnLaunch,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(openLastBookOnLaunch = enabled) } },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.keep_screen_on_10m),
+                    subtitle = "Prevent screen sleep while reading a book",
+                    checked = settings.keepScreenOnWhileReading,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(keepScreenOnWhileReading = enabled) } },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.Volume2,
+                    title = "Text-to-speech (TTS)",
+                    subtitle =
+                        "Rate ${"%.2f".format(settings.ttsSpeechRate)}× · " +
+                            "${if (settings.ttsMultilingualMode) "Multilingual" else "Single language"} · Voices & timer",
+                    chrome = chrome,
+                    onClick = onOpenTtsSettings,
+                )
+            }
+
+            SettingsSectionLabel("Library & scanning", chrome)
+            QuietGroupCard(chrome = chrome) {
+                QuietSettingsNavRow(
+                    icon = Lucide.FolderOpen,
+                    title = "File scan",
+                    subtitle = "$bookCount books · Downloads + $folderCount added folder${if (folderCount == 1) "" else "s"}",
+                    chrome = chrome,
+                    onClick = onOpenFileScan,
+                )
+            }
+
+            SettingsSectionLabel(stringResource(UiR.string.interface_language), chrome)
+            QuietGroupCard(chrome = chrome) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint =
-                                if (active) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            color =
-                                if (active) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                    for ((tag, label) in SUPPORTED_APP_LANGUAGES) {
+                        QuietSettingsPill(
+                            label = label,
+                            selected = selectedLanguageTag == tag,
+                            chrome = chrome,
+                            onClick = { onSelectLanguage(tag) },
                         )
                     }
                 }
+                Text(
+                    text = "Book text, reading position, and speech voice stay unchanged.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
             }
+
+            SettingsSectionLabel("About", chrome)
+            QuietGroupCard(chrome = chrome) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { showAboutDialog = true }
+                            .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsIconBadge(Lucide.Info, chrome)
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(
+                            "Reader v${updateState.currentVersion}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text =
+                                if (hasUpdate) {
+                                    "Update available: v${updateState.availableUpdate.version}"
+                                } else {
+                                    "Version info & software updates"
+                                },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasUpdate) MaterialTheme.colorScheme.error else chrome.inkMuted,
+                        )
+                    }
+                    if (hasUpdate) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.error),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "!",
+                                color = MaterialTheme.colorScheme.onError,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Icon(
+                        Lucide.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = chrome.inkMuted,
+                    )
+                }
+            }
+            Text(
+                text = "Your books, bookmarks, and notes stay locally on your device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Spacer(Modifier.height(spacing.lg))
         }
     }
-}
 
-@Composable
-private fun SwatchPillDot(hex: String) {
-    Box(
-        modifier =
-            Modifier
-                .width(20.dp)
-                .height(10.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(QuietReaderPalettes.parseHexColor(hex))
-                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp)),
-    )
-}
-
-@Composable
-private fun QuietSettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    if (showAboutDialog) {
+        AboutAndUpdatesDialog(
+            updateState = updateState,
+            chrome = chrome,
+            onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
+            onCheckForUpdates = onCheckForUpdates,
+            onOpenUpdateUrl = onOpenUpdateUrl,
+            onDismiss = { showAboutDialog = false },
+        )
     }
 }
 
 @Composable
-private fun CardRowDivider() {
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
-        modifier = Modifier.padding(horizontal = 14.dp),
-    )
-}
-
-@Composable
-private fun SettingsIconBadge(icon: ImageVector) {
+private fun QuietSettingsPill(
+    label: String,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(999.dp)
     Box(
         modifier =
             Modifier
-                .size(36.dp)
+                .clip(shape)
+                .background(if (selected) chrome.card else Color.Transparent)
+                .border(
+                    width = if (selected) 1.25.dp else 1.dp,
+                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) chrome.ink else chrome.inkMuted,
+        )
+    }
+}
+
+@Composable
+private fun SettingsIconBadge(
+    icon: ImageVector,
+    chrome: QuietChromeTokens,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(chrome.card),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             icon,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(17.dp),
+            tint = chrome.accent,
         )
-    }
-}
-
-@Composable
-private fun QuietSettingsToggleRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable { onCheckedChange(!checked) }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SettingsIconBadge(icon)
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -703,6 +467,7 @@ private fun QuietSettingsNavRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    chrome: QuietChromeTokens,
     onClick: () -> Unit,
 ) {
     Row(
@@ -710,23 +475,23 @@ private fun QuietSettingsNavRow(
             Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsIconBadge(icon)
+        SettingsIconBadge(icon, chrome)
         Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = chrome.ink)
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = chrome.inkMuted,
             )
         }
         Icon(
             Lucide.ChevronRight,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = chrome.inkMuted,
         )
     }
 }
@@ -734,6 +499,7 @@ private fun QuietSettingsNavRow(
 @Composable
 private fun AboutAndUpdatesDialog(
     updateState: UpdateCheckUiState,
+    chrome: QuietChromeTokens,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit,
@@ -742,13 +508,13 @@ private fun AboutAndUpdatesDialog(
     val update = updateState.availableUpdate
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = chrome.surface,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("About Reader")
+                Text("About Reader", color = chrome.ink)
                 if (update != null) {
                     Box(
                         modifier =
@@ -773,6 +539,7 @@ private fun AboutAndUpdatesDialog(
                 Text(
                     text = "Installed version: v${updateState.currentVersion}",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = chrome.ink,
                 )
                 Row(
                     modifier =
@@ -784,16 +551,17 @@ private fun AboutAndUpdatesDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Check updates on startup", style = MaterialTheme.typography.bodyMedium)
+                        Text("Check updates on startup", style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
                         Text(
                             text = "Checks GitHub Releases only",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = chrome.inkMuted,
                         )
                     }
-                    Switch(
+                    QuietSoftSwitch(
                         checked = updateState.autoCheckEnabled,
                         onCheckedChange = onToggleAutoCheckUpdates,
+                        chrome = chrome,
                     )
                 }
                 OutlinedButton(
@@ -807,20 +575,21 @@ private fun AboutAndUpdatesDialog(
                     Text(
                         text = message,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = chrome.inkMuted,
                     )
                 }
                 if (update != null) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = chrome.borderSubtle)
                     Text(
                         text = "New version: ${update.title} (v${update.version})",
                         style = MaterialTheme.typography.titleSmall,
+                        color = chrome.ink,
                     )
                     if (update.notes.isNotBlank()) {
                         Text(
                             text = update.notes.take(MAX_NOTES_LEN),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = chrome.inkMuted,
                         )
                     }
                     val asset = updateState.recommendedAsset
@@ -850,12 +619,15 @@ private fun AboutAndUpdatesDialog(
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
+private fun SettingsSectionLabel(
+    text: String,
+    chrome: QuietChromeTokens,
+) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+        color = chrome.inkMuted,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
     )
 }
 

@@ -1,0 +1,466 @@
+package com.linleon.reader.core.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+
+/**
+ * Restrained pill switch (38x22dp) with a pure white floating thumb and mineral accent fill.
+ * Matches the Quiet Reader visual language without thick Material switch borders.
+ */
+@Composable
+fun QuietSoftSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) chrome.accent else chrome.inkMuted.copy(alpha = 0.24f),
+        label = "quiet switch track",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 18.dp else 2.dp,
+        label = "quiet switch thumb",
+    )
+    Box(
+        modifier =
+            modifier
+                .size(width = 38.dp, height = 22.dp)
+                .clip(CircleShape)
+                .background(trackColor)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .offset(x = thumbOffset)
+                    .size(18.dp)
+                    .shadow(2.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color.White),
+        )
+    }
+}
+
+/**
+ * Hairline 4dp slider with a 15dp mineral-accent circular thumb ringed in surface color.
+ */
+@Composable
+fun QuietThinSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val currentOnChange by rememberUpdatedState(onValueChange)
+    val currentOnFinish by rememberUpdatedState(onValueChangeFinished)
+    var widthPx by remember { mutableFloatStateOf(1f) }
+
+    Canvas(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(valueRange) {
+                    detectTapGestures { offset ->
+                        val nextFrac = (offset.x / widthPx).coerceIn(0f, 1f)
+                        currentOnChange(valueRange.start + nextFrac * span)
+                        currentOnFinish?.invoke()
+                    }
+                }.pointerInput(valueRange) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { currentOnFinish?.invoke() },
+                        onDragCancel = { currentOnFinish?.invoke() },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val nextFrac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            currentOnChange(valueRange.start + nextFrac * span)
+                        },
+                    )
+                },
+    ) {
+        val trackHeight = 4.dp.toPx()
+        val thumbRadius = 7.5.dp.toPx()
+        val ringStroke = 2.dp.toPx()
+        val startX = thumbRadius
+        val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+        val centerY = size.height / 2f
+        val thumbX = startX + (endX - startX) * fraction
+        val trackCorner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+
+        drawRoundRect(
+            color = chrome.inkMuted.copy(alpha = 0.22f),
+            topLeft = Offset(startX, centerY - trackHeight / 2f),
+            size = Size(endX - startX, trackHeight),
+            cornerRadius = trackCorner,
+        )
+        drawRoundRect(
+            color = chrome.accent,
+            topLeft = Offset(startX, centerY - trackHeight / 2f),
+            size = Size((thumbX - startX).coerceAtLeast(0f), trackHeight),
+            cornerRadius = trackCorner,
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.14f),
+            radius = thumbRadius + ringStroke * 0.5f,
+            center = Offset(thumbX, centerY + 1.dp.toPx()),
+        )
+        drawCircle(
+            color = chrome.accent,
+            radius = thumbRadius,
+            center = Offset(thumbX, centerY),
+        )
+        drawCircle(
+            color = chrome.surface,
+            radius = thumbRadius,
+            center = Offset(thumbX, centerY),
+            style = Stroke(width = ringStroke),
+        )
+    }
+}
+
+/**
+ * 14dp horizontal gradient palette bar with a 22dp live-color thumb ringed in pure white.
+ */
+@Composable
+fun QuietPaletteSlider(
+    position: Float,
+    stops: List<Pair<Float, String>>,
+    selectedColor: Color,
+    borderColor: Color,
+    onPositionChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    onPositionChangeFinished: (() -> Unit)? = null,
+) {
+    val clamped = position.coerceIn(0f, 1f)
+    val currentOnChange by rememberUpdatedState(onPositionChange)
+    val currentOnFinish by rememberUpdatedState(onPositionChangeFinished)
+    val colorStops =
+        remember(stops) {
+            stops.map { (pos, hex) -> pos to QuietReaderPalettes.parseHexColor(hex) }.toTypedArray()
+        }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+
+    Canvas(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        currentOnChange((offset.x / widthPx).coerceIn(0f, 1f))
+                        currentOnFinish?.invoke()
+                    }
+                }.pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { currentOnFinish?.invoke() },
+                        onDragCancel = { currentOnFinish?.invoke() },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            currentOnChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                        },
+                    )
+                },
+    ) {
+        val barHeight = 14.dp.toPx()
+        val thumbRadius = 11.dp.toPx()
+        val startX = thumbRadius
+        val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+        val centerY = size.height / 2f
+        val thumbX = startX + (endX - startX) * clamped
+        val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+
+        drawRoundRect(
+            brush = Brush.horizontalGradient(colorStops = colorStops, startX = startX, endX = endX),
+            topLeft = Offset(startX, centerY - barHeight / 2f),
+            size = Size(endX - startX, barHeight),
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = borderColor,
+            topLeft = Offset(startX, centerY - barHeight / 2f),
+            size = Size(endX - startX, barHeight),
+            cornerRadius = corner,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.22f),
+            radius = thumbRadius + 1.dp.toPx(),
+            center = Offset(thumbX, centerY + 1.5.dp.toPx()),
+        )
+        drawCircle(
+            color = selectedColor,
+            radius = thumbRadius,
+            center = Offset(thumbX, centerY),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbRadius,
+            center = Offset(thumbX, centerY),
+            style = Stroke(width = 2.5.dp.toPx()),
+        )
+    }
+}
+
+/**
+ * Soft segmented control matching the Quiet Reader prototype (12dp rounded groupBg pill,
+ * elevated card pill for the active segment).
+ */
+@Composable
+fun QuietSegmentedControl(
+    items: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(chrome.groupBg)
+                .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        items.forEachIndexed { index, label ->
+            val active = index == selectedIndex
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = if (active) chrome.card else Color.Transparent,
+                shadowElevation = if (active) 1.dp else 0.dp,
+                tonalElevation = 0.dp,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { onSelect(index) },
+            ) {
+                Box(
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) chrome.ink else chrome.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Ultra-low-contrast grouped container (16dp radius, soft groupBg fill, zero harsh border).
+ */
+@Composable
+fun QuietGroupCard(
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(chrome.groupBg)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content,
+    )
+}
+
+/** Hairline divider tuned for QuietGroupCard rows. */
+@Composable
+fun QuietHairlineDivider(
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    HorizontalDivider(
+        modifier = modifier,
+        thickness = 1.dp,
+        color = chrome.borderSubtle,
+    )
+}
+
+/** Label + optional subtitle + QuietSoftSwitch row. */
+@Composable
+fun QuietSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onCheckedChange(!checked) }
+                .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+            }
+        }
+        QuietSoftSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            chrome = chrome,
+        )
+    }
+}
+
+/** Equal-width underline tab bar (`Theme | Font | Layout | Nav`) with 2dp mineral indicator. */
+@Composable
+fun QuietUnderlineTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            labels.forEachIndexed { index, label ->
+                val active = index == selectedIndex
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(index) }
+                            .padding(top = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) chrome.ink else chrome.inkMuted,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(if (active) chrome.accent else Color.Transparent),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+    }
+}
+
+/** Small 3-swatch horizontal capsule preview (`[bg] [accent] [ink]`) used on theme rows. */
+@Composable
+fun QuietThemeSwatchCapsules(
+    bgHex: String,
+    accentHex: String,
+    inkHex: String,
+    borderColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(bgHex, accentHex, inkHex).forEach { hex ->
+            Box(
+                modifier =
+                    Modifier
+                        .size(width = 28.dp, height = 14.dp)
+                        .clip(CircleShape)
+                        .background(QuietReaderPalettes.parseHexColor(hex))
+                        .border(0.75.dp, borderColor, CircleShape),
+            )
+        }
+    }
+}

@@ -73,7 +73,7 @@ fun TextLookupDialog(
                                 if (opened) {
                                     "Opened installed dictionary app."
                                 } else {
-                                    "No offline dictionary app found. Install a compatible dictionary supporting ACTION_PROCESS_TEXT."
+                                    "No offline dictionary app found on this device."
                                 }
                         },
                         enabled = query.isNotBlank(),

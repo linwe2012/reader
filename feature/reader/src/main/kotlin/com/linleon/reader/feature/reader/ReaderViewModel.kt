@@ -662,7 +662,7 @@ class ReaderViewModel(
                     llmSuggestionResult =
                         LlmSuggestionResult(
                             available = false,
-                            statusMessage = "No compatible on-device model installed. Using offline pattern detection.",
+                            statusMessage = "No compatible local AI model installed. Using offline pattern detection.",
                         ),
                 )
             }
