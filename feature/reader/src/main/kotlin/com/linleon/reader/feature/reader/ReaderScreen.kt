@@ -584,11 +584,11 @@ fun ReaderScreen(
                     .topEdgeGuardDp.dp
             val ribbonInsetModifier =
                 if (state.settings.fullScreenMode) {
-                    Modifier.padding(top = topGuardDp, end = 12.dp)
+                    Modifier.padding(top = topGuardDp, end = BOOKMARK_RIBBON_END_DP.dp)
                 } else {
                     Modifier
                         .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                        .padding(top = topGuardDp, end = 12.dp)
+                        .padding(top = topGuardDp, end = BOOKMARK_RIBBON_END_DP.dp)
                 }
             KindleBookmarkRibbon(
                 filled = state.isCurrentPositionBookmarked,
@@ -1745,3 +1745,4 @@ private const val FULL_DRAWER_RATIO = 0.80f
 private const val POPOVER_MAX_HEIGHT_RATIO = 0.72f
 private const val DRAG_SNAP_THRESHOLD_DP = 36f
 private const val WARM_NIGHT_TEXTURE_INTENSITY = 0.38f
+private const val BOOKMARK_RIBBON_END_DP = 36f

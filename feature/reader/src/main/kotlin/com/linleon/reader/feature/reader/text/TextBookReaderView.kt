@@ -244,9 +244,10 @@ fun TextBookReaderView(
                                 return@awaitEachGesture
                             }
                             if (latestRibbonActive) {
-                                val ribbonHitW = with(latestDensity) { BOOKMARK_RIBBON_HIT_W_DP.dp.toPx() }
+                                val ribbonHitStart = size.width - with(latestDensity) { BOOKMARK_RIBBON_HIT_START_FROM_END_DP.dp.toPx() }
+                                val ribbonHitEnd = size.width - with(latestDensity) { BOOKMARK_RIBBON_HIT_END_FROM_END_DP.dp.toPx() }
                                 val ribbonHitH = with(latestDensity) { BOOKMARK_RIBBON_HIT_H_DP.dp.toPx() }
-                                if (down.position.x >= size.width - ribbonHitW && down.position.y <= topGuardPx + ribbonHitH) {
+                                if (down.position.x in ribbonHitStart..ribbonHitEnd && down.position.y <= topGuardPx + ribbonHitH) {
                                     return@awaitEachGesture
                                 }
                             }
@@ -1377,7 +1378,8 @@ private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L
 private const val TWO_FINGER_DOUBLE_TAP_MS = 550L
-private const val BOOKMARK_RIBBON_HIT_W_DP = 56f
+private const val BOOKMARK_RIBBON_HIT_START_FROM_END_DP = 80f
+private const val BOOKMARK_RIBBON_HIT_END_FROM_END_DP = 24f
 private const val BOOKMARK_RIBBON_HIT_H_DP = 56f
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val WINDOW_PREFETCH_PAGES = 12
