@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
+  <defs>
+    <!-- Soft velvety matte cotton paper grain (calibrated to reference RGB std ~1.6) -->
+    <filter id="qr-d-paper" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.45" numOctaves="3" seed="11" result="n"/>
+      <feDiffuseLighting in="n" lighting-color="#dce4e8" surfaceScale="0.26" diffuseConstant="1.08" result="lit">
+        <feDistantLight azimuth="225" elevation="68"/>
+      </feDiffuseLighting>
+      <feBlend in="SourceGraphic" in2="lit" mode="multiply" result="blended"/>
+      <feComposite in="blended" in2="SourceGraphic" operator="in"/>
+    </filter>
+    <!-- Tight matte cut-paper shadows calibrated to reference profiles -->
+    <filter id="qr-d-coverShadow" x="-15%" y="-15%" width="135%" height="145%">
+      <feDropShadow dx="4" dy="11" stdDeviation="9" flood-color="#090b0d" flood-opacity="0.486"/>
+      <feDropShadow dx="1.5" dy="3.5" stdDeviation="2.8" flood-color="#090b0d" flood-opacity="0.378"/>
+    </filter>
+    <filter id="qr-d-stack1Shadow" x="-12%" y="-12%" width="128%" height="130%">
+      <feDropShadow dx="2" dy="6.5" stdDeviation="4.5" flood-color="#090b0d" flood-opacity="0.594"/>
+      <feDropShadow dx="1" dy="2.5" stdDeviation="1.8" flood-color="#090b0d" flood-opacity="0.432"/>
+    </filter>
+    <filter id="qr-d-stack2Shadow" x="-12%" y="-12%" width="128%" height="130%">
+      <feDropShadow dx="2.5" dy="7.5" stdDeviation="5.2" flood-color="#090b0d" flood-opacity="0.621"/>
+      <feDropShadow dx="1" dy="2.8" stdDeviation="2.0" flood-color="#090b0d" flood-opacity="0.432"/>
+    </filter>
+    <filter id="qr-d-heroShadow" x="-15%" y="-15%" width="135%" height="140%">
+      <feDropShadow dx="2" dy="8.5" stdDeviation="5.5" flood-color="#090b0d" flood-opacity="0.675"/>
+      <feDropShadow dx="1" dy="3.2" stdDeviation="2.2" flood-color="#090b0d" flood-opacity="0.459"/>
+    </filter>
+    <filter id="qr-d-waveShadow" x="-10%" y="-12%" width="124%" height="128%">
+      <feDropShadow dx="1.2" dy="1.5" stdDeviation="2.0" flood-color="#090b0d" flood-opacity="0.243"/>
+    </filter>
+    <filter id="qr-d-ribbonShadow" x="-30%" y="-15%" width="170%" height="140%">
+      <feDropShadow dx="3.2" dy="2.8" stdDeviation="2.8" flood-color="#090b0d" flood-opacity="0.459"/>
+    </filter>
+    <filter id="qr-d-tileShadow" x="-20%" y="-20%" width="145%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#2c241c" flood-opacity="0.22"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#2c241c" flood-opacity="0.08"/>
+    </filter>
+    <linearGradient id="qr-d-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2b3338"/>
+      <stop offset="100%" stop-color="#1f262a"/>
+    </linearGradient>
+    <linearGradient id="qr-d-cover" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1e2327"/>
+      <stop offset="50%" stop-color="#171b1f"/>
+      <stop offset="100%" stop-color="#121518"/>
+    </linearGradient>
+    <linearGradient id="qr-d-stack1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5d6c75"/>
+      <stop offset="55%" stop-color="#49565e"/>
+      <stop offset="100%" stop-color="#38434a"/>
+    </linearGradient>
+    <linearGradient id="qr-d-stack2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9e968a"/>
+      <stop offset="52%" stop-color="#857d72"/>
+      <stop offset="100%" stop-color="#6d665c"/>
+    </linearGradient>
+    <linearGradient id="qr-d-leftSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#677782"/>
+      <stop offset="100%" stop-color="#52616b"/>
+    </linearGradient>
+    <linearGradient id="qr-d-leftOat" x1="0%" y1="0%" x2="100%" y2="15%">
+      <stop offset="0%" stop-color="#c9bca9"/>
+      <stop offset="100%" stop-color="#b3a593"/>
+    </linearGradient>
+    <linearGradient id="qr-d-leftSlate" x1="0%" y1="0%" x2="100%" y2="20%">
+      <stop offset="0%" stop-color="#4c575f"/>
+      <stop offset="100%" stop-color="#434e55"/>
+    </linearGradient>
+    <linearGradient id="qr-d-rightSky" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e5dfd4"/>
+      <stop offset="100%" stop-color="#d7cfc3"/>
+    </linearGradient>
+    <linearGradient id="qr-d-teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4b565c"/>
+      <stop offset="100%" stop-color="#5c6971"/>
+    </linearGradient>
+    <linearGradient id="qr-d-hill" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#353b3f"/>
+      <stop offset="100%" stop-color="#262b2f"/>
+    </linearGradient>
+    <linearGradient id="qr-d-gutter" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0b0d0f" stop-opacity="0"/>
+      <stop offset="32%" stop-color="#0b0d0f" stop-opacity="0.06"/>
+      <stop offset="47%" stop-color="#0b0d0f" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#0b0d0f" stop-opacity="0.24"/>
+      <stop offset="53%" stop-color="#0b0d0f" stop-opacity="0.08"/>
+      <stop offset="68%" stop-color="#0b0d0f" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Soft recessed letterpress moon shading -->
+    <radialGradient id="qr-d-moon" cx="56%" cy="56%" r="54%">
+      <stop offset="0%" stop-color="#dfe0da"/>
+      <stop offset="82%" stop-color="#dfe0da"/>
+      <stop offset="100%" stop-color="#8c9398"/>
+    </radialGradient>
+    <linearGradient id="qr-d-tileBevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.06"/>
+    </linearGradient>
+    <clipPath id="qr-d-leftClip">
+      <path d="M 540.87 411.37 C 458.18 315.68, 337.17 274.07, 221.89 274.77 L 221.89 748.89 C 337.17 743.69, 455.92 783.56, 540.87 869.72 Z"/>
+    </clipPath>
+    <clipPath id="qr-d-rightClip">
+      <path d="M 540.87 411.37 C 623.56 315.68, 744.56 274.07, 859.84 274.77 L 859.84 748.89 C 744.56 743.69, 625.81 783.56, 540.87 869.72 Z"/>
+    </clipPath>
+    <clipPath id="qr-d-spreadClip">
+      <path d="M 540.87 411.37 C 458.18 315.68, 337.17 274.07, 221.89 274.77 L 221.89 748.89 C 337.17 743.69, 455.92 783.56, 540.87 869.72 C 625.81 783.56, 744.56 743.69, 859.84 748.89 L 859.84 274.77 C 744.56 274.07, 623.56 315.68, 540.87 411.37 Z"/>
+    </clipPath>
+    <clipPath id="qr-d-moonClip">
+      <circle cx="661.35" cy="216.69" r="38.57"/>
+    </clipPath>
+    <clipPath id="qr-d-tileClip">
+      <path d="M 1080.00,540.00 L 1079.84,699.15 L 1079.37,746.67 L 1078.58,780.72 L 1077.48,808.14 L 1076.06,831.45 L 1074.32,851.87 L 1072.26,870.13 L 1069.87,886.68 L 1067.15,901.84 L 1064.11,915.82 L 1060.72,928.78 L 1056.99,940.85 L 1052.91,952.12 L 1048.47,962.68 L 1043.67,972.58 L 1038.49,981.88 L 1032.93,990.62 L 1026.97,998.83 L 1020.60,1006.55 L 1013.80,1013.80 L 1006.55,1020.60 L 998.83,1026.97 L 990.62,1032.93 L 981.88,1038.49 L 972.58,1043.67 L 962.68,1048.47 L 952.12,1052.91 L 940.85,1056.99 L 928.78,1060.72 L 915.82,1064.11 L 901.84,1067.15 L 886.68,1069.87 L 870.13,1072.26 L 851.87,1074.32 L 831.45,1076.06 L 808.14,1077.48 L 780.72,1078.58 L 746.67,1079.37 L 699.15,1079.84 L 540.00,1080.00 L 380.85,1079.84 L 333.33,1079.37 L 299.28,1078.58 L 271.86,1077.48 L 248.55,1076.06 L 228.13,1074.32 L 209.87,1072.26 L 193.32,1069.87 L 178.16,1067.15 L 164.18,1064.11 L 151.22,1060.72 L 139.15,1056.99 L 127.88,1052.91 L 117.32,1048.47 L 107.42,1043.67 L 98.12,1038.49 L 89.38,1032.93 L 81.17,1026.97 L 73.45,1020.60 L 66.20,1013.80 L 59.40,1006.55 L 53.03,998.83 L 47.07,990.62 L 41.51,981.88 L 36.33,972.58 L 31.53,962.68 L 27.09,952.12 L 23.01,940.85 L 19.28,928.78 L 15.89,915.82 L 12.85,901.84 L 10.13,886.68 L 7.74,870.13 L 5.68,851.87 L 3.94,831.45 L 2.52,808.14 L 1.42,780.72 L 0.63,746.67 L 0.16,699.15 L 0.00,540.00 L 0.16,380.85 L 0.63,333.33 L 1.42,299.28 L 2.52,271.86 L 3.94,248.55 L 5.68,228.13 L 7.74,209.87 L 10.13,193.32 L 12.85,178.16 L 15.89,164.18 L 19.28,151.22 L 23.01,139.15 L 27.09,127.88 L 31.53,117.32 L 36.33,107.42 L 41.51,98.12 L 47.07,89.38 L 53.03,81.17 L 59.40,73.45 L 66.20,66.20 L 73.45,59.40 L 81.17,53.03 L 89.38,47.07 L 98.12,41.51 L 107.42,36.33 L 117.32,31.53 L 127.88,27.09 L 139.15,23.01 L 151.22,19.28 L 164.18,15.89 L 178.16,12.85 L 193.32,10.13 L 209.87,7.74 L 228.13,5.68 L 248.55,3.94 L 271.86,2.52 L 299.28,1.42 L 333.33,0.63 L 380.85,0.16 L 540.00,0.00 L 699.15,0.16 L 746.67,0.63 L 780.72,1.42 L 808.14,2.52 L 831.45,3.94 L 851.87,5.68 L 870.13,7.74 L 886.68,10.13 L 901.84,12.85 L 915.82,15.89 L 928.78,19.28 L 940.85,23.01 L 952.12,27.09 L 962.68,31.53 L 972.58,36.33 L 981.88,41.51 L 990.62,47.07 L 998.83,53.03 L 1006.55,59.40 L 1013.80,66.20 L 1020.60,73.45 L 1026.97,81.17 L 1032.93,89.38 L 1038.49,98.12 L 1043.67,107.42 L 1048.47,117.32 L 1052.91,127.88 L 1056.99,139.15 L 1060.72,151.22 L 1064.11,164.18 L 1067.15,178.16 L 1069.87,193.32 L 1072.26,209.87 L 1074.32,228.13 L 1076.06,248.55 L 1077.48,271.86 L 1078.58,299.28 L 1079.37,333.33 L 1079.84,380.85 Z"/>
+    </clipPath>
+  </defs>
+  <g id="layer-background">
+    <rect x="0" y="0" width="1080" height="1080" fill="url(#qr-d-bg)" filter="url(#qr-d-paper)"/>
+    <g opacity="0.12" fill="#5a666e" stroke="#5a666e" stroke-linecap="round">
+      <path d="M 185 170 Q 192 175 198 168" fill="none" stroke-width="1.6"/>
+      <path d="M 860 198 Q 868 205 874 199" fill="none" stroke-width="1.4"/>
+      <path d="M 920 560 Q 925 570 918 576" fill="none" stroke-width="1.5"/>
+      <path d="M 118 650 Q 124 659 130 655" fill="none" stroke-width="1.4"/>
+      <path d="M 805 932 Q 815 928 822 935" fill="none" stroke-width="1.5"/>
+      <circle cx="388" cy="142" r="1.4"/>
+      <circle cx="772" cy="138" r="1.6"/>
+      <circle cx="136" cy="390" r="1.4"/>
+      <circle cx="944" cy="342" r="1.3"/>
+      <circle cx="908" cy="834" r="1.6"/>
+      <circle cx="204" cy="862" r="1.4"/>
+    </g>
+  </g>
+</svg>
