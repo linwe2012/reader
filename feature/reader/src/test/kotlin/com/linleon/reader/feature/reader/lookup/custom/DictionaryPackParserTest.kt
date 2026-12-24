@@ -90,6 +90,11 @@ class DictionaryPackParserTest {
         val visual = pack.entries.first().visual as DictionaryVisual.SvgFrames
         assertEquals(120, visual.width)
         assertEquals(1, visual.frames.size)
-        assertEquals("Frame 1", visual.frames.first().note?.resolve("en"))
+        val frameNote =
+            visual.frames
+                .first()
+                .note
+                ?.resolve("en")
+        assertEquals("Frame 1", frameNote)
     }
 }

@@ -64,8 +64,12 @@ object CustomDictionaryStore {
 
     private fun loadBundledPacks(context: Context): List<DictionaryPack> {
         val names =
-            runCatching { context.assets.list(ASSETS_DIR)?.toList().orEmpty() }
-                .getOrDefault(emptyList())
+            runCatching {
+                context.assets
+                    .list(ASSETS_DIR)
+                    ?.toList()
+                    .orEmpty()
+            }.getOrDefault(emptyList())
         return names
             .filter { name -> SUPPORTED_EXTENSIONS.any { name.endsWith(it, ignoreCase = true) } }
             .sorted()

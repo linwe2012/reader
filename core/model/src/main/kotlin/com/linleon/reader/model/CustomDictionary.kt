@@ -79,7 +79,12 @@ data class DictionaryEntry(
     /** Formatted heading combining the active language with a secondary reference term. */
     fun displayTitle(languageTag: String): String {
         val primary = title.resolve(languageTag)
-        val baseLang = languageTag.trim().lowercase().substringBefore('-').substringBefore('_')
+        val baseLang =
+            languageTag
+                .trim()
+                .lowercase()
+                .substringBefore('-')
+                .substringBefore('_')
         val secondary =
             when (baseLang) {
                 "zh", "ja" -> title.en
