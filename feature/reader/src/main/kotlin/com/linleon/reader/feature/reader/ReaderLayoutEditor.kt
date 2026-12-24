@@ -256,8 +256,7 @@ private fun MiniReaderPreviewFrame(
                             width = if (topHighlight) 1.5.dp else 0.dp,
                             color = if (topHighlight) chrome.accent else Color.Transparent,
                             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                        )
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ).padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -411,8 +410,7 @@ private fun MiniReaderPreviewFrame(
                             width = if (bottomHighlight && showBottomBar) 1.5.dp else 0.dp,
                             color = if (bottomHighlight && showBottomBar) chrome.accent else Color.Transparent,
                             shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
-                        )
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        ).padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
@@ -479,8 +477,7 @@ private fun DraggableBarChip(
                             onDragBy(dragAmount)
                         },
                     )
-                }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                }.padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -527,8 +524,7 @@ private fun DraggableMenuRow(
                             onDragBy(dragAmount)
                         },
                     )
-                }
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                }.padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
