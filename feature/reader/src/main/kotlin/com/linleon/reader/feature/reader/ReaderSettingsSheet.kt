@@ -72,6 +72,8 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.style.AvailableFontFamily
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
+import com.linleon.reader.feature.reader.style.readerBackgroundTexture
+import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.ReaderSettings
@@ -399,6 +401,78 @@ private fun ThemeTabContent(
         },
         valueRange = MIN_BRIGHTNESS..1f,
     )
+
+    // Procedural background texture picker + strength slider
+    val activePalette = remember(settings, isSystemDark) { ReaderThemeResolver.resolve(settings, isSystemDark) }
+    var draftTextureIntensity by remember(settings.sanitizedTextureIntensity) {
+        mutableFloatStateOf(settings.sanitizedTextureIntensity)
+    }
+    Text(
+        "Background texture",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(BackgroundTexture.entries) { texture ->
+            val selected = settings.backgroundTexture == texture
+            val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier =
+                    Modifier
+                        .width(68.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onUpdateSettings { it.copy(backgroundTexture = texture) } }
+                        .padding(vertical = 2.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(width = 60.dp, height = 40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .readerBackgroundTexture(
+                                baseColor = activePalette.backgroundColor,
+                                texture = texture,
+                                intensity = draftTextureIntensity,
+                                isDark = activePalette.isDark,
+                            ).border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Aa",
+                        color = activePalette.textColor,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = texture.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    if (settings.backgroundTexture != BackgroundTexture.NONE) {
+        Text(
+            "Texture strength: ${(draftTextureIntensity * PERCENT_SCALE).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Slider(
+            value = draftTextureIntensity,
+            onValueChange = { next -> draftTextureIntensity = next },
+            onValueChangeFinished = {
+                val committed = draftTextureIntensity
+                onUpdateSettings { it.copy(backgroundTextureIntensity = committed) }
+            },
+            valueRange = ReaderSettings.MIN_TEXTURE_INTENSITY..ReaderSettings.MAX_TEXTURE_INTENSITY,
+        )
+    }
 
     // Toggle button for the visual color editor
     OutlinedButton(

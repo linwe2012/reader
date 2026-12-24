@@ -7,6 +7,19 @@ enum class AppThemeMode {
     DARK,
 }
 
+/** Procedural tactile background textures for distraction-free reading surfaces. */
+enum class BackgroundTexture(
+    val label: String,
+) {
+    NONE("Solid"),
+    PAPER_GRAIN("Paper"),
+    LINEN("Linen"),
+    NEWSPRINT("Newsprint"),
+    RULED("Ruled"),
+    DOT_GRID("Dot grid"),
+    PARCHMENT_VIGNETTE("Parchment"),
+}
+
 /** Reader surface theme presets. */
 enum class ReaderThemePreset {
     LIGHT,
@@ -55,6 +68,8 @@ data class ReaderSettings(
     val followSystemTheme: Boolean = true,
     val customBackgroundHex: String = "#FFFFFF",
     val customTextHex: String = "#1A1A1A",
+    val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
+    val backgroundTextureIntensity: Float = DEFAULT_TEXTURE_INTENSITY,
     val savedThemePresets: List<CustomThemePreset> = emptyList(),
     val activeCustomPresetId: String? = null,
     val brightnessOverride: Float? = null,
@@ -118,7 +133,13 @@ data class ReaderSettings(
     val sanitizedVerticalMarginDp: Int
         get() = verticalMarginDp.coerceIn(MIN_MARGIN_DP, MAX_MARGIN_DP)
 
+    val sanitizedTextureIntensity: Float
+        get() = backgroundTextureIntensity.coerceIn(MIN_TEXTURE_INTENSITY, MAX_TEXTURE_INTENSITY)
+
     companion object {
+        const val MIN_TEXTURE_INTENSITY = 0.1f
+        const val MAX_TEXTURE_INTENSITY = 1.0f
+        const val DEFAULT_TEXTURE_INTENSITY = 0.45f
         const val MIN_FONT_SCALE = 0.6f
         const val MAX_FONT_SCALE = 2.5f
         const val DEFAULT_FONT_SCALE = 1.0f

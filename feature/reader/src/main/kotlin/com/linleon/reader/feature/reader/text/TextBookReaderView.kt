@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
+import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.LocatorData
@@ -190,8 +191,12 @@ fun TextBookReaderView(
             modifier =
                 modifier
                     .fillMaxSize()
-                    .background(palette.backgroundColor)
-                    .statusBarsPadding()
+                    .readerBackgroundTexture(
+                        baseColor = palette.backgroundColor,
+                        texture = settings.backgroundTexture,
+                        intensity = settings.sanitizedTextureIntensity,
+                        isDark = palette.isDark,
+                    ).statusBarsPadding()
                     .navigationBarsPadding()
                     // Non-blocking Initial-pass tap detector:
                     // - Normal mode: single tap fires immediately (no competing drag consumption).
@@ -454,7 +459,6 @@ fun TextBookReaderView(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .background(palette.backgroundColor)
                                     .padding(
                                         start = settings.sanitizedHorizontalMarginDp.dp,
                                         end = settings.sanitizedHorizontalMarginDp.dp,
@@ -602,10 +606,7 @@ fun TextBookReaderView(
                 }
 
                 Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .background(palette.backgroundColor),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(
                         state = listState,

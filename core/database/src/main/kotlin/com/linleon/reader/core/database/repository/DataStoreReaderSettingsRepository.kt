@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.linleon.reader.model.AppThemeMode
+import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
@@ -74,6 +75,11 @@ class DataStoreReaderSettingsRepository(
             followSystemTheme = prefs[KEY_FOLLOW_SYSTEM_THEME] ?: defaults.followSystemTheme,
             customBackgroundHex = prefs[KEY_CUSTOM_BG] ?: defaults.customBackgroundHex,
             customTextHex = prefs[KEY_CUSTOM_TEXT] ?: defaults.customTextHex,
+            backgroundTexture =
+                prefs[KEY_BG_TEXTURE]
+                    ?.let { runCatching { BackgroundTexture.valueOf(it) }.getOrNull() }
+                    ?: defaults.backgroundTexture,
+            backgroundTextureIntensity = prefs[KEY_BG_TEXTURE_INTENSITY] ?: defaults.backgroundTextureIntensity,
             savedThemePresets = decodeThemePresets(prefs[KEY_SAVED_THEME_PRESETS].orEmpty()),
             activeCustomPresetId = prefs[KEY_ACTIVE_CUSTOM_PRESET_ID]?.takeIf { it.isNotBlank() },
             brightnessOverride = prefs[KEY_BRIGHTNESS]?.takeIf { it >= 0f },
@@ -163,6 +169,8 @@ class DataStoreReaderSettingsRepository(
                 settings.customTextHex,
                 "#1A1A1A",
             )
+        prefs[KEY_BG_TEXTURE] = settings.backgroundTexture.name
+        prefs[KEY_BG_TEXTURE_INTENSITY] = settings.sanitizedTextureIntensity
         prefs[KEY_SAVED_THEME_PRESETS] = encodeThemePresets(settings.savedThemePresets)
         prefs[KEY_ACTIVE_CUSTOM_PRESET_ID] = settings.activeCustomPresetId.orEmpty()
         prefs[KEY_BRIGHTNESS] = settings.brightnessOverride ?: -1f
@@ -220,6 +228,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_FOLLOW_SYSTEM_THEME = booleanPreferencesKey("follow_system_theme")
         private val KEY_CUSTOM_BG = stringPreferencesKey("custom_bg")
         private val KEY_CUSTOM_TEXT = stringPreferencesKey("custom_text")
+        private val KEY_BG_TEXTURE = stringPreferencesKey("bg_texture")
+        private val KEY_BG_TEXTURE_INTENSITY = floatPreferencesKey("bg_texture_intensity")
         private val KEY_SAVED_THEME_PRESETS = stringPreferencesKey("saved_theme_presets")
         private val KEY_ACTIVE_CUSTOM_PRESET_ID = stringPreferencesKey("active_custom_preset_id")
         private val KEY_BRIGHTNESS = floatPreferencesKey("brightness_override")
