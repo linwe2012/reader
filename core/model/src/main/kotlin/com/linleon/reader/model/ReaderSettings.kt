@@ -1,5 +1,12 @@
 package com.linleon.reader.model
 
+/** Global app chrome theme mode. */
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 /** Reader surface theme presets. */
 enum class ReaderThemePreset {
     LIGHT,
@@ -76,6 +83,7 @@ data class ReaderSettings(
     val showFooterPageNumber: Boolean = true,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
+    val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val accentColorHex: String? = null,
     val autoCheckUpdates: Boolean = false,
     val scanAutostart: Boolean = false,

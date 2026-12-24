@@ -145,7 +145,7 @@ fun TextBookReaderView(
     focusModeEnabled: Boolean = false,
     onExitFocusMode: () -> Unit = {},
 ) {
-    val isSystemDark = isSystemInDarkTheme()
+    val isSystemDark = com.linleon.reader.core.ui.theme.LocalReaderIsDark.current
     val palette =
         remember(settings, isSystemDark) {
             ReaderThemeResolver.resolve(settings, systemIsDark = isSystemDark)

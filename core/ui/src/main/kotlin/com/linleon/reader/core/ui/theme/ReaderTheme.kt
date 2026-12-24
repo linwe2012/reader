@@ -56,6 +56,8 @@ data class ReaderSurfacePalette(
 
 val LocalReaderSpacing = staticCompositionLocalOf { ReaderSpacing() }
 
+val LocalReaderIsDark = staticCompositionLocalOf { false }
+
 val LocalReaderSemanticColors =
     staticCompositionLocalOf {
         ReaderSemanticColors(
@@ -302,6 +304,7 @@ fun ReaderTheme(
     CompositionLocalProvider(
         LocalReaderSpacing provides ReaderSpacing(),
         LocalReaderSemanticColors provides semanticColors,
+        LocalReaderIsDark provides darkTheme,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

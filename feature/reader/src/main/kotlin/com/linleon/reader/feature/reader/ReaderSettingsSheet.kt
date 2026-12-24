@@ -208,7 +208,7 @@ fun ReaderSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val isSystemDark = isSystemInDarkTheme()
+                val isSystemDark = com.linleon.reader.core.ui.theme.LocalReaderIsDark.current
                 val activePalette = remember(settings, isSystemDark) { ReaderThemeResolver.resolve(settings, isSystemDark) }
                 val activeLabel =
                     when {
@@ -268,7 +268,7 @@ private fun ThemeTabContent(
     settings: ReaderSettings,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
 ) {
-    val isSystemDark = isSystemInDarkTheme()
+    val isSystemDark = com.linleon.reader.core.ui.theme.LocalReaderIsDark.current
     var showColorEditor by remember(settings.themePreset) {
         mutableStateOf(settings.themePreset == ReaderThemePreset.CUSTOM && !settings.followSystemTheme)
     }
@@ -922,7 +922,7 @@ private fun FontTabContent(
                 withContext(Dispatchers.IO) { !SystemFontCatalog.resolveFontFileExists(path) }
             }
     }
-    val isSystemDark = isSystemInDarkTheme()
+    val isSystemDark = com.linleon.reader.core.ui.theme.LocalReaderIsDark.current
     val palette =
         remember(settings, isSystemDark) {
             ReaderThemeResolver.resolve(settings, systemIsDark = isSystemDark)

@@ -54,10 +54,13 @@ import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
+import com.composables.icons.lucide.Monitor
+import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.core.ui.R as UiR
 
@@ -230,6 +233,29 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsSectionLabel("Appearance")
+            Text(
+                text = "Theme mode",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val modes =
+                    listOf(
+                        Triple(AppThemeMode.SYSTEM, "System", Lucide.Monitor),
+                        Triple(AppThemeMode.LIGHT, "Light", Lucide.Sun),
+                        Triple(AppThemeMode.DARK, "Dark", Lucide.Moon),
+                    )
+                for ((mode, label, icon) in modes) {
+                    FilterChip(
+                        selected = settings.appThemeMode == mode,
+                        onClick = { onUpdateSettings { it.copy(appThemeMode = mode) } },
+                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(label) },
+                    )
+                }
+            }
             Text(
                 text = "Accent color",
                 style = MaterialTheme.typography.bodyLarge,

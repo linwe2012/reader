@@ -143,7 +143,13 @@ class MainActivity : AppCompatActivity() {
                     com.linleon.reader.model
                         .ReaderSettings(),
             )
-            ReaderTheme(accentColorHex = appSettings.accentColorHex) {
+            val isAppDark =
+                when (appSettings.appThemeMode) {
+                    com.linleon.reader.model.AppThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                    com.linleon.reader.model.AppThemeMode.LIGHT -> false
+                    com.linleon.reader.model.AppThemeMode.DARK -> true
+                }
+            ReaderTheme(darkTheme = isAppDark, accentColorHex = appSettings.accentColorHex) {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
                 var autoOpenedLastBook by remember { mutableStateOf(false) }

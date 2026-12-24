@@ -5,7 +5,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +28,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -62,7 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowUpDown
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Cloud
+import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.FilePlus
 import com.composables.icons.lucide.FolderOpen
@@ -70,9 +76,12 @@ import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
@@ -292,10 +301,25 @@ fun LibraryScreen(
         }
     }
 
-    actionMenuBook?.let { book ->
+    actionMenuBook?.let { rawBook ->
+        val book = state.books.firstOrNull { it.id == rawBook.id } ?: rawBook
         BookActionsDialog(
             book = book,
+            collections = state.collections,
             onDismiss = { actionMenuBook = null },
+            onToggleCollection = { collectionId ->
+                val next =
+                    if (collectionId in book.collectionIds) {
+                        book.collectionIds - collectionId
+                    } else {
+                        book.collectionIds + collectionId
+                    }
+                callbacks.onSetCollections(book.id, next)
+            },
+            onCreateCollection = {
+                actionMenuBook = null
+                showCreateCollectionDialog = true
+            },
             onEdit = {
                 actionMenuBook = null
                 editMetadataBook = book
@@ -705,7 +729,14 @@ private fun SortDropdownMenu(
             )
         for ((order, label) in options) {
             DropdownMenuItem(
-                text = { Text(if (order == current) "• $label" else label) },
+                leadingIcon = {
+                    if (order == current) {
+                        Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    } else {
+                        Spacer(Modifier.size(16.dp))
+                    }
+                },
+                text = { Text(label) },
                 onClick = { onSelect(order) },
             )
         }
@@ -715,7 +746,10 @@ private fun SortDropdownMenu(
 @Composable
 private fun BookActionsDialog(
     book: Book,
+    collections: List<BookCollection>,
     onDismiss: () -> Unit,
+    onToggleCollection: (String) -> Unit,
+    onCreateCollection: () -> Unit,
     onEdit: () -> Unit,
     onAssignCollections: () -> Unit,
     onRefresh: () -> Unit,
@@ -724,25 +758,139 @@ private fun BookActionsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(book.effectiveTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BookCoverThumbnail(
+                    book = book,
+                    compact = true,
+                    modifier =
+                        Modifier
+                            .size(width = 40.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = book.effectiveTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (book.effectiveAuthor.isNotBlank()) {
+                        Text(
+                            text = book.effectiveAuthor,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    BookFormatBadge(book.format)
+                }
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Edit metadata") }
-                TextButton(onClick = onAssignCollections, modifier = Modifier.fillMaxWidth()) {
-                    Text("Assign collections")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (collections.isNotEmpty()) {
+                    Text(
+                        text = "Collections",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    ) {
+                        for (collection in collections) {
+                            val selected = collection.id in book.collectionIds
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onToggleCollection(collection.id) },
+                                leadingIcon =
+                                    if (selected) {
+                                        { Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    } else {
+                                        null
+                                    },
+                                label = { Text(collection.name, maxLines = 1) },
+                            )
+                        }
+                        FilterChip(
+                            selected = false,
+                            onClick = onCreateCollection,
+                            leadingIcon = { Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("New") },
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
+                ActionDialogRow(
+                    icon = Lucide.Pencil,
+                    label = "Edit metadata",
+                    onClick = onEdit,
+                )
+                ActionDialogRow(
+                    icon = Lucide.FolderPlus,
+                    label = if (collections.isEmpty()) "Create / assign collections" else "Manage collections",
+                    onClick = onAssignCollections,
+                )
                 if (book.isRemote && !book.isLocallyReadable) {
-                    TextButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) { Text("Download local copy") }
+                    ActionDialogRow(
+                        icon = Lucide.Download,
+                        label = "Download local copy",
+                        onClick = onDownload,
+                    )
                 } else {
-                    TextButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh metadata") }
+                    ActionDialogRow(
+                        icon = Lucide.RefreshCw,
+                        label = "Refresh metadata",
+                        onClick = onRefresh,
+                    )
                 }
-                TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) { Text("Remove from library") }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ActionDialogRow(
+                    icon = Lucide.Trash2,
+                    label = "Remove from library",
+                    isDestructive = true,
+                    onClick = onRemove,
+                )
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Close") }
         },
     )
+}
+
+@Composable
+private fun ActionDialogRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val iconTint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = tint,
+        )
+    }
 }
 
 @Composable

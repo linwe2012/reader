@@ -140,7 +140,7 @@ fun ReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalReaderSpacing.current
-    val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val isSystemDark = com.linleon.reader.core.ui.theme.LocalReaderIsDark.current
     val palette = remember(state.settings, isSystemDark) { ReaderThemeResolver.resolve(state.settings, systemIsDark = isSystemDark) }
     val snackbarHostState = remember { SnackbarHostState() }
     var showOverflowMenu by remember { mutableStateOf(false) }

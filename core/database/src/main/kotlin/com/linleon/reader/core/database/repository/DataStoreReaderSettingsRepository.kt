@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
@@ -110,6 +111,10 @@ class DataStoreReaderSettingsRepository(
             showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
+            appThemeMode =
+                prefs[KEY_APP_THEME_MODE]
+                    ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.appThemeMode,
             accentColorHex = prefs[KEY_ACCENT_COLOR_HEX]?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
             scanAutostart = prefs[KEY_SCAN_AUTOSTART] ?: defaults.scanAutostart,
@@ -186,6 +191,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
+        prefs[KEY_APP_THEME_MODE] = settings.appThemeMode.name
         prefs[KEY_ACCENT_COLOR_HEX] =
             settings.accentColorHex
                 ?.takeIf { ReaderSettings.isValidHexColor(it) }
@@ -242,6 +248,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
+        private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         private val KEY_ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         private val KEY_SCAN_AUTOSTART = booleanPreferencesKey("scan_autostart")
