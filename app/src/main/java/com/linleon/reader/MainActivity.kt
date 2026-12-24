@@ -1012,10 +1012,17 @@ class MainActivity : AppCompatActivity() {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                             }
                         }
-                        // True immersive mode: extend into display cutout / status bar area and keep
-                        // system bars hidden while reading so text renders into the status bar region
-                        // without jumping when toggling the reader overlay.
-                        LaunchedEffect(state.settings.fullScreenMode, state.focusModeEnabled) {
+                        // True immersive mode: keep layoutInDisplayCutoutMode fixed while reading so
+                        // text never shifts, and show the system status bar only when controls are open.
+                        LaunchedEffect(
+                            state.settings.fullScreenMode,
+                            state.focusModeEnabled,
+                            state.showOverlay,
+                            state.settings.themePreset,
+                            state.settings.followSystemTheme,
+                            state.settings.customBackgroundHex,
+                            isAppDark,
+                        ) {
                             val immersive = state.settings.fullScreenMode || state.focusModeEnabled
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                                 val cutoutMode =
@@ -1033,18 +1040,39 @@ class MainActivity : AppCompatActivity() {
                             val controller =
                                 androidx.core.view.WindowCompat
                                     .getInsetsController(window, window.decorView)
+                            val readerPalette =
+                                com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                                    .resolve(state.settings, systemIsDark = isAppDark)
+                            val readerBg =
+                                com.linleon.reader.core.ui.theme.QuietReaderPalettes
+                                    .parseHexColor(readerPalette.backgroundHex)
+                            val bgLuma = 0.299f * readerBg.red + 0.587f * readerBg.green + 0.114f * readerBg.blue
+                            controller.isAppearanceLightStatusBars = bgLuma > 0.5f
                             controller.systemBarsBehavior =
                                 androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            if (immersive) {
-                                controller.hide(
-                                    androidx.core.view.WindowInsetsCompat.Type
-                                        .systemBars(),
-                                )
-                            } else {
-                                controller.show(
-                                    androidx.core.view.WindowInsetsCompat.Type
-                                        .systemBars(),
-                                )
+                            when {
+                                !immersive -> {
+                                    controller.show(
+                                        androidx.core.view.WindowInsetsCompat.Type
+                                            .systemBars(),
+                                    )
+                                }
+                                state.showOverlay && !state.focusModeEnabled -> {
+                                    controller.show(
+                                        androidx.core.view.WindowInsetsCompat.Type
+                                            .statusBars(),
+                                    )
+                                    controller.hide(
+                                        androidx.core.view.WindowInsetsCompat.Type
+                                            .navigationBars(),
+                                    )
+                                }
+                                else -> {
+                                    controller.hide(
+                                        androidx.core.view.WindowInsetsCompat.Type
+                                            .systemBars(),
+                                    )
+                                }
                             }
                         }
                         DisposableEffect(Unit) {
@@ -1060,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
                                 val controller =
                                     androidx.core.view.WindowCompat
                                         .getInsetsController(window, window.decorView)
+                                controller.isAppearanceLightStatusBars = !isAppDark
                                 controller.show(
                                     androidx.core.view.WindowInsetsCompat.Type
                                         .systemBars(),
