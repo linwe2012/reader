@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -239,6 +240,8 @@ class MainActivity : AppCompatActivity() {
                 val launchImportBackup: () -> Unit = {
                     importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }
+                // Keep active tab above NavHost so opening/closing Settings sub-pages or books returns to the same tab.
+                var activeTab by rememberSaveable { mutableStateOf("library") }
 
                 NavHost(
                     navController = navController,
@@ -276,14 +279,15 @@ class MainActivity : AppCompatActivity() {
                             )
                         val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
                         val tabMode = uiState.readerSettings.showLibraryBottomBar
-                        var activeTab by remember { mutableStateOf("library") }
 
                         // If the user disables the current tab shortcut, bounce cleanly back to Library.
-                        LaunchedEffect(tabMode, uiState.readerSettings.libraryBarItems) {
-                            if (!tabMode) {
-                                activeTab = "library"
-                            } else if (activeTab != "library" && activeTab !in uiState.readerSettings.libraryBarItems) {
-                                activeTab = "library"
+                        LaunchedEffect(uiState.isLoading, tabMode, uiState.readerSettings.libraryBarItems) {
+                            if (!uiState.isLoading) {
+                                if (!tabMode) {
+                                    activeTab = "library"
+                                } else if (activeTab != "library" && activeTab !in uiState.readerSettings.libraryBarItems) {
+                                    activeTab = "library"
+                                }
                             }
                         }
 
