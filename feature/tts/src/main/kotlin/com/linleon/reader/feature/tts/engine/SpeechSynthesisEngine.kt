@@ -38,6 +38,17 @@ interface SpeechSynthesisEngine {
         onError: (String) -> Unit,
     )
 
+    fun speak(
+        sentence: TtsSentence,
+        voiceId: String?,
+        languageTag: String,
+        multilingualMode: Boolean,
+        rate: Float,
+        pitch: Float,
+        onFinished: () -> Unit,
+        onError: (String) -> Unit,
+    ) = speak(sentence, voiceId, rate, pitch, onFinished, onError)
+
     fun stop()
 
     fun release()
@@ -263,6 +274,26 @@ class AndroidTtsEngine(
         pitch: Float,
         onFinished: () -> Unit,
         onError: (String) -> Unit,
+    ) = speak(
+        sentence,
+        voiceId,
+        languageTag = "",
+        multilingualMode = true,
+        rate = rate,
+        pitch = pitch,
+        onFinished = onFinished,
+        onError = onError,
+    )
+
+    override fun speak(
+        sentence: TtsSentence,
+        voiceId: String?,
+        languageTag: String,
+        multilingualMode: Boolean,
+        rate: Float,
+        pitch: Float,
+        onFinished: () -> Unit,
+        onError: (String) -> Unit,
     ) {
         activeCallback = onFinished
         activeErrorCallback = onError
@@ -272,16 +303,18 @@ class AndroidTtsEngine(
         }
         if (!ready) {
             pendingSpeak = {
-                speakNow(sentence, voiceId, rate, pitch, onError)
+                speakNow(sentence, voiceId, languageTag, multilingualMode, rate, pitch, onError)
             }
             return
         }
-        speakNow(sentence, voiceId, rate, pitch, onError)
+        speakNow(sentence, voiceId, languageTag, multilingualMode, rate, pitch, onError)
     }
 
     private fun speakNow(
         sentence: TtsSentence,
         voiceId: String?,
+        languageTag: String,
+        multilingualMode: Boolean,
         rate: Float,
         pitch: Float,
         onError: (String) -> Unit,
@@ -293,12 +326,23 @@ class AndroidTtsEngine(
             }
         engine.setSpeechRate(rate)
         engine.setPitch(pitch)
-        if (!voiceId.isNullOrBlank()) {
-            engine.voices?.firstOrNull { it.name == voiceId }?.let { engine.voice = it }
-        } else if (containsCjk(sentence.text)) {
-            val zhAvail = engine.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE)
-            if (zhAvail >= TextToSpeech.LANG_AVAILABLE) {
-                engine.language = Locale.SIMPLIFIED_CHINESE
+        val detectedLocale = if (multilingualMode) detectSentenceLocale(sentence.text) else null
+        when {
+            !voiceId.isNullOrBlank() && detectedLocale == null -> {
+                engine.voices?.firstOrNull { it.name == voiceId }?.let { engine.voice = it }
+            }
+            detectedLocale != null -> {
+                val avail = engine.isLanguageAvailable(detectedLocale)
+                if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                    engine.language = detectedLocale
+                }
+            }
+            languageTag.isNotBlank() -> {
+                val target = Locale.forLanguageTag(languageTag)
+                val avail = engine.isLanguageAvailable(target)
+                if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                    engine.language = target
+                }
             }
         }
         val utteranceId = "utt_${sentence.index}"
@@ -309,7 +353,28 @@ class AndroidTtsEngine(
         }
     }
 
-    private fun containsCjk(text: String): Boolean = text.any { ch -> ch.code in 0x4E00..0x9FFF }
+    private fun detectSentenceLocale(text: String): Locale? {
+        var cjk = 0
+        var kana = 0
+        var hangul = 0
+        var latin = 0
+        for (ch in text) {
+            val code = ch.code
+            when {
+                code in 0x3040..0x30FF -> kana += 1
+                code in 0xAC00..0xD7AF -> hangul += 1
+                code in 0x4E00..0x9FFF -> cjk += 1
+                code in 0x41..0x5A || code in 0x61..0x7A -> latin += 1
+            }
+        }
+        return when {
+            kana >= 2 -> Locale.JAPANESE
+            hangul >= 2 -> Locale.KOREAN
+            cjk >= 2 && cjk >= latin -> Locale.SIMPLIFIED_CHINESE
+            latin >= 4 && cjk == 0 -> Locale.US
+            else -> null
+        }
+    }
 
     override fun stop() {
         pendingSpeak = null

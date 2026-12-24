@@ -12,4 +12,26 @@
     <string name="dictionary_and_translate">Dictionary &amp; translate</string>
     <string name="titles_and_headings">Titles &amp; headings</string>
     <string name="read_aloud">Read aloud</string>
+    <string name="reader_theme_system">System</string>
+    <string name="reader_theme_light">Light</string>
+    <string name="reader_theme_sepia">Sepia</string>
+    <string name="reader_theme_night">Night</string>
+    <string name="reader_theme_oled">OLED</string>
+    <string name="reader_palette_mist">Mist</string>
+    <string name="reader_palette_oat">Oat</string>
+    <string name="reader_palette_old_paper">Old paper</string>
+    <string name="reader_palette_sage">Sage</string>
+    <string name="reader_palette_rose_clay">Rose clay</string>
+    <string name="reader_palette_ink_night">Ink Night</string>
+    <string name="reader_theme_edit">Edit</string>
+    <string name="reader_theme_texture">Texture</string>
+    <string name="reader_theme_plain">Plain</string>
+    <string name="reader_theme_brightness">Brightness</string>
+    <string name="reader_theme_name">Name</string>
+    <string name="reader_theme_paper_hex">Paper · #RRGGBB</string>
+    <string name="reader_theme_ink_hex">Ink · #RRGGBB</string>
+    <string name="reader_theme_apply">Apply</string>
+    <string name="reader_theme_save">Save</string>
+    <string name="reader_theme_delete">Delete</string>
+    <string name="reader_theme_default_name">My paper</string>
 </resources>

@@ -1135,7 +1135,7 @@ private fun extractExcerpt(block: TextBlock): String =
         is TextBlock.ThematicBreak -> ""
     }.take(MAX_EXCERPT_LEN)
 
-private const val BASE_FONT_SIZE_SP = 17f
+private const val BASE_FONT_SIZE_SP = 15.5f
 private const val FOOTER_HEIGHT_DP = 28f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L

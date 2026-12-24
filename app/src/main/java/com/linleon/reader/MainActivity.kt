@@ -149,6 +149,9 @@ class MainActivity : AppCompatActivity() {
                     com.linleon.reader.model.AppThemeMode.LIGHT -> false
                     com.linleon.reader.model.AppThemeMode.DARK -> true
                 }
+            LaunchedEffect(appSettings.ttsMultilingualMode) {
+                ttsController.setMultilingualMode(appSettings.ttsMultilingualMode)
+            }
             ReaderTheme(darkTheme = isAppDark, accentColorHex = appSettings.accentColorHex) {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
@@ -157,6 +160,10 @@ class MainActivity : AppCompatActivity() {
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_LIBRARY,
+                    enterTransition = { androidx.compose.animation.EnterTransition.None },
+                    exitTransition = { androidx.compose.animation.ExitTransition.None },
+                    popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+                    popExitTransition = { androidx.compose.animation.ExitTransition.None },
                 ) {
                     composable(ROUTE_LIBRARY) {
                         activeNavigatorController = null
@@ -635,6 +642,12 @@ class MainActivity : AppCompatActivity() {
                                     onSetSleepTimer = ttsController::setSleepTimerMinutes,
                                     onInstallPack = { packId ->
                                         scope.launch { ttsController.installVoicePack(packId) }
+                                    },
+                                    onSetLanguage = ttsController::setLanguage,
+                                    onSetVoice = ttsController::setVoice,
+                                    onSetMultilingualMode = { enabled ->
+                                        ttsController.setMultilingualMode(enabled)
+                                        readerViewModel.updateSettings { it.copy(ttsMultilingualMode = enabled) }
                                     },
                                     onDismiss = { showTtsSheet = false },
                                     modifier = Modifier.align(Alignment.BottomCenter),

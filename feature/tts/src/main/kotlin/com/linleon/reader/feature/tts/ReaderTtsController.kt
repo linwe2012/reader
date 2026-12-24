@@ -77,6 +77,10 @@ class ReaderTtsController(
         pausedByAudioFocus = false
         onAudioFocusRequest(true)
         onServiceStateChanged(true)
+        val refreshedVoices = activeEngine().availableVoices()
+        if (refreshedVoices.isNotEmpty() && refreshedVoices != _state.value.availableVoices) {
+            _state.update { it.copy(availableVoices = refreshedVoices) }
+        }
         val index = _state.value.sentenceIndex.coerceIn(0, sentences.lastIndex)
         speakIndex(index)
     }
@@ -137,7 +141,21 @@ class ReaderTtsController(
     }
 
     override fun setVoice(voiceId: String) {
-        _state.update { it.copy(selectedVoiceId = voiceId) }
+        _state.update { it.copy(selectedVoiceId = voiceId.ifBlank { null }) }
+    }
+
+    override fun setLanguage(languageTag: String) {
+        _state.update {
+            it.copy(
+                selectedLanguageTag = languageTag,
+                selectedVoiceId = null,
+                availableVoices = activeEngine().availableVoices(),
+            )
+        }
+    }
+
+    override fun setMultilingualMode(enabled: Boolean) {
+        _state.update { it.copy(multilingualMode = enabled) }
     }
 
     override fun setEngine(engineType: TtsEngineType) {
@@ -234,6 +252,8 @@ class ReaderTtsController(
         activeEngine().speak(
             sentence = sentence,
             voiceId = current.selectedVoiceId,
+            languageTag = current.selectedLanguageTag,
+            multilingualMode = current.multilingualMode,
             rate = current.speechRate,
             pitch = current.pitch,
             onFinished = {

@@ -61,103 +61,121 @@ val LocalReaderIsDark = staticCompositionLocalOf { false }
 val LocalReaderSemanticColors =
     staticCompositionLocalOf {
         ReaderSemanticColors(
-            localBadgeBg = Color(0xFFE8F0FE),
-            localBadgeFg = Color(0xFF1D4ED8),
-            remoteBadgeBg = Color(0xFFF3F4F6),
-            remoteBadgeFg = Color(0xFF4B5563),
-            warningBg = Color(0xFFFEE2E2),
-            warningFg = Color(0xFFB91C1C),
-            scrim = Color(0x8A000000),
+            localBadgeBg = Color(0xFFE4EAE6),
+            localBadgeFg = Color(0xFF3E5245),
+            remoteBadgeBg = Color(0xFFEBE6DC),
+            remoteBadgeFg = Color(0xFF5D564E),
+            warningBg = Color(0xFFF0DDD9),
+            warningFg = Color(0xFF8C4339),
+            scrim = Color(0x8A1E1A16),
         )
     }
 
+/**
+ * Quiet Reader restrained warm paper & mineral light scheme (60% paper, 30% soft ink, 10% mineral slate).
+ */
 private val LightColorScheme: ColorScheme =
     lightColorScheme(
-        primary = Color(0xFF2563EB),
-        onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFDCE7FF),
-        onPrimaryContainer = Color(0xFF102A63),
-        secondary = Color(0xFF52525E),
-        onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFE8E8EE),
-        onSecondaryContainer = Color(0xFF1F1F26),
-        background = Color(0xFFF7F7F9),
-        onBackground = Color(0xFF18181B),
-        surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF18181B),
-        surfaceVariant = Color(0xFFECECF0),
-        onSurfaceVariant = Color(0xFF62626B),
+        primary = Color(0xFF5E6D75),
+        onPrimary = Color(0xFFFAF7F2),
+        primaryContainer = Color(0xFFE2E7EA),
+        onPrimaryContainer = Color(0xFF2C3439),
+        secondary = Color(0xFF6D625D),
+        onSecondary = Color(0xFFFAF7F2),
+        secondaryContainer = Color(0xFFE8DFD3),
+        onSecondaryContainer = Color(0xFF342F2B),
+        tertiary = Color(0xFF7A8772),
+        onTertiary = Color(0xFFFAF7F2),
+        tertiaryContainer = Color(0xFFE3E8DF),
+        onTertiaryContainer = Color(0xFF353D32),
+        background = Color(0xFFF4F0E8),
+        onBackground = Color(0xFF2E2A26),
+        surface = Color(0xFFFAF7F1),
+        onSurface = Color(0xFF2E2A26),
+        surfaceVariant = Color(0xFFEFEAE0),
+        onSurfaceVariant = Color(0xFF6E665E),
         surfaceTint = Color.Transparent,
-        surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFF4F4F7),
-        surfaceContainer = Color(0xFFEFEFF3),
-        surfaceContainerHigh = Color(0xFFE9E9EE),
-        surfaceContainerHighest = Color(0xFFE2E2E8),
-        outline = Color(0xFFA1A1AA),
-        outlineVariant = Color(0xFFDFDFE5),
+        surfaceContainerLowest = Color(0xFFFAF7F1),
+        surfaceContainerLow = Color(0xFFF3EEE4),
+        surfaceContainer = Color(0xFFEFEAE0),
+        surfaceContainerHigh = Color(0xFFEAE3D7),
+        surfaceContainerHighest = Color(0xFFE3DBD0),
+        outline = Color(0xFF9A9186),
+        outlineVariant = Color(0xFFE0D8CA),
+        error = Color(0xFF9E473D),
+        onError = Color(0xFFFAF7F2),
     )
 
+/**
+ * Quiet Reader Ink Night (墨青静夜) dark scheme — low-glare slate with warm paper ink.
+ */
 private val DarkColorScheme: ColorScheme =
     darkColorScheme(
-        primary = Color(0xFF6CA0FF),
-        onPrimary = Color(0xFF0B1F42),
-        primaryContainer = Color(0xFF1E3254),
-        onPrimaryContainer = Color(0xFFD8E6FF),
-        secondary = Color(0xFFB8B8C7),
-        onSecondary = Color(0xFF1D1D24),
-        secondaryContainer = Color(0xFF2C2C35),
-        onSecondaryContainer = Color(0xFFE8E8EF),
-        background = Color(0xFF111113),
-        onBackground = Color(0xFFF2F2F5),
-        surface = Color(0xFF1A1A1E),
-        onSurface = Color(0xFFF2F2F5),
-        surfaceVariant = Color(0xFF25252B),
-        onSurfaceVariant = Color(0xFF9A9AA6),
+        primary = Color(0xFFA3B1BA),
+        onPrimary = Color(0xFF1D2327),
+        primaryContainer = Color(0xFF354047),
+        onPrimaryContainer = Color(0xFFEAE4DA),
+        secondary = Color(0xFFB5ACA2),
+        onSecondary = Color(0xFF221E1B),
+        secondaryContainer = Color(0xFF383430),
+        onSecondaryContainer = Color(0xFFEFEAE2),
+        tertiary = Color(0xFFA7B39E),
+        onTertiary = Color(0xFF1F241D),
+        tertiaryContainer = Color(0xFF323A30),
+        onTertiaryContainer = Color(0xFFE6EBE2),
+        background = Color(0xFF1F2428),
+        onBackground = Color(0xFFEFEAE2),
+        surface = Color(0xFF262C31),
+        onSurface = Color(0xFFEFEAE2),
+        surfaceVariant = Color(0xFF30373D),
+        onSurfaceVariant = Color(0xFFA8A198),
         surfaceTint = Color.Transparent,
-        surfaceContainerLowest = Color(0xFF0C0C0E),
-        surfaceContainerLow = Color(0xFF16161A),
-        surfaceContainer = Color(0xFF1C1C21),
-        surfaceContainerHigh = Color(0xFF232329),
-        surfaceContainerHighest = Color(0xFF2C2C33),
-        outline = Color(0xFF555562),
-        outlineVariant = Color(0xFF2F2F38),
+        surfaceContainerLowest = Color(0xFF1A1F23),
+        surfaceContainerLow = Color(0xFF23292E),
+        surfaceContainer = Color(0xFF2A3136),
+        surfaceContainerHigh = Color(0xFF323A40),
+        surfaceContainerHighest = Color(0xFF3B444B),
+        outline = Color(0xFF63696E),
+        outlineVariant = Color(0xFF394147),
+        error = Color(0xFFD98A80),
+        onError = Color(0xFF2B1614),
     )
 
 private val LightSemanticColors =
     ReaderSemanticColors(
-        localBadgeBg = Color(0xFFE8F0FE),
-        localBadgeFg = Color(0xFF1D4ED8),
-        remoteBadgeBg = Color(0xFFF3F4F6),
-        remoteBadgeFg = Color(0xFF4B5563),
-        warningBg = Color(0xFFFEE2E2),
-        warningFg = Color(0xFFB91C1C),
-        scrim = Color(0x8A000000),
+        localBadgeBg = Color(0xFFE4EAE6),
+        localBadgeFg = Color(0xFF3E5245),
+        remoteBadgeBg = Color(0xFFEBE6DC),
+        remoteBadgeFg = Color(0xFF5D564E),
+        warningBg = Color(0xFFF0DDD9),
+        warningFg = Color(0xFF8C4339),
+        scrim = Color(0x8A1E1A16),
         coverPalette =
             listOf(
-                Color(0xFF1E3A5F) to Color(0xFFEEF4FC),
-                Color(0xFF5B3A42) to Color(0xFFFBF0F2),
-                Color(0xFF2F3447) to Color(0xFFF0F2F7),
-                Color(0xFF4A4358) to Color(0xFFF5F2F9),
-                Color(0xFF3E4652) to Color(0xFFF2F4F7),
+                Color(0xFF384248) to Color(0xFFF4F0E7),
+                Color(0xFF4E463E) to Color(0xFFF4F0E7),
+                Color(0xFF556058) to Color(0xFFF2EDE3),
+                Color(0xFF6D5B56) to Color(0xFFF5EFEA),
+                Color(0xFF535E67) to Color(0xFFEEE8DE),
             ),
     )
 
 private val DarkSemanticColors =
     ReaderSemanticColors(
-        localBadgeBg = Color(0xFF1E2B44),
-        localBadgeFg = Color(0xFFA6C8FF),
-        remoteBadgeBg = Color(0xFF2A2A32),
-        remoteBadgeFg = Color(0xFFD1D1DC),
-        warningBg = Color(0xFF441D20),
-        warningFg = Color(0xFFFFB4AB),
-        scrim = Color(0xB3000000),
+        localBadgeBg = Color(0xFF2D3A33),
+        localBadgeFg = Color(0xFFB5C7B8),
+        remoteBadgeBg = Color(0xFF34393E),
+        remoteBadgeFg = Color(0xFFC9C3BA),
+        warningBg = Color(0xFF472C2A),
+        warningFg = Color(0xFFE8B0A8),
+        scrim = Color(0xB3121518),
         coverPalette =
             listOf(
-                Color(0xFF1E2E4A) to Color(0xFFDCE8FC),
-                Color(0xFF3E2830) to Color(0xFFF4DFE4),
-                Color(0xFF282B3A) to Color(0xFFE2E5F0),
-                Color(0xFF332D42) to Color(0xFFEAE4F5),
-                Color(0xFF2B2F36) to Color(0xFFE4E7EC),
+                Color(0xFF2C3439) to Color(0xFFEFEAE2),
+                Color(0xFF3D352E) to Color(0xFFEFEAE2),
+                Color(0xFF333C35) to Color(0xFFE6EBE2),
+                Color(0xFF423532) to Color(0xFFF0E6E2),
+                Color(0xFF303840) to Color(0xFFE4E8EC),
             ),
     )
 
@@ -335,22 +353,22 @@ private fun applyAccentColor(
             raw
         }
     val primaryLuma = 0.299f * primary.red + 0.587f * primary.green + 0.114f * primary.blue
-    val onPrimary = if (primaryLuma > 0.55f) Color(0xFF111113) else Color(0xFFFFFFFF)
+    val onPrimary = if (primaryLuma > 0.55f) Color(0xFF1F2428) else Color(0xFFFAF7F2)
     val container =
         if (darkTheme) {
             Color(
-                red = primary.red * 0.28f + 0.08f,
-                green = primary.green * 0.28f + 0.08f,
-                blue = primary.blue * 0.28f + 0.08f,
+                red = primary.red * 0.26f + 0.12f,
+                green = primary.green * 0.26f + 0.14f,
+                blue = primary.blue * 0.26f + 0.16f,
             )
         } else {
             Color(
-                red = primary.red * 0.16f + 0.84f,
-                green = primary.green * 0.16f + 0.84f,
-                blue = primary.blue * 0.16f + 0.84f,
+                red = primary.red * 0.16f + 0.82f,
+                green = primary.green * 0.16f + 0.80f,
+                blue = primary.blue * 0.16f + 0.77f,
             )
         }
-    val onContainer = if (darkTheme) Color(0xFFF2F2F5) else Color(0xFF18181B)
+    val onContainer = if (darkTheme) Color(0xFFEFEAE2) else Color(0xFF2E2A26)
     return base.copy(
         primary = primary,
         onPrimary = onPrimary,

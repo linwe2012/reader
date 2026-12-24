@@ -89,9 +89,12 @@ data class ReaderSettings(
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
     val volumeKeyNavigation: Boolean = true,
     val animatePageTurns: Boolean = true,
-    val fullScreenMode: Boolean = false,
+    val fullScreenMode: Boolean = true,
     val openLastBookOnLaunch: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
+    val showLibraryBottomBar: Boolean = true,
+    val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
+    val ttsMultilingualMode: Boolean = true,
     val showFooterBar: Boolean = true,
     val showFooterChapter: Boolean = true,
     val showFooterProgress: Boolean = true,
@@ -140,6 +143,9 @@ data class ReaderSettings(
         const val MIN_TEXTURE_INTENSITY = 0.1f
         const val MAX_TEXTURE_INTENSITY = 1.0f
         const val DEFAULT_TEXTURE_INTENSITY = 0.45f
+
+        val DEFAULT_LIBRARY_BAR_ITEMS: Set<String> =
+            setOf("collections", "sources", "scan", "settings")
         const val MIN_FONT_SCALE = 0.6f
         const val MAX_FONT_SCALE = 2.5f
         const val DEFAULT_FONT_SCALE = 1.0f

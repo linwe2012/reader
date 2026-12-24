@@ -111,6 +111,15 @@ class DataStoreReaderSettingsRepository(
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
             openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
             keepScreenOnWhileReading = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnWhileReading,
+            showLibraryBottomBar = prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] ?: defaults.showLibraryBottomBar,
+            libraryBarItems =
+                prefs[KEY_LIBRARY_BAR_ITEMS]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: defaults.libraryBarItems,
+            ttsMultilingualMode = prefs[KEY_TTS_MULTILINGUAL] ?: defaults.ttsMultilingualMode,
             showFooterBar = prefs[KEY_SHOW_FOOTER_BAR] ?: defaults.showFooterBar,
             showFooterChapter = prefs[KEY_SHOW_FOOTER_CHAPTER] ?: defaults.showFooterChapter,
             showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
@@ -193,6 +202,9 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
+        prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
+        prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
+        prefs[KEY_TTS_MULTILINGUAL] = settings.ttsMultilingualMode
         prefs[KEY_SHOW_FOOTER_BAR] = settings.showFooterBar
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
@@ -252,6 +264,9 @@ class DataStoreReaderSettingsRepository(
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
+        private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
+        private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
+        private val KEY_TTS_MULTILINGUAL = booleanPreferencesKey("tts_multilingual_mode")
         private val KEY_SHOW_FOOTER_BAR = booleanPreferencesKey("show_footer_bar")
         private val KEY_SHOW_FOOTER_CHAPTER = booleanPreferencesKey("show_footer_chapter")
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")

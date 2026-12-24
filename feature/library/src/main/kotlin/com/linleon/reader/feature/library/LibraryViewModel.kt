@@ -141,8 +141,9 @@ class LibraryViewModel(
             combine(isImportingFlow, errorFlow, statusFlow, ::Triple),
             folderConfigsFlow,
             folderDialogState,
-            appSettingsState,
-        ) { core, flags, folderConfigs, folderUi, appUi ->
+            combine(appSettingsState, settingsFlow, ::Pair),
+        ) { core, flags, folderConfigs, folderUi, appAndSettings ->
+            val (appUi, settings) = appAndSettings
             LibraryUiState(
                 isLoading = false,
                 isImporting = flags.first,
@@ -154,7 +155,7 @@ class LibraryViewModel(
                 showFolderScanDialog = folderUi.showDialog,
                 showAppSettingsDialog = appUi.showDialog,
                 appLanguageTag = appUi.languageTag,
-                readerSettings = settingsFlow.value,
+                readerSettings = settings,
                 updateState = appUi.updateState,
                 query = core.query,
                 viewMode = core.viewMode,

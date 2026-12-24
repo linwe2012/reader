@@ -86,6 +86,13 @@ object ReaderStyleMapper {
         if (isFixedLayout) {
             return buildFixedLayoutCss(palette)
         }
+        val texture = settings.backgroundTexture
+        val textureLayer =
+            if (texture == com.linleon.reader.model.BackgroundTexture.NONE) {
+                "none"
+            } else {
+                "url(\"${textureDataUri(texture, settings.sanitizedTextureIntensity, palette.isDark)}\")"
+            }
         val selectedFont = settings.customFonts.firstOrNull { it.id == settings.customFontId }
         return buildString {
             if (!settings.publisherStyles && selectedFont != null) {
@@ -99,6 +106,9 @@ object ReaderStyleMapper {
             appendLine("}")
             appendLine("html, body {")
             appendLine("  background-color: var(--reader-bg) !important;")
+            appendLine("  background-image: $textureLayer !important;")
+            appendLine("  background-repeat: repeat !important;")
+            appendLine("  background-size: 512px 512px !important;")
             appendLine("  color: var(--reader-fg) !important;")
             appendLine("  padding-left: var(--reader-pad-x) !important;")
             appendLine("  padding-right: var(--reader-pad-x) !important;")

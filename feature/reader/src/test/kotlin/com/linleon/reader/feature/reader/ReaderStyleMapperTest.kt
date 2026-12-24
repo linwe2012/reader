@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader
 
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
+import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.ReaderSettings
@@ -117,6 +118,37 @@ class ReaderStyleMapperTest {
         val css = ReaderStyleMapper.generateScopedCss(settings, isFixedLayout = true)
         assertTrue(css.contains("#F6EFE0"))
         assertFalse(css.contains("line-height"))
+    }
+
+    @Test
+    fun reflowableEpubGetsTextureLayerWithResolvedReaderPalette() {
+        val settings =
+            ReaderSettings(
+                themePreset = ReaderThemePreset.OLED_TRUE_BLACK,
+                followSystemTheme = false,
+                backgroundTexture = BackgroundTexture.PAPER_GRAIN,
+                backgroundTextureIntensity = 0.45f,
+            )
+
+        val css = ReaderStyleMapper.generateScopedCss(settings)
+
+        assertTrue(css.contains("background-image: url(\"data:image/png;base64,"))
+        assertTrue(css.contains("background-repeat: repeat !important;"))
+        assertTrue(css.contains("background-size: 512px 512px !important;"))
+        assertTrue(css.contains("#000000"))
+    }
+
+    @Test
+    fun noTextureAndFixedLayoutDoNotAddTextureImage() {
+        val solidCss = ReaderStyleMapper.generateScopedCss(ReaderSettings(backgroundTexture = BackgroundTexture.NONE))
+        val fixedLayoutCss =
+            ReaderStyleMapper.generateScopedCss(
+                ReaderSettings(backgroundTexture = BackgroundTexture.PARCHMENT_VIGNETTE),
+                isFixedLayout = true,
+            )
+
+        assertTrue(solidCss.contains("background-image: none !important;"))
+        assertFalse(fixedLayoutCss.contains("background-image:"))
     }
 
     @Test

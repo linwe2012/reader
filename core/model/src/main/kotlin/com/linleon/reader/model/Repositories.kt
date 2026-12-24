@@ -171,6 +171,10 @@ interface TtsController {
 
     fun setVoice(voiceId: String)
 
+    fun setLanguage(languageTag: String) = Unit
+
+    fun setMultilingualMode(enabled: Boolean) = Unit
+
     fun setEngine(engineType: TtsEngineType)
 
     fun setSleepTimerMinutes(minutes: Int?)

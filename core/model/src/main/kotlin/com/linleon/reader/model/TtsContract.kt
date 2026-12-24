@@ -49,6 +49,8 @@ data class TtsUiState(
     val playbackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     val engineType: TtsEngineType = TtsEngineType.ANDROID_TTS,
     val selectedVoiceId: String? = null,
+    val selectedLanguageTag: String = "",
+    val multilingualMode: Boolean = true,
     val availableVoices: List<TtsVoice> = emptyList(),
     val voicePacks: List<TtsVoicePack> = emptyList(),
     val speechRate: Float = DEFAULT_SPEECH_RATE,

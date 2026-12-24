@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +49,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -74,6 +80,7 @@ import com.composables.icons.lucide.FilePlus
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.LayoutGrid
+import com.composables.icons.lucide.Library
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
@@ -145,6 +152,8 @@ fun LibraryScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
+    var showCollectionsPickerDialog by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
     var actionMenuBook by remember { mutableStateOf<Book?>(null) }
     var editMetadataBook by remember { mutableStateOf<Book?>(null) }
     var assignCollectionsBook by remember { mutableStateOf<Book?>(null) }
@@ -201,6 +210,11 @@ fun LibraryScreen(
                         DropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false },
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 6.dp,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             DropdownMenuItem(
                                 text = { Text("File scan") },
@@ -255,6 +269,18 @@ fun LibraryScreen(
                 },
             )
         },
+        bottomBar = {
+            if (state.readerSettings.showLibraryBottomBar) {
+                LibraryBottomBar(
+                    enabledItems = state.readerSettings.libraryBarItems,
+                    onLibrary = { callbacks.onCollectionSelected(null) },
+                    onCollections = { showCollectionsPickerDialog = true },
+                    onSources = callbacks.onOpenSources,
+                    onScan = callbacks.onOpenFileScan,
+                    onSettings = callbacks.onOpenAppSettings,
+                )
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier =
@@ -266,16 +292,58 @@ fun LibraryScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             if (showSearch) {
-                OutlinedTextField(
-                    value = state.query.searchText,
-                    onValueChange = callbacks.onSearchTextChanged,
-                    placeholder = { Text("Search title or author") },
-                    singleLine = true,
+                val searchBg =
+                    if (searchFocused) {
+                        MaterialTheme.colorScheme.surface
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                val searchBorder =
+                    if (searchFocused) {
+                        MaterialTheme.colorScheme.outline
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = searchBg,
+                    border = BorderStroke(1.dp, searchBorder),
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = spacing.md, vertical = spacing.xs),
-                )
+                ) {
+                    TextField(
+                        value = state.query.searchText,
+                        onValueChange = callbacks.onSearchTextChanged,
+                        placeholder = { Text("Search title or author") },
+                        leadingIcon = { Icon(Lucide.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon =
+                            if (state.query.searchText.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { callbacks.onSearchTextChanged("") }) {
+                                        Icon(Lucide.X, contentDescription = "Clear search", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        singleLine = true,
+                        colors =
+                            TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                disabledContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
+                            ),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { searchFocused = it.isFocused },
+                    )
+                }
             }
             CollectionChipsBar(
                 collections = state.collections,
@@ -299,6 +367,47 @@ fun LibraryScreen(
                 onRetry = callbacks.onDismissStatus,
             )
         }
+    }
+
+    if (showCollectionsPickerDialog) {
+        AlertDialog(
+            onDismissRequest = { showCollectionsPickerDialog = false },
+            title = { Text("Collections") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ActionDialogRow(
+                        icon = Lucide.Library,
+                        label = "All books",
+                        onClick = {
+                            callbacks.onCollectionSelected(null)
+                            showCollectionsPickerDialog = false
+                        },
+                    )
+                    for (collection in state.collections) {
+                        ActionDialogRow(
+                            icon = Lucide.FolderOpen,
+                            label = collection.name,
+                            onClick = {
+                                callbacks.onCollectionSelected(collection.id)
+                                showCollectionsPickerDialog = false
+                            },
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ActionDialogRow(
+                        icon = Lucide.Plus,
+                        label = "New collection",
+                        onClick = {
+                            showCollectionsPickerDialog = false
+                            showCreateCollectionDialog = true
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCollectionsPickerDialog = false }) { Text("Close") }
+            },
+        )
     }
 
     actionMenuBook?.let { rawBook ->
@@ -650,7 +759,12 @@ private fun BookCoverThumbnail(
             bitmap = bitmap,
             contentDescription = book.effectiveTitle,
             contentScale = ContentScale.Crop,
-            modifier = modifier,
+            modifier =
+                modifier.border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(if (compact) 6.dp else 10.dp),
+                ),
         )
     } else {
         // Editorial typographic hardcover placeholder using semantic theme tokens.
@@ -661,7 +775,16 @@ private fun BookCoverThumbnail(
             } else {
                 MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
             }
-        Box(modifier = modifier.background(bgColor)) {
+        Box(
+            modifier =
+                modifier
+                    .background(bgColor)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = RoundedCornerShape(if (compact) 6.dp else 10.dp),
+                    ),
+        ) {
             Box(
                 modifier =
                     Modifier
@@ -691,7 +814,7 @@ private fun BookCoverThumbnail(
                     Text(
                         text = book.effectiveTitle,
                         style =
-                            MaterialTheme.typography.titleMedium.copy(
+                            MaterialTheme.typography.titleSmall.copy(
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.SemiBold,
                             ),
@@ -713,13 +836,114 @@ private fun BookCoverThumbnail(
 }
 
 @Composable
+private fun LibraryBottomBar(
+    enabledItems: Set<String>,
+    onLibrary: () -> Unit,
+    onCollections: () -> Unit,
+    onSources: () -> Unit,
+    onScan: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LibraryBarItem(
+                    icon = Lucide.Library,
+                    label = "Library",
+                    selected = true,
+                    onClick = onLibrary,
+                    modifier = Modifier.weight(1f),
+                )
+                if ("collections" in enabledItems) {
+                    LibraryBarItem(
+                        icon = Lucide.FolderOpen,
+                        label = "Collections",
+                        selected = false,
+                        onClick = onCollections,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if ("sources" in enabledItems) {
+                    LibraryBarItem(
+                        icon = Lucide.Cloud,
+                        label = "Sources",
+                        selected = false,
+                        onClick = onSources,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if ("scan" in enabledItems) {
+                    LibraryBarItem(
+                        icon = Lucide.FolderPlus,
+                        label = "Scan",
+                        selected = false,
+                        onClick = onScan,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if ("settings" in enabledItems) {
+                    LibraryBarItem(
+                        icon = Lucide.Settings,
+                        label = "Settings",
+                        selected = false,
+                        onClick = onSettings,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryBarItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(vertical = 4.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+    }
+}
+
+@Composable
 private fun SortDropdownMenu(
     expanded: Boolean,
     current: LibrarySortOrder,
     onDismiss: () -> Unit,
     onSelect: (LibrarySortOrder) -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(14.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         val options =
             listOf(
                 LibrarySortOrder.LAST_OPENED to "Last opened",
