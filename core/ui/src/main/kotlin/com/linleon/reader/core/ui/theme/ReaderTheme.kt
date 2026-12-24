@@ -245,12 +245,12 @@ private val ReaderCompactTypography =
 
 /** Resolves reader preset and user-selected hex colors strictly through the theme layer. */
 object ReaderThemeResolver {
-    private const val LIGHT_BG_HEX = "#FFFFFF"
-    private const val LIGHT_TEXT_HEX = "#1A1A1A"
+    private const val LIGHT_BG_HEX = "#DCCFBE" // Oat Study default for light mode
+    private const val LIGHT_TEXT_HEX = "#4E463E"
     private const val SEPIA_BG_HEX = "#F6EFE0"
     private const val SEPIA_TEXT_HEX = "#3D3024"
-    private const val DARK_GRAY_BG_HEX = "#1F2124"
-    private const val DARK_GRAY_TEXT_HEX = "#E2E4E8"
+    private const val DARK_GRAY_BG_HEX = "#231F1A" // Warm Night default for dark mode
+    private const val DARK_GRAY_TEXT_HEX = "#C4B8A2"
     private const val OLED_BG_HEX = "#000000"
     private const val OLED_TEXT_HEX = "#D8D8D8"
     private const val HEX_RADIX = 16

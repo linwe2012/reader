@@ -29,6 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -194,7 +200,7 @@ internal fun ReaderControlIcon(
             Icon(Lucide.Search, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.BOOKMARK ->
             Icon(
-                imageVector = if (isBookmarked) Lucide.BookmarkCheck else Lucide.Bookmark,
+                imageVector = if (isBookmarked) FilledBookmarkCheckIcon else Lucide.Bookmark,
                 contentDescription = item.label,
                 tint = tint,
                 modifier = Modifier.size(iconSize),
@@ -206,6 +212,41 @@ internal fun ReaderControlIcon(
         ReaderControlItem.HEADINGS ->
             Icon(Lucide.Heading, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
     }
+}
+
+/** Custom solid filled bookmark with a clean checkmark cutout (Lucide only provides outline icons). */
+private val FilledBookmarkCheckIcon: ImageVector by lazy {
+    ImageVector
+        .Builder(
+            name = "FilledBookmarkCheck",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).path(
+            fill = SolidColor(Color.Black),
+            pathFillType = PathFillType.EvenOdd,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            // Outer bookmark silhouette
+            moveTo(19f, 21f)
+            lineTo(12f, 17f)
+            lineTo(5f, 21f)
+            lineTo(5f, 5f)
+            arcTo(2f, 2f, 0f, false, true, 7f, 3f)
+            lineTo(17f, 3f)
+            arcTo(2f, 2f, 0f, false, true, 19f, 5f)
+            close()
+            // Inner checkmark cutout (closed polygon carved out via EvenOdd)
+            moveTo(10.8f, 13.7f)
+            lineTo(8.1f, 11.0f)
+            lineTo(9.3f, 9.8f)
+            lineTo(10.8f, 11.3f)
+            lineTo(14.7f, 7.4f)
+            lineTo(15.9f, 8.6f)
+            close()
+        }.build()
 }
 
 /**

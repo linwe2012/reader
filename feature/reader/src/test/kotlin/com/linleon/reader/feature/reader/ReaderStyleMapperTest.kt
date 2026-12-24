@@ -155,9 +155,9 @@ class ReaderStyleMapperTest {
     fun allThemePresetsResolveDistinctBackgrounds() {
         val presets =
             listOf(
-                ReaderThemePreset.LIGHT to "#FFFFFF",
+                ReaderThemePreset.LIGHT to "#DCCFBE",
                 ReaderThemePreset.WARM_SEPIA to "#F6EFE0",
-                ReaderThemePreset.DARK_GRAY to "#1F2124",
+                ReaderThemePreset.DARK_GRAY to "#231F1A",
                 ReaderThemePreset.OLED_TRUE_BLACK to "#000000",
             )
         for ((preset, expectedBg) in presets) {
@@ -203,13 +203,13 @@ class ReaderStyleMapperTest {
                 followSystemTheme = true,
             )
         assertEquals(
-            "#1F2124",
+            "#231F1A",
             com.linleon.reader.core.ui.theme.ReaderThemeResolver
                 .resolve(settings, systemIsDark = true)
                 .backgroundHex,
         )
         assertEquals(
-            "#FFFFFF",
+            "#DCCFBE",
             com.linleon.reader.core.ui.theme.ReaderThemeResolver
                 .resolve(settings, systemIsDark = false)
                 .backgroundHex,

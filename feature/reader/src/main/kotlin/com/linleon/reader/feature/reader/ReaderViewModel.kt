@@ -962,7 +962,6 @@ class ReaderViewModel(
                 }
             if (existing != null) {
                 bookmarkRepository.deleteBookmark(existing.id)
-                _uiState.update { it.copy(statusMessage = "Bookmark removed") }
             } else {
                 val bookmark =
                     Bookmark(
@@ -975,7 +974,6 @@ class ReaderViewModel(
                         createdAtEpochMs = System.currentTimeMillis(),
                     )
                 bookmarkRepository.addBookmark(bookmark)
-                _uiState.update { it.copy(statusMessage = "Bookmark added") }
             }
         }
     }
