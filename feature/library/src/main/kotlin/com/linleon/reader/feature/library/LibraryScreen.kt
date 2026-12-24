@@ -591,15 +591,15 @@ private fun LibraryContentBody(
                     val settings = state.readerSettings
                     val effectiveItems =
                         if (settings.libraryTitleOnly) {
-                            settings.libraryCardItems.filter { it == "progress" || it == "read_time" }.toSet()
+                            emptySet()
                         } else {
                             settings.libraryCardItems
                         }
-                    val showProgress = settings.showLibraryReadProgress || "progress" in effectiveItems
+                    val showProgress = !settings.libraryTitleOnly && (settings.showLibraryReadProgress || "progress" in effectiveItems)
                     val showAuthor = !settings.libraryTitleOnly && "author" in effectiveItems
                     val showFormat = !settings.libraryTitleOnly && "format" in effectiveItems
                     val showStatus = !settings.libraryTitleOnly && "status" in effectiveItems
-                    val showReadTime = "read_time" in effectiveItems
+                    val showReadTime = !settings.libraryTitleOnly && "read_time" in effectiveItems
                     val extraRowCount =
                         (if (showAuthor) 1 else 0) +
                             (if (showFormat || showStatus || showProgress || showReadTime) 1 else 0)
@@ -632,15 +632,15 @@ private fun LibraryContentBody(
                     val settings = state.readerSettings
                     val effectiveItems =
                         if (settings.libraryTitleOnly) {
-                            settings.libraryCardItems.filter { it == "progress" || it == "read_time" }.toSet()
+                            emptySet()
                         } else {
                             settings.libraryCardItems
                         }
-                    val showProgress = settings.showLibraryReadProgress || "progress" in effectiveItems
+                    val showProgress = !settings.libraryTitleOnly && (settings.showLibraryReadProgress || "progress" in effectiveItems)
                     val showAuthor = !settings.libraryTitleOnly && "author" in effectiveItems
                     val showFormat = !settings.libraryTitleOnly && "format" in effectiveItems
                     val showStatus = !settings.libraryTitleOnly && "status" in effectiveItems
-                    val showReadTime = "read_time" in effectiveItems
+                    val showReadTime = !settings.libraryTitleOnly && "read_time" in effectiveItems
                     val extraRowCount =
                         (if (showAuthor) 1 else 0) +
                             (if (showFormat || showStatus || showProgress || showReadTime) 1 else 0)

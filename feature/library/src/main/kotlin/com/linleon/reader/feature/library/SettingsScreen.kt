@@ -375,68 +375,58 @@ fun SettingsScreen(
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(libraryTitleOnly = enabled) } },
                     chrome = chrome,
                 )
-                QuietHairlineDivider(chrome)
-                QuietSwitchRow(
-                    title = "Show read progress %",
-                    subtitle = "Display reading percentage on library book cards",
-                    checked = settings.showLibraryReadProgress || "progress" in settings.libraryCardItems,
-                    onCheckedChange = { enabled ->
-                        onUpdateSettings { current ->
-                            val nextItems =
-                                if (enabled) {
-                                    current.libraryCardItems + "progress"
+                if (!settings.libraryTitleOnly) {
+                    QuietHairlineDivider(chrome)
+                    Text(
+                        text = "Show on book cards",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = chrome.ink,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val cardOptions =
+                            listOf(
+                                "author" to "Author",
+                                "format" to "Format",
+                                "status" to "Status",
+                                "progress" to "Progress %",
+                                "read_time" to "Read time",
+                            )
+                        for ((key, label) in cardOptions) {
+                            val selected =
+                                if (key == "progress") {
+                                    settings.showLibraryReadProgress || "progress" in settings.libraryCardItems
                                 } else {
-                                    current.libraryCardItems - "progress"
+                                    key in settings.libraryCardItems
                                 }
-                            current.copy(showLibraryReadProgress = enabled, libraryCardItems = nextItems)
+                            QuietSettingsPill(
+                                label = label,
+                                selected = selected,
+                                chrome = chrome,
+                                onClick = {
+                                    onUpdateSettings { current ->
+                                        val isCurrentlyOn =
+                                            if (key == "progress") {
+                                                current.showLibraryReadProgress || "progress" in current.libraryCardItems
+                                            } else {
+                                                key in current.libraryCardItems
+                                            }
+                                        val next =
+                                            if (isCurrentlyOn) {
+                                                current.libraryCardItems - key
+                                            } else {
+                                                current.libraryCardItems + key
+                                            }
+                                        current.copy(
+                                            libraryCardItems = next,
+                                            showLibraryReadProgress = "progress" in next,
+                                        )
+                                    }
+                                },
+                            )
                         }
-                    },
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-                Text(
-                    text = "Show on book cards",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val cardOptions =
-                        listOf(
-                            "author" to "Author",
-                            "format" to "Format",
-                            "status" to "Status",
-                            "progress" to "Progress %",
-                            "read_time" to "Read time",
-                        )
-                    for ((key, label) in cardOptions) {
-                        val selected =
-                            if (key == "progress") {
-                                settings.showLibraryReadProgress || "progress" in settings.libraryCardItems
-                            } else {
-                                key in settings.libraryCardItems
-                            }
-                        QuietSettingsPill(
-                            label = label,
-                            selected = selected,
-                            chrome = chrome,
-                            onClick = {
-                                onUpdateSettings { current ->
-                                    val next =
-                                        if (key in current.libraryCardItems || (key == "progress" && current.showLibraryReadProgress)) {
-                                            current.libraryCardItems - key
-                                        } else {
-                                            current.libraryCardItems + key
-                                        }
-                                    current.copy(
-                                        libraryCardItems = next,
-                                        showLibraryReadProgress = "progress" in next,
-                                    )
-                                }
-                            },
-                        )
                     }
                 }
                 QuietHairlineDivider(chrome)
