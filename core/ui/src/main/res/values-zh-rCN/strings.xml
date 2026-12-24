@@ -12,4 +12,26 @@
     <string name="dictionary_and_translate">词典与翻译</string>
     <string name="titles_and_headings">标题与章节识别</string>
     <string name="read_aloud">朗读</string>
+    <string name="reader_theme_system">跟随系统</string>
+    <string name="reader_theme_light">浅色</string>
+    <string name="reader_theme_sepia">护眼</string>
+    <string name="reader_theme_night">夜间</string>
+    <string name="reader_theme_oled">纯黑</string>
+    <string name="reader_palette_mist">晨雾</string>
+    <string name="reader_palette_oat">燕麦</string>
+    <string name="reader_palette_old_paper">旧纸</string>
+    <string name="reader_palette_sage">鼠尾草</string>
+    <string name="reader_palette_rose_clay">柔陶</string>
+    <string name="reader_palette_ink_night">墨青静夜</string>
+    <string name="reader_theme_edit">编辑</string>
+    <string name="reader_theme_texture">纹理</string>
+    <string name="reader_theme_plain">纯色</string>
+    <string name="reader_theme_brightness">亮度</string>
+    <string name="reader_theme_name">名称</string>
+    <string name="reader_theme_paper_hex">纸色 · #RRGGBB</string>
+    <string name="reader_theme_ink_hex">墨色 · #RRGGBB</string>
+    <string name="reader_theme_apply">应用</string>
+    <string name="reader_theme_save">保存</string>
+    <string name="reader_theme_delete">删除</string>
+    <string name="reader_theme_default_name">我的纸色</string>
 </resources>
