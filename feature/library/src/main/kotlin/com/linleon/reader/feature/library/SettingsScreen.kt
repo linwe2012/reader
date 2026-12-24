@@ -370,26 +370,12 @@ fun SettingsScreen(
                                     "Version info & software updates"
                                 },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (hasUpdate) MaterialTheme.colorScheme.error else chrome.inkMuted,
+                            color = if (hasUpdate) chrome.accent else chrome.inkMuted,
                         )
                     }
                     if (hasUpdate) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.error),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "!",
-                                color = MaterialTheme.colorScheme.onError,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
+                        UpdateReminderBadge(chrome = chrome)
+                        Spacer(Modifier.width(8.dp))
                     }
                     Icon(
                         Lucide.ChevronRight,
@@ -417,6 +403,34 @@ fun SettingsScreen(
             onCheckForUpdates = onCheckForUpdates,
             onOpenUpdateUrl = onOpenUpdateUrl,
             onDismiss = { showAboutDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun UpdateReminderBadge(chrome: QuietChromeTokens) {
+    Row(
+        modifier =
+            Modifier
+                .clip(CircleShape)
+                .background(chrome.accentSoft)
+                .border(1.dp, chrome.borderSubtle, CircleShape)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(chrome.accent),
+        )
+        Text(
+            text = "New",
+            color = chrome.accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -526,21 +540,7 @@ private fun AboutAndUpdatesDialog(
             ) {
                 Text("About Reader", color = chrome.ink)
                 if (update != null) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.error),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "!",
-                            color = MaterialTheme.colorScheme.onError,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                    UpdateReminderBadge(chrome = chrome)
                 }
             }
         },
