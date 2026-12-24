@@ -453,7 +453,7 @@ private fun MiniReaderPreviewFrame(
 }
 
 @Composable
-private fun rememberJiggleRotation(
+internal fun rememberJiggleRotation(
     seed: Int,
     active: Boolean,
     amplitudeDeg: Float,

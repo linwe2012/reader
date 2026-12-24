@@ -21,6 +21,13 @@ enum class LibraryCardFrameMode {
     CARD,
 }
 
+/** Content density preset for Library book cards and list rows. */
+enum class LibraryCardDisplayMode {
+    CUSTOM,
+    TITLE_ONLY,
+    COVER_ONLY,
+}
+
 /** Procedural tactile background textures for distraction-free reading surfaces. */
 enum class BackgroundTexture(
     val label: String,
@@ -115,8 +122,12 @@ data class ReaderSettings(
     val showLibraryBottomBar: Boolean = true,
     val libraryTitleOnly: Boolean = false,
     val showLibraryReadProgress: Boolean = false,
+    val libraryCardDisplayMode: LibraryCardDisplayMode = LibraryCardDisplayMode.CUSTOM,
     val libraryCardFrameMode: LibraryCardFrameMode = LibraryCardFrameMode.AUTO,
     val libraryCardItems: Set<String> = DEFAULT_LIBRARY_CARD_ITEMS,
+    val libraryListDisplayMode: LibraryCardDisplayMode? = null,
+    val libraryListFrameMode: LibraryCardFrameMode? = null,
+    val libraryListItems: Set<String>? = null,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val showReaderBottomTabBar: Boolean = true,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
@@ -192,6 +203,34 @@ data class ReaderSettings(
             gestureConfig.sanitized()
         }
 
+    fun effectiveLibraryDisplayMode(isList: Boolean): LibraryCardDisplayMode {
+        val raw =
+            if (isList) {
+                libraryListDisplayMode ?: libraryCardDisplayMode
+            } else {
+                libraryCardDisplayMode
+            }
+        return if (raw == LibraryCardDisplayMode.CUSTOM && libraryTitleOnly && !(isList && libraryListDisplayMode != null)) {
+            LibraryCardDisplayMode.TITLE_ONLY
+        } else {
+            raw
+        }
+    }
+
+    fun effectiveLibraryItems(isList: Boolean): Set<String> =
+        if (isList) {
+            libraryListItems ?: libraryCardItems
+        } else {
+            libraryCardItems
+        }
+
+    fun effectiveLibraryFrameMode(isList: Boolean): LibraryCardFrameMode =
+        if (isList) {
+            libraryListFrameMode ?: libraryCardFrameMode
+        } else {
+            libraryCardFrameMode
+        }
+
     companion object {
         const val MIN_TEXTURE_INTENSITY = 0.1f
         const val MAX_TEXTURE_INTENSITY = 1.0f
@@ -202,7 +241,7 @@ data class ReaderSettings(
         const val DEFAULT_EXTRA_DIM_LEVEL = 0.35f
 
         val DEFAULT_LIBRARY_CARD_ITEMS: Set<String> =
-            setOf("author", "format", "status")
+            setOf("title", "author", "format", "status")
         val DEFAULT_LIBRARY_BAR_ITEMS: Set<String> =
             setOf("collections", "sources", "settings")
         val DEFAULT_READER_BOTTOM_BAR_ITEMS: List<String> =

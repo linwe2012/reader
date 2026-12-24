@@ -852,15 +852,24 @@ private fun FooterStatusBarBuilder(
                 }
             },
         )
+    val batteryPreview = rememberBatteryPercent(settings.showFooterBattery) ?: 84
+    val clockHourPreview = rememberFormattedClock(FooterTimeFormat.HOUR).ifBlank { "15" }
+    val clockHourMinPreview = rememberFormattedClock(FooterTimeFormat.HOUR_MINUTE).ifBlank { "15:54" }
     val activeSlots = slots.filter { it.active }
     val traySlots = slots.filterNot { it.active }
+    val hasRightMetrics =
+        settings.showFooterPageNumber ||
+            settings.showFooterProgress ||
+            settings.showFooterBattery ||
+            settings.footerTimeFormat != FooterTimeFormat.OFF
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Tap an item below to drop it into the bar, or tap inside the bar to remove it.",
+            text = "Live preview · tap any wiggling part to remove, or tap + below to add.",
             style = MaterialTheme.typography.bodySmall,
             color = chrome.inkMuted,
         )
+        // Mini realistic reader page showing the actual final bottom status bar result.
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = chrome.bg,
@@ -868,34 +877,165 @@ private fun FooterStatusBarBuilder(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "Bottom status bar preview",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = chrome.inkMuted,
+                // Subtle mock prose lines to frame the bottom status bar in context
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(0.88f)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(chrome.borderSubtle),
                 )
-                if (activeSlots.isEmpty()) {
-                    Text(
-                        text = "Empty · tap boxes below to add",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(0.62f)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(chrome.borderSubtle),
+                )
+                Spacer(Modifier.height(4.dp))
+
+                // Real divider line (clickable + wiggling)
+                if (settings.showFooterSeparator) {
+                    val divJiggle = rememberJiggleRotation(seed = 101, active = true, amplitudeDeg = 0.5f)
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { rotationZ = divJiggle }
+                                .clickable { onUpdateSettings { it.copy(showFooterSeparator = false) } }
+                                .padding(vertical = 4.dp),
                     ) {
-                        for (slot in activeSlots) {
-                            FooterSlotChip(
-                                label = slot.label,
-                                inBar = true,
-                                chrome = chrome,
-                                onClick = { slot.onToggle(false) },
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(chrome.ink.copy(alpha = 0.25f)),
+                        )
+                    }
+                }
+
+                // Real progress bar track + fill (clickable + wiggling)
+                if (settings.showFooterProgressBar) {
+                    val barJiggle = rememberJiggleRotation(seed = 202, active = true, amplitudeDeg = 0.6f)
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { rotationZ = barJiggle }
+                                .clickable { onUpdateSettings { it.copy(showFooterProgressBar = false) } }
+                                .padding(vertical = 3.dp),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(chrome.ink.copy(alpha = 0.14f)),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(0.39f)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(chrome.accent.copy(alpha = 0.75f)),
                             )
                         }
                     }
+                }
+
+                // Real bottom text row (chapter left, metrics right — each part wiggles and taps out)
+                if (settings.showFooterChapter || hasRightMetrics) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (settings.showFooterChapter) {
+                            val chJiggle = rememberJiggleRotation(seed = 303, active = true, amplitudeDeg = 1.0f)
+                            Text(
+                                text = "Ch 4 · Quiet Mornings",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.ink.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                modifier =
+                                    Modifier
+                                        .weight(1f, fill = false)
+                                        .graphicsLayer { rotationZ = chJiggle }
+                                        .clickable { onUpdateSettings { it.copy(showFooterChapter = false) } }
+                                        .padding(vertical = 2.dp, horizontal = 2.dp),
+                            )
+                        } else {
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        if (hasRightMetrics) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                val parts =
+                                    buildList {
+                                        if (settings.showFooterPageNumber) {
+                                            add(Triple(404, "124/318") { onUpdateSettings { it.copy(showFooterPageNumber = false) } })
+                                        }
+                                        if (settings.showFooterProgress) {
+                                            add(Triple(505, "39.0%") { onUpdateSettings { it.copy(showFooterProgress = false) } })
+                                        }
+                                        if (settings.showFooterBattery) {
+                                            add(Triple(606, "$batteryPreview%") { onUpdateSettings { it.copy(showFooterBattery = false) } })
+                                        }
+                                        when (settings.footerTimeFormat) {
+                                            FooterTimeFormat.HOUR ->
+                                                add(
+                                                    Triple(707, clockHourPreview) {
+                                                        onUpdateSettings { it.copy(footerTimeFormat = FooterTimeFormat.OFF) }
+                                                    },
+                                                )
+                                            FooterTimeFormat.HOUR_MINUTE ->
+                                                add(
+                                                    Triple(808, clockHourMinPreview) {
+                                                        onUpdateSettings { it.copy(footerTimeFormat = FooterTimeFormat.OFF) }
+                                                    },
+                                                )
+                                            FooterTimeFormat.OFF -> Unit
+                                        }
+                                    }
+                                parts.forEachIndexed { idx, (seed, text, onRemove) ->
+                                    if (idx > 0) {
+                                        Text(
+                                            text = "·",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = chrome.inkMuted,
+                                        )
+                                    }
+                                    val jiggle = rememberJiggleRotation(seed = seed, active = true, amplitudeDeg = 1.6f)
+                                    Text(
+                                        text = text,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = chrome.ink.copy(alpha = 0.72f),
+                                        modifier =
+                                            Modifier
+                                                .graphicsLayer { rotationZ = jiggle }
+                                                .clickable(onClick = onRemove)
+                                                .padding(vertical = 2.dp, horizontal = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (activeSlots.isEmpty()) {
+                    Text(
+                        text = "Empty · tap + below to add items",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
                 }
             }
         }

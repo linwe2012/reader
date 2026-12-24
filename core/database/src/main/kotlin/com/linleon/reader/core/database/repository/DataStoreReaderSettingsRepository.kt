@@ -17,6 +17,7 @@ import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.FooterTimeFormat
+import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.ReaderGestureCodec
@@ -140,6 +141,14 @@ class DataStoreReaderSettingsRepository(
             showLibraryBottomBar = prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] ?: defaults.showLibraryBottomBar,
             libraryTitleOnly = prefs[KEY_LIBRARY_TITLE_ONLY] ?: defaults.libraryTitleOnly,
             showLibraryReadProgress = prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] ?: defaults.showLibraryReadProgress,
+            libraryCardDisplayMode =
+                prefs[KEY_LIBRARY_CARD_DISPLAY_MODE]
+                    ?.let { runCatching { LibraryCardDisplayMode.valueOf(it) }.getOrNull() }
+                    ?: if (prefs[KEY_LIBRARY_TITLE_ONLY] == true) {
+                        LibraryCardDisplayMode.TITLE_ONLY
+                    } else {
+                        defaults.libraryCardDisplayMode
+                    },
             libraryCardFrameMode =
                 prefs[KEY_LIBRARY_CARD_FRAME_MODE]
                     ?.let { runCatching { LibraryCardFrameMode.valueOf(it) }.getOrNull() }
@@ -157,6 +166,28 @@ class DataStoreReaderSettingsRepository(
                                 .toSet()
                         }
                     } ?: defaults.libraryCardItems,
+            libraryListDisplayMode =
+                prefs[KEY_LIBRARY_LIST_DISPLAY_MODE]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { LibraryCardDisplayMode.valueOf(it) }.getOrNull() },
+            libraryListFrameMode =
+                prefs[KEY_LIBRARY_LIST_FRAME_MODE]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { LibraryCardFrameMode.valueOf(it) }.getOrNull() },
+            libraryListItems =
+                prefs[KEY_LIBRARY_LIST_ITEMS]
+                    ?.takeIf { it != UNSET_LIST_ITEMS }
+                    ?.let { raw ->
+                        if (raw.isBlank()) {
+                            emptySet()
+                        } else {
+                            raw
+                                .split(',')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .toSet()
+                        }
+                    },
             libraryBarItems =
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
@@ -291,8 +322,12 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
         prefs[KEY_LIBRARY_TITLE_ONLY] = settings.libraryTitleOnly
         prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] = settings.showLibraryReadProgress
+        prefs[KEY_LIBRARY_CARD_DISPLAY_MODE] = settings.libraryCardDisplayMode.name
         prefs[KEY_LIBRARY_CARD_FRAME_MODE] = settings.libraryCardFrameMode.name
         prefs[KEY_LIBRARY_CARD_ITEMS] = settings.libraryCardItems.joinToString(",")
+        prefs[KEY_LIBRARY_LIST_DISPLAY_MODE] = settings.libraryListDisplayMode?.name.orEmpty()
+        prefs[KEY_LIBRARY_LIST_FRAME_MODE] = settings.libraryListFrameMode?.name.orEmpty()
+        prefs[KEY_LIBRARY_LIST_ITEMS] = settings.libraryListItems?.joinToString(",") ?: UNSET_LIST_ITEMS
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
@@ -378,9 +413,14 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
         private val KEY_LIBRARY_TITLE_ONLY = booleanPreferencesKey("library_title_only")
         private val KEY_SHOW_LIBRARY_READ_PROGRESS = booleanPreferencesKey("show_library_read_progress")
+        private val KEY_LIBRARY_CARD_DISPLAY_MODE = stringPreferencesKey("library_card_display_mode")
         private val KEY_LIBRARY_CARD_FRAME_MODE = stringPreferencesKey("library_card_frame_mode")
-        private val KEY_LIBRARY_CARD_ITEMS = stringPreferencesKey("library_card_items")
+        private val KEY_LIBRARY_CARD_ITEMS = stringPreferencesKey("library_card_items_v2")
+        private val KEY_LIBRARY_LIST_DISPLAY_MODE = stringPreferencesKey("library_list_display_mode")
+        private val KEY_LIBRARY_LIST_FRAME_MODE = stringPreferencesKey("library_list_frame_mode")
+        private val KEY_LIBRARY_LIST_ITEMS = stringPreferencesKey("library_list_items")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
+        private const val UNSET_LIST_ITEMS = "__UNSET__"
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")

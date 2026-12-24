@@ -70,6 +70,7 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.model.AppThemeMode
+import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
@@ -366,16 +367,57 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_library_scanning), chrome)
+            SettingsSectionLabel("Library", chrome)
             QuietGroupCard(chrome = chrome) {
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.settings_title_only),
-                    subtitle = stringResource(UiR.string.settings_title_only_sub),
-                    checked = settings.libraryTitleOnly,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(libraryTitleOnly = enabled) } },
+                var editingList by remember { mutableStateOf(false) }
+                val activeDisplayMode = settings.effectiveLibraryDisplayMode(isList = editingList)
+                val activeItems = settings.effectiveLibraryItems(isList = editingList)
+                val activeFrameMode = settings.effectiveLibraryFrameMode(isList = editingList)
+
+                QuietSegmentedControl(
+                    items = listOf("Grid", "List"),
+                    selectedIndex = if (editingList) 1 else 0,
+                    onSelect = { idx -> editingList = idx == 1 },
                     chrome = chrome,
                 )
-                if (!settings.libraryTitleOnly) {
+                if (editingList && settings.libraryListDisplayMode == null && settings.libraryListItems == null) {
+                    Text(
+                        text = "Matching Grid settings until you customize List view.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
+                }
+                QuietHairlineDivider(chrome)
+                Text(
+                    text = "Display",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                )
+                val displayModes =
+                    listOf(
+                        LibraryCardDisplayMode.CUSTOM,
+                        LibraryCardDisplayMode.TITLE_ONLY,
+                        LibraryCardDisplayMode.COVER_ONLY,
+                    )
+                QuietSegmentedControl(
+                    items = listOf("Custom", "Title only", "Cover only"),
+                    selectedIndex = displayModes.indexOf(activeDisplayMode).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val nextMode = displayModes[idx]
+                        onUpdateSettings { current ->
+                            if (editingList) {
+                                current.copy(libraryListDisplayMode = nextMode)
+                            } else {
+                                current.copy(
+                                    libraryCardDisplayMode = nextMode,
+                                    libraryTitleOnly = nextMode == LibraryCardDisplayMode.TITLE_ONLY,
+                                )
+                            }
+                        }
+                    },
+                    chrome = chrome,
+                )
+                if (activeDisplayMode == LibraryCardDisplayMode.CUSTOM) {
                     QuietHairlineDivider(chrome)
                     Text(
                         text = "Show on book cards",
@@ -388,6 +430,7 @@ fun SettingsScreen(
                     ) {
                         val cardOptions =
                             listOf(
+                                "title" to "Title",
                                 "author" to "Author",
                                 "format" to "Format",
                                 "status" to "Status",
@@ -395,34 +438,23 @@ fun SettingsScreen(
                                 "read_time" to "Read time",
                             )
                         for ((key, label) in cardOptions) {
-                            val selected =
-                                if (key == "progress") {
-                                    settings.showLibraryReadProgress || "progress" in settings.libraryCardItems
-                                } else {
-                                    key in settings.libraryCardItems
-                                }
+                            val selected = key in activeItems
                             QuietSettingsPill(
                                 label = label,
                                 selected = selected,
                                 chrome = chrome,
                                 onClick = {
                                     onUpdateSettings { current ->
-                                        val isCurrentlyOn =
-                                            if (key == "progress") {
-                                                current.showLibraryReadProgress || "progress" in current.libraryCardItems
-                                            } else {
-                                                key in current.libraryCardItems
-                                            }
-                                        val next =
-                                            if (isCurrentlyOn) {
-                                                current.libraryCardItems - key
-                                            } else {
-                                                current.libraryCardItems + key
-                                            }
-                                        current.copy(
-                                            libraryCardItems = next,
-                                            showLibraryReadProgress = "progress" in next,
-                                        )
+                                        val base = current.effectiveLibraryItems(isList = editingList)
+                                        val next = if (key in base) base - key else base + key
+                                        if (editingList) {
+                                            current.copy(libraryListItems = next)
+                                        } else {
+                                            current.copy(
+                                                libraryCardItems = next,
+                                                showLibraryReadProgress = "progress" in next,
+                                            )
+                                        }
                                     }
                                 },
                             )
@@ -438,11 +470,23 @@ fun SettingsScreen(
                 val frameModes = listOf(LibraryCardFrameMode.AUTO, LibraryCardFrameMode.FRAMELESS, LibraryCardFrameMode.CARD)
                 QuietSegmentedControl(
                     items = listOf("Auto", "Frameless", "Card"),
-                    selectedIndex = frameModes.indexOf(settings.libraryCardFrameMode).coerceAtLeast(0),
-                    onSelect = { idx -> onUpdateSettings { it.copy(libraryCardFrameMode = frameModes[idx]) } },
+                    selectedIndex = frameModes.indexOf(activeFrameMode).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val nextFrame = frameModes[idx]
+                        onUpdateSettings { current ->
+                            if (editingList) {
+                                current.copy(libraryListFrameMode = nextFrame)
+                            } else {
+                                current.copy(libraryCardFrameMode = nextFrame)
+                            }
+                        }
+                    },
                     chrome = chrome,
                 )
-                QuietHairlineDivider(chrome)
+            }
+
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_backup), chrome)
+            QuietGroupCard(chrome = chrome) {
                 QuietSettingsNavRow(
                     icon = Lucide.FolderOpen,
                     title = stringResource(UiR.string.library_file_scan),
@@ -450,10 +494,7 @@ fun SettingsScreen(
                     chrome = chrome,
                     onClick = onOpenFileScan,
                 )
-            }
-
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_backup), chrome)
-            QuietGroupCard(chrome = chrome) {
+                QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.Download,
                     title = stringResource(UiR.string.settings_export_backup),

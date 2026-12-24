@@ -447,8 +447,12 @@ class RoomAppDataBackupManager(
             .put("showLibraryBottomBar", s.showLibraryBottomBar)
             .put("libraryTitleOnly", s.libraryTitleOnly)
             .put("showLibraryReadProgress", s.showLibraryReadProgress)
+            .put("libraryCardDisplayMode", s.libraryCardDisplayMode.name)
             .put("libraryCardFrameMode", s.libraryCardFrameMode.name)
             .put("libraryCardItems", JSONArray(s.libraryCardItems.toList()))
+            .put("libraryListDisplayMode", s.libraryListDisplayMode?.name ?: JSONObject.NULL)
+            .put("libraryListFrameMode", s.libraryListFrameMode?.name ?: JSONObject.NULL)
+            .put("libraryListItems", s.libraryListItems?.let { JSONArray(it.toList()) } ?: JSONObject.NULL)
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
@@ -535,8 +539,24 @@ class RoomAppDataBackupManager(
             showLibraryBottomBar = o.optBoolean("showLibraryBottomBar", base.showLibraryBottomBar),
             libraryTitleOnly = o.optBoolean("libraryTitleOnly", base.libraryTitleOnly),
             showLibraryReadProgress = o.optBoolean("showLibraryReadProgress", base.showLibraryReadProgress),
+            libraryCardDisplayMode = o.optEnum("libraryCardDisplayMode", base.libraryCardDisplayMode),
             libraryCardFrameMode = o.optEnum("libraryCardFrameMode", base.libraryCardFrameMode),
             libraryCardItems = o.optStringList("libraryCardItems")?.toSet() ?: base.libraryCardItems,
+            libraryListDisplayMode =
+                o.optStringOrNull("libraryListDisplayMode")?.let { raw ->
+                    runCatching {
+                        com.linleon.reader.model.LibraryCardDisplayMode
+                            .valueOf(raw)
+                    }.getOrNull()
+                },
+            libraryListFrameMode =
+                o.optStringOrNull("libraryListFrameMode")?.let { raw ->
+                    runCatching {
+                        com.linleon.reader.model.LibraryCardFrameMode
+                            .valueOf(raw)
+                    }.getOrNull()
+                },
+            libraryListItems = o.optStringList("libraryListItems")?.toSet(),
             libraryBarItems =
                 o.optStringList("libraryBarItems")?.filter { it != "scan" }?.toSet() ?: base.libraryBarItems,
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),
