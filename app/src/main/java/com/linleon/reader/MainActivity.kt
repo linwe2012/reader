@@ -44,6 +44,7 @@ import com.linleon.reader.feature.library.FileScanUiState
 import com.linleon.reader.feature.library.LibraryScreen
 import com.linleon.reader.feature.library.LibraryScreenCallbacks
 import com.linleon.reader.feature.library.LibraryViewModel
+import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
@@ -206,7 +207,7 @@ class MainActivity : AppCompatActivity() {
                                     onSaveAndScanFolder = libraryViewModel::onSaveAndScanFolder,
                                     onDeleteFolderConfig = libraryViewModel::onDeleteFolderConfig,
                                     onDismissFolderDialog = libraryViewModel::onDismissFolderDialog,
-                                    onOpenAppSettings = libraryViewModel::onOpenAppSettings,
+                                    onOpenAppSettings = { navController.navigate(ROUTE_SETTINGS) },
                                     onDismissAppSettings = libraryViewModel::onDismissAppSettings,
                                     onSelectAppLanguage = { tag ->
                                         libraryViewModel.onSelectAppLanguage(tag)
@@ -238,6 +239,57 @@ class MainActivity : AppCompatActivity() {
                                     onDownloadBook = libraryViewModel::onDownloadBook,
                                     onDismissStatus = libraryViewModel::onDismissStatus,
                                 ),
+                        )
+                    }
+
+                    composable(ROUTE_SETTINGS) {
+                        val parentEntry =
+                            remember(it) {
+                                navController.getBackStackEntry(ROUTE_LIBRARY)
+                            }
+                        val libraryViewModel: LibraryViewModel =
+                            viewModel(
+                                viewModelStoreOwner = parentEntry,
+                                factory =
+                                    simpleFactory {
+                                        LibraryViewModel(
+                                            bookRepository = bookRepository,
+                                            collectionRepository = collectionRepository,
+                                            bookImporter = bookImporter,
+                                            downloadManager = downloadManager,
+                                            folderScanRepository = folderScanRepository,
+                                            settingsRepository = settingsRepository,
+                                            updateChecker = appUpdateChecker,
+                                            currentVersion = BuildConfig.VERSION_NAME,
+                                        )
+                                    },
+                            )
+                        val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+
+                        SettingsScreen(
+                            selectedLanguageTag = uiState.appLanguageTag,
+                            bookCount = uiState.books.size,
+                            folderCount = uiState.folderScanConfigs.size,
+                            updateState = uiState.updateState,
+                            onBack = { navController.popBackStack() },
+                            onOpenFileScan = { navController.navigate(ROUTE_FILE_SCAN) },
+                            onSelectLanguage = { tag ->
+                                libraryViewModel.onSelectAppLanguage(tag)
+                                val locales =
+                                    if (tag.isBlank()) {
+                                        LocaleListCompat.getEmptyLocaleList()
+                                    } else {
+                                        LocaleListCompat.forLanguageTags(tag)
+                                    }
+                                AppCompatDelegate.setApplicationLocales(locales)
+                            },
+                            onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
+                            onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
+                            onOpenUpdateUrl = { url ->
+                                runCatching {
+                                    startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                                }
+                            },
                         )
                     }
 
@@ -583,6 +635,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val ROUTE_LIBRARY = "library"
+        private const val ROUTE_SETTINGS = "settings"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_SOURCES = "sources"
         private const val ARG_BOOK_ID = "bookId"

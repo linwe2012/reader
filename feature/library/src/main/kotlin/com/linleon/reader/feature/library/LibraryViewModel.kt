@@ -22,6 +22,7 @@ import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
+import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.VersionComparator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +78,7 @@ class LibraryViewModel(
         )
     private var startupUpdateCheckDone = false
     private var startupScanDone = false
+    private var startupGarbledRepairDone = false
     private val settingsFlow = MutableStateFlow(ReaderSettings())
 
     private val booksFlow =
@@ -100,6 +102,14 @@ class LibraryViewModel(
             ?: MutableStateFlow(emptyList())
 
     init {
+        viewModelScope.launch {
+            booksFlow.collect { books ->
+                if (!startupGarbledRepairDone && books.isNotEmpty()) {
+                    startupGarbledRepairDone = true
+                    repairGarbledTitles(books)
+                }
+            }
+        }
         settingsRepository?.let { repo ->
             viewModelScope.launch {
                 repo.settings.collect { settings ->
@@ -205,16 +215,17 @@ class LibraryViewModel(
     fun onImportFolder(treeUriString: String) {
         viewModelScope.launch {
             val saved = folderScanRepository?.getConfig(treeUriString)
-            val displayName =
-                treeUriString
-                    .substringAfterLast("%3A")
-                    .substringAfterLast('/')
-                    .ifBlank { "Selected folder" }
+            val resolvedName =
+                (bookImporter as? SafBookImporter)?.resolveTreeDisplayName(treeUriString)
+                    ?: treeUriString
+                        .substringAfterLast("%3A")
+                        .substringAfterLast('/')
+                        .ifBlank { "Selected folder" }
             val currentSettings = settingsFlow.value
             val config =
-                saved ?: FolderScanConfig(
+                saved?.copy(displayName = resolvedName) ?: FolderScanConfig(
                     treeUri = treeUriString,
-                    displayName = displayName,
+                    displayName = resolvedName,
                     enabledFormats = currentSettings.scanEnabledFormats,
                     discoverTxt = currentSettings.scanDiscoverTxt,
                     minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
@@ -225,6 +236,22 @@ class LibraryViewModel(
                 )
             folderScanRepository?.saveConfig(config)
             onRescanFolder(config)
+        }
+    }
+
+    private fun repairGarbledTitles(books: List<Book>) {
+        val garbled = books.filter { TextEncodingDetector.looksGarbled(it.title) }
+        if (garbled.isEmpty()) return
+        viewModelScope.launch {
+            var fixed = 0
+            for (book in garbled) {
+                if (runCatching { bookImporter.refreshBookMetadata(book.id) }.getOrDefault(false)) {
+                    fixed += 1
+                }
+            }
+            if (fixed > 0) {
+                statusFlow.value = "Fixed text encoding for $fixed book${if (fixed == 1) "" else "s"}"
+            }
         }
     }
 

@@ -439,6 +439,32 @@ class SafBookImporter(
         return out
     }
 
+    fun resolveTreeDisplayName(treeUriString: String): String {
+        val treeUri = treeUriString.toUri()
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+        if (docId != null) {
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val queried =
+                runCatching {
+                    context.contentResolver
+                        .query(docUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val idx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+                            } else {
+                                null
+                            }
+                        }
+                }.getOrNull()
+            if (!queried.isNullOrBlank()) return queried
+        }
+        return treeUriString
+            .substringAfterLast("%3A")
+            .substringAfterLast('/')
+            .ifBlank { "Selected folder" }
+    }
+
     private fun takePersistableReadPermission(uri: Uri) {
         runCatching {
             context.contentResolver.takePersistableUriPermission(

@@ -53,6 +53,11 @@ class ReadiumMetadataExtractor(
     ): ExtractedBookMetadata =
         withContext(Dispatchers.IO) {
             if (format.isPlainOrMarkdown) {
+                if (format == BookFormat.TXT) {
+                    // Always use the clean Unicode filename for TXT books so body encoding quirks
+                    // never corrupt the library title. Users can opt in to title suggestion inside the reader.
+                    return@withContext ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
+                }
                 val decoded =
                     runCatching {
                         context.contentResolver.openInputStream(uri)?.use { stream ->

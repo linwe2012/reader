@@ -15,11 +15,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,8 +75,10 @@ data class FileScanScreenCallbacks(
 )
 
 /**
- * Full-screen File Scan screen modeled around fast delta scanning across
- * Device / Downloads / Selected folders with clean exclusion, TXT, and hidden-file settings.
+ * Clean full-screen File Scan page:
+ * - Downloads is enabled by default.
+ * - Users can add any number of extra folders for fast delta scanning.
+ * - Optional full-device scan uses fast system MediaStore index (prompts for permission only when toggled ON).
  */
 @Composable
 fun FileScanScreen(
@@ -126,7 +128,7 @@ fun FileScanScreen(
             SectionHeader("Scan starting")
             SwitchSettingRow(
                 title = "Autostart",
-                subtitle = "Allow auto-start delta scanning on app launch",
+                subtitle = "Run a fast delta scan automatically on app launch",
                 checked = state.settings.scanAutostart,
                 onCheckedChange = { enabled ->
                     callbacks.onUpdateSettings { it.copy(scanAutostart = enabled) }
@@ -134,7 +136,7 @@ fun FileScanScreen(
             )
             StatRow("Total documents:", state.totalDocuments.toString())
             StatRow("Total authors:", state.totalAuthors.toString())
-            StatRow("Selected folders:", state.folders.size.toString())
+            StatRow("Added folders:", state.folders.size.toString())
             StatRow("Background tasks:", state.activeScanTasks.toString())
 
             Button(
@@ -148,87 +150,107 @@ fun FileScanScreen(
             Spacer(Modifier.height(spacing.xs))
             HorizontalDivider()
 
-            SectionHeader("Scan scope")
-            Text(
-                text = "Choose where Reader runs fast delta scans for books and documents.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            CheckboxScopeRow(
-                label = "Everywhere on the device",
+            SectionHeader("Folders")
+            // 1. Default Downloads folder
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val next = !state.settings.scanInDownloads
+                            callbacks.onUpdateSettings { it.copy(scanInDownloads = next) }
+                        }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Download,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text("Downloads", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text =
+                            if (state.hasAllFilesAccess) {
+                                "Default · fast system scan"
+                            } else {
+                                "Default · needs All Files Access for full discovery"
+                            },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.settings.scanInDownloads,
+                    onCheckedChange = { enabled ->
+                        callbacks.onUpdateSettings { it.copy(scanInDownloads = enabled) }
+                        if (enabled && !state.hasAllFilesAccess) {
+                            callbacks.onRequestAllFilesAccess()
+                        }
+                    },
+                )
+            }
+
+            // 2. User-added custom folders
+            for (folder in state.folders) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    ) {
+                        Text(
+                            text = folder.displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (folder.lastScannedAtEpochMs != null) "Delta scan enabled" else "Ready to scan",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { callbacks.onRescanFolder(folder) }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Rescan folder")
+                    }
+                    IconButton(onClick = { callbacks.onRemoveFolder(folder.treeUri) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove folder")
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = callbacks.onAddFolder,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Text("+ Add folder")
+            }
+
+            Spacer(Modifier.height(4.dp))
+            // 3. Optional full-device scan (prompts for permission only when toggled ON)
+            SwitchSettingRow(
+                title = "Full-device scan",
+                subtitle =
+                    if (state.hasAllFilesAccess) {
+                        "Fast system index across all device storage"
+                    } else {
+                        "Scan everywhere on device (prompts for All Files Access)"
+                    },
                 checked = state.settings.scanEverywhereOnDevice,
-                onCheckedChange = { checked ->
-                    callbacks.onUpdateSettings { it.copy(scanEverywhereOnDevice = checked) }
-                    if (checked && !state.hasAllFilesAccess) {
+                onCheckedChange = { enabled ->
+                    callbacks.onUpdateSettings { it.copy(scanEverywhereOnDevice = enabled) }
+                    if (enabled && !state.hasAllFilesAccess) {
                         callbacks.onRequestAllFilesAccess()
                     }
                 },
             )
-            CheckboxScopeRow(
-                label = "In downloads",
-                checked = state.settings.scanInDownloads,
-                onCheckedChange = { checked ->
-                    callbacks.onUpdateSettings { it.copy(scanInDownloads = checked) }
-                },
-            )
-            if ((state.settings.scanEverywhereOnDevice || state.settings.scanInDownloads) && !state.hasAllFilesAccess) {
-                OutlinedButton(
-                    onClick = callbacks.onRequestAllFilesAccess,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Grant All Files Access for fast system scan")
-                }
-            }
-            CheckboxScopeRow(
-                label = "In the selected folders",
-                checked = state.settings.scanInSelectedFolders,
-                onCheckedChange = { checked ->
-                    callbacks.onUpdateSettings { it.copy(scanInSelectedFolders = checked) }
-                },
-            )
-
-            // Folder management list
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (folder in state.folders) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Default.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                text = folder.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (folder.lastScannedAtEpochMs != null) "Saved · delta scan ready" else "Not scanned yet",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = { callbacks.onRescanFolder(folder) }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Rescan folder")
-                        }
-                        IconButton(onClick = { callbacks.onRemoveFolder(folder.treeUri) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove folder")
-                        }
-                    }
-                }
-                OutlinedButton(onClick = callbacks.onAddFolder) {
-                    Text("+ Add folder")
-                }
-            }
 
             Spacer(Modifier.height(spacing.xs))
             HorizontalDivider()
@@ -331,22 +353,6 @@ private fun StatRow(
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyLarge)
         Text(text = value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun CheckboxScopeRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
