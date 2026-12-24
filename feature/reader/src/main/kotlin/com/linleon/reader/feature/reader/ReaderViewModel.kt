@@ -991,7 +991,7 @@ class ReaderViewModel(
     companion object {
         private const val DEFAULT_DEBOUNCE_MS = 500L
         private const val BOOKMARK_MATCH_TOLERANCE = 0.015
-        private const val MIN_BRIGHTNESS = 0.05f
+        private const val MIN_BRIGHTNESS = 0.01f
         private const val KEEP_AWAKE_STEP_MINUTES = 10
         private const val SECONDS_PER_MINUTE = 60
         private const val MAX_KEEP_AWAKE_SECONDS = 3 * 60 * 60

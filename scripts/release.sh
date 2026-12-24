@@ -12,6 +12,8 @@ FIX_CI=false
 EXPEDITE=false
 NOW_MODE=false
 NO_COMPACT=false
+ADB_INSTALL=false
+ADB_SERIAL=""
 FILES=()
 
 usage() {
@@ -23,6 +25,8 @@ Options:
   -m, --message <summary>  Commit / release summary
   --files <path...>        Stage and commit only the listed paths before releasing
   --local                  Run local verification and build only (no push or GitHub release)
+  --adb-install            After release/push, build local R8 arm64-v8a release APK, sign, and install via ADB
+  --adb-serial <serial>    Target ADB device serial (optional; defaults to first physical device)
   --fix-ci                 Mark release as a CI fix (expedited)
   --expedite               Expedited release flag (from dev-executor)
   --now                    Immediate release flag (from dev-executor)
@@ -63,6 +67,15 @@ while [[ $# -gt 0 ]]; do
     --no-compact)
       NO_COMPACT=true
       shift
+      ;;
+    --adb-install)
+      ADB_INSTALL=true
+      shift
+      ;;
+    --adb-serial)
+      ADB_SERIAL="${2:-}"
+      ADB_INSTALL=true
+      shift 2
       ;;
     --relaunch|--install-dev-apps)
       shift
@@ -151,7 +164,66 @@ test -s "$AAB_RELEASE"
 echo "Release verification complete."
 ls -lh "$APK_ARM64" "$APK_ARMV7" "$APK_UNIVERSAL" "$AAB_RELEASE"
 
+install_local_release_via_adb() {
+  echo "Building local R8 arm64-v8a release APK for ADB install..."
+  ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease
+
+  local unsigned_apk="app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
+  test -s "$unsigned_apk"
+
+  local apksigner_bin=""
+  if command -v apksigner >/dev/null 2>&1; then
+    apksigner_bin="$(command -v apksigner)"
+  elif [[ -n "${ANDROID_HOME:-}" && -d "$ANDROID_HOME/build-tools" ]]; then
+    apksigner_bin="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1 || true)"
+  fi
+  if [[ -z "$apksigner_bin" ]]; then
+    echo "apksigner not found in PATH or ANDROID_HOME/build-tools." >&2
+    return 1
+  fi
+
+  local keystore="${HOME}/.android/debug.keystore"
+  if [[ ! -f "$keystore" ]]; then
+    echo "Debug keystore not found at $keystore; cannot sign local release APK." >&2
+    return 1
+  fi
+
+  local tmp_adb_dir
+  tmp_adb_dir="$(mktemp -d)"
+  local signed_apk="${tmp_adb_dir}/reader-arm64-release-signed.apk"
+  cp "$unsigned_apk" "$signed_apk"
+  "$apksigner_bin" sign \
+    --ks "$keystore" \
+    --ks-pass pass:android \
+    --key-pass pass:android \
+    --ks-key-alias androiddebugkey \
+    "$signed_apk"
+  "$apksigner_bin" verify "$signed_apk"
+
+  local target_serial="$ADB_SERIAL"
+  if [[ -z "$target_serial" ]]; then
+    target_serial="$(adb devices | awk 'NR>1 && $2=="device" && $1 !~ /^emulator-/ {print $1; exit}')"
+  fi
+  if [[ -z "$target_serial" ]]; then
+    target_serial="$(adb devices | awk 'NR>1 && $2=="device" {print $1; exit}')"
+  fi
+  if [[ -z "$target_serial" ]]; then
+    rm -rf "$tmp_adb_dir"
+    echo "No connected ADB device found." >&2
+    return 1
+  fi
+
+  echo "Installing signed release APK to ADB device ${target_serial}..."
+  adb -s "$target_serial" install -r "$signed_apk"
+  adb -s "$target_serial" shell am start -W -n com.linleon.reader/.MainActivity
+  rm -rf "$tmp_adb_dir"
+  echo "ADB install and launch succeeded on ${target_serial}."
+}
+
 if [[ "$LOCAL_ONLY" == true ]]; then
+  if [[ "$ADB_INSTALL" == true ]]; then
+    install_local_release_via_adb
+  fi
   echo "Local-only release completed (skipped git push and GitHub Release)."
   exit 0
 fi
@@ -222,7 +294,12 @@ else
   gh release view "$RELEASE_TAG" --json url --jq .url
 fi
 
-# 5. Record release metadata for dev-executor CI tracking
+# 5. Optional local R8 build & ADB install after push/release
+if [[ "$ADB_INSTALL" == true ]]; then
+  install_local_release_via_adb
+fi
+
+# 6. Record release metadata for dev-executor CI tracking
 if [[ -d ".dev-executor" ]]; then
   NOW_EPOCH="$(date +%s)"
   IS_FIX_JSON="false"

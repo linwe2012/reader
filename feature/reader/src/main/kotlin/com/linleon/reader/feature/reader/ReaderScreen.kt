@@ -786,7 +786,7 @@ private fun ZoomableImageDialog(
 }
 
 private const val DEFAULT_BRIGHTNESS = 0.5f
-private const val MIN_BRIGHTNESS = 0.05f
+private const val MIN_BRIGHTNESS = 0.01f
 private const val OVERLAY_ALPHA = 0.94f
 private const val PERCENT_SCALE = 100.0
 private const val TOC_SHEET_HEIGHT_DP = 320

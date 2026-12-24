@@ -178,6 +178,10 @@ class MainActivity : AppCompatActivity() {
                         activeTextNavigatorController = null
                         activeReaderViewModel = null
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        window.attributes =
+                            window.attributes.apply {
+                                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            }
 
                         val libraryViewModel: LibraryViewModel =
                             viewModel(
@@ -720,8 +724,17 @@ class MainActivity : AppCompatActivity() {
 
                         LaunchedEffect(state.settings.brightnessOverride) {
                             val attrs = window.attributes
-                            attrs.screenBrightness = state.settings.brightnessOverride ?: -1f
+                            attrs.screenBrightness =
+                                state.settings.brightnessOverride ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                             window.attributes = attrs
+                        }
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                window.attributes =
+                                    window.attributes.apply {
+                                        screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                                    }
+                            }
                         }
 
                         // Keep screen on while reading if enabled in Settings OR via the active countdown timer.

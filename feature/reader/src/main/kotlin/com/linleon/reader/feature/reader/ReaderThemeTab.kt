@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -42,6 +43,7 @@ import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private enum class ThemeAction { SYSTEM, LIGHT, SEPIA, NIGHT, OLED, CUSTOM, SAVED, EDIT }
 
@@ -323,19 +325,41 @@ internal fun ReaderThemeTabContent(
             }
         }
 
-        var brightness by remember(settings.brightnessOverride) { mutableFloatStateOf(settings.brightnessOverride ?: 1f) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Brightness", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val useSystemBrightness = settings.brightnessOverride == null
+        var brightness by remember(settings.brightnessOverride) {
+            mutableFloatStateOf(settings.brightnessOverride ?: 0.5f)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (useSystemBrightness) "Brightness · System" else "Brightness · ${(brightness * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilterChip(
+                    selected = useSystemBrightness,
+                    onClick = {
+                        onUpdateSettings { current ->
+                            current.copy(brightnessOverride = if (useSystemBrightness) brightness.coerceIn(0.01f, 1f) else null)
+                        }
+                    },
+                    label = { Text("System") },
+                )
+            }
             Slider(
                 value = brightness,
                 onValueChange = {
                     brightness = it
                     onUpdateSettings { current ->
-                        current.copy(brightnessOverride = it)
+                        current.copy(brightnessOverride = it.coerceIn(0.01f, 1f))
                     }
                 },
-                valueRange = 0.5f..1f,
-                modifier = Modifier.weight(1f),
+                valueRange = 0.01f..1f,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
