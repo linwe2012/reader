@@ -142,6 +142,8 @@ fun TextBookReaderView(
     onRequestWindowForLine: ((Int) -> Unit)? = null,
     onRequestWindowForProgression: ((Double) -> Unit)? = null,
     onRequestWindowShift: ((direction: Int, anchorLine: Int) -> Unit)? = null,
+    focusModeEnabled: Boolean = false,
+    onExitFocusMode: () -> Unit = {},
 ) {
     val isSystemDark = isSystemInDarkTheme()
     val palette =
@@ -180,6 +182,8 @@ fun TextBookReaderView(
     val latestOnToggleOverlay by rememberUpdatedState(onToggleOverlay)
     val latestOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
     val latestController by rememberUpdatedState(controller)
+    val latestFocusMode by rememberUpdatedState(focusModeEnabled)
+    val latestOnExitFocusMode by rememberUpdatedState(onExitFocusMode)
 
     CompositionLocalProvider(LocalContentColor provides palette.textColor) {
         Box(
@@ -189,25 +193,42 @@ fun TextBookReaderView(
                     .background(palette.backgroundColor)
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    // Non-blocking Initial-pass tap detector: fires immediately on single tap
-                    // without ever consuming MOVE events so swiping/scrolling stays 100% fluid.
+                    // Non-blocking Initial-pass tap detector:
+                    // - Normal mode: single tap fires immediately (no competing drag consumption).
+                    // - Focus mode: single center tap is ignored; two-finger double-tap exits Focus mode.
                     .pointerInput(viewConfig.touchSlop) {
+                        var lastTwoFingerTapMs = 0L
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             val downTime = System.currentTimeMillis()
                             var maxDrag = 0f
+                            var maxPointers = 1
                             var releasedAtX = down.position.x
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                val dx = change.position.x - down.position.x
-                                val dy = change.position.y - down.position.y
-                                val dist = kotlin.math.hypot(dx, dy)
-                                if (dist > maxDrag) maxDrag = dist
-                                releasedAtX = change.position.x
-                                if (!change.pressed) {
-                                    val elapsed = System.currentTimeMillis() - downTime
-                                    if (maxDrag < viewConfig.touchSlop && elapsed < MAX_TAP_DURATION_MS) {
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount > maxPointers) maxPointers = pressedCount
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change != null) {
+                                    val dx = change.position.x - down.position.x
+                                    val dy = change.position.y - down.position.y
+                                    val dist = kotlin.math.hypot(dx, dy)
+                                    if (dist > maxDrag) maxDrag = dist
+                                    releasedAtX = change.position.x
+                                }
+                                if (event.changes.none { it.pressed }) {
+                                    val now = System.currentTimeMillis()
+                                    val elapsed = now - downTime
+                                    if (latestFocusMode) {
+                                        if (maxPointers >= 2 && maxDrag < viewConfig.touchSlop * 2f && elapsed < MAX_TAP_DURATION_MS) {
+                                            if (now - lastTwoFingerTapMs < TWO_FINGER_DOUBLE_TAP_MS) {
+                                                lastTwoFingerTapMs = 0L
+                                                latestOnExitFocusMode()
+                                            } else {
+                                                lastTwoFingerTapMs = now
+                                            }
+                                        }
+                                    } else if (maxPointers == 1 && maxDrag < viewConfig.touchSlop && elapsed < MAX_TAP_DURATION_MS) {
                                         val normalizedX = (releasedAtX / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                                         when (TapZoneResolver.resolve(normalizedX)) {
                                             TapZone.PREVIOUS -> latestController.goBackward()
@@ -226,7 +247,7 @@ fun TextBookReaderView(
                     val horizontalPadPx = with(density) { settings.sanitizedHorizontalMarginDp.dp.toPx() }
                     val verticalPadPx = with(density) { settings.sanitizedVerticalMarginDp.dp.toPx() }
                     val footerReservePx =
-                        if (settings.showFooterBar) with(density) { FOOTER_HEIGHT_DP.dp.toPx() } else 0f
+                        if (settings.showFooterBar && !focusModeEnabled) with(density) { FOOTER_HEIGHT_DP.dp.toPx() } else 0f
                     val gapPx = with(density) { paragraphGapDp.dp.toPx() }
                     val contentWidthPx = (constraints.maxWidth - horizontalPadPx * 2f).coerceAtLeast(120f)
                     val contentHeightPx = (constraints.maxHeight - verticalPadPx * 2f - footerReservePx).coerceAtLeast(120f)
@@ -457,7 +478,7 @@ fun TextBookReaderView(
                                     )
                                 }
                             }
-                            if (settings.showFooterBar) {
+                            if (settings.showFooterBar && !focusModeEnabled) {
                                 ReaderFooterBar(
                                     chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
                                     rightLabel = footerRight,
@@ -608,7 +629,7 @@ fun TextBookReaderView(
                             )
                         }
                     }
-                    if (settings.showFooterBar) {
+                    if (settings.showFooterBar && !focusModeEnabled) {
                         val rightLabel =
                             buildFooterMetricText(
                                 showProgress = settings.showFooterProgress,
@@ -1117,6 +1138,7 @@ private const val BASE_FONT_SIZE_SP = 17f
 private const val FOOTER_HEIGHT_DP = 28f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L
+private const val TWO_FINGER_DOUBLE_TAP_MS = 550L
 private const val BRIGHTNESS_STRIP_DP = 28
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val WINDOW_PREFETCH_PAGES = 12

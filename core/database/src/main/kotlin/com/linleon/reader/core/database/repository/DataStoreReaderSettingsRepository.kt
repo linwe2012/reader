@@ -101,6 +101,9 @@ class DataStoreReaderSettingsRepository(
                     ?: defaults.readingMode,
             volumeKeyNavigation = prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation,
             animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
+            fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
+            openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
+            keepScreenOnWhileReading = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnWhileReading,
             showFooterBar = prefs[KEY_SHOW_FOOTER_BAR] ?: defaults.showFooterBar,
             showFooterChapter = prefs[KEY_SHOW_FOOTER_CHAPTER] ?: defaults.showFooterChapter,
             showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
@@ -174,6 +177,9 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_READING_MODE] = settings.readingMode.name
         prefs[KEY_VOLUME_KEYS] = settings.volumeKeyNavigation
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
+        prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
+        prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
+        prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
         prefs[KEY_SHOW_FOOTER_BAR] = settings.showFooterBar
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
@@ -227,6 +233,9 @@ class DataStoreReaderSettingsRepository(
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
+        private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
+        private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
+        private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
         private val KEY_SHOW_FOOTER_BAR = booleanPreferencesKey("show_footer_bar")
         private val KEY_SHOW_FOOTER_CHAPTER = booleanPreferencesKey("show_footer_chapter")
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")

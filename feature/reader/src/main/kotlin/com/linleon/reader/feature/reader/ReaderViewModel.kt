@@ -71,6 +71,7 @@ data class ReaderUiState(
     val collections: List<BookCollection> = emptyList(),
     val settings: ReaderSettings = ReaderSettings(),
     val showOverlay: Boolean = false,
+    val focusModeEnabled: Boolean = false,
     val showTocSheet: Boolean = false,
     val showSettingsSheet: Boolean = false,
     val showHeadingRulesSheet: Boolean = false,
@@ -784,7 +785,31 @@ class ReaderViewModel(
     }
 
     fun toggleOverlay() {
-        _uiState.update { it.copy(showOverlay = !it.showOverlay) }
+        _uiState.update {
+            if (it.focusModeEnabled) {
+                it
+            } else {
+                it.copy(showOverlay = !it.showOverlay)
+            }
+        }
+    }
+
+    fun setFocusMode(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                focusModeEnabled = enabled,
+                showOverlay = false,
+                showSettingsSheet = false,
+                showTocSheet = false,
+                showHeadingRulesSheet = false,
+                statusMessage =
+                    if (enabled) {
+                        "Focus mode on · Two-finger double-tap or Back to exit"
+                    } else {
+                        "Focus mode off"
+                    },
+            )
+        }
     }
 
     fun setTocSheetVisible(visible: Boolean) {

@@ -17,18 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -67,6 +55,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.Bookmark
+import com.composables.icons.lucide.BookmarkCheck
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.Focus
+import com.composables.icons.lucide.FolderPlus
+import com.composables.icons.lucide.Heading
+import com.composables.icons.lucide.Headphones
+import com.composables.icons.lucide.Languages
+import com.composables.icons.lucide.List
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -122,6 +126,8 @@ data class ReaderScreenCallbacks(
     val onRequestWindowForLine: (Int) -> Unit = {},
     val onRequestWindowForProgression: (Double) -> Unit = {},
     val onRequestWindowShift: (direction: Int, anchorLine: Int) -> Unit = { _, _ -> },
+    val onOpenSettings: () -> Unit = {},
+    val onSetFocusMode: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -193,6 +199,8 @@ fun ReaderScreen(
                     onRequestWindowForLine = callbacks.onRequestWindowForLine,
                     onRequestWindowForProgression = callbacks.onRequestWindowForProgression,
                     onRequestWindowShift = callbacks.onRequestWindowShift,
+                    focusModeEnabled = state.focusModeEnabled,
+                    onExitFocusMode = { callbacks.onSetFocusMode(false) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -223,7 +231,7 @@ fun ReaderScreen(
                 title = state.book?.effectiveTitle ?: "Reader",
                 navigationIcon = {
                     IconButton(onClick = callbacks.onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
                     }
                 },
                 actions = {
@@ -231,19 +239,19 @@ fun ReaderScreen(
                         Icon(
                             imageVector =
                                 if (state.isCurrentPositionBookmarked) {
-                                    Icons.Default.Bookmark
+                                    Lucide.BookmarkCheck
                                 } else {
-                                    Icons.Default.BookmarkBorder
+                                    Lucide.Bookmark
                                 },
                             contentDescription = "Toggle bookmark",
                         )
                     }
                     IconButton(onClick = { callbacks.onSetSettingsVisible(true) }) {
-                        Icon(Icons.Default.Tune, contentDescription = "Display settings")
+                        Icon(Lucide.SlidersHorizontal, contentDescription = "Display settings")
                     }
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More reader options")
+                            Icon(Lucide.EllipsisVertical, contentDescription = "More reader options")
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -251,9 +259,7 @@ fun ReaderScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Contents & bookmarks") },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = null)
-                                },
+                                leadingIcon = { Icon(Lucide.List, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onSetTocVisible(true)
@@ -262,6 +268,7 @@ fun ReaderScreen(
                             if (isTextBook) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(UiR.string.titles_and_headings)) },
+                                    leadingIcon = { Icon(Lucide.Heading, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
                                         callbacks.onSetHeadingRulesVisible(true)
@@ -270,39 +277,15 @@ fun ReaderScreen(
                             }
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.dictionary_and_translate)) },
-                                leadingIcon = { Icon(Icons.Default.Translate, contentDescription = null) },
+                                leadingIcon = { Icon(Lucide.Languages, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onOpenLookup("")
                                 },
                             )
                             DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (state.keepScreenOnRemainingSeconds > 0) {
-                                            "Keep awake +10 min (${formatCountdown(state.keepScreenOnRemainingSeconds)})"
-                                        } else {
-                                            stringResource(UiR.string.keep_screen_on_10m)
-                                        },
-                                    )
-                                },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onExtendKeepScreenOn()
-                                },
-                            )
-                            if (state.keepScreenOnRemainingSeconds > 0) {
-                                DropdownMenuItem(
-                                    text = { Text("Cancel keep screen on") },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onCancelKeepScreenOn()
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.read_aloud)) },
-                                leadingIcon = { Icon(Icons.Default.Headphones, contentDescription = null) },
+                                leadingIcon = { Icon(Lucide.Headphones, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onOpenTts()
@@ -310,6 +293,7 @@ fun ReaderScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("Assign collections") },
+                                leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onSetCollectionsVisible(true)
@@ -318,13 +302,29 @@ fun ReaderScreen(
                             if (state.book?.sourceProfileId != null) {
                                 DropdownMenuItem(
                                     text = { Text("Re-download remote copy") },
-                                    leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                    leadingIcon = { Icon(Lucide.Download, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
                                         callbacks.onDownloadBook()
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("Focus mode") },
+                                leadingIcon = { Icon(Lucide.Focus, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onSetFocusMode(true)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("More settings") },
+                                leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenSettings()
+                                },
+                            )
                         }
                     }
                 },
@@ -535,7 +535,7 @@ private fun RemoteDownloadGateView(
             title = book.effectiveTitle,
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Lucide.ArrowLeft, contentDescription = "Back")
                 }
             },
         )
@@ -662,7 +662,7 @@ private fun TocAndBookmarksSheet(
                                 }
                             }
                             IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete bookmark")
+                                Icon(Lucide.Trash2, contentDescription = "Delete bookmark")
                             }
                         }
                     }
@@ -768,7 +768,7 @@ private fun ZoomableImageDialog(
                         .align(Alignment.TopEnd)
                         .padding(16.dp),
             ) {
-                Icon(Icons.Default.Close, contentDescription = "Close zoom")
+                Icon(Lucide.X, contentDescription = "Close zoom")
             }
         }
     }

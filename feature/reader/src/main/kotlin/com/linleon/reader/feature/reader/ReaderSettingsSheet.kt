@@ -24,11 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -67,6 +62,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ArrowLeftRight
+import com.composables.icons.lucide.BookmarkPlus
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.style.AvailableFontFamily
@@ -250,7 +251,7 @@ fun ReaderSettingsSheet(
                     modifier = Modifier.height(40.dp),
                 ) {
                     Icon(
-                        Icons.Default.Close,
+                        Lucide.X,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -417,7 +418,7 @@ private fun ThemeTabContent(
         },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(Lucide.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(if (showColorEditor) "Hide color editor" else "Customize colors & save preset")
     }
@@ -554,7 +555,7 @@ private fun SavedPresetCard(
                 modifier = Modifier.size(24.dp),
             ) {
                 Icon(
-                    Icons.Default.Close,
+                    Lucide.X,
                     contentDescription = "Delete preset ${preset.name}",
                     modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -692,7 +693,7 @@ private fun CustomColorEditor(
                     },
                     modifier = Modifier.size(36.dp),
                 ) {
-                    Icon(Icons.Default.SwapHoriz, contentDescription = "Swap colors")
+                    Icon(Lucide.ArrowLeftRight, contentDescription = "Swap colors")
                 }
             }
 
@@ -820,7 +821,7 @@ private fun CustomColorEditor(
                         presetName = ""
                     },
                 ) {
-                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Lucide.BookmarkPlus, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Save")
                 }

@@ -27,17 +27,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -72,6 +61,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ArrowUpDown
+import com.composables.icons.lucide.Cloud
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.FilePlus
+import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.FolderPlus
+import com.composables.icons.lucide.LayoutGrid
+import com.composables.icons.lucide.List
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
@@ -154,7 +156,7 @@ fun LibraryScreen(
                 actions = {
                     IconButton(onClick = { showSearch = !showSearch }) {
                         Icon(
-                            imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
+                            imageVector = if (showSearch) Lucide.X else Lucide.Search,
                             contentDescription = if (showSearch) "Close search" else "Search library",
                         )
                     }
@@ -162,16 +164,16 @@ fun LibraryScreen(
                         Icon(
                             imageVector =
                                 if (state.viewMode == LibraryViewMode.GRID) {
-                                    Icons.AutoMirrored.Filled.ViewList
+                                    Lucide.List
                                 } else {
-                                    Icons.Default.GridView
+                                    Lucide.LayoutGrid
                                 },
                             contentDescription = "Switch library layout",
                         )
                     }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort books")
+                            Icon(Lucide.ArrowUpDown, contentDescription = "Sort books")
                         }
                         SortDropdownMenu(
                             expanded = showSortMenu,
@@ -185,7 +187,7 @@ fun LibraryScreen(
                     }
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More actions")
+                            Icon(Lucide.EllipsisVertical, contentDescription = "More actions")
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -193,7 +195,7 @@ fun LibraryScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("File scan") },
-                                leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onOpenFileScan()
@@ -201,6 +203,7 @@ fun LibraryScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.import_book)) },
+                                leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onPickFile()
@@ -208,6 +211,7 @@ fun LibraryScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.import_folder)) },
+                                leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onPickFolder()
@@ -215,7 +219,7 @@ fun LibraryScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.remote_sources)) },
-                                leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null) },
+                                leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onOpenSources()
@@ -223,7 +227,7 @@ fun LibraryScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.new_collection)) },
-                                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showCreateCollectionDialog = true
@@ -231,7 +235,7 @@ fun LibraryScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.settings_and_updates)) },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     callbacks.onOpenAppSettings()

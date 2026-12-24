@@ -12,12 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -45,6 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookFormat
@@ -106,7 +106,7 @@ fun FileScanScreen(
                 title = "File scan",
                 navigationIcon = {
                     IconButton(onClick = callbacks.onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
                     }
                 },
             )
@@ -163,7 +163,7 @@ fun FileScanScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Default.Download,
+                    Lucide.Download,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -198,7 +198,7 @@ fun FileScanScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        Icons.Default.Folder,
+                        Lucide.Folder,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
                     )
@@ -218,10 +218,10 @@ fun FileScanScreen(
                         )
                     }
                     IconButton(onClick = { callbacks.onRescanFolder(folder) }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Rescan folder")
+                        Icon(Lucide.RefreshCw, contentDescription = "Rescan folder")
                     }
                     IconButton(onClick = { callbacks.onRemoveFolder(folder.treeUri) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove folder")
+                        Icon(Lucide.Trash2, contentDescription = "Remove folder")
                     }
                 }
             }

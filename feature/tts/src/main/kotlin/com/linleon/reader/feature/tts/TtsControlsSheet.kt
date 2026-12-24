@@ -8,13 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +23,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.SkipBack
+import com.composables.icons.lucide.SkipForward
+import com.composables.icons.lucide.Square
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
@@ -98,22 +98,22 @@ fun TtsControlsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onSkipPrevious) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous sentence")
+                    Icon(Lucide.SkipBack, contentDescription = "Previous sentence")
                 }
                 if (state.playbackState == TtsPlaybackState.PLAYING) {
                     IconButton(onClick = onPause) {
-                        Icon(Icons.Default.Pause, contentDescription = "Pause speech")
+                        Icon(Lucide.Pause, contentDescription = "Pause speech")
                     }
                 } else {
                     IconButton(onClick = onPlay) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play speech")
+                        Icon(Lucide.Play, contentDescription = "Play speech")
                     }
                 }
                 IconButton(onClick = onStop) {
-                    Icon(Icons.Default.Stop, contentDescription = "Stop speech")
+                    Icon(Lucide.Square, contentDescription = "Stop speech")
                 }
                 IconButton(onClick = onSkipNext) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "Next sentence")
+                    Icon(Lucide.SkipForward, contentDescription = "Next sentence")
                 }
             }
 
@@ -146,7 +146,7 @@ fun TtsControlsSheet(
                         }
                     },
                 ) {
-                    Icon(Icons.Default.Settings, contentDescription = null)
+                    Icon(Lucide.Settings, contentDescription = null)
                     Text("  TTS settings")
                 }
             }

@@ -20,12 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -52,6 +46,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Maximize2
+import com.composables.icons.lucide.Sun
+import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.ReaderSettings
@@ -73,6 +77,9 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     accentColorHex: String? = null,
     onUpdateAccentColor: (String?) -> Unit = {},
+    settings: ReaderSettings = ReaderSettings(),
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = {},
+    onOpenTtsSettings: () -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -86,7 +93,7 @@ fun SettingsScreen(
                 title = stringResource(UiR.string.settings_and_updates),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
                     }
                 },
             )
@@ -101,6 +108,97 @@ fun SettingsScreen(
                     .padding(horizontal = spacing.md, vertical = spacing.sm),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
+            SettingsSectionLabel("Reading")
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onUpdateSettings { it.copy(fullScreenMode = !it.fullScreenMode) }
+                        }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Lucide.Maximize2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text("Full-screen mode", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "Hide status and navigation bars while reading",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.fullScreenMode,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(fullScreenMode = enabled) } },
+                )
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onUpdateSettings { it.copy(openLastBookOnLaunch = !it.openLastBookOnLaunch) }
+                        }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Lucide.BookOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text("Open last book on launch", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "Resume your most recently read book automatically",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.openLastBookOnLaunch,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(openLastBookOnLaunch = enabled) } },
+                )
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onUpdateSettings { it.copy(keepScreenOnWhileReading = !it.keepScreenOnWhileReading) }
+                        }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Lucide.Sun, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text("Keep screen on", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "Prevent screen sleep while reading a book",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.keepScreenOnWhileReading,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(keepScreenOnWhileReading = enabled) } },
+                )
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenTtsSettings)
+                        .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Lucide.Volume2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text("Text-to-speech settings", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "Choose Speech Services by Google or voice packs",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(Lucide.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsSectionLabel("Library & scanning")
             Row(
                 modifier =
@@ -111,7 +209,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Default.FolderOpen,
+                    Lucide.FolderOpen,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -124,7 +222,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    Lucide.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -174,7 +272,7 @@ fun SettingsScreen(
                                     0.587f * swatch.previewColor.green +
                                     0.114f * swatch.previewColor.blue
                             Icon(
-                                Icons.Default.Check,
+                                Lucide.Check,
                                 contentDescription = swatch.label,
                                 tint = if (luma > 0.55f) Color(0xFF111113) else Color.White,
                                 modifier = Modifier.size(18.dp),
@@ -244,7 +342,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Default.Info,
+                    Lucide.Info,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -280,7 +378,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(6.dp))
                 }
                 Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    Lucide.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

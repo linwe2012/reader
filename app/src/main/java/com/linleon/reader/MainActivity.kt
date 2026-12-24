@@ -146,6 +146,7 @@ class MainActivity : AppCompatActivity() {
             ReaderTheme(accentColorHex = appSettings.accentColorHex) {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
+                var autoOpenedLastBook by remember { mutableStateOf(false) }
 
                 NavHost(
                     navController = navController,
@@ -174,6 +175,24 @@ class MainActivity : AppCompatActivity() {
                                     },
                             )
                         val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+
+                        // Optionally auto-open the most recently read local book once per cold launch.
+                        LaunchedEffect(uiState.isLoading, uiState.readerSettings.openLastBookOnLaunch, uiState.books) {
+                            if (!autoOpenedLastBook && !uiState.isLoading) {
+                                autoOpenedLastBook = true
+                                if (uiState.readerSettings.openLastBookOnLaunch) {
+                                    val lastBook =
+                                        uiState.books
+                                            .filter {
+                                                it.downloadState == com.linleon.reader.model.DownloadState.LOCAL &&
+                                                    it.lastOpenedAtEpochMs != null
+                                            }.maxByOrNull { it.lastOpenedAtEpochMs ?: 0L }
+                                    if (lastBook != null) {
+                                        navController.navigate("reader/${lastBook.id.value}")
+                                    }
+                                }
+                            }
+                        }
 
                         val filePicker =
                             rememberLauncherForActivityResult(
@@ -299,6 +318,15 @@ class MainActivity : AppCompatActivity() {
                             },
                             accentColorHex = uiState.readerSettings.accentColorHex,
                             onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
+                            settings = uiState.readerSettings,
+                            onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                            onOpenTtsSettings = {
+                                runCatching {
+                                    startActivity(
+                                        Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            },
                         )
                     }
 
@@ -431,7 +459,7 @@ class MainActivity : AppCompatActivity() {
                         activeReaderViewModel = readerViewModel
                         volumeNavigationEnabled = state.settings.volumeKeyNavigation
 
-                        // System Back closes any active reader sheet, dialog, or overlay before exiting the book.
+                        // System Back closes any active reader sheet, dialog, overlay, or Focus mode before exiting the book.
                         val hasOpenPopupOrOverlay =
                             showTtsSheet ||
                                 state.zoomedImageUrl != null ||
@@ -440,7 +468,8 @@ class MainActivity : AppCompatActivity() {
                                 state.showSettingsSheet ||
                                 state.showHeadingRulesSheet ||
                                 state.showTocSheet ||
-                                state.showOverlay
+                                state.showOverlay ||
+                                state.focusModeEnabled
                         androidx.activity.compose.BackHandler(enabled = hasOpenPopupOrOverlay) {
                             when {
                                 showTtsSheet -> showTtsSheet = false
@@ -451,6 +480,7 @@ class MainActivity : AppCompatActivity() {
                                 state.showHeadingRulesSheet -> readerViewModel.setHeadingRulesSheetVisible(false)
                                 state.showTocSheet -> readerViewModel.setTocSheetVisible(false)
                                 state.showOverlay -> readerViewModel.toggleOverlay()
+                                state.focusModeEnabled -> readerViewModel.setFocusMode(false)
                             }
                         }
 
@@ -460,17 +490,43 @@ class MainActivity : AppCompatActivity() {
                             window.attributes = attrs
                         }
 
-                        // Phase 7: keep screen on only while Reader is visible and the timer is active.
-                        LaunchedEffect(state.keepScreenOnRemainingSeconds) {
-                            if (state.keepScreenOnRemainingSeconds > 0) {
+                        // Keep screen on while reading if enabled in Settings OR via the active countdown timer.
+                        LaunchedEffect(state.keepScreenOnRemainingSeconds, state.settings.keepScreenOnWhileReading) {
+                            if (state.keepScreenOnRemainingSeconds > 0 || state.settings.keepScreenOnWhileReading) {
                                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                             } else {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                             }
                         }
+                        // Full-screen reading mode or Focus mode hides system bars when overlay is hidden.
+                        LaunchedEffect(state.settings.fullScreenMode, state.focusModeEnabled, state.showOverlay) {
+                            val controller =
+                                androidx.core.view.WindowCompat
+                                    .getInsetsController(window, window.decorView)
+                            controller.systemBarsBehavior =
+                                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            if ((state.settings.fullScreenMode || state.focusModeEnabled) && !state.showOverlay) {
+                                controller.hide(
+                                    androidx.core.view.WindowInsetsCompat.Type
+                                        .systemBars(),
+                                )
+                            } else {
+                                controller.show(
+                                    androidx.core.view.WindowInsetsCompat.Type
+                                        .systemBars(),
+                                )
+                            }
+                        }
                         DisposableEffect(Unit) {
                             onDispose {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                val controller =
+                                    androidx.core.view.WindowCompat
+                                        .getInsetsController(window, window.decorView)
+                                controller.show(
+                                    androidx.core.view.WindowInsetsCompat.Type
+                                        .systemBars(),
+                                )
                             }
                         }
 
@@ -538,6 +594,8 @@ class MainActivity : AppCompatActivity() {
                                         onRequestWindowForLine = readerViewModel::requestTextWindowForLine,
                                         onRequestWindowForProgression = readerViewModel::requestTextWindowForProgression,
                                         onRequestWindowShift = readerViewModel::requestTextWindowShift,
+                                        onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                                        onSetFocusMode = readerViewModel::setFocusMode,
                                     ),
                             )
 

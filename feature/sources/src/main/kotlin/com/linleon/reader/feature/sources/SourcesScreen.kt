@@ -10,18 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -46,6 +34,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.Book
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
@@ -111,13 +111,13 @@ fun SourcesScreen(
                 title = title,
                 navigationIcon = {
                     IconButton(onClick = callbacks.onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
                     }
                 },
                 actions = {
                     if (state.activeProfile == null) {
                         IconButton(onClick = { showAddProfileDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Add source")
+                            Icon(Lucide.Plus, contentDescription = "Add source")
                         }
                     }
                 },
@@ -172,10 +172,10 @@ fun SourcesScreen(
                                         )
                                     }
                                     IconButton(onClick = { editingProfile = profile }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit source")
+                                        Icon(Lucide.Pencil, contentDescription = "Edit source")
                                     }
                                     IconButton(onClick = { callbacks.onDeleteProfile(profile.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete source")
+                                        Icon(Lucide.Trash2, contentDescription = "Delete source")
                                     }
                                 }
                             }
@@ -199,7 +199,7 @@ fun SourcesScreen(
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = callbacks.onSubmitSearch) {
-                        Icon(Icons.Default.Search, contentDescription = "Search catalog")
+                        Icon(Lucide.Search, contentDescription = "Search catalog")
                     }
                 }
 
@@ -313,8 +313,8 @@ private fun RemoteEntryRow(
                 Icon(
                     imageVector =
                         when (entry.kind) {
-                            RemoteEntryKind.DIRECTORY, RemoteEntryKind.OPDS_FEED -> Icons.Default.Folder
-                            RemoteEntryKind.BOOK -> Icons.Default.Book
+                            RemoteEntryKind.DIRECTORY, RemoteEntryKind.OPDS_FEED -> Lucide.Folder
+                            RemoteEntryKind.BOOK -> Lucide.Book
                         },
                     contentDescription = null,
                 )
@@ -338,18 +338,18 @@ private fun RemoteEntryRow(
                 if (entry.kind == RemoteEntryKind.BOOK) {
                     when (downloadStatus?.state) {
                         DownloadState.LOCAL -> {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Downloaded")
+                            Icon(Lucide.CircleCheck, contentDescription = "Downloaded")
                         }
                         DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
                             IconButton(onClick = onPause) {
-                                Icon(Icons.Default.Pause, contentDescription = "Pause download")
+                                Icon(Lucide.Pause, contentDescription = "Pause download")
                             }
                             IconButton(onClick = onCancel) {
-                                Icon(Icons.Default.Close, contentDescription = "Cancel download")
+                                Icon(Lucide.X, contentDescription = "Cancel download")
                             }
                         }
                         else -> {
-                            Icon(Icons.Default.Download, contentDescription = "Download book")
+                            Icon(Lucide.Download, contentDescription = "Download book")
                         }
                     }
                 }
