@@ -283,7 +283,10 @@ fun ReaderNavigatorHost(
             }
         }
 
-        val stripWidthDp = settings.gestureConfig.sanitized().edgeStripWidthDp.dp
+        val stripWidthDp =
+            settings.gestureConfig
+                .sanitized()
+                .edgeStripWidthDp.dp
         val leftAction = settings.gestureConfig.leftEdgeDrag
         if (leftAction != EdgeDragAction.NONE) {
             Box(

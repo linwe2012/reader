@@ -368,18 +368,20 @@ fun ReaderScreen(
                 }
             EdgeDragAction.EXTRA_DIM ->
                 callbacks.onUpdateSettings { current ->
-                    val next = (current.sanitizedExtraDimLevel - delta).coerceIn(
-                        ReaderSettings.MIN_EXTRA_DIM_LEVEL,
-                        ReaderSettings.MAX_EXTRA_DIM_LEVEL,
-                    )
+                    val next =
+                        (current.sanitizedExtraDimLevel - delta).coerceIn(
+                            ReaderSettings.MIN_EXTRA_DIM_LEVEL,
+                            ReaderSettings.MAX_EXTRA_DIM_LEVEL,
+                        )
                     current.copy(extraDimEnabled = true, extraDimLevel = next)
                 }
             EdgeDragAction.FONT_SIZE ->
                 callbacks.onUpdateSettings { current ->
-                    val next = (current.sanitizedFontSizeScale + delta).coerceIn(
-                        ReaderSettings.MIN_FONT_SCALE,
-                        ReaderSettings.MAX_FONT_SCALE,
-                    )
+                    val next =
+                        (current.sanitizedFontSizeScale + delta).coerceIn(
+                            ReaderSettings.MIN_FONT_SCALE,
+                            ReaderSettings.MAX_FONT_SCALE,
+                        )
                     current.copy(fontSizeScale = next)
                 }
         }

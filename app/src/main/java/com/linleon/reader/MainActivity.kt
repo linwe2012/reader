@@ -1242,7 +1242,13 @@ class MainActivity : AppCompatActivity() {
         textNav: TextReaderNavigatorController?,
         readerVm: ReaderViewModel?,
     ) {
-        val isText = readerVm?.uiState?.value?.book?.format?.isPlainOrMarkdown == true
+        val isText =
+            readerVm
+                ?.uiState
+                ?.value
+                ?.book
+                ?.format
+                ?.isPlainOrMarkdown == true
         when (action) {
             VolumeKeyAction.SYSTEM_VOLUME -> Unit
             VolumeKeyAction.PAGE_TURN -> {

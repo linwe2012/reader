@@ -313,8 +313,7 @@ object GestureResolver {
     }
 
     /** Returns true if at least one tap zone can still open the reader overlay/menu. */
-    fun hasMenuEscapeAction(config: ReaderGestureConfig): Boolean =
-        config.tapGrid.values.any { it == ReaderAction.TOGGLE_MENU }
+    fun hasMenuEscapeAction(config: ReaderGestureConfig): Boolean = ReaderAction.TOGGLE_MENU in config.tapGrid.values
 
     /** Summarizes the three column percentages (always summing to 100). */
     fun columnPercentages(config: ReaderGestureConfig): Triple<Int, Int, Int> {

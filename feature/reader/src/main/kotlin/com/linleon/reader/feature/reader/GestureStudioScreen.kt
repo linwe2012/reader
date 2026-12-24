@@ -390,8 +390,19 @@ private fun VerticalSplitHandle(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.width(2.dp).fillMaxHeight().background(chrome.accent.copy(alpha = HANDLE_LINE_ALPHA)))
-        Box(Modifier.width(6.dp).height(22.dp).clip(CircleShape).background(chrome.accent))
+        Box(
+            Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(chrome.accent.copy(alpha = HANDLE_LINE_ALPHA)),
+        )
+        Box(
+            Modifier
+                .width(6.dp)
+                .height(22.dp)
+                .clip(CircleShape)
+                .background(chrome.accent),
+        )
     }
 }
 
@@ -418,8 +429,19 @@ private fun HorizontalSplitHandle(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.height(2.dp).fillMaxWidth().background(chrome.accent.copy(alpha = HANDLE_LINE_ALPHA)))
-        Box(Modifier.height(6.dp).width(22.dp).clip(CircleShape).background(chrome.accent))
+        Box(
+            Modifier
+                .height(2.dp)
+                .fillMaxWidth()
+                .background(chrome.accent.copy(alpha = HANDLE_LINE_ALPHA)),
+        )
+        Box(
+            Modifier
+                .height(6.dp)
+                .width(22.dp)
+                .clip(CircleShape)
+                .background(chrome.accent),
+        )
     }
 }
 
