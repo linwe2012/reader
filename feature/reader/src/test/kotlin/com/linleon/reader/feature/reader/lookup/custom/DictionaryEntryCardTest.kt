@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class DictionaryEntryCardTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -34,6 +34,7 @@ class DictionaryEntryCardTest {
         composeRule.onNodeWithText("Snapback · 倒扑").assertExists()
         composeRule.onNodeWithText("0 / 3").assertExists()
         composeRule.onNodeWithContentDescription("Next step").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("1 / 3").assertExists()
     }
 }

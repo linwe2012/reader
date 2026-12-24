@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -179,6 +180,8 @@ private fun AnimatedGoBoardSection(
             showMoveNumbers = showMoveNumbers,
             modifier =
                 Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = BOARD_MAX_WIDTH_DP.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(10.dp)),
@@ -672,3 +675,4 @@ private const val CAPTURE_RING_SCALE = 1.1f
 private const val STONE_DROP_START_SCALE = 0.62f
 private const val MIN_VISIBLE_ALPHA = 0.02f
 private const val BOARD_CORNER_PX = 18f
+private const val BOARD_MAX_WIDTH_DP = 260

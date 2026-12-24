@@ -12,6 +12,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -20,9 +23,15 @@ class DictionaryPackParserTest {
     fun loadsAndValidatesBundledGzipGoDictionaryAsset() =
         runTest {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val assetFile =
+                requireNotNull(
+                    context.assets
+                        .list("dictionaries")
+                        ?.firstOrNull { it.startsWith("go_dictionary.") },
+                ) { "Missing bundled go_dictionary asset" }
             val pack =
                 context.assets
-                    .open("dictionaries/go_dictionary.json.gz")
+                    .open("dictionaries/$assetFile")
                     .use(DictionaryPackParser::parseStream)
 
             assertEquals("builtin-go", pack.packId)
@@ -98,5 +107,15 @@ class DictionaryPackParserTest {
                 .note
                 ?.resolve("en")
         assertEquals("Frame 1", frameNote)
+
+        // Verify transparent GZIP magic-byte decompression matches plain JSON.
+        val gzBytes =
+            ByteArrayOutputStream()
+                .also { out ->
+                    GZIPOutputStream(out).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                }.toByteArray()
+        val gzPack = DictionaryPackParser.parseStream(ByteArrayInputStream(gzBytes))
+        assertEquals(pack.packId, gzPack.packId)
+        assertEquals(pack.entries.size, gzPack.entries.size)
     }
 }
