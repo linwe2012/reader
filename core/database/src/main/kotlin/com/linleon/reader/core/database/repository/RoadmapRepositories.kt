@@ -8,8 +8,10 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.FolderScanRepository
+import com.linleon.reader.model.HeadingDetectionMode
 import com.linleon.reader.model.HeadingPreset
 import com.linleon.reader.model.HeadingRuleConfig
+import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.TextStructureRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -103,6 +105,10 @@ class RoomTextStructureRepository(
             rejectedLlmHeadingLines = decodeIntSet(rejectedLlmLinesCsv),
             previousConfigJson = previousConfigJson,
             updatedAtEpochMs = updatedAtEpochMs,
+            detectionMode =
+                runCatching { HeadingDetectionMode.valueOf(detectionMode) }
+                    .getOrDefault(HeadingDetectionMode.HEURISTICS),
+            aiSampleChars = aiSampleChars.coerceAtLeast(1_000),
         )
 
     private fun HeadingRuleConfig.toEntity(): BookHeadingConfigEntity =
@@ -117,6 +123,8 @@ class RoomTextStructureRepository(
             rejectedLlmLinesCsv = rejectedLlmHeadingLines.sorted().joinToString(","),
             previousConfigJson = previousConfigJson,
             updatedAtEpochMs = updatedAtEpochMs,
+            detectionMode = detectionMode.name,
+            aiSampleChars = aiSampleChars,
         )
 
     private fun decodeIntSet(csv: String): Set<Int> =
@@ -134,6 +142,8 @@ class RoomTextStructureRepository(
             config.enableLocalLlmSuggestions.toString(),
             config.acceptedLlmHeadingLines.sorted().joinToString(","),
             config.rejectedLlmHeadingLines.sorted().joinToString(","),
+            config.detectionMode.name,
+            config.aiSampleChars.toString(),
         ).joinToString(SNAPSHOT_SEP)
 
     private fun decodeSnapshot(
@@ -142,6 +152,12 @@ class RoomTextStructureRepository(
     ): HeadingRuleConfig? {
         val parts = raw.split(SNAPSHOT_SEP)
         if (parts.size < SNAPSHOT_MIN_FIELDS) return null
+        val mode =
+            parts
+                .getOrNull(7)
+                ?.let { runCatching { HeadingDetectionMode.valueOf(it) }.getOrNull() }
+                ?: HeadingDetectionMode.HEURISTICS
+        val sampleChars = parts.getOrNull(8)?.toIntOrNull() ?: LocalAiCatalog.DEFAULT_AI_SAMPLE_CHARS
         return HeadingRuleConfig(
             bookId = bookId,
             detectChaptersEnabled = parts[0].toBooleanStrictOrNull() ?: true,
@@ -152,6 +168,8 @@ class RoomTextStructureRepository(
             acceptedLlmHeadingLines = decodeIntSet(parts[5]),
             rejectedLlmHeadingLines = decodeIntSet(parts[6]),
             updatedAtEpochMs = System.currentTimeMillis(),
+            detectionMode = mode,
+            aiSampleChars = sampleChars,
         )
     }
 

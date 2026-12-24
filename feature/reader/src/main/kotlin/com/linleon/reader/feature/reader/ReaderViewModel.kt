@@ -23,11 +23,13 @@ import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.FileChannelSeekableTextSource
 import com.linleon.reader.model.FileSeekableTextSource
+import com.linleon.reader.model.HeadingDetectionMode
 import com.linleon.reader.model.HeadingPreset
 import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.IndexedTextBookSession
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LlmSuggestionResult
+import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
@@ -84,6 +86,8 @@ data class ReaderUiState(
     val textWindow: TextBookWindow? = null,
     val headingRuleConfig: HeadingRuleConfig? = null,
     val llmSuggestionResult: LlmSuggestionResult? = null,
+    val aiAvailability: LocalAiAvailability? = null,
+    val aiPatternStatus: String? = null,
     val statusMessage: String? = null,
 ) {
     val isCurrentPositionBookmarked: Boolean
@@ -255,15 +259,28 @@ class ReaderViewModel(
         savedProgress: ReadingProgress?,
         restoredLocator: LocatorData?,
     ) {
+        val aiStatus = localLlmAdvisor?.availability()
         val defaultPreset =
             if (book.format == BookFormat.MARKDOWN) {
                 HeadingPreset.OFF
             } else {
                 HeadingPreset.ENGLISH_CHAPTER
             }
+        val defaultMode =
+            when {
+                book.format == BookFormat.MARKDOWN -> HeadingDetectionMode.OFF
+                aiStatus?.isAvailable == true -> HeadingDetectionMode.AI_PATTERN
+                else -> HeadingDetectionMode.HEURISTICS
+            }
         val savedConfig =
             textStructureRepository?.getRuleConfig(book.id)
-                ?: HeadingRuleConfig(bookId = book.id, preset = defaultPreset)
+                ?: HeadingRuleConfig(
+                    bookId = book.id,
+                    detectChaptersEnabled = defaultMode != HeadingDetectionMode.OFF,
+                    preset = defaultPreset,
+                    detectionMode = defaultMode,
+                )
+        _uiState.update { it.copy(aiAvailability = aiStatus) }
 
         // Fast path for TXT: persistent byte-offset index cache + bounded sliding window streaming.
         // Works for both local files and seekable SAF/MediaStore URIs with no 24 MB ceiling.
@@ -652,6 +669,26 @@ class ReaderViewModel(
         }
     }
 
+    fun runAiPatternDiscovery(
+        config: HeadingRuleConfig,
+        onResult: (String?) -> Unit,
+    ) {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val advisor = localLlmAdvisor
+        if (advisor == null) {
+            _uiState.update { it.copy(aiPatternStatus = "No local AI model installed. Using heuristics.") }
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            val sample = state.rawText.take(config.aiSampleChars.coerceAtLeast(1_000))
+            val result = advisor.suggestPattern(book.title, sample)
+            _uiState.update { it.copy(aiPatternStatus = result.statusMessage) }
+            onResult(result.pattern)
+        }
+    }
+
     fun runLocalLlmReview(config: HeadingRuleConfig) {
         val state = _uiState.value
         val book = state.book ?: return
@@ -822,6 +859,12 @@ class ReaderViewModel(
 
     fun setHeadingRulesSheetVisible(visible: Boolean) {
         _uiState.update { it.copy(showHeadingRulesSheet = visible, showOverlay = if (visible) false else it.showOverlay) }
+        if (visible) {
+            viewModelScope.launch {
+                val status = localLlmAdvisor?.availability()
+                _uiState.update { it.copy(aiAvailability = status) }
+            }
+        }
     }
 
     fun setCollectionsDialogVisible(visible: Boolean) {

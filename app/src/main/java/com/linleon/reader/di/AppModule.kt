@@ -2,6 +2,8 @@ package com.linleon.reader.di
 
 import android.content.Context
 import androidx.room.Room
+import com.linleon.reader.ai.CompositeLocalLlmAdvisor
+import com.linleon.reader.ai.LocalAiModelStore
 import com.linleon.reader.core.database.ReaderDatabase
 import com.linleon.reader.core.database.repository.DataStoreReaderSettingsRepository
 import com.linleon.reader.core.database.repository.RoomBookRepository
@@ -32,9 +34,8 @@ import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
-import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.FolderScanRepository
-import com.linleon.reader.model.LlmSuggestionResult
+import com.linleon.reader.model.LocalAiModelManager
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReadingProgressRepository
@@ -59,7 +60,7 @@ object AppModule {
     ): ReaderDatabase =
         Room
             .databaseBuilder(context, ReaderDatabase::class.java, ReaderDatabase.DATABASE_NAME)
-            .addMigrations(ReaderDatabase.MIGRATION_1_2)
+            .addMigrations(ReaderDatabase.MIGRATION_1_2, ReaderDatabase.MIGRATION_2_3)
             .fallbackToDestructiveMigration(dropAllTables = false)
             .build()
 
@@ -171,18 +172,20 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideLocalLlmAdvisor(): LocalLlmAdvisor =
-        object : LocalLlmAdvisor {
-            override suspend fun suggestStructure(
-                fileName: String,
-                sampleText: String,
-                existingHeadings: List<DetectedHeading>,
-            ): LlmSuggestionResult =
-                LlmSuggestionResult(
-                    available = false,
-                    statusMessage = "No compatible local AI model installed. Using offline pattern detection.",
-                )
-        }
+    fun provideLocalAiModelStore(
+        @ApplicationContext context: Context,
+    ): LocalAiModelStore = LocalAiModelStore(context)
+
+    @Provides
+    @Singleton
+    fun provideLocalAiModelManager(store: LocalAiModelStore): LocalAiModelManager = store
+
+    @Provides
+    @Singleton
+    fun provideLocalLlmAdvisor(
+        store: LocalAiModelStore,
+        settingsRepository: ReaderSettingsRepository,
+    ): LocalLlmAdvisor = CompositeLocalLlmAdvisor(store, settingsRepository)
 
     @Provides
     @Singleton

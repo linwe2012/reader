@@ -23,6 +23,122 @@ enum class HeadingSource {
     LOCAL_LLM,
 }
 
+/** High-level chapter heading detection mode chosen in Titles & chapter headings. */
+enum class HeadingDetectionMode(
+    val label: String,
+    val subtitle: String,
+) {
+    AI_PATTERN("Find patterns with AI", "Reads a sample and suggests a chapter pattern"),
+    HEURISTICS("Heuristics", "Built-in presets or your own custom regex"),
+    AI_FULL("Full AI analysis", "Scans the book in chunks to find chapter titles"),
+    OFF("Off", "Do not detect chapter headings automatically"),
+}
+
+/** On-device AI backend preference configured in Local AI settings. */
+enum class LocalAiBackend(
+    val label: String,
+) {
+    AUTO("Auto"),
+    AICORE("System AI"),
+    LITERT_LM("LiteRT-LM"),
+    OFF("Off"),
+}
+
+/** Downloadable or imported LiteRT-LM model metadata (weights always live outside the APK). */
+data class LocalAiModelSpec(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val approxSizeBytes: Long,
+    val downloadUrl: String,
+    val description: String,
+    val recommendedFor: String,
+    val isImported: Boolean = false,
+)
+
+/** Runtime download / installation state for a single local AI model. */
+data class LocalAiModelState(
+    val modelId: String,
+    val isInstalled: Boolean = false,
+    val isDownloading: Boolean = false,
+    val progress: Float = 0f,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val errorMessage: String? = null,
+    val filePath: String? = null,
+)
+
+/** Curated downloadable LiteRT-LM models stored in app filesDir. */
+object LocalAiCatalog {
+    const val QWEN3_0_6B_ID = "qwen3-0.6b"
+    const val GEMMA4_E2B_ID = "gemma-4-e2b-it"
+    const val DEFAULT_AI_SAMPLE_CHARS = 16_000
+    val SAMPLE_CHAR_OPTIONS: List<Int> = listOf(8_000, 16_000, 32_000, 64_000)
+
+    val models: List<LocalAiModelSpec> =
+        listOf(
+            LocalAiModelSpec(
+                id = QWEN3_0_6B_ID,
+                displayName = "Qwen3 0.6B",
+                fileName = "Qwen3-0.6B.litertlm",
+                approxSizeBytes = 610_000_000L,
+                downloadUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
+                description = "Compact multilingual model for quick pattern discovery and scans.",
+                recommendedFor = "Fast · ~0.6 GB",
+            ),
+            LocalAiModelSpec(
+                id = GEMMA4_E2B_ID,
+                displayName = "Gemma 4 E2B",
+                fileName = "gemma-4-E2B-it.litertlm",
+                approxSizeBytes = 2_600_000_000L,
+                downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+                description = "Higher-accuracy model for tricky or mixed-language books.",
+                recommendedFor = "Accurate · ~2.6 GB",
+            ),
+        )
+}
+
+/** Availability snapshot describing which on-device AI backend is currently ready. */
+data class LocalAiAvailability(
+    val isAvailable: Boolean,
+    val activeBackend: LocalAiBackend = LocalAiBackend.OFF,
+    val activeLabel: String = "Not available",
+    val detail: String = "",
+    val aicoreStatus: String = "Unavailable",
+    val installedModelCount: Int = 0,
+)
+
+/** Result of asking a local AI model to infer a chapter heading regex from a book sample. */
+data class LocalAiPatternResult(
+    val available: Boolean,
+    val pattern: String? = null,
+    val suggestedTitle: String? = null,
+    val statusMessage: String = "",
+    val backendUsed: String = "",
+)
+
+/** Download, deletion, and import contract for LiteRT-LM models stored outside the APK. */
+interface LocalAiModelManager {
+    val modelStates: Flow<Map<String, LocalAiModelState>>
+    val importedModels: Flow<List<LocalAiModelSpec>>
+
+    suspend fun availability(
+        preferredBackend: LocalAiBackend,
+        selectedModelId: String?,
+    ): LocalAiAvailability
+
+    suspend fun downloadModel(spec: LocalAiModelSpec): Result<Unit>
+
+    fun cancelDownload(modelId: String)
+
+    suspend fun deleteModel(modelId: String): Result<Unit>
+
+    suspend fun importLocalModel(
+        uriString: String,
+        displayName: String? = null,
+    ): Result<LocalAiModelSpec>
+}
+
 /** Saved per-book heading detection and title suggestion rules (stored separately from book files). */
 data class HeadingRuleConfig(
     val bookId: BookId,
@@ -35,6 +151,8 @@ data class HeadingRuleConfig(
     val rejectedLlmHeadingLines: Set<Int> = emptySet(),
     val previousConfigJson: String? = null,
     val updatedAtEpochMs: Long = 0L,
+    val detectionMode: HeadingDetectionMode = HeadingDetectionMode.HEURISTICS,
+    val aiSampleChars: Int = LocalAiCatalog.DEFAULT_AI_SAMPLE_CHARS,
 )
 
 /** Heading candidate surfaced in previews, TOC, and styled rendering. */
@@ -124,6 +242,23 @@ data class LlmSuggestionResult(
 )
 
 interface LocalLlmAdvisor {
+    suspend fun availability(): LocalAiAvailability =
+        LocalAiAvailability(
+            isAvailable = false,
+            activeBackend = LocalAiBackend.OFF,
+            activeLabel = "No local AI model",
+            detail = "Install a LiteRT-LM model or use a device with system AI.",
+        )
+
+    suspend fun suggestPattern(
+        fileName: String,
+        sampleText: String,
+    ): LocalAiPatternResult =
+        LocalAiPatternResult(
+            available = false,
+            statusMessage = "No local AI model installed. Using heuristics.",
+        )
+
     suspend fun suggestStructure(
         fileName: String,
         sampleText: String,
@@ -158,16 +293,25 @@ object TextBookAnalyzer {
     private val inlineBodyNumberRegex = Regex("^\\s*[0-9]+\\.[0-9]+")
 
     fun compilePattern(config: HeadingRuleConfig): Result<Regex?> {
-        if (!config.detectChaptersEnabled || config.preset == HeadingPreset.OFF) {
+        if (config.detectionMode == HeadingDetectionMode.OFF ||
+            !config.detectChaptersEnabled ||
+            (config.detectionMode == HeadingDetectionMode.HEURISTICS && config.preset == HeadingPreset.OFF)
+        ) {
             return Result.success(null)
         }
         val rawPattern =
-            when (config.preset) {
-                HeadingPreset.CUSTOM -> config.customRegex.trim()
-                else -> config.preset.pattern.orEmpty()
+            when {
+                config.detectionMode == HeadingDetectionMode.AI_PATTERN && config.customRegex.isNotBlank() ->
+                    config.customRegex.trim()
+                config.detectionMode == HeadingDetectionMode.AI_FULL ->
+                    ""
+                config.preset == HeadingPreset.CUSTOM ->
+                    config.customRegex.trim()
+                else ->
+                    config.preset.pattern.orEmpty()
             }
         if (rawPattern.isEmpty()) {
-            return if (config.preset == HeadingPreset.CUSTOM) {
+            return if (config.detectionMode == HeadingDetectionMode.HEURISTICS && config.preset == HeadingPreset.CUSTOM) {
                 Result.failure(IllegalArgumentException("Enter a regular expression for the custom preset."))
             } else {
                 Result.success(null)
@@ -175,7 +319,7 @@ object TextBookAnalyzer {
         }
         return try {
             val options =
-                if (config.preset == HeadingPreset.ENGLISH_CHAPTER) {
+                if (config.preset == HeadingPreset.ENGLISH_CHAPTER && config.detectionMode == HeadingDetectionMode.HEURISTICS) {
                     setOf(RegexOption.IGNORE_CASE)
                 } else {
                     emptySet()

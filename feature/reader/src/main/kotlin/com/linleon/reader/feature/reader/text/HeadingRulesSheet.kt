@@ -2,8 +2,11 @@ package com.linleon.reader.feature.reader.text
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,18 +45,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.DetectedHeading
+import com.linleon.reader.model.HeadingDetectionMode
 import com.linleon.reader.model.HeadingPreset
+import com.linleon.reader.model.HeadingPreviewResult
 import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.LlmSuggestionResult
+import com.linleon.reader.model.LocalAiAvailability
+import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.TextBookAnalyzer
 
 /**
- * Modal window for configuring automatic library title suggestions, chapter heading detection
- * presets / custom regex with live context preview, Undo/Rescan, and opt-in local model review.
+ * Centered modal window for configuring automatic library title suggestions and 4-mode
+ * chapter heading detection (Find patterns with AI, Heuristics, Full AI analysis, Off).
  */
 @Composable
 fun HeadingRulesSheet(
@@ -70,6 +78,10 @@ fun HeadingRulesSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     chrome: QuietChromeTokens? = null,
+    aiAvailability: LocalAiAvailability? = null,
+    aiPatternStatus: String? = null,
+    onRunAiPattern: ((HeadingRuleConfig, (String?) -> Unit) -> Unit)? = null,
+    onOpenLocalAiSettings: (() -> Unit)? = null,
 ) {
     var draft by remember(initialConfig) { mutableStateOf(initialConfig) }
     val preview =
@@ -83,6 +95,7 @@ fun HeadingRulesSheet(
     val dividerColor = chrome?.borderSubtle ?: MaterialTheme.colorScheme.outlineVariant
     val previewCardColor = chrome?.groupBg ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     val accentColor = chrome?.accent ?: MaterialTheme.colorScheme.primary
+    val aiReady = aiAvailability?.isAvailable == true
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -136,32 +149,53 @@ fun HeadingRulesSheet(
                             preview = preview,
                             hasManualTitleOverride = hasManualTitleOverride,
                             llmResult = llmResult,
+                            aiReady = aiReady,
+                            aiLabel = aiAvailability?.activeLabel,
+                            aiPatternStatus = aiPatternStatus,
                             inkColor = inkColor,
                             mutedColor = mutedColor,
                             accentColor = accentColor,
+                            cardColor = previewCardColor,
+                            borderColor = borderColor,
                             dividerColor = dividerColor,
                             onDraftChange = { draft = it },
                             onApplySuggestedTitle = onApplySuggestedTitle,
                             onRunLocalLlm = onRunLocalLlm,
+                            onRunAiPattern = {
+                                onRunAiPattern?.invoke(draft) { suggestedRegex ->
+                                    if (!suggestedRegex.isNullOrBlank()) {
+                                        draft =
+                                            draft.copy(
+                                                detectionMode = HeadingDetectionMode.AI_PATTERN,
+                                                detectChaptersEnabled = true,
+                                                preset = HeadingPreset.CUSTOM,
+                                                customRegex = suggestedRegex,
+                                            )
+                                    }
+                                }
+                            },
+                            onOpenLocalAiSettings = onOpenLocalAiSettings,
                         )
                     }
-                    if (preview.headings.isEmpty()) {
-                        item(key = "empty_preview") {
-                            Text(
-                                text = "No headings matched with the current rule.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = mutedColor,
-                                modifier = Modifier.padding(bottom = 12.dp),
-                            )
-                        }
-                    } else {
-                        items(preview.headings, key = { "${it.source.name}_${it.lineIndex}" }) { heading ->
-                            HeadingPreviewRow(
-                                heading = heading,
-                                cardColor = previewCardColor,
-                                inkColor = inkColor,
-                                mutedColor = mutedColor,
-                            )
+                    if (draft.detectionMode != HeadingDetectionMode.OFF) {
+                        if (preview.headings.isEmpty()) {
+                            item(key = "empty_preview") {
+                                Text(
+                                    text = "No headings matched with the current rule.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = mutedColor,
+                                    modifier = Modifier.padding(bottom = 12.dp),
+                                )
+                            }
+                        } else {
+                            items(preview.headings, key = { "${it.source.name}_${it.lineIndex}" }) { heading ->
+                                HeadingPreviewRow(
+                                    heading = heading,
+                                    cardColor = previewCardColor,
+                                    inkColor = inkColor,
+                                    mutedColor = mutedColor,
+                                )
+                            }
                         }
                     }
                 }
@@ -204,20 +238,27 @@ fun HeadingRulesSheet(
 @Composable
 private fun HeadingRulesControls(
     draft: HeadingRuleConfig,
-    preview: com.linleon.reader.model.HeadingPreviewResult,
+    preview: HeadingPreviewResult,
     hasManualTitleOverride: Boolean,
     llmResult: LlmSuggestionResult?,
+    aiReady: Boolean,
+    aiLabel: String?,
+    aiPatternStatus: String?,
     inkColor: Color,
     mutedColor: Color,
     accentColor: Color,
+    cardColor: Color,
+    borderColor: Color,
     dividerColor: Color,
     onDraftChange: (HeadingRuleConfig) -> Unit,
     onApplySuggestedTitle: (String) -> Unit,
     onRunLocalLlm: (HeadingRuleConfig) -> Unit,
+    onRunAiPattern: () -> Unit,
+    onOpenLocalAiSettings: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -258,39 +299,140 @@ private fun HeadingRulesControls(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Detect chapter headings", style = MaterialTheme.typography.bodyMedium, color = inkColor)
-            Switch(
-                checked = draft.detectChaptersEnabled,
-                onCheckedChange = { onDraftChange(draft.copy(detectChaptersEnabled = it)) },
-            )
-        }
+        HorizontalDivider(thickness = 1.dp, color = dividerColor)
+        Text(
+            text = "Chapter heading detection",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = inkColor,
+        )
 
-        if (draft.detectChaptersEnabled) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (preset in HeadingPreset.entries) {
-                    FilterChip(
-                        selected = draft.preset == preset,
-                        onClick = { onDraftChange(draft.copy(preset = preset)) },
-                        label = { Text(preset.label) },
-                    )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (mode in HeadingDetectionMode.entries) {
+                val selected = draft.detectionMode == mode
+                val requiresAi = mode == HeadingDetectionMode.AI_PATTERN || mode == HeadingDetectionMode.AI_FULL
+                val shape = RoundedCornerShape(14.dp)
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(if (selected) cardColor else Color.Transparent)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) accentColor else borderColor.copy(alpha = 0.55f),
+                                shape = shape,
+                            ).clickable {
+                                val nextPreset =
+                                    when {
+                                        mode == HeadingDetectionMode.OFF -> HeadingPreset.OFF
+                                        mode == HeadingDetectionMode.HEURISTICS && draft.preset == HeadingPreset.OFF ->
+                                            HeadingPreset.ENGLISH_CHAPTER
+                                        else -> draft.preset
+                                    }
+                                onDraftChange(
+                                    draft.copy(
+                                        detectionMode = mode,
+                                        detectChaptersEnabled = mode != HeadingDetectionMode.OFF,
+                                        enableLocalLlmSuggestions = requiresAi,
+                                        preset = nextPreset,
+                                    ),
+                                )
+                            }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = mode.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = inkColor,
+                        )
+                        Text(
+                            text =
+                                if (requiresAi && !aiReady) {
+                                    "No local AI model installed"
+                                } else {
+                                    mode.subtitle
+                                },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedColor,
+                        )
+                    }
+                    if (requiresAi && aiReady) {
+                        Icon(
+                            Lucide.Sparkles,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
-            if (draft.preset == HeadingPreset.CUSTOM) {
+        }
+
+        if (!aiReady && onOpenLocalAiSettings != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = aiLabel ?: "Using heuristics until a local AI model is ready",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onOpenLocalAiSettings) {
+                    Text("Local AI settings", color = accentColor)
+                }
+            }
+        }
+
+        when (draft.detectionMode) {
+            HeadingDetectionMode.AI_PATTERN -> {
+                Text(
+                    text = "Sample size",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = mutedColor,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (chars in LocalAiCatalog.SAMPLE_CHAR_OPTIONS) {
+                        val label = "${chars / 1_000}k chars"
+                        FilterChip(
+                            selected = draft.aiSampleChars == chars,
+                            onClick = { onDraftChange(draft.copy(aiSampleChars = chars)) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = onRunAiPattern, enabled = aiReady) {
+                        Text("Find pattern")
+                    }
+                    if (!aiPatternStatus.isNullOrBlank()) {
+                        Text(
+                            text = aiPatternStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = draft.customRegex,
-                    onValueChange = { onDraftChange(draft.copy(customRegex = it)) },
-                    label = { Text("Custom regular expression") },
+                    onValueChange = { onDraftChange(draft.copy(customRegex = it, preset = HeadingPreset.CUSTOM)) },
+                    label = { Text("Detected / editable regex") },
                     isError = !preview.isValid,
                     supportingText = {
                         val err = preview.errorMessage
@@ -302,89 +444,125 @@ private fun HeadingRulesControls(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Local AI model review (on-device)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = inkColor,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-            )
-            Switch(
-                checked = draft.enableLocalLlmSuggestions,
-                onCheckedChange = { onDraftChange(draft.copy(enableLocalLlmSuggestions = it)) },
-            )
-        }
-        if (draft.enableLocalLlmSuggestions) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(onClick = { onRunLocalLlm(draft) }) {
-                    Text("Check local AI model")
+            HeadingDetectionMode.HEURISTICS -> {
+                val heuristicPresets = remember { HeadingPreset.entries.filter { it != HeadingPreset.OFF } }
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (preset in heuristicPresets) {
+                        FilterChip(
+                            selected = draft.preset == preset,
+                            onClick = {
+                                onDraftChange(
+                                    draft.copy(
+                                        detectChaptersEnabled = true,
+                                        preset = preset,
+                                    ),
+                                )
+                            },
+                            label = { Text(preset.label) },
+                        )
+                    }
                 }
-                Text(
-                    text = llmResult?.statusMessage ?: "Runs offline only",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = mutedColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 8.dp),
-                )
+                if (draft.preset == HeadingPreset.CUSTOM) {
+                    OutlinedTextField(
+                        value = draft.customRegex,
+                        onValueChange = { onDraftChange(draft.copy(customRegex = it)) },
+                        label = { Text("Custom regular expression") },
+                        isError = !preview.isValid,
+                        supportingText = {
+                            val err = preview.errorMessage
+                            if (!err.isNullOrBlank()) {
+                                Text(err, color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
-            val llmHeadings = llmResult?.suggestedHeadings.orEmpty()
-            for (candidate in llmHeadings) {
-                val accepted = candidate.lineIndex in draft.acceptedLlmHeadingLines
+
+            HeadingDetectionMode.AI_FULL -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    OutlinedButton(onClick = { onRunLocalLlm(draft) }, enabled = aiReady) {
+                        Text("Run AI scan")
+                    }
                     Text(
-                        text = "AI: ${candidate.text}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = inkColor,
-                        maxLines = 1,
+                        text = llmResult?.statusMessage ?: "Runs offline in chunks on your device",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedColor,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).padding(start = 8.dp),
                     )
-                    TextButton(
-                        onClick = {
-                            onDraftChange(
-                                if (accepted) {
-                                    draft.copy(
-                                        acceptedLlmHeadingLines = draft.acceptedLlmHeadingLines - candidate.lineIndex,
-                                        rejectedLlmHeadingLines = draft.rejectedLlmHeadingLines + candidate.lineIndex,
-                                    )
-                                } else {
-                                    draft.copy(
-                                        acceptedLlmHeadingLines = draft.acceptedLlmHeadingLines + candidate.lineIndex,
-                                        rejectedLlmHeadingLines = draft.rejectedLlmHeadingLines - candidate.lineIndex,
-                                    )
-                                },
-                            )
-                        },
+                }
+                val llmHeadings = llmResult?.suggestedHeadings.orEmpty()
+                for (candidate in llmHeadings) {
+                    val accepted = candidate.lineIndex in draft.acceptedLlmHeadingLines
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (accepted) "Reject" else "Accept", color = accentColor)
+                        Text(
+                            text = "AI: ${candidate.text}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = inkColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                onDraftChange(
+                                    if (accepted) {
+                                        draft.copy(
+                                            acceptedLlmHeadingLines = draft.acceptedLlmHeadingLines - candidate.lineIndex,
+                                            rejectedLlmHeadingLines = draft.rejectedLlmHeadingLines + candidate.lineIndex,
+                                        )
+                                    } else {
+                                        draft.copy(
+                                            acceptedLlmHeadingLines = draft.acceptedLlmHeadingLines + candidate.lineIndex,
+                                            rejectedLlmHeadingLines = draft.rejectedLlmHeadingLines - candidate.lineIndex,
+                                        )
+                                    },
+                                )
+                            },
+                        ) {
+                            Text(if (accepted) "Reject" else "Accept", color = accentColor)
+                        }
                     }
                 }
             }
+
+            HeadingDetectionMode.OFF -> {
+                Text(
+                    text = "Chapter detection is turned off for this book.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                )
+            }
         }
 
-        HorizontalDivider(thickness = 1.dp, color = dividerColor, modifier = Modifier.padding(top = 4.dp))
-        Text(
-            text = "Preview (${preview.headings.size} heading${if (preview.headings.size == 1) "" else "s"})",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = inkColor,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+        if (draft.detectionMode != HeadingDetectionMode.OFF) {
+            HorizontalDivider(thickness = 1.dp, color = dividerColor, modifier = Modifier.padding(top = 4.dp))
+            Text(
+                text = "Preview (${preview.headings.size} heading${if (preview.headings.size == 1) "" else "s"})",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = inkColor,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
     }
 }
 
@@ -432,4 +610,4 @@ private fun HeadingPreviewRow(
     }
 }
 
-private const val MAX_MODAL_HEIGHT_DP = 680
+private const val MAX_MODAL_HEIGHT_DP = 700

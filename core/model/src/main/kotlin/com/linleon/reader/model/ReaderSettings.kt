@@ -112,6 +112,8 @@ data class ReaderSettings(
     val showFooterProgress: Boolean = true,
     val showFooterPageNumber: Boolean = true,
     val showFooterProgressBar: Boolean = false,
+    val localAiBackend: LocalAiBackend = LocalAiBackend.AUTO,
+    val selectedLocalAiModelId: String? = null,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,

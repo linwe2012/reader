@@ -47,6 +47,7 @@ import com.linleon.reader.feature.library.FileScanUiState
 import com.linleon.reader.feature.library.LibraryScreen
 import com.linleon.reader.feature.library.LibraryScreenCallbacks
 import com.linleon.reader.feature.library.LibraryViewModel
+import com.linleon.reader.feature.library.LocalAiSettingsScreen
 import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
@@ -71,6 +72,8 @@ import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.FolderScanRepository
+import com.linleon.reader.model.LocalAiAvailability
+import com.linleon.reader.model.LocalAiModelManager
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReadingProgressRepository
@@ -133,6 +136,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var localLlmAdvisor: LocalLlmAdvisor
+
+    @Inject
+    lateinit var localAiModelManager: LocalAiModelManager
 
     private var activeNavigatorController: ReaderNavigatorController? = null
     private var activeTextNavigatorController: TextReaderNavigatorController? = null
@@ -431,6 +437,9 @@ class MainActivity : AppCompatActivity() {
                                                 onOpenTtsSettings = {
                                                     navController.navigate(ROUTE_TTS_SETTINGS)
                                                 },
+                                                onOpenLocalAiSettings = {
+                                                    navController.navigate(ROUTE_LOCAL_AI_SETTINGS)
+                                                },
                                                 onOpenThemeStudio = {
                                                     navController.navigate(ROUTE_THEME_STUDIO)
                                                 },
@@ -512,6 +521,9 @@ class MainActivity : AppCompatActivity() {
                             onOpenTtsSettings = {
                                 navController.navigate(ROUTE_TTS_SETTINGS)
                             },
+                            onOpenLocalAiSettings = {
+                                navController.navigate(ROUTE_LOCAL_AI_SETTINGS)
+                            },
                             onOpenThemeStudio = {
                                 navController.navigate(ROUTE_THEME_STUDIO)
                             },
@@ -548,6 +560,89 @@ class MainActivity : AppCompatActivity() {
                             onBack = { navController.popBackStack() },
                             onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
                             onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                        )
+                    }
+
+                    composable(ROUTE_LOCAL_AI_SETTINGS) {
+                        val settings by settingsRepository.settings.collectAsStateWithLifecycle(
+                            initialValue =
+                                com.linleon.reader.model
+                                    .ReaderSettings(),
+                        )
+                        val modelStates by localAiModelManager.modelStates.collectAsStateWithLifecycle(initialValue = emptyMap())
+                        val importedModels by localAiModelManager.importedModels.collectAsStateWithLifecycle(initialValue = emptyList())
+                        var availability by remember {
+                            mutableStateOf(
+                                LocalAiAvailability(
+                                    isAvailable = false,
+                                    activeLabel = "Checking…",
+                                ),
+                            )
+                        }
+                        LaunchedEffect(settings.localAiBackend, settings.selectedLocalAiModelId, modelStates, importedModels) {
+                            availability =
+                                localAiModelManager.availability(
+                                    preferredBackend = settings.localAiBackend,
+                                    selectedModelId = settings.selectedLocalAiModelId,
+                                )
+                        }
+                        val modelPicker =
+                            rememberLauncherForActivityResult(
+                                contract = ActivityResultContracts.OpenDocument(),
+                            ) { uri ->
+                                uri?.let {
+                                    scope.launch {
+                                        val result = localAiModelManager.importLocalModel(it.toString())
+                                        result.onSuccess { spec ->
+                                            settingsRepository.update { cur ->
+                                                cur.copy(selectedLocalAiModelId = spec.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        LocalAiSettingsScreen(
+                            selectedBackend = settings.localAiBackend,
+                            selectedModelId = settings.selectedLocalAiModelId,
+                            availability = availability,
+                            modelStates = modelStates,
+                            importedModels = importedModels,
+                            onBack = { navController.popBackStack() },
+                            onSelectBackend = { backend ->
+                                scope.launch {
+                                    settingsRepository.update { it.copy(localAiBackend = backend) }
+                                }
+                            },
+                            onSelectModel = { modelId ->
+                                scope.launch {
+                                    settingsRepository.update { it.copy(selectedLocalAiModelId = modelId) }
+                                }
+                            },
+                            onDownloadModel = { spec ->
+                                scope.launch {
+                                    localAiModelManager.downloadModel(spec).onSuccess {
+                                        settingsRepository.update { cur ->
+                                            cur.copy(selectedLocalAiModelId = spec.id)
+                                        }
+                                    }
+                                }
+                            },
+                            onCancelDownload = { modelId ->
+                                localAiModelManager.cancelDownload(modelId)
+                            },
+                            onDeleteModel = { modelId ->
+                                scope.launch {
+                                    localAiModelManager.deleteModel(modelId)
+                                    if (settings.selectedLocalAiModelId == modelId) {
+                                        settingsRepository.update { cur ->
+                                            cur.copy(selectedLocalAiModelId = null)
+                                        }
+                                    }
+                                }
+                            },
+                            onImportModelFile = {
+                                modelPicker.launch(arrayOf("*/*"))
+                            },
                         )
                     }
 
@@ -948,6 +1043,8 @@ class MainActivity : AppCompatActivity() {
                                         onApplySuggestedTitle = readerViewModel::applySuggestedTitle,
                                         onUndoHeadingConfig = readerViewModel::undoHeadingRuleConfig,
                                         onRunLocalLlm = readerViewModel::runLocalLlmReview,
+                                        onRunAiPattern = readerViewModel::runAiPatternDiscovery,
+                                        onOpenLocalAiSettings = { navController.navigate(ROUTE_LOCAL_AI_SETTINGS) },
                                         onExtendKeepScreenOn = { readerViewModel.extendKeepScreenOn() },
                                         onCancelKeepScreenOn = readerViewModel::cancelKeepScreenOn,
                                         onOpenLookup = readerViewModel::openLookup,
@@ -1141,6 +1238,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_SETTINGS = "settings"
         private const val ROUTE_THEME_STUDIO = "theme_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
+        private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_SOURCES = "sources"
         private const val ARG_BOOK_ID = "bookId"

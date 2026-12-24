@@ -16,6 +16,7 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
+import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
@@ -148,6 +149,11 @@ class DataStoreReaderSettingsRepository(
             showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
             showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
             showFooterProgressBar = prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] ?: defaults.showFooterProgressBar,
+            localAiBackend =
+                prefs[KEY_LOCAL_AI_BACKEND]
+                    ?.let { runCatching { LocalAiBackend.valueOf(it) }.getOrNull() }
+                    ?: defaults.localAiBackend,
+            selectedLocalAiModelId = prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID]?.takeIf { it.isNotBlank() },
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             appThemeMode =
@@ -246,6 +252,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
         prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
         prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] = settings.showFooterProgressBar
+        prefs[KEY_LOCAL_AI_BACKEND] = settings.localAiBackend.name
+        prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID] = settings.selectedLocalAiModelId.orEmpty()
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_APP_THEME_MODE] = settings.appThemeMode.name
@@ -321,6 +329,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
         private val KEY_SHOW_FOOTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_progress_bar")
+        private val KEY_LOCAL_AI_BACKEND = stringPreferencesKey("local_ai_backend")
+        private val KEY_SELECTED_LOCAL_AI_MODEL_ID = stringPreferencesKey("selected_local_ai_model_id")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")

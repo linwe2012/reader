@@ -31,7 +31,7 @@ import com.linleon.reader.core.database.entity.SourceProfileEntity
         FolderScanConfigEntity::class,
         BookHeadingConfigEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class ReaderDatabase : RoomDatabase() {
@@ -90,6 +90,18 @@ abstract class ReaderDatabase : RoomDatabase() {
                             FOREIGN KEY(`book_id`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
                         )
                         """.trimIndent(),
+                    )
+                }
+            }
+
+        val MIGRATION_2_3 =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE `book_heading_configs` ADD COLUMN `detection_mode` TEXT NOT NULL DEFAULT 'HEURISTICS'",
+                    )
+                    db.execSQL(
+                        "ALTER TABLE `book_heading_configs` ADD COLUMN `ai_sample_chars` INTEGER NOT NULL DEFAULT 16000",
                     )
                 }
             }

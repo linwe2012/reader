@@ -50,6 +50,7 @@ import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -91,6 +92,7 @@ fun SettingsScreen(
     settings: ReaderSettings = ReaderSettings(),
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = {},
     onOpenTtsSettings: () -> Unit = {},
+    onOpenLocalAiSettings: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
@@ -298,6 +300,14 @@ fun SettingsScreen(
                             "${if (settings.ttsMultilingualMode) "Multilingual" else "Single language"} · Voices & timer",
                     chrome = chrome,
                     onClick = onOpenTtsSettings,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.Sparkles,
+                    title = "Local AI model",
+                    subtitle = "Backend: ${settings.localAiBackend.label} · Chapter heading detection",
+                    chrome = chrome,
+                    onClick = onOpenLocalAiSettings,
                 )
             }
 

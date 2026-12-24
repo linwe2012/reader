@@ -146,6 +146,8 @@ data class ReaderScreenCallbacks(
     val onApplySuggestedTitle: (String) -> Unit = {},
     val onUndoHeadingConfig: () -> Unit = {},
     val onRunLocalLlm: (HeadingRuleConfig) -> Unit = {},
+    val onRunAiPattern: (HeadingRuleConfig, (String?) -> Unit) -> Unit = { _, _ -> },
+    val onOpenLocalAiSettings: () -> Unit = {},
     val onExtendKeepScreenOn: () -> Unit = {},
     val onCancelKeepScreenOn: () -> Unit = {},
     val onOpenLookup: (String) -> Unit = {},
@@ -623,6 +625,13 @@ fun ReaderScreen(
                 onRunLocalLlm = callbacks.onRunLocalLlm,
                 onDismiss = { callbacks.onSetHeadingRulesVisible(false) },
                 chrome = chrome,
+                aiAvailability = state.aiAvailability,
+                aiPatternStatus = state.aiPatternStatus,
+                onRunAiPattern = callbacks.onRunAiPattern,
+                onOpenLocalAiSettings = {
+                    callbacks.onSetHeadingRulesVisible(false)
+                    callbacks.onOpenLocalAiSettings()
+                },
             )
         }
 

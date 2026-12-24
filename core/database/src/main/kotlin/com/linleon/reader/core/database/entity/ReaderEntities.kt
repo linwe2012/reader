@@ -241,4 +241,8 @@ data class BookHeadingConfigEntity(
     val previousConfigJson: String?,
     @ColumnInfo(name = "updated_at")
     val updatedAtEpochMs: Long,
+    @ColumnInfo(name = "detection_mode", defaultValue = "HEURISTICS")
+    val detectionMode: String = "HEURISTICS",
+    @ColumnInfo(name = "ai_sample_chars", defaultValue = "16000")
+    val aiSampleChars: Int = 16_000,
 )
