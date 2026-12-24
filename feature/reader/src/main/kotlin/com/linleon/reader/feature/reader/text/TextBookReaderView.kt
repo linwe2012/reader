@@ -160,6 +160,7 @@ fun TextBookReaderView(
     onRequestWindowShift: ((direction: Int, anchorLine: Int) -> Unit)? = null,
     focusModeEnabled: Boolean = false,
     onExitFocusMode: () -> Unit = {},
+    bookmarkRibbonActive: Boolean = false,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
 ) {
@@ -204,6 +205,7 @@ fun TextBookReaderView(
     val latestOnExitFocusMode by rememberUpdatedState(onExitFocusMode)
     val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
     val latestDensity by rememberUpdatedState(density)
+    val latestRibbonActive by rememberUpdatedState(bookmarkRibbonActive)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
 
@@ -240,6 +242,13 @@ fun TextBookReaderView(
                             val topGuardPx = with(latestDensity) { latestGestureConfig.topEdgeGuardDp.dp.toPx() }
                             if (topGuardPx > 0f && down.position.y < topGuardPx) {
                                 return@awaitEachGesture
+                            }
+                            if (latestRibbonActive) {
+                                val ribbonHitW = with(latestDensity) { BOOKMARK_RIBBON_HIT_W_DP.dp.toPx() }
+                                val ribbonHitH = with(latestDensity) { BOOKMARK_RIBBON_HIT_H_DP.dp.toPx() }
+                                if (down.position.x >= size.width - ribbonHitW && down.position.y <= topGuardPx + ribbonHitH) {
+                                    return@awaitEachGesture
+                                }
                             }
                             val downTime = System.currentTimeMillis()
                             var maxDrag = 0f
@@ -1368,6 +1377,8 @@ private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L
 private const val TWO_FINGER_DOUBLE_TAP_MS = 550L
+private const val BOOKMARK_RIBBON_HIT_W_DP = 56f
+private const val BOOKMARK_RIBBON_HIT_H_DP = 56f
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val WINDOW_PREFETCH_PAGES = 12
 private const val WINDOW_PREFETCH_BLOCKS = 40

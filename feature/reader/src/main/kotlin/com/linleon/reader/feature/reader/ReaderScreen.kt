@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,7 +71,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -463,6 +466,10 @@ fun ReaderScreen(
                     onRequestWindowShift = callbacks.onRequestWindowShift,
                     focusModeEnabled = state.focusModeEnabled,
                     onExitFocusMode = { callbacks.onSetFocusMode(false) },
+                    bookmarkRibbonActive =
+                        !state.showOverlay &&
+                            !state.focusModeEnabled &&
+                            (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
                     onReaderAction = ::executeReaderAction,
                     onEdgeDragDelta = ::handleEdgeDragDelta,
                     modifier = Modifier.fillMaxSize(),
@@ -562,6 +569,34 @@ fun ReaderScreen(
                     }
                 }
             }
+        }
+
+        // Kindle-style top-right bookmark ribbon (solid when bookmarked, empty outline for 5-line scroll undo)
+        val showBookmarkRibbon =
+            hasReadableContent &&
+                !state.showOverlay &&
+                !state.focusModeEnabled &&
+                (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null)
+        if (showBookmarkRibbon) {
+            val topGuardDp =
+                state.settings
+                    .effectiveGestureConfig(state.settings.readingMode)
+                    .topEdgeGuardDp.dp
+            val ribbonInsetModifier =
+                if (state.settings.fullScreenMode) {
+                    Modifier.padding(top = topGuardDp, end = 12.dp)
+                } else {
+                    Modifier
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                        .padding(top = topGuardDp, end = 12.dp)
+                }
+            KindleBookmarkRibbon(
+                filled = state.isCurrentPositionBookmarked,
+                fillColor = chrome.accent.copy(alpha = 0.90f),
+                outlineColor = palette.textColor.copy(alpha = 0.58f),
+                onClick = callbacks.onToggleBookmark,
+                modifier = Modifier.align(Alignment.TopEnd).then(ribbonInsetModifier),
+            )
         }
 
         // Intercept all page-turn tap zones while overlay is open so tapping anywhere on the page closes the overlay.
@@ -1651,6 +1686,50 @@ private fun ZoomableImageDialog(
                         .padding(16.dp),
             ) {
                 Icon(Lucide.X, contentDescription = "Close zoom")
+            }
+        }
+    }
+}
+
+@Composable
+private fun KindleBookmarkRibbon(
+    filled: Boolean,
+    fillColor: Color,
+    outlineColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (filled) "Remove bookmark" else "Restore bookmark"
+    Box(
+        modifier =
+            modifier
+                .size(width = 44.dp, height = 48.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = label,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.TopEnd,
+    ) {
+        Canvas(modifier = Modifier.size(width = 18.dp, height = 34.dp)) {
+            val w = size.width
+            val h = size.height
+            val notch = 7.dp.toPx().coerceAtMost(h * 0.35f)
+            val path =
+                Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(w, 0f)
+                    lineTo(w, h)
+                    lineTo(w / 2f, h - notch)
+                    lineTo(0f, h)
+                    close()
+                }
+            if (filled) {
+                drawPath(path = path, color = fillColor)
+                drawPath(path = path, color = outlineColor.copy(alpha = 0.25f), style = Stroke(width = 0.8.dp.toPx()))
+            } else {
+                drawPath(path = path, color = outlineColor, style = Stroke(width = 1.5.dp.toPx()))
             }
         }
     }

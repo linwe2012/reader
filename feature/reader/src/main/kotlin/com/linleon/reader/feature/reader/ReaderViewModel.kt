@@ -70,6 +70,7 @@ data class ReaderUiState(
     val currentLocator: LocatorData? = null,
     val currentProgression: Double = 0.0,
     val bookmarks: List<Bookmark> = emptyList(),
+    val ghostUnbookmarked: Bookmark? = null,
     val collections: List<BookCollection> = emptyList(),
     val settings: ReaderSettings = ReaderSettings(),
     val showOverlay: Boolean = false,
@@ -150,6 +151,9 @@ class ReaderViewModel(
     private var windowJob: Job? = null
     private var activeTextSession: IndexedTextBookSession? = null
     private var pendingLocator: LocatorData? = null
+    private var ghostAnchorLine: Int? = null
+    private var ghostAnchorHref: String? = null
+    private var ghostAnchorProgression: Double? = null
     private var openedLocalPath: String? = null
     private var lastActivityEpochMs: Long = System.currentTimeMillis()
     private var lastTimeTickEpochMs: Long = System.currentTimeMillis()
@@ -791,10 +795,28 @@ class ReaderViewModel(
         onReaderActivity()
         pendingLocator = locator
         val progression = locator.totalProgression ?: locator.progression ?: 0.0
+        val activeGhost = _uiState.value.ghostUnbookmarked
+        val shouldClearGhost =
+            if (activeGhost == null) {
+                false
+            } else {
+                val newLine = parseLineIndex(locator.href)
+                val anchorLine = ghostAnchorLine
+                if (newLine != null && anchorLine != null) {
+                    kotlin.math.abs(newLine - anchorLine) >= GHOST_BOOKMARK_SCROLL_LINES
+                } else {
+                    locator.href != ghostAnchorHref ||
+                        kotlin.math.abs((locator.progression ?: 0.0) - (ghostAnchorProgression ?: 0.0)) >= BOOKMARK_MATCH_TOLERANCE
+                }
+            }
+        if (shouldClearGhost) {
+            clearGhostBookmark()
+        }
         _uiState.update {
             it.copy(
                 currentLocator = locator,
                 currentProgression = progression.coerceIn(0.0, 1.0),
+                ghostUnbookmarked = if (shouldClearGhost) null else it.ghostUnbookmarked,
             )
         }
         debounceJob?.cancel()
@@ -962,21 +984,47 @@ class ReaderViewModel(
                 }
             if (existing != null) {
                 bookmarkRepository.deleteBookmark(existing.id)
+                ghostAnchorLine = parseLineIndex(current.href)
+                ghostAnchorHref = current.href
+                ghostAnchorProgression = current.progression ?: 0.0
+                _uiState.update { it.copy(ghostUnbookmarked = existing) }
             } else {
-                val bookmark =
-                    Bookmark(
-                        id = UUID.randomUUID().toString(),
-                        bookId = bookId,
-                        locatorJson = current.toJson(),
-                        chapterTitle = current.title.orEmpty().ifBlank { current.href },
-                        excerpt = current.highlightText.orEmpty(),
-                        progression = current.totalProgression ?: current.progression ?: 0.0,
-                        createdAtEpochMs = System.currentTimeMillis(),
-                    )
-                bookmarkRepository.addBookmark(bookmark)
+                val ghost = _uiState.value.ghostUnbookmarked
+                if (ghost != null) {
+                    bookmarkRepository.addBookmark(ghost)
+                    clearGhostBookmark()
+                    _uiState.update { it.copy(ghostUnbookmarked = null) }
+                } else {
+                    val bookmark =
+                        Bookmark(
+                            id = UUID.randomUUID().toString(),
+                            bookId = bookId,
+                            locatorJson = current.toJson(),
+                            chapterTitle = current.title.orEmpty().ifBlank { current.href },
+                            excerpt = current.highlightText.orEmpty(),
+                            progression = current.totalProgression ?: current.progression ?: 0.0,
+                            createdAtEpochMs = System.currentTimeMillis(),
+                        )
+                    bookmarkRepository.addBookmark(bookmark)
+                    clearGhostBookmark()
+                    _uiState.update { it.copy(ghostUnbookmarked = null) }
+                }
             }
         }
     }
+
+    private fun clearGhostBookmark() {
+        ghostAnchorLine = null
+        ghostAnchorHref = null
+        ghostAnchorProgression = null
+    }
+
+    private fun parseLineIndex(href: String): Int? =
+        if (href.startsWith(LINE_HREF_PREFIX)) {
+            href.removePrefix(LINE_HREF_PREFIX).toIntOrNull()
+        } else {
+            null
+        }
 
     fun deleteBookmark(bookmarkId: String) {
         viewModelScope.launch {
@@ -1094,6 +1142,8 @@ class ReaderViewModel(
     companion object {
         private const val DEFAULT_DEBOUNCE_MS = 500L
         private const val BOOKMARK_MATCH_TOLERANCE = 0.015
+        private const val GHOST_BOOKMARK_SCROLL_LINES = 5
+        private const val LINE_HREF_PREFIX = "line:"
         private const val MIN_BRIGHTNESS = 0.01f
         private const val KEEP_AWAKE_STEP_MINUTES = 10
         private const val SECONDS_PER_MINUTE = 60
