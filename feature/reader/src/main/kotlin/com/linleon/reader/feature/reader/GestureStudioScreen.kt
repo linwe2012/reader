@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +65,7 @@ import com.linleon.reader.model.TapZonePreset
 import com.linleon.reader.model.VolumeKeyAction
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Interactive visual editor for Reader tap zones (3x3 grid with draggable split boundaries),
@@ -100,15 +102,19 @@ fun GestureStudioScreen(
         containerColor = chrome.bg,
         topBar = {
             ReaderTopBar(
-                title = "Gestures & tap zones",
+                title = stringResource(UiR.string.settings_gestures),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Lucide.ArrowLeft, contentDescription = "Back", tint = chrome.ink)
+                        Icon(
+                            Lucide.ArrowLeft,
+                            contentDescription = stringResource(UiR.string.action_back),
+                            tint = chrome.ink,
+                        )
                     }
                 },
                 actions = {
                     TextButton(onClick = { updateConfig { ReaderGestureConfig() } }) {
-                        Text("Reset", color = chrome.accent)
+                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
                     }
                 },
             )
@@ -256,7 +262,7 @@ private fun GesturePreviewCard(
 
     QuietGroupCard(chrome = chrome) {
         Text(
-            text = "Tap any zone to change its action. Drag lines to resize.",
+            text = stringResource(UiR.string.reader_gestures_hint),
             style = MaterialTheme.typography.bodySmall,
             color = chrome.inkMuted,
         )

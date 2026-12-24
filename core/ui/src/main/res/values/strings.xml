@@ -34,4 +34,84 @@
     <string name="reader_theme_save">Save</string>
     <string name="reader_theme_delete">Delete</string>
     <string name="reader_theme_default_name">My paper</string>
+
+    <!-- Navigation & Library -->
+    <string name="nav_library">Library</string>
+    <string name="nav_collections">Collections</string>
+    <string name="nav_sources">Sources</string>
+    <string name="nav_settings">Settings</string>
+    <string name="library_all">All</string>
+    <string name="library_add_collection">+ Collection</string>
+    <string name="library_empty">Your library is empty</string>
+    <string name="library_no_match">No matching books</string>
+    <string name="library_import_cta">Import EPUB or PDF</string>
+    <string name="library_file_scan">File scan</string>
+
+    <!-- Settings sections & rows -->
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_reading">Reading</string>
+    <string name="settings_section_library_scanning">Library &amp; scanning</string>
+    <string name="settings_section_backup">Backup &amp; data</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_theme_customization">Theme customization</string>
+    <string name="settings_app_theme">App theme</string>
+    <string name="settings_dark">Dark</string>
+    <string name="settings_extra_dim">Extra dim</string>
+    <string name="settings_extra_dim_sub">Dark screen filter below minimum brightness</string>
+    <string name="settings_dim_strength">Dim filter strength</string>
+    <string name="settings_front_bottom_bar">Front-page bottom bar</string>
+    <string name="settings_front_bottom_bar_sub">Show quick navigation tabs on the Library screen</string>
+    <string name="settings_fullscreen">Full-screen mode</string>
+    <string name="settings_fullscreen_sub">Hide status and navigation bars while reading</string>
+    <string name="settings_open_last_book">Open last book on launch</string>
+    <string name="settings_open_last_book_sub">Resume your most recently read book automatically</string>
+    <string name="settings_keep_screen_on_sub">Prevent screen sleep while reading a book</string>
+    <string name="settings_reader_layout">Reader layout &amp; bars</string>
+    <string name="settings_reader_layout_sub">Top: %1$d · Bottom: %2$d</string>
+    <string name="settings_reader_layout_hidden_sub">Bottom bar hidden · items folded into ⋯</string>
+    <string name="settings_gestures">Gestures &amp; tap zones</string>
+    <string name="settings_gestures_sub">%1$s · Left drag: %2$s</string>
+    <string name="settings_tts">Text-to-speech (TTS)</string>
+    <string name="settings_tts_sub">Rate %1$s× · %2$s · Voices &amp; timer</string>
+    <string name="settings_tts_multilingual">Multilingual</string>
+    <string name="settings_tts_single_lang">Single language</string>
+    <string name="settings_local_ai">Local AI model</string>
+    <string name="settings_local_ai_sub">Backend: %1$s · Chapter heading detection</string>
+    <string name="settings_title_only">Title only in library</string>
+    <string name="settings_title_only_sub">Hide author, format, and status badges on book cards</string>
+    <string name="settings_file_scan_sub">%1$d books · Downloads + %2$d added folders</string>
+    <string name="settings_export_backup">Export data (JSON)</string>
+    <string name="settings_export_backup_sub">Save settings, collections, progress, bookmarks &amp; rules</string>
+    <string name="settings_import_backup">Import data (JSON)</string>
+    <string name="settings_import_backup_sub">Restore after reinstalling (re-scan files to relink books)</string>
+    <string name="settings_language_note">Book text, reading position, and speech voice stay unchanged.</string>
+    <string name="settings_update_available">Update available: v%1$s</string>
+    <string name="settings_version_info">Version info &amp; software updates</string>
+    <string name="settings_privacy_note">Your books, bookmarks, and notes stay locally on your device.</string>
+    <string name="settings_badge_new">New</string>
+
+    <!-- About & Updates dialog -->
+    <string name="about_reader_title">About Reader</string>
+    <string name="about_installed_version">Installed version: v%1$s</string>
+    <string name="about_auto_check">Check updates on startup</string>
+    <string name="about_auto_check_sub">Checks GitHub Releases only</string>
+    <string name="about_checking">Checking…</string>
+    <string name="about_new_version">New version: %1$s (v%2$s)</string>
+    <string name="action_close">Close</string>
+    <string name="action_done">Done</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_back">Back</string>
+
+    <!-- Reader tabs & customization -->
+    <string name="reader_tab_theme">Theme</string>
+    <string name="reader_tab_font">Font</string>
+    <string name="reader_tab_layout">Layout</string>
+    <string name="reader_tab_nav">Nav</string>
+    <string name="reader_customize_layout">Customize reader layout</string>
+    <string name="reader_bottom_tab_bar">Show bottom tab bar</string>
+    <string name="reader_bottom_tab_bar_sub">Hiding folds items into ⋯. Turning it back on restores your exact order.</string>
+    <string name="reader_bottom_status_bar">Bottom status bar</string>
+    <string name="reader_bottom_status_bar_sub">Show chapter title, progress, and page numbers while reading</string>
+    <string name="reader_layout_hint">Drag any item to move or reorder across Top bar, ⋯ Menu, and Bottom tab bar. Tap an item for quick actions.</string>
+    <string name="reader_gestures_hint">Tap any zone to change its action. Drag lines to resize.</string>
 </resources>

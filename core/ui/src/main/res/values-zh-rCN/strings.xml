@@ -34,4 +34,84 @@
     <string name="reader_theme_save">保存</string>
     <string name="reader_theme_delete">删除</string>
     <string name="reader_theme_default_name">我的纸色</string>
+
+    <!-- Navigation & Library -->
+    <string name="nav_library">书库</string>
+    <string name="nav_collections">合集</string>
+    <string name="nav_sources">书源</string>
+    <string name="nav_settings">设置</string>
+    <string name="library_all">全部</string>
+    <string name="library_add_collection">+ 合集</string>
+    <string name="library_empty">书库还是空的</string>
+    <string name="library_no_match">没有匹配的书籍</string>
+    <string name="library_import_cta">导入 EPUB 或 PDF</string>
+    <string name="library_file_scan">文件扫描</string>
+
+    <!-- Settings sections & rows -->
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_section_reading">阅读</string>
+    <string name="settings_section_library_scanning">书库与扫描</string>
+    <string name="settings_section_backup">备份与数据</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_theme_customization">主题定制</string>
+    <string name="settings_app_theme">应用主题</string>
+    <string name="settings_dark">深色</string>
+    <string name="settings_extra_dim">极暗模式</string>
+    <string name="settings_extra_dim_sub">在最低亮度以下叠加护眼暗色滤镜</string>
+    <string name="settings_dim_strength">暗色滤镜强度</string>
+    <string name="settings_front_bottom_bar">首页底部导航栏</string>
+    <string name="settings_front_bottom_bar_sub">在书库首页显示快捷导航标签</string>
+    <string name="settings_fullscreen">全屏阅读</string>
+    <string name="settings_fullscreen_sub">阅读时隐藏状态栏和导航栏</string>
+    <string name="settings_open_last_book">启动时打开上次阅读</string>
+    <string name="settings_open_last_book_sub">自动继续阅读最近打开的书籍</string>
+    <string name="settings_keep_screen_on_sub">阅读时防止屏幕自动休眠</string>
+    <string name="settings_reader_layout">阅读器布局与栏位</string>
+    <string name="settings_reader_layout_sub">顶部：%1$d · 底部：%2$d</string>
+    <string name="settings_reader_layout_hidden_sub">底栏已隐藏 · 项目已收纳至 ⋯</string>
+    <string name="settings_gestures">手势与点击区域</string>
+    <string name="settings_gestures_sub">%1$s · 左边缘滑动：%2$s</string>
+    <string name="settings_tts">语音朗读（TTS）</string>
+    <string name="settings_tts_sub">语速 %1$s× · %2$s · 语音与定时</string>
+    <string name="settings_tts_multilingual">多语言</string>
+    <string name="settings_tts_single_lang">单语言</string>
+    <string name="settings_local_ai">本地 AI 模型</string>
+    <string name="settings_local_ai_sub">引擎：%1$s · 章节标题识别</string>
+    <string name="settings_title_only">书库仅显示标题</string>
+    <string name="settings_title_only_sub">隐藏卡片上的作者、格式与状态标签</string>
+    <string name="settings_file_scan_sub">%1$d 本书 · 下载目录 + %2$d 个文件夹</string>
+    <string name="settings_export_backup">导出数据（JSON）</string>
+    <string name="settings_export_backup_sub">保存设置、合集、阅读进度、书签和规则</string>
+    <string name="settings_import_backup">导入数据（JSON）</string>
+    <string name="settings_import_backup_sub">重装后恢复数据（重新扫描文件以关联书籍）</string>
+    <string name="settings_language_note">书籍正文、阅读位置和朗读语音不会改变。</string>
+    <string name="settings_update_available">有新版本：v%1$s</string>
+    <string name="settings_version_info">版本信息与软件更新</string>
+    <string name="settings_privacy_note">你的书籍、书签和笔记仅保存在本地设备上。</string>
+    <string name="settings_badge_new">新版本</string>
+
+    <!-- About & Updates dialog -->
+    <string name="about_reader_title">关于阅读器</string>
+    <string name="about_installed_version">当前版本：v%1$s</string>
+    <string name="about_auto_check">启动时检查更新</string>
+    <string name="about_auto_check_sub">仅检查 GitHub Releases</string>
+    <string name="about_checking">正在检查…</string>
+    <string name="about_new_version">新版本：%1$s（v%2$s）</string>
+    <string name="action_close">关闭</string>
+    <string name="action_done">完成</string>
+    <string name="action_reset">重置</string>
+    <string name="action_back">返回</string>
+
+    <!-- Reader tabs & customization -->
+    <string name="reader_tab_theme">主题</string>
+    <string name="reader_tab_font">字体</string>
+    <string name="reader_tab_layout">排版</string>
+    <string name="reader_tab_nav">导航</string>
+    <string name="reader_customize_layout">自定义阅读器布局</string>
+    <string name="reader_bottom_tab_bar">显示底部标签栏</string>
+    <string name="reader_bottom_tab_bar_sub">隐藏时项目会折叠至 ⋯，重新开启后按原顺序恢复。</string>
+    <string name="reader_bottom_status_bar">底部状态栏</string>
+    <string name="reader_bottom_status_bar_sub">阅读时显示章节标题、进度和页码</string>
+    <string name="reader_layout_hint">拖动任意项目可在顶栏、⋯ 菜单和底栏间移动或排序，轻点可快捷操作。</string>
+    <string name="reader_gestures_hint">轻点任意区域更改操作，拖动分隔线调整大小。</string>
 </resources>

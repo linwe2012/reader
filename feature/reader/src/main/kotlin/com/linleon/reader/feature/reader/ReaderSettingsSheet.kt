@@ -105,7 +105,13 @@ fun ReaderStyleDrawerContent(
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Theme", "Font", "Layout", "Nav")
+    val tabs =
+        listOf(
+            stringResource(UiR.string.reader_tab_theme),
+            stringResource(UiR.string.reader_tab_font),
+            stringResource(UiR.string.reader_tab_layout),
+            stringResource(UiR.string.reader_tab_nav),
+        )
 
     Column(modifier = modifier.fillMaxWidth()) {
         QuietUnderlineTabs(
@@ -761,7 +767,7 @@ private fun NavigationTabContent(
             border = BorderStroke(1.dp, chrome.border),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Gestures & tap zones", color = chrome.ink)
+            Text(stringResource(UiR.string.settings_gestures), color = chrome.ink)
         }
         QuietHairlineDivider(chrome)
         OutlinedButton(

@@ -142,7 +142,7 @@ fun SettingsScreen(
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SettingsSectionLabel("Appearance", chrome)
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_appearance), chrome)
             QuietGroupCard(chrome = chrome) {
                 Row(
                     modifier =
@@ -155,7 +155,7 @@ fun SettingsScreen(
                     SettingsIconBadge(Lucide.Palette, chrome)
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(
-                            text = "Theme customization",
+                            text = stringResource(UiR.string.settings_theme_customization),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = chrome.ink,
@@ -181,18 +181,27 @@ fun SettingsScreen(
                     )
                 }
                 QuietHairlineDivider(chrome)
-                Text("App theme", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                Text(
+                    stringResource(UiR.string.settings_app_theme),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                )
                 val modes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK)
                 QuietSegmentedControl(
-                    items = listOf("System", "Light", "Dark"),
+                    items =
+                        listOf(
+                            stringResource(UiR.string.reader_theme_system),
+                            stringResource(UiR.string.reader_theme_light),
+                            stringResource(UiR.string.settings_dark),
+                        ),
                     selectedIndex = modes.indexOf(settings.appThemeMode).coerceAtLeast(0),
                     onSelect = { idx -> onUpdateSettings { it.copy(appThemeMode = modes[idx]) } },
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)
                 QuietSwitchRow(
-                    title = "Extra dim",
-                    subtitle = "Dark screen filter below minimum brightness",
+                    title = stringResource(UiR.string.settings_extra_dim),
+                    subtitle = stringResource(UiR.string.settings_extra_dim_sub),
                     checked = settings.extraDimEnabled,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(extraDimEnabled = enabled) } },
                     chrome = chrome,
@@ -207,7 +216,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Dim filter strength",
+                            text = stringResource(UiR.string.settings_dim_strength),
                             style = MaterialTheme.typography.labelMedium,
                             color = chrome.inkMuted,
                         )
@@ -234,8 +243,8 @@ fun SettingsScreen(
                 }
                 QuietHairlineDivider(chrome)
                 QuietSwitchRow(
-                    title = "Front-page bottom bar",
-                    subtitle = "Show quick navigation tabs on the Library screen",
+                    title = stringResource(UiR.string.settings_front_bottom_bar),
+                    subtitle = stringResource(UiR.string.settings_front_bottom_bar_sub),
                     checked = settings.showLibraryBottomBar,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
                     chrome = chrome,
@@ -247,9 +256,9 @@ fun SettingsScreen(
                     ) {
                         val barOptions =
                             listOf(
-                                "collections" to "Collections",
-                                "sources" to "Sources",
-                                "settings" to "Settings",
+                                "collections" to stringResource(UiR.string.nav_collections),
+                                "sources" to stringResource(UiR.string.nav_sources),
+                                "settings" to stringResource(UiR.string.nav_settings),
                             )
                         for ((key, label) in barOptions) {
                             val active = key in settings.libraryBarItems
@@ -274,19 +283,19 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsSectionLabel("Reading", chrome)
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_reading), chrome)
             QuietGroupCard(chrome = chrome) {
                 QuietSwitchRow(
-                    title = "Full-screen mode",
-                    subtitle = "Hide status and navigation bars while reading",
+                    title = stringResource(UiR.string.settings_fullscreen),
+                    subtitle = stringResource(UiR.string.settings_fullscreen_sub),
                     checked = settings.fullScreenMode,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(fullScreenMode = enabled) } },
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)
                 QuietSwitchRow(
-                    title = "Open last book on launch",
-                    subtitle = "Resume your most recently read book automatically",
+                    title = stringResource(UiR.string.settings_open_last_book),
+                    subtitle = stringResource(UiR.string.settings_open_last_book_sub),
                     checked = settings.openLastBookOnLaunch,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(openLastBookOnLaunch = enabled) } },
                     chrome = chrome,
@@ -294,7 +303,7 @@ fun SettingsScreen(
                 QuietHairlineDivider(chrome)
                 QuietSwitchRow(
                     title = stringResource(UiR.string.keep_screen_on_10m),
-                    subtitle = "Prevent screen sleep while reading a book",
+                    subtitle = stringResource(UiR.string.settings_keep_screen_on_sub),
                     checked = settings.keepScreenOnWhileReading,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(keepScreenOnWhileReading = enabled) } },
                     chrome = chrome,
@@ -302,12 +311,16 @@ fun SettingsScreen(
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.LayoutGrid,
-                    title = "Reader layout & bars",
+                    title = stringResource(UiR.string.settings_reader_layout),
                     subtitle =
                         if (settings.showReaderBottomTabBar) {
-                            "Top: ${settings.readerTopBarItems.size} · Bottom: ${settings.readerBottomBarItems.size}"
+                            stringResource(
+                                UiR.string.settings_reader_layout_sub,
+                                settings.readerTopBarItems.size,
+                                settings.readerBottomBarItems.size,
+                            )
                         } else {
-                            "Bottom bar hidden · items folded into ⋯"
+                            stringResource(UiR.string.settings_reader_layout_hidden_sub)
                         },
                     chrome = chrome,
                     onClick = onOpenReaderLayoutStudio,
@@ -315,38 +328,48 @@ fun SettingsScreen(
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.SlidersHorizontal,
-                    title = "Gestures & tap zones",
+                    title = stringResource(UiR.string.settings_gestures),
                     subtitle =
-                        "${settings.gestureConfig.preset.label} · " +
-                            "Left drag: ${settings.gestureConfig.leftEdgeDrag.label}",
+                        stringResource(
+                            UiR.string.settings_gestures_sub,
+                            settings.gestureConfig.preset.label,
+                            settings.gestureConfig.leftEdgeDrag.label,
+                        ),
                     chrome = chrome,
                     onClick = onOpenGestureStudio,
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.Volume2,
-                    title = "Text-to-speech (TTS)",
+                    title = stringResource(UiR.string.settings_tts),
                     subtitle =
-                        "Rate ${"%.2f".format(settings.ttsSpeechRate)}× · " +
-                            "${if (settings.ttsMultilingualMode) "Multilingual" else "Single language"} · Voices & timer",
+                        stringResource(
+                            UiR.string.settings_tts_sub,
+                            "%.2f".format(settings.ttsSpeechRate),
+                            if (settings.ttsMultilingualMode) {
+                                stringResource(UiR.string.settings_tts_multilingual)
+                            } else {
+                                stringResource(UiR.string.settings_tts_single_lang)
+                            },
+                        ),
                     chrome = chrome,
                     onClick = onOpenTtsSettings,
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.Sparkles,
-                    title = "Local AI model",
-                    subtitle = "Backend: ${settings.localAiBackend.label} · Chapter heading detection",
+                    title = stringResource(UiR.string.settings_local_ai),
+                    subtitle = stringResource(UiR.string.settings_local_ai_sub, settings.localAiBackend.label),
                     chrome = chrome,
                     onClick = onOpenLocalAiSettings,
                 )
             }
 
-            SettingsSectionLabel("Library & scanning", chrome)
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_library_scanning), chrome)
             QuietGroupCard(chrome = chrome) {
                 QuietSwitchRow(
-                    title = "Title only in library",
-                    subtitle = "Hide author, format, and status badges on book cards",
+                    title = stringResource(UiR.string.settings_title_only),
+                    subtitle = stringResource(UiR.string.settings_title_only_sub),
                     checked = settings.libraryTitleOnly,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(libraryTitleOnly = enabled) } },
                     chrome = chrome,
@@ -354,27 +377,27 @@ fun SettingsScreen(
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.FolderOpen,
-                    title = "File scan",
-                    subtitle = "$bookCount books · Downloads + $folderCount added folder${if (folderCount == 1) "" else "s"}",
+                    title = stringResource(UiR.string.library_file_scan),
+                    subtitle = stringResource(UiR.string.settings_file_scan_sub, bookCount, folderCount),
                     chrome = chrome,
                     onClick = onOpenFileScan,
                 )
             }
 
-            SettingsSectionLabel("Backup & data", chrome)
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_backup), chrome)
             QuietGroupCard(chrome = chrome) {
                 QuietSettingsNavRow(
                     icon = Lucide.Download,
-                    title = "Export data (JSON)",
-                    subtitle = "Save settings, collections, progress, bookmarks & rules",
+                    title = stringResource(UiR.string.settings_export_backup),
+                    subtitle = stringResource(UiR.string.settings_export_backup_sub),
                     chrome = chrome,
                     onClick = onExportBackup,
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.Upload,
-                    title = "Import data (JSON)",
-                    subtitle = "Restore after reinstalling (re-scan files to relink books)",
+                    title = stringResource(UiR.string.settings_import_backup),
+                    subtitle = stringResource(UiR.string.settings_import_backup_sub),
                     chrome = chrome,
                     onClick = onImportBackup,
                 )
@@ -396,13 +419,13 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    text = "Book text, reading position, and speech voice stay unchanged.",
+                    text = stringResource(UiR.string.settings_language_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = chrome.inkMuted,
                 )
             }
 
-            SettingsSectionLabel("About", chrome)
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_about), chrome)
             QuietGroupCard(chrome = chrome) {
                 Row(
                     modifier =
@@ -423,9 +446,12 @@ fun SettingsScreen(
                         Text(
                             text =
                                 if (hasUpdate) {
-                                    "Update available: v${updateState.availableUpdate.version}"
+                                    stringResource(
+                                        UiR.string.settings_update_available,
+                                        updateState.availableUpdate.version,
+                                    )
                                 } else {
-                                    "Version info & software updates"
+                                    stringResource(UiR.string.settings_version_info)
                                 },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (hasUpdate) chrome.accent else chrome.inkMuted,
@@ -444,7 +470,7 @@ fun SettingsScreen(
                 }
             }
             Text(
-                text = "Your books, bookmarks, and notes stay locally on your device.",
+                text = stringResource(UiR.string.settings_privacy_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = chrome.inkMuted,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -485,7 +511,7 @@ private fun UpdateReminderBadge(chrome: QuietChromeTokens) {
                     .background(chrome.accent),
         )
         Text(
-            text = "New",
+            text = stringResource(UiR.string.settings_badge_new),
             color = chrome.accent,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
@@ -596,7 +622,7 @@ private fun AboutAndUpdatesDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("About Reader", color = chrome.ink)
+                Text(stringResource(UiR.string.about_reader_title), color = chrome.ink)
                 if (update != null) {
                     UpdateReminderBadge(chrome = chrome)
                 }
@@ -605,7 +631,7 @@ private fun AboutAndUpdatesDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Installed version: v${updateState.currentVersion}",
+                    text = stringResource(UiR.string.about_installed_version, updateState.currentVersion),
                     style = MaterialTheme.typography.bodyMedium,
                     color = chrome.ink,
                 )
@@ -619,9 +645,13 @@ private fun AboutAndUpdatesDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Check updates on startup", style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
                         Text(
-                            text = "Checks GitHub Releases only",
+                            stringResource(UiR.string.about_auto_check),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.about_auto_check_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
@@ -637,7 +667,13 @@ private fun AboutAndUpdatesDialog(
                     enabled = !updateState.isChecking,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (updateState.isChecking) "Checking…" else stringResource(UiR.string.check_for_updates))
+                    Text(
+                        if (updateState.isChecking) {
+                            stringResource(UiR.string.about_checking)
+                        } else {
+                            stringResource(UiR.string.check_for_updates)
+                        },
+                    )
                 }
                 updateState.statusMessage?.let { message ->
                     Text(
@@ -649,7 +685,7 @@ private fun AboutAndUpdatesDialog(
                 if (update != null) {
                     HorizontalDivider(color = chrome.borderSubtle)
                     Text(
-                        text = "New version: ${update.title} (v${update.version})",
+                        text = stringResource(UiR.string.about_new_version, update.title, update.version),
                         style = MaterialTheme.typography.titleSmall,
                         color = chrome.ink,
                     )

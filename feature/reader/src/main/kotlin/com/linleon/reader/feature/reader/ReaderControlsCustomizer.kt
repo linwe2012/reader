@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.core.ui.R as UiR
 
 /** Reader controls that users can freely place in the Top Bar, Bottom Tab Bar, or ⋯ Overflow Menu. */
 internal enum class ReaderControlItem(
@@ -321,7 +323,7 @@ internal fun CustomizeReaderControlsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Customize reader layout",
+                        text = stringResource(UiR.string.reader_customize_layout),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.ink,
@@ -329,7 +331,7 @@ internal fun CustomizeReaderControlsDialog(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             Lucide.X,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(UiR.string.action_close),
                             tint = chrome.inkMuted,
                             modifier = Modifier.size(19.dp),
                         )
@@ -355,7 +357,7 @@ internal fun CustomizeReaderControlsDialog(
                         onClick = onOpenGestureStudio,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Gestures & tap zones", color = chrome.accent)
+                        Text(stringResource(UiR.string.settings_gestures), color = chrome.accent)
                     }
                 }
 
@@ -380,7 +382,11 @@ internal fun CustomizeReaderControlsDialog(
                     }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDismiss) {
-                        Text("Done", color = chrome.accent, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            stringResource(UiR.string.action_done),
+                            color = chrome.accent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }

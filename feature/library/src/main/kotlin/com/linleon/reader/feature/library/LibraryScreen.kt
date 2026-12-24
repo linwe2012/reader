@@ -224,7 +224,7 @@ fun LibraryScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             DropdownMenuItem(
-                                text = { Text("File scan") },
+                                text = { Text(stringResource(UiR.string.library_file_scan)) },
                                 leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -383,7 +383,7 @@ fun LibraryScreen(
     if (showCollectionsPickerDialog) {
         AlertDialog(
             onDismissRequest = { showCollectionsPickerDialog = false },
-            title = { Text("Collections") },
+            title = { Text(stringResource(UiR.string.nav_collections)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ActionDialogRow(
@@ -407,7 +407,7 @@ fun LibraryScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ActionDialogRow(
                         icon = Lucide.Plus,
-                        label = "New collection",
+                        label = stringResource(UiR.string.new_collection),
                         onClick = {
                             showCollectionsPickerDialog = false
                             showCreateCollectionDialog = true
@@ -416,7 +416,9 @@ fun LibraryScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showCollectionsPickerDialog = false }) { Text("Close") }
+                TextButton(onClick = { showCollectionsPickerDialog = false }) {
+                    Text(stringResource(UiR.string.action_close))
+                }
             },
         )
     }
@@ -567,8 +569,13 @@ private fun LibraryContentBody(
         state.books.isEmpty() -> {
             val isFiltered = state.query.searchText.isNotBlank() || state.query.selectedCollectionId != null
             EmptyStateView(
-                title = if (isFiltered) "No matching books" else "Your library is empty",
-                actionLabel = if (isFiltered) null else "Import EPUB or PDF",
+                title =
+                    if (isFiltered) {
+                        stringResource(UiR.string.library_no_match)
+                    } else {
+                        stringResource(UiR.string.library_empty)
+                    },
+                actionLabel = if (isFiltered) null else stringResource(UiR.string.library_import_cta),
                 onAction = if (isFiltered) null else onImportClick,
             )
         }
@@ -623,7 +630,7 @@ private fun CollectionChipsBar(
             FilterChip(
                 selected = selectedId == null,
                 onClick = { onSelect(null) },
-                label = { Text("All") },
+                label = { Text(stringResource(UiR.string.library_all)) },
             )
         }
         items(collections, key = { it.id }) { collection ->
@@ -637,7 +644,7 @@ private fun CollectionChipsBar(
             FilterChip(
                 selected = false,
                 onClick = onCreateClick,
-                label = { Text("+ Collection") },
+                label = { Text(stringResource(UiR.string.library_add_collection)) },
             )
         }
     }
@@ -906,7 +913,7 @@ fun LibraryBottomBar(
             ) {
                 LibraryBarItem(
                     icon = Lucide.Library,
-                    label = "Library",
+                    label = stringResource(UiR.string.nav_library),
                     selected = activeKey == "library",
                     onClick = onLibrary,
                     modifier = Modifier.weight(1f),
@@ -914,7 +921,7 @@ fun LibraryBottomBar(
                 if ("collections" in enabledItems) {
                     LibraryBarItem(
                         icon = Lucide.FolderOpen,
-                        label = "Collections",
+                        label = stringResource(UiR.string.nav_collections),
                         selected = activeKey == "collections",
                         onClick = onCollections,
                         modifier = Modifier.weight(1f),
@@ -923,7 +930,7 @@ fun LibraryBottomBar(
                 if ("sources" in enabledItems) {
                     LibraryBarItem(
                         icon = Lucide.Cloud,
-                        label = "Sources",
+                        label = stringResource(UiR.string.nav_sources),
                         selected = activeKey == "sources",
                         onClick = onSources,
                         modifier = Modifier.weight(1f),
@@ -932,7 +939,7 @@ fun LibraryBottomBar(
                 if ("settings" in enabledItems) {
                     LibraryBarItem(
                         icon = Lucide.Settings,
-                        label = "Settings",
+                        label = stringResource(UiR.string.nav_settings),
                         selected = activeKey == "settings",
                         onClick = onSettings,
                         modifier = Modifier.weight(1f),
@@ -959,10 +966,10 @@ fun CollectionsTabScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             ReaderTopBar(
-                title = "Collections",
+                title = stringResource(UiR.string.nav_collections),
                 actions = {
                     IconButton(onClick = { showCreate = true }) {
-                        Icon(Lucide.Plus, contentDescription = "New collection")
+                        Icon(Lucide.Plus, contentDescription = stringResource(UiR.string.new_collection))
                     }
                 },
             )
@@ -1215,7 +1222,7 @@ private fun BookActionsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_close)) }
         },
     )
 }
@@ -1335,7 +1342,7 @@ private fun CreateCollectionDialog(
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New collection") },
+        title = { Text(stringResource(UiR.string.new_collection)) },
         text = {
             OutlinedTextField(
                 value = name,

@@ -1,0 +1,117 @@
+<resources>
+    <string name="library_title">ライブラリ</string>
+    <string name="import_book">本を読み込む (EPUB, PDF, MD, TXT)</string>
+    <string name="import_folder">フォルダを読み込む</string>
+    <string name="folder_scan_rules">フォルダスキャン設定</string>
+    <string name="settings_and_updates">設定と更新</string>
+    <string name="remote_sources">リモートソース</string>
+    <string name="new_collection">新しいコレクション</string>
+    <string name="check_for_updates">更新を確認</string>
+    <string name="interface_language">表示言語</string>
+    <string name="keep_screen_on_10m">画面を10分間点灯したままにする</string>
+    <string name="dictionary_and_translate">辞書と翻訳</string>
+    <string name="titles_and_headings">見出しと章の認識</string>
+    <string name="read_aloud">読み上げ</string>
+    <string name="reader_theme_system">システム</string>
+    <string name="reader_theme_light">ライト</string>
+    <string name="reader_theme_sepia">セピア</string>
+    <string name="reader_theme_night">ナイト</string>
+    <string name="reader_theme_oled">OLED</string>
+    <string name="reader_palette_mist">ミスト</string>
+    <string name="reader_palette_oat">オート</string>
+    <string name="reader_palette_old_paper">古紙</string>
+    <string name="reader_palette_sage">セージ</string>
+    <string name="reader_palette_rose_clay">ローズクレイ</string>
+    <string name="reader_palette_ink_night">インクナイト</string>
+    <string name="reader_theme_edit">編集</string>
+    <string name="reader_theme_texture">質感</string>
+    <string name="reader_theme_plain">無地</string>
+    <string name="reader_theme_brightness">明るさ</string>
+    <string name="reader_theme_name">名前</string>
+    <string name="reader_theme_paper_hex">紙色 · #RRGGBB</string>
+    <string name="reader_theme_ink_hex">インク色 · #RRGGBB</string>
+    <string name="reader_theme_apply">適用</string>
+    <string name="reader_theme_save">保存</string>
+    <string name="reader_theme_delete">削除</string>
+    <string name="reader_theme_default_name">マイペーパー</string>
+
+    <!-- Navigation & Library -->
+    <string name="nav_library">ライブラリ</string>
+    <string name="nav_collections">コレクション</string>
+    <string name="nav_sources">ソース</string>
+    <string name="nav_settings">設定</string>
+    <string name="library_all">すべて</string>
+    <string name="library_add_collection">+ コレクション</string>
+    <string name="library_empty">ライブラリは空です</string>
+    <string name="library_no_match">一致する本がありません</string>
+    <string name="library_import_cta">EPUB または PDF を読み込む</string>
+    <string name="library_file_scan">ファイルスキャン</string>
+
+    <!-- Settings sections & rows -->
+    <string name="settings_section_appearance">外観</string>
+    <string name="settings_section_reading">読書</string>
+    <string name="settings_section_library_scanning">ライブラリとスキャン</string>
+    <string name="settings_section_backup">バックアップとデータ</string>
+    <string name="settings_section_about">アプリ情報</string>
+    <string name="settings_theme_customization">テーマ設定</string>
+    <string name="settings_app_theme">アプリテーマ</string>
+    <string name="settings_dark">ダーク</string>
+    <string name="settings_extra_dim">さらに暗く</string>
+    <string name="settings_extra_dim_sub">最小輝度より暗くするフィルター</string>
+    <string name="settings_dim_strength">フィルターの強さ</string>
+    <string name="settings_front_bottom_bar">ホーム下部バー</string>
+    <string name="settings_front_bottom_bar_sub">ライブラリ画面にナビゲーションタブを表示</string>
+    <string name="settings_fullscreen">フルスクリーン表示</string>
+    <string name="settings_fullscreen_sub">読書中にステータスバーとナビゲーションバーを隠す</string>
+    <string name="settings_open_last_book">起動時に前回の本を開く</string>
+    <string name="settings_open_last_book_sub">最後に読んだ本を自動で再開</string>
+    <string name="settings_keep_screen_on_sub">読書中は画面を自動消灯しない</string>
+    <string name="settings_reader_layout">リーダーのレイアウトとバー</string>
+    <string name="settings_reader_layout_sub">上部: %1$d · 下部: %2$d</string>
+    <string name="settings_reader_layout_hidden_sub">下部バー非表示 · ⋯ メニューに収納中</string>
+    <string name="settings_gestures">ジェスチャーとタップ領域</string>
+    <string name="settings_gestures_sub">%1$s · 左端ドラッグ: %2$s</string>
+    <string name="settings_tts">音声読み上げ (TTS)</string>
+    <string name="settings_tts_sub">速度 %1$s× · %2$s · 音声とタイマー</string>
+    <string name="settings_tts_multilingual">多言語</string>
+    <string name="settings_tts_single_lang">単一言語</string>
+    <string name="settings_local_ai">ローカル AI モデル</string>
+    <string name="settings_local_ai_sub">バックエンド: %1$s · 章見出しの自動検出</string>
+    <string name="settings_title_only">ライブラリでタイトルのみ表示</string>
+    <string name="settings_title_only_sub">著者・形式・状態バッジを非表示にする</string>
+    <string name="settings_file_scan_sub">%1$d 冊 · ダウンロード + %2$d フォルダ</string>
+    <string name="settings_export_backup">データを書き出す (JSON)</string>
+    <string name="settings_export_backup_sub">設定・コレクション・進捗・しおりを保存</string>
+    <string name="settings_import_backup">データを読み込む (JSON)</string>
+    <string name="settings_import_backup_sub">再インストール後に復元（本は再スキャンで再リンク）</string>
+    <string name="settings_language_note">本文、読書位置、読み上げ音声は変更されません。</string>
+    <string name="settings_update_available">更新あり: v%1$s</string>
+    <string name="settings_version_info">バージョン情報とアップデート</string>
+    <string name="settings_privacy_note">本・しおり・メモは端末内のみに保存されます。</string>
+    <string name="settings_badge_new">新着</string>
+
+    <!-- About & Updates dialog -->
+    <string name="about_reader_title">Reader について</string>
+    <string name="about_installed_version">現在のバージョン: v%1$s</string>
+    <string name="about_auto_check">起動時に更新を確認</string>
+    <string name="about_auto_check_sub">GitHub Releases のみ確認します</string>
+    <string name="about_checking">確認中…</string>
+    <string name="about_new_version">新バージョン: %1$s (v%2$s)</string>
+    <string name="action_close">閉じる</string>
+    <string name="action_done">完了</string>
+    <string name="action_reset">リセット</string>
+    <string name="action_back">戻る</string>
+
+    <!-- Reader tabs & customization -->
+    <string name="reader_tab_theme">テーマ</string>
+    <string name="reader_tab_font">文字</string>
+    <string name="reader_tab_layout">配置</string>
+    <string name="reader_tab_nav">操作</string>
+    <string name="reader_customize_layout">リーダー配置をカスタマイズ</string>
+    <string name="reader_bottom_tab_bar">下部タブバーを表示</string>
+    <string name="reader_bottom_tab_bar_sub">非表示中は ⋯ に格納され、再表示で元の順序に戻ります。</string>
+    <string name="reader_bottom_status_bar">下部ステータスバー</string>
+    <string name="reader_bottom_status_bar_sub">読書中に章タイトル・進捗・ページ番号を表示</string>
+    <string name="reader_layout_hint">項目をドラッグして上部バー・⋯ メニュー・下部バー間で移動・並べ替えできます。タップで簡単移動。</string>
+    <string name="reader_gestures_hint">各領域をタップして動作を変更。境界線をドラッグしてサイズ調整。</string>
+</resources>

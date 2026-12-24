@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -60,6 +61,7 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 private data class ActiveControlDrag(
     val item: ReaderControlItem,
@@ -146,8 +148,8 @@ internal fun ReaderLayoutEditorBody(
     ) {
         QuietGroupCard(chrome = chrome) {
             QuietSwitchRow(
-                title = "Show bottom tab bar",
-                subtitle = "Hiding folds items into ⋯. Turning it back on restores your exact order.",
+                title = stringResource(UiR.string.reader_bottom_tab_bar),
+                subtitle = stringResource(UiR.string.reader_bottom_tab_bar_sub),
                 checked = settings.showReaderBottomTabBar,
                 onCheckedChange = { enabled ->
                     onUpdateSettings { it.copy(showReaderBottomTabBar = enabled) }
@@ -157,9 +159,7 @@ internal fun ReaderLayoutEditorBody(
         }
 
         Text(
-            text =
-                "Drag any item to move or reorder across Top bar, ⋯ Menu, and Bottom tab bar. " +
-                    "Tap an item for quick actions.",
+            text = stringResource(UiR.string.reader_layout_hint),
             style = MaterialTheme.typography.bodySmall,
             color = chrome.inkMuted,
             modifier = Modifier.padding(horizontal = 4.dp),
