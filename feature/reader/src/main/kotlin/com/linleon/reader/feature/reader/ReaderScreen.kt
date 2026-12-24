@@ -1,13 +1,11 @@
 package com.linleon.reader.feature.reader
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -120,6 +119,9 @@ data class ReaderScreenCallbacks(
     val onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     val onDismissZoomImage: () -> Unit,
     val onDismissStatus: () -> Unit,
+    val onRequestWindowForLine: (Int) -> Unit = {},
+    val onRequestWindowForProgression: (Double) -> Unit = {},
+    val onRequestWindowShift: (direction: Int, anchorLine: Int) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -132,10 +134,14 @@ fun ReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalReaderSpacing.current
-    val palette = remember(state.settings) { ReaderThemeResolver.resolve(state.settings) }
+    val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val palette = remember(state.settings, isSystemDark) { ReaderThemeResolver.resolve(state.settings, systemIsDark = isSystemDark) }
     val snackbarHostState = remember { SnackbarHostState() }
     var showOverflowMenu by remember { mutableStateOf(false) }
-    val isTextBook = state.analyzedTextBook != null && state.book?.format?.isPlainOrMarkdown == true
+    val book = state.book
+    val analyzedTextBook = state.analyzedTextBook
+    val headingRuleConfig = state.headingRuleConfig
+    val isTextBook = analyzedTextBook != null && book?.format?.isPlainOrMarkdown == true
     val hasReadableContent = openedPublication != null || isTextBook
 
     LaunchedEffect(state.statusMessage) {
@@ -167,10 +173,10 @@ fun ReaderScreen(
                     retryLabel = "Back to library",
                     onRetry = callbacks.onBack,
                 )
-            isTextBook && state.analyzedTextBook != null && state.book != null -> {
+            isTextBook -> {
                 TextBookReaderView(
-                    analyzedBook = state.analyzedTextBook,
-                    format = state.book.format,
+                    analyzedBook = analyzedTextBook,
+                    format = book.format,
                     settings = state.settings,
                     initialLocator = state.currentLocator,
                     controller = textNavigatorController,
@@ -183,13 +189,17 @@ fun ReaderScreen(
                         }
                     },
                     onSelectionLookup = callbacks.onOpenLookup,
+                    textWindow = state.textWindow,
+                    onRequestWindowForLine = callbacks.onRequestWindowForLine,
+                    onRequestWindowForProgression = callbacks.onRequestWindowForProgression,
+                    onRequestWindowShift = callbacks.onRequestWindowShift,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            openedPublication != null && state.book != null -> {
+            openedPublication != null && book != null -> {
                 ReaderNavigatorHost(
                     openedPublication = openedPublication,
-                    format = state.book.format,
+                    format = book.format,
                     initialLocator = state.currentLocator,
                     settings = state.settings,
                     controller = navigatorController,
@@ -206,14 +216,10 @@ fun ReaderScreen(
             }
         }
 
-        // Center-tap top and bottom overlay bars
-        AnimatedVisibility(
-            visible = state.showOverlay,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
+        // Center-tap top and bottom overlay bars (instant toggle, zero sluggish fade)
+        if (state.showOverlay) {
             ReaderTopBar(
+                modifier = Modifier.align(Alignment.TopCenter),
                 title = state.book?.effectiveTitle ?: "Reader",
                 navigationIcon = {
                     IconButton(onClick = callbacks.onBack) {
@@ -325,18 +331,14 @@ fun ReaderScreen(
             )
         }
 
-        AnimatedVisibility(
-            visible = state.showOverlay && hasReadableContent,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
+        if (state.showOverlay && hasReadableContent) {
             Surface(
                 color = MaterialTheme.colorScheme.surface.copy(alpha = OVERLAY_ALPHA),
-                tonalElevation = 4.dp,
-                modifier = Modifier.fillMaxWidth(),
+                tonalElevation = 0.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
             ) {
-                Column(modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs)) {
+                Column(modifier = Modifier.navigationBarsPadding().padding(horizontal = spacing.md, vertical = spacing.xs)) {
                     val percent = (state.currentProgression * PERCENT_SCALE).roundToInt()
                     val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: "$percent%"
                     Row(
@@ -386,6 +388,16 @@ fun ReaderScreen(
         }
 
         if (state.showSettingsSheet) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(LocalReaderSemanticColors.current.scrim.copy(alpha = 0.35f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { callbacks.onSetSettingsVisible(false) },
+            )
             ReaderSettingsSheet(
                 settings = state.settings,
                 isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF,
@@ -400,13 +412,23 @@ fun ReaderScreen(
             )
         }
 
-        if (state.showHeadingRulesSheet && isTextBook && state.headingRuleConfig != null && state.book != null) {
+        if (state.showHeadingRulesSheet && isTextBook && headingRuleConfig != null) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(LocalReaderSemanticColors.current.scrim.copy(alpha = 0.35f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { callbacks.onSetHeadingRulesVisible(false) },
+            )
             HeadingRulesSheet(
                 rawText = state.rawText,
-                format = state.book.format,
-                fallbackFileName = state.book.title,
-                initialConfig = state.headingRuleConfig,
-                hasManualTitleOverride = !state.book.titleOverride.isNullOrBlank(),
+                format = book.format,
+                fallbackFileName = book.title,
+                initialConfig = headingRuleConfig,
+                hasManualTitleOverride = !book.titleOverride.isNullOrBlank(),
                 llmResult = state.llmSuggestionResult,
                 onApplyConfig = callbacks.onApplyHeadingConfig,
                 onApplySuggestedTitle = callbacks.onApplySuggestedTitle,
@@ -418,6 +440,16 @@ fun ReaderScreen(
         }
 
         if (state.showTocSheet && hasReadableContent) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(LocalReaderSemanticColors.current.scrim.copy(alpha = 0.35f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { callbacks.onSetTocVisible(false) },
+            )
             TocAndBookmarksSheet(
                 tocItems = state.tocItems,
                 bookmarks = state.bookmarks,

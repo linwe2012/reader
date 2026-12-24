@@ -525,18 +525,18 @@ private fun BookGridCard(
             Text(
                 text = book.effectiveTitle,
                 style = MaterialTheme.typography.titleMedium,
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (book.effectiveAuthor.isNotBlank()) {
-                Text(
-                    text = book.effectiveAuthor,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = book.effectiveAuthor,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
                 BookFormatBadge(book.format)
@@ -584,18 +584,18 @@ private fun BookListRow(
                 Text(
                     text = book.effectiveTitle,
                     style = MaterialTheme.typography.titleMedium,
+                    minLines = 1,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (book.effectiveAuthor.isNotBlank()) {
-                    Text(
-                        text = book.effectiveAuthor,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = book.effectiveAuthor,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     BookFormatBadge(book.format)

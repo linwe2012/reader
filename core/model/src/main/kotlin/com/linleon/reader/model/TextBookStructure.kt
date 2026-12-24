@@ -297,11 +297,13 @@ object TextBookAnalyzer {
         book: AnalyzedTextBook,
         format: BookFormat,
         maxSentences: Int = 2_000,
+        startLineIndex: Int = 0,
     ): List<TtsSentence> {
-        val splitRegex = Regex("(?<=[.!?。！？])\\s+")
+        val splitRegex = Regex("(?<=[.!?。！？])\\s*")
         val result = mutableListOf<TtsSentence>()
         var idx = 0
         for (block in book.blocks) {
+            if (block.lineIndex < startLineIndex) continue
             if (idx >= maxSentences) break
             val raw =
                 when (block) {

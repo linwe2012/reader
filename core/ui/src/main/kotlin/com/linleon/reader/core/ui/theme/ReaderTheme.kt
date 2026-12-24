@@ -59,91 +59,103 @@ val LocalReaderSpacing = staticCompositionLocalOf { ReaderSpacing() }
 val LocalReaderSemanticColors =
     staticCompositionLocalOf {
         ReaderSemanticColors(
-            localBadgeBg = Color(0xFFE0F2F4),
-            localBadgeFg = Color(0xFF0E5A63),
-            remoteBadgeBg = Color(0xFFFBEEDC),
-            remoteBadgeFg = Color(0xFF8C4E00),
-            warningBg = Color(0xFFFCE8E6),
-            warningFg = Color(0xFFA62B1F),
-            scrim = Color(0x99000000),
+            localBadgeBg = Color(0xFFE8F0FE),
+            localBadgeFg = Color(0xFF1D4ED8),
+            remoteBadgeBg = Color(0xFFF3F4F6),
+            remoteBadgeFg = Color(0xFF4B5563),
+            warningBg = Color(0xFFFEE2E2),
+            warningFg = Color(0xFFB91C1C),
+            scrim = Color(0x8A000000),
         )
     }
 
 private val LightColorScheme: ColorScheme =
     lightColorScheme(
-        primary = Color(0xFF0E5A63),
+        primary = Color(0xFF2563EB),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFD3ECEF),
-        onPrimaryContainer = Color(0xFF062C31),
-        secondary = Color(0xFFB57214),
+        primaryContainer = Color(0xFFDCE7FF),
+        onPrimaryContainer = Color(0xFF102A63),
+        secondary = Color(0xFF52525E),
         onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFFBEAD2),
-        onSecondaryContainer = Color(0xFF472900),
-        background = Color(0xFFF7F4EE),
-        onBackground = Color(0xFF1A2026),
+        secondaryContainer = Color(0xFFE8E8EE),
+        onSecondaryContainer = Color(0xFF1F1F26),
+        background = Color(0xFFF7F7F9),
+        onBackground = Color(0xFF18181B),
         surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF1A2026),
-        surfaceVariant = Color(0xFFEDE8DF),
-        onSurfaceVariant = Color(0xFF555E67),
-        outline = Color(0xFF8C867B),
-        outlineVariant = Color(0xFFDCD6C9),
+        onSurface = Color(0xFF18181B),
+        surfaceVariant = Color(0xFFECECF0),
+        onSurfaceVariant = Color(0xFF62626B),
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFF4F4F7),
+        surfaceContainer = Color(0xFFEFEFF3),
+        surfaceContainerHigh = Color(0xFFE9E9EE),
+        surfaceContainerHighest = Color(0xFFE2E2E8),
+        outline = Color(0xFFA1A1AA),
+        outlineVariant = Color(0xFFDFDFE5),
     )
 
 private val DarkColorScheme: ColorScheme =
     darkColorScheme(
-        primary = Color(0xFF69C5CF),
-        onPrimary = Color(0xFF042D33),
-        primaryContainer = Color(0xFF14464E),
-        onPrimaryContainer = Color(0xFFC2EFF4),
-        secondary = Color(0xFFE8B454),
-        onSecondary = Color(0xFF3A2400),
-        secondaryContainer = Color(0xFF4A3512),
-        onSecondaryContainer = Color(0xFFF8DFAA),
-        background = Color(0xFF0F151A),
-        onBackground = Color(0xFFEAEEF2),
-        surface = Color(0xFF151E25),
-        onSurface = Color(0xFFEAEEF2),
-        surfaceVariant = Color(0xFF1F2B35),
-        onSurfaceVariant = Color(0xFFAAB6C2),
-        outline = Color(0xFF546473),
-        outlineVariant = Color(0xFF283642),
+        primary = Color(0xFF6CA0FF),
+        onPrimary = Color(0xFF0B1F42),
+        primaryContainer = Color(0xFF1E3254),
+        onPrimaryContainer = Color(0xFFD8E6FF),
+        secondary = Color(0xFFB8B8C7),
+        onSecondary = Color(0xFF1D1D24),
+        secondaryContainer = Color(0xFF2C2C35),
+        onSecondaryContainer = Color(0xFFE8E8EF),
+        background = Color(0xFF111113),
+        onBackground = Color(0xFFF2F2F5),
+        surface = Color(0xFF1A1A1E),
+        onSurface = Color(0xFFF2F2F5),
+        surfaceVariant = Color(0xFF25252B),
+        onSurfaceVariant = Color(0xFF9A9AA6),
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = Color(0xFF0C0C0E),
+        surfaceContainerLow = Color(0xFF16161A),
+        surfaceContainer = Color(0xFF1C1C21),
+        surfaceContainerHigh = Color(0xFF232329),
+        surfaceContainerHighest = Color(0xFF2C2C33),
+        outline = Color(0xFF555562),
+        outlineVariant = Color(0xFF2F2F38),
     )
 
 private val LightSemanticColors =
     ReaderSemanticColors(
-        localBadgeBg = Color(0xFFE0F2F4),
-        localBadgeFg = Color(0xFF0E5A63),
-        remoteBadgeBg = Color(0xFFFBEEDC),
-        remoteBadgeFg = Color(0xFF8C4E00),
-        warningBg = Color(0xFFFCE8E6),
-        warningFg = Color(0xFFA62B1F),
+        localBadgeBg = Color(0xFFE8F0FE),
+        localBadgeFg = Color(0xFF1D4ED8),
+        remoteBadgeBg = Color(0xFFF3F4F6),
+        remoteBadgeFg = Color(0xFF4B5563),
+        warningBg = Color(0xFFFEE2E2),
+        warningFg = Color(0xFFB91C1C),
         scrim = Color(0x8A000000),
         coverPalette =
             listOf(
-                Color(0xFF1B4D54) to Color(0xFFEAF5F6),
-                Color(0xFF6A3D2F) to Color(0xFFFBF1EC),
-                Color(0xFF2C3E57) to Color(0xFFEEF2F8),
-                Color(0xFF4A5335) to Color(0xFFF2F4EB),
-                Color(0xFF5A3B5C) to Color(0xFFF6EFF7),
+                Color(0xFF1E3A5F) to Color(0xFFEEF4FC),
+                Color(0xFF5B3A42) to Color(0xFFFBF0F2),
+                Color(0xFF2F3447) to Color(0xFFF0F2F7),
+                Color(0xFF4A4358) to Color(0xFFF5F2F9),
+                Color(0xFF3E4652) to Color(0xFFF2F4F7),
             ),
     )
 
 private val DarkSemanticColors =
     ReaderSemanticColors(
-        localBadgeBg = Color(0xFF143C42),
-        localBadgeFg = Color(0xFF9EE2E9),
-        remoteBadgeBg = Color(0xFF453013),
-        remoteBadgeFg = Color(0xFFF5D18B),
-        warningBg = Color(0xFF4A201D),
+        localBadgeBg = Color(0xFF1E2B44),
+        localBadgeFg = Color(0xFFA6C8FF),
+        remoteBadgeBg = Color(0xFF2A2A32),
+        remoteBadgeFg = Color(0xFFD1D1DC),
+        warningBg = Color(0xFF441D20),
         warningFg = Color(0xFFFFB4AB),
         scrim = Color(0xB3000000),
         coverPalette =
             listOf(
-                Color(0xFF193C44) to Color(0xFFD6EEF2),
-                Color(0xFF452C26) to Color(0xFFF3DDD6),
-                Color(0xFF213146) to Color(0xFFDCE7F5),
-                Color(0xFF2F3B27) to Color(0xFFE3ECDB),
-                Color(0xFF392942) to Color(0xFFEBDCF2),
+                Color(0xFF1E2E4A) to Color(0xFFDCE8FC),
+                Color(0xFF3E2830) to Color(0xFFF4DFE4),
+                Color(0xFF282B3A) to Color(0xFFE2E5F0),
+                Color(0xFF332D42) to Color(0xFFEAE4F5),
+                Color(0xFF2B2F36) to Color(0xFFE4E7EC),
             ),
     )
 
@@ -222,17 +234,29 @@ object ReaderThemeResolver {
     private const val ALPHA_OPAQUE = 0xFF000000L
     private const val LUMINANCE_THRESHOLD = 128
 
-    fun resolve(settings: ReaderSettings): ReaderSurfacePalette {
+    fun resolve(
+        settings: ReaderSettings,
+        systemIsDark: Boolean = false,
+    ): ReaderSurfacePalette {
+        val effectivePreset =
+            if (settings.followSystemTheme) {
+                if (systemIsDark) ReaderThemePreset.DARK_GRAY else ReaderThemePreset.LIGHT
+            } else {
+                settings.themePreset
+            }
         val (bgHex, textHex, isDark) =
-            when (settings.themePreset) {
+            when (effectivePreset) {
                 ReaderThemePreset.LIGHT -> Triple(LIGHT_BG_HEX, LIGHT_TEXT_HEX, false)
                 ReaderThemePreset.WARM_SEPIA -> Triple(SEPIA_BG_HEX, SEPIA_TEXT_HEX, false)
                 ReaderThemePreset.DARK_GRAY -> Triple(DARK_GRAY_BG_HEX, DARK_GRAY_TEXT_HEX, true)
                 ReaderThemePreset.OLED_TRUE_BLACK -> Triple(OLED_BG_HEX, OLED_TEXT_HEX, true)
                 ReaderThemePreset.CUSTOM -> {
                     val bg = ReaderSettings.normalizeHexColor(settings.customBackgroundHex, LIGHT_BG_HEX)
-                    val fg = ReaderSettings.normalizeHexColor(settings.customTextHex, LIGHT_TEXT_HEX)
-                    Triple(bg, fg, isHexDark(bg))
+                    val rawFg = ReaderSettings.normalizeHexColor(settings.customTextHex, LIGHT_TEXT_HEX)
+                    val bgDark = isHexDark(bg)
+                    // Guarantee readable contrast if custom foreground matches background luminance.
+                    val fg = if (bgDark == isHexDark(rawFg)) (if (bgDark) DARK_GRAY_TEXT_HEX else LIGHT_TEXT_HEX) else rawFg
+                    Triple(bg, fg, bgDark)
                 }
             }
         return ReaderSurfacePalette(

@@ -54,6 +54,7 @@ class ReaderStyleMapperTest {
         val settings =
             ReaderSettings(
                 themePreset = ReaderThemePreset.OLED_TRUE_BLACK,
+                followSystemTheme = false,
                 publisherStyles = false,
                 customFontId = "f1",
                 customFonts = listOf(variableFont),
@@ -109,6 +110,7 @@ class ReaderStyleMapperTest {
         val settings =
             ReaderSettings(
                 themePreset = ReaderThemePreset.WARM_SEPIA,
+                followSystemTheme = false,
                 publisherStyles = false,
                 lineHeight = 2.2f,
             )
@@ -127,7 +129,7 @@ class ReaderStyleMapperTest {
                 ReaderThemePreset.OLED_TRUE_BLACK to "#000000",
             )
         for ((preset, expectedBg) in presets) {
-            val css = ReaderStyleMapper.generateScopedCss(ReaderSettings(themePreset = preset))
+            val css = ReaderStyleMapper.generateScopedCss(ReaderSettings(themePreset = preset, followSystemTheme = false))
             assertTrue("Expected $expectedBg for $preset", css.contains(expectedBg))
         }
     }
@@ -159,5 +161,26 @@ class ReaderStyleMapperTest {
         val script = ReaderStyleMapper.buildStyleInjectionScript(css)
         assertTrue(script.contains("reader-scoped-style"))
         assertTrue(script.contains("InlineSerif"))
+    }
+
+    @Test
+    fun followSystemThemeOverridesPresetBasedOnSystemDarkFlag() {
+        val settings =
+            ReaderSettings(
+                themePreset = ReaderThemePreset.WARM_SEPIA,
+                followSystemTheme = true,
+            )
+        assertEquals(
+            "#1F2124",
+            com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                .resolve(settings, systemIsDark = true)
+                .backgroundHex,
+        )
+        assertEquals(
+            "#FFFFFF",
+            com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                .resolve(settings, systemIsDark = false)
+                .backgroundHex,
+        )
     }
 }

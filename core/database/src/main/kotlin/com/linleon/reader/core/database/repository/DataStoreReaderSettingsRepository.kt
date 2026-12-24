@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
+import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
@@ -69,8 +70,11 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_THEME_PRESET]
                     ?.let { runCatching { ReaderThemePreset.valueOf(it) }.getOrNull() }
                     ?: defaults.themePreset,
+            followSystemTheme = prefs[KEY_FOLLOW_SYSTEM_THEME] ?: defaults.followSystemTheme,
             customBackgroundHex = prefs[KEY_CUSTOM_BG] ?: defaults.customBackgroundHex,
             customTextHex = prefs[KEY_CUSTOM_TEXT] ?: defaults.customTextHex,
+            savedThemePresets = decodeThemePresets(prefs[KEY_SAVED_THEME_PRESETS].orEmpty()),
+            activeCustomPresetId = prefs[KEY_ACTIVE_CUSTOM_PRESET_ID]?.takeIf { it.isNotBlank() },
             brightnessOverride = prefs[KEY_BRIGHTNESS]?.takeIf { it >= 0f },
             publisherStyles = prefs[KEY_PUBLISHER_STYLES] ?: defaults.publisherStyles,
             fontFamily = prefs[KEY_FONT_FAMILY] ?: defaults.fontFamily,
@@ -97,6 +101,10 @@ class DataStoreReaderSettingsRepository(
                     ?: defaults.readingMode,
             volumeKeyNavigation = prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation,
             animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
+            showFooterBar = prefs[KEY_SHOW_FOOTER_BAR] ?: defaults.showFooterBar,
+            showFooterChapter = prefs[KEY_SHOW_FOOTER_CHAPTER] ?: defaults.showFooterChapter,
+            showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
+            showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
@@ -135,6 +143,7 @@ class DataStoreReaderSettingsRepository(
         settings: ReaderSettings,
     ) {
         prefs[KEY_THEME_PRESET] = settings.themePreset.name
+        prefs[KEY_FOLLOW_SYSTEM_THEME] = settings.followSystemTheme
         prefs[KEY_CUSTOM_BG] =
             ReaderSettings.normalizeHexColor(
                 settings.customBackgroundHex,
@@ -145,6 +154,8 @@ class DataStoreReaderSettingsRepository(
                 settings.customTextHex,
                 "#1A1A1A",
             )
+        prefs[KEY_SAVED_THEME_PRESETS] = encodeThemePresets(settings.savedThemePresets)
+        prefs[KEY_ACTIVE_CUSTOM_PRESET_ID] = settings.activeCustomPresetId.orEmpty()
         prefs[KEY_BRIGHTNESS] = settings.brightnessOverride ?: -1f
         prefs[KEY_PUBLISHER_STYLES] = settings.publisherStyles
         prefs[KEY_FONT_FAMILY] = settings.fontFamily
@@ -162,6 +173,10 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_READING_MODE] = settings.readingMode.name
         prefs[KEY_VOLUME_KEYS] = settings.volumeKeyNavigation
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
+        prefs[KEY_SHOW_FOOTER_BAR] = settings.showFooterBar
+        prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
+        prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
+        prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
@@ -181,10 +196,14 @@ class DataStoreReaderSettingsRepository(
         private const val FONT_RECORD_SEP = "\n"
         private const val FONT_FIELD_SEP = "\t"
         private const val FONT_FIELD_COUNT = 6
+        private const val PRESET_FIELD_COUNT = 4
 
         private val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
+        private val KEY_FOLLOW_SYSTEM_THEME = booleanPreferencesKey("follow_system_theme")
         private val KEY_CUSTOM_BG = stringPreferencesKey("custom_bg")
         private val KEY_CUSTOM_TEXT = stringPreferencesKey("custom_text")
+        private val KEY_SAVED_THEME_PRESETS = stringPreferencesKey("saved_theme_presets")
+        private val KEY_ACTIVE_CUSTOM_PRESET_ID = stringPreferencesKey("active_custom_preset_id")
         private val KEY_BRIGHTNESS = floatPreferencesKey("brightness_override")
         private val KEY_PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
         private val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
@@ -202,6 +221,10 @@ class DataStoreReaderSettingsRepository(
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
+        private val KEY_SHOW_FOOTER_BAR = booleanPreferencesKey("show_footer_bar")
+        private val KEY_SHOW_FOOTER_CHAPTER = booleanPreferencesKey("show_footer_chapter")
+        private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
+        private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
@@ -242,6 +265,33 @@ class DataStoreReaderSettingsRepository(
                         filePath = parts[3],
                         format = parts[4],
                         supportsVariableWeight = parts[5].toBooleanStrictOrNull() ?: false,
+                    )
+                }
+            }
+        }
+
+        internal fun encodeThemePresets(presets: List<CustomThemePreset>): String =
+            presets.joinToString(FONT_RECORD_SEP) { preset ->
+                listOf(
+                    preset.id,
+                    preset.name,
+                    ReaderSettings.normalizeHexColor(preset.backgroundHex, "#FFFFFF"),
+                    ReaderSettings.normalizeHexColor(preset.textHex, "#1A1A1A"),
+                ).joinToString(FONT_FIELD_SEP) { it.replace(FONT_FIELD_SEP, " ").replace(FONT_RECORD_SEP, " ") }
+            }
+
+        internal fun decodeThemePresets(raw: String): List<CustomThemePreset> {
+            if (raw.isBlank()) return emptyList()
+            return raw.split(FONT_RECORD_SEP).mapNotNull { line ->
+                val parts = line.split(FONT_FIELD_SEP)
+                if (parts.size < PRESET_FIELD_COUNT) {
+                    null
+                } else {
+                    CustomThemePreset(
+                        id = parts[0],
+                        name = parts[1],
+                        backgroundHex = ReaderSettings.normalizeHexColor(parts[2], "#FFFFFF"),
+                        textHex = ReaderSettings.normalizeHexColor(parts[3], "#1A1A1A"),
                     )
                 }
             }

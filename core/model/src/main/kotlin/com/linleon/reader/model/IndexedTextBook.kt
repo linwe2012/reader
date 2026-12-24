@@ -1,0 +1,988 @@
+package com.linleon.reader.model
+
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.Closeable
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
+
+/** Random-access byte source for streaming and seeking plain-text books without loading them whole. */
+interface SeekableTextSource : Closeable {
+    val length: Long
+    val lastModifiedEpochMs: Long
+
+    /**
+     * Reads up to [length] bytes starting at [offset] into [buffer] at index 0.
+     * Returns the number of bytes read, or -1 at EOF.
+     */
+    fun readAt(
+        offset: Long,
+        buffer: ByteArray,
+        length: Int = buffer.size,
+    ): Int
+}
+
+/** Local [File]-backed [SeekableTextSource] using [RandomAccessFile]. */
+class FileSeekableTextSource(
+    private val file: File,
+) : SeekableTextSource {
+    private val raf = RandomAccessFile(file, "r")
+    override val length: Long = file.length()
+    override val lastModifiedEpochMs: Long = file.lastModified()
+
+    @Synchronized
+    override fun readAt(
+        offset: Long,
+        buffer: ByteArray,
+        length: Int,
+    ): Int {
+        if (offset >= this.length || length <= 0) return -1
+        raf.seek(offset)
+        val toRead = minOf(length.toLong(), this.length - offset).toInt()
+        return raf.read(buffer, 0, toRead)
+    }
+
+    @Synchronized
+    override fun close() {
+        raf.close()
+    }
+}
+
+/** [FileChannel]-backed [SeekableTextSource] (works directly on Android ParcelFileDescriptor streams). */
+class FileChannelSeekableTextSource(
+    private val channel: FileChannel,
+    override val length: Long,
+    override val lastModifiedEpochMs: Long,
+    private val closer: Closeable? = null,
+) : SeekableTextSource {
+    @Synchronized
+    override fun readAt(
+        offset: Long,
+        buffer: ByteArray,
+        length: Int,
+    ): Int {
+        if (offset >= this.length || length <= 0) return -1
+        val toRead = minOf(length.toLong(), this.length - offset).toInt()
+        val byteBuffer = ByteBuffer.wrap(buffer, 0, toRead)
+        var total = 0
+        var pos = offset
+        while (total < toRead) {
+            val read = channel.read(byteBuffer, pos)
+            if (read <= 0) break
+            total += read
+            pos += read
+        }
+        return if (total == 0) -1 else total
+    }
+
+    @Synchronized
+    override fun close() {
+        runCatching { channel.close() }
+        runCatching { closer?.close() }
+    }
+}
+
+/** Detected heading stored with exact byte offset for O(1) TOC seeking. */
+data class TextHeadingEntry(
+    val lineIndex: Int,
+    val byteOffset: Long,
+    val level: Int,
+    val text: String,
+    val source: HeadingSource = HeadingSource.PATTERN,
+)
+
+/**
+ * Compact persistent byte-offset index for a TXT book.
+ * Chunk boundaries are guaranteed to sit strictly after a line terminator so UTF-8, GB18030,
+ * GBK, Big5, Shift_JIS, EUC-KR, UTF-16, and UTF-32 characters are never split across chunks.
+ */
+data class TextBookIndex(
+    val version: Int,
+    val fileSizeBytes: Long,
+    val lastModifiedEpochMs: Long,
+    val charsetName: String,
+    val bomOffset: Int,
+    val headingRuleSignature: String,
+    val totalLines: Int,
+    val chunkStartBytes: LongArray,
+    val chunkStartLines: IntArray,
+    val headings: List<TextHeadingEntry>,
+    val suggestedTitle: String,
+) {
+    val chunkCount: Int get() = chunkStartBytes.size
+
+    fun matches(
+        fileSizeBytes: Long,
+        lastModifiedEpochMs: Long,
+        headingRuleSignature: String,
+    ): Boolean {
+        if (version != FORMAT_VERSION) return false
+        if (this.fileSizeBytes != fileSizeBytes) return false
+        if (this.headingRuleSignature != headingRuleSignature) return false
+        // SAF providers sometimes report 0L for lastModified; match when both sides know it.
+        if (this.lastModifiedEpochMs > 0L && lastModifiedEpochMs > 0L && this.lastModifiedEpochMs != lastModifiedEpochMs) {
+            return false
+        }
+        return chunkStartBytes.isNotEmpty()
+    }
+
+    fun chunkRange(chunkIndex: Int): LongRange {
+        val safeIdx = chunkIndex.coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
+        val start = chunkStartBytes[safeIdx]
+        val endExclusive = if (safeIdx + 1 < chunkCount) chunkStartBytes[safeIdx + 1] else fileSizeBytes
+        return start until endExclusive
+    }
+
+    fun chunkEndByte(chunkIndex: Int): Long {
+        val safeIdx = chunkIndex.coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
+        return if (safeIdx + 1 < chunkCount) chunkStartBytes[safeIdx + 1] else fileSizeBytes
+    }
+
+    fun findChunkForByteOffset(byteOffset: Long): Int {
+        if (chunkCount <= 1) return 0
+        val target = byteOffset.coerceIn(chunkStartBytes.first(), fileSizeBytes)
+        val idx = chunkStartBytes.binarySearch(target)
+        return if (idx >= 0) idx else (-idx - 2).coerceIn(0, chunkCount - 1)
+    }
+
+    fun findChunkForLine(lineIndex: Int): Int {
+        if (chunkCount <= 1) return 0
+        val target = lineIndex.coerceAtLeast(0)
+        val idx = chunkStartLines.binarySearch(target)
+        return if (idx >= 0) idx else (-idx - 2).coerceIn(0, chunkCount - 1)
+    }
+
+    fun findChunkForProgression(progression: Double): Int {
+        if (chunkCount <= 1) return 0
+        val clamped = progression.coerceIn(0.0, 1.0)
+        val targetByte = (bomOffset + clamped * (fileSizeBytes - bomOffset).coerceAtLeast(0L)).toLong()
+        return findChunkForByteOffset(targetByte)
+    }
+
+    fun lineToProgression(lineIndex: Int): Double {
+        if (totalLines <= 1) return 0.0
+        return (lineIndex.toDouble() / (totalLines - 1)).coerceIn(0.0, 1.0)
+    }
+
+    fun toDetectedHeadings(): List<DetectedHeading> =
+        headings.map { entry ->
+            DetectedHeading(
+                lineIndex = entry.lineIndex,
+                text = entry.text,
+                level = entry.level,
+                source = entry.source,
+            )
+        }
+
+    fun toTocItems(): List<TocItem> =
+        headings.map { entry ->
+            TocItem(
+                href = "line:${entry.lineIndex}",
+                title = entry.text,
+                level = (entry.level - 1).coerceAtLeast(0),
+            )
+        }
+
+    fun writeTo(targetFile: File) {
+        targetFile.parentFile?.mkdirs()
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+        DataOutputStream(BufferedOutputStream(FileOutputStream(tempFile))).use { out ->
+            out.writeInt(MAGIC)
+            out.writeInt(FORMAT_VERSION)
+            out.writeLong(fileSizeBytes)
+            out.writeLong(lastModifiedEpochMs)
+            out.writeUTF(charsetName)
+            out.writeInt(bomOffset)
+            out.writeUTF(headingRuleSignature)
+            out.writeInt(totalLines)
+            out.writeUTF(suggestedTitle)
+            out.writeInt(chunkStartBytes.size)
+            for (i in chunkStartBytes.indices) {
+                out.writeLong(chunkStartBytes[i])
+                out.writeInt(chunkStartLines[i])
+            }
+            out.writeInt(headings.size)
+            for (h in headings) {
+                out.writeInt(h.lineIndex)
+                out.writeLong(h.byteOffset)
+                out.writeInt(h.level)
+                out.writeUTF(h.text)
+                out.writeByte(h.source.ordinal)
+            }
+        }
+        if (!tempFile.renameTo(targetFile)) {
+            targetFile.delete()
+            tempFile.renameTo(targetFile)
+        }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TextBookIndex) return false
+        return version == other.version &&
+            fileSizeBytes == other.fileSizeBytes &&
+            lastModifiedEpochMs == other.lastModifiedEpochMs &&
+            charsetName == other.charsetName &&
+            bomOffset == other.bomOffset &&
+            headingRuleSignature == other.headingRuleSignature &&
+            totalLines == other.totalLines &&
+            chunkStartBytes.contentEquals(other.chunkStartBytes) &&
+            chunkStartLines.contentEquals(other.chunkStartLines) &&
+            headings == other.headings &&
+            suggestedTitle == other.suggestedTitle
+    }
+
+    override fun hashCode(): Int {
+        var result = version
+        result = 31 * result + fileSizeBytes.hashCode()
+        result = 31 * result + lastModifiedEpochMs.hashCode()
+        result = 31 * result + charsetName.hashCode()
+        result = 31 * result + bomOffset
+        result = 31 * result + headingRuleSignature.hashCode()
+        result = 31 * result + totalLines
+        result = 31 * result + chunkStartBytes.contentHashCode()
+        result = 31 * result + chunkStartLines.contentHashCode()
+        result = 31 * result + headings.hashCode()
+        result = 31 * result + suggestedTitle.hashCode()
+        return result
+    }
+
+    companion object {
+        internal const val MAGIC = 0x52445249 // "RDRI"
+        const val FORMAT_VERSION = 1
+
+        fun readFrom(file: File): TextBookIndex? {
+            if (!file.exists() || file.length() < 32L) return null
+            return runCatching {
+                DataInputStream(BufferedInputStream(FileInputStream(file))).use { inp ->
+                    if (inp.readInt() != MAGIC) return null
+                    val version = inp.readInt()
+                    if (version != FORMAT_VERSION) return null
+                    val fileSize = inp.readLong()
+                    val lastModified = inp.readLong()
+                    val charsetName = inp.readUTF()
+                    val bomOffset = inp.readInt()
+                    val signature = inp.readUTF()
+                    val totalLines = inp.readInt()
+                    val suggestedTitle = inp.readUTF()
+                    val chunkCount = inp.readInt()
+                    if (chunkCount <= 0 || chunkCount > MAX_SANE_CHUNKS) return null
+                    val chunkBytes = LongArray(chunkCount)
+                    val chunkLines = IntArray(chunkCount)
+                    for (i in 0 until chunkCount) {
+                        chunkBytes[i] = inp.readLong()
+                        chunkLines[i] = inp.readInt()
+                    }
+                    val headingCount = inp.readInt()
+                    if (headingCount < 0 || headingCount > MAX_SANE_HEADINGS) return null
+                    val sources = HeadingSource.entries
+                    val headings = ArrayList<TextHeadingEntry>(headingCount)
+                    for (i in 0 until headingCount) {
+                        val lineIdx = inp.readInt()
+                        val byteOffset = inp.readLong()
+                        val level = inp.readInt()
+                        val text = inp.readUTF()
+                        val srcOrd = inp.readByte().toInt().coerceIn(0, sources.lastIndex)
+                        headings += TextHeadingEntry(lineIdx, byteOffset, level, text, sources[srcOrd])
+                    }
+                    TextBookIndex(
+                        version = version,
+                        fileSizeBytes = fileSize,
+                        lastModifiedEpochMs = lastModified,
+                        charsetName = charsetName,
+                        bomOffset = bomOffset,
+                        headingRuleSignature = signature,
+                        totalLines = totalLines,
+                        chunkStartBytes = chunkBytes,
+                        chunkStartLines = chunkLines,
+                        headings = headings,
+                        suggestedTitle = suggestedTitle,
+                    )
+                }
+            }.getOrNull()
+        }
+
+        private const val MAX_SANE_CHUNKS = 2_000_000
+        private const val MAX_SANE_HEADINGS = 500_000
+    }
+}
+
+/** A decoded contiguous slice of chunks ready for fast viewport pagination. */
+data class TextBookWindow(
+    val startChunk: Int,
+    val endChunkInclusive: Int,
+    val totalChunks: Int,
+    val startByteOffset: Long,
+    val endByteOffset: Long,
+    val fileSizeBytes: Long,
+    val startLineIndex: Int,
+    val endLineIndexExclusive: Int,
+    val totalLines: Int,
+    val analyzedBook: AnalyzedTextBook,
+) {
+    val hasMoreBefore: Boolean get() = startChunk > 0
+    val hasMoreAfter: Boolean get() = endChunkInclusive < totalChunks - 1
+}
+
+/**
+ * Pure-Kotlin streaming indexer and random-access window reader for TXT books.
+ * Handles files of any size (from 1 KB to 200+ MB) with bounded O(window) memory,
+ * strict multibyte-safe line boundaries, and automatic cache validation.
+ */
+object TextBookIndexer {
+    const val DEFAULT_CHUNK_TARGET_BYTES = 64 * 1024
+    private const val SAMPLE_BYTES = 64 * 1024
+    private const val MAX_SINGLE_BLOCK_CHARS = 1_200
+    private const val MAX_SUGGESTED_TITLE_LENGTH = 80
+    private const val MAX_TITLE_SCAN_LINES = 20
+
+    fun headingRuleSignature(config: HeadingRuleConfig): String {
+        val raw =
+            buildString {
+                append(config.detectChaptersEnabled).append('|')
+                append(config.suggestTitleEnabled).append('|')
+                append(config.preset.name).append('|')
+                append(config.customRegex).append('|')
+                append(config.acceptedLlmHeadingLines.sorted().joinToString(",")).append('|')
+                append(config.rejectedLlmHeadingLines.sorted().joinToString(","))
+            }
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    fun loadOrBuildIndex(
+        source: SeekableTextSource,
+        cacheFile: File?,
+        fallbackFileName: String,
+        config: HeadingRuleConfig,
+        targetChunkBytes: Int = DEFAULT_CHUNK_TARGET_BYTES,
+        onProgress: ((Float) -> Unit)? = null,
+    ): TextBookIndex {
+        val sig = headingRuleSignature(config)
+        if (cacheFile != null && source.length > 0L) {
+            val cached = TextBookIndex.readFrom(cacheFile)
+            if (cached != null && cached.matches(source.length, source.lastModifiedEpochMs, sig)) {
+                return cached
+            }
+        }
+        val built =
+            buildIndex(
+                source = source,
+                fallbackFileName = fallbackFileName,
+                config = config,
+                targetChunkBytes = targetChunkBytes,
+                onProgress = onProgress,
+            )
+        if (cacheFile != null && source.length > 0L) {
+            runCatching { built.writeTo(cacheFile) }
+        }
+        return built
+    }
+
+    fun buildIndex(
+        source: SeekableTextSource,
+        fallbackFileName: String,
+        config: HeadingRuleConfig,
+        targetChunkBytes: Int = DEFAULT_CHUNK_TARGET_BYTES,
+        onProgress: ((Float) -> Unit)? = null,
+    ): TextBookIndex {
+        val sig = headingRuleSignature(config)
+        val fileLen = source.length
+        val cleanFallback =
+            fallbackFileName
+                .substringBeforeLast('.')
+                .trim()
+                .ifBlank { "Untitled Book" }
+
+        if (fileLen <= 0L) {
+            return TextBookIndex(
+                version = TextBookIndex.FORMAT_VERSION,
+                fileSizeBytes = 0L,
+                lastModifiedEpochMs = source.lastModifiedEpochMs,
+                charsetName = Charsets.UTF_8.name(),
+                bomOffset = 0,
+                headingRuleSignature = sig,
+                totalLines = 0,
+                chunkStartBytes = longArrayOf(0L),
+                chunkStartLines = intArrayOf(0),
+                headings = emptyList(),
+                suggestedTitle = cleanFallback,
+            )
+        }
+
+        val probeSize = minOf(fileLen, SAMPLE_BYTES.toLong()).toInt()
+        val probe = ByteArray(probeSize)
+        val probeRead = source.readAt(0L, probe, probeSize).coerceAtLeast(0)
+        val sampleBytes = if (probeRead == probe.size) probe else probe.copyOf(probeRead)
+        val detected = TextEncodingDetector.detectCharset(sampleBytes, hasMoreBytes = fileLen > probeRead)
+        if (detected.isBinary) {
+            error("This file appears to be binary rather than plain text.")
+        }
+
+        val compiledRegex = TextBookAnalyzer.compilePattern(config).getOrNull()
+        val isIsolatedNumberRule = config.preset == HeadingPreset.NUMBERED_LINE
+        var activeCharset = detected.charset
+        val bomOffset = detected.bomOffset
+
+        // Single-pass index build; restarts at most once if an ASCII-only head hid a legacy encoding.
+        var retriedEncoding = false
+        while (true) {
+            val result =
+                scanFileForIndex(
+                    source = source,
+                    bomOffset = bomOffset,
+                    charset = activeCharset,
+                    allowEncodingRetry = !retriedEncoding && detected.bomOffset == 0 && activeCharset == Charsets.UTF_8,
+                    targetChunkBytes = targetChunkBytes.coerceAtLeast(256),
+                    compiledRegex = compiledRegex,
+                    isIsolatedNumberRule = isIsolatedNumberRule,
+                    cleanFallback = cleanFallback,
+                    suggestTitleEnabled = config.suggestTitleEnabled,
+                    onProgress = onProgress,
+                )
+            if (result.retryCharset != null) {
+                activeCharset = result.retryCharset
+                retriedEncoding = true
+                continue
+            }
+            return TextBookIndex(
+                version = TextBookIndex.FORMAT_VERSION,
+                fileSizeBytes = fileLen,
+                lastModifiedEpochMs = source.lastModifiedEpochMs,
+                charsetName = activeCharset.name(),
+                bomOffset = bomOffset,
+                headingRuleSignature = sig,
+                totalLines = result.totalLines,
+                chunkStartBytes = result.chunkStartBytes,
+                chunkStartLines = result.chunkStartLines,
+                headings = result.headings,
+                suggestedTitle = result.suggestedTitle,
+            )
+        }
+    }
+
+    private data class ScanResult(
+        val totalLines: Int,
+        val chunkStartBytes: LongArray,
+        val chunkStartLines: IntArray,
+        val headings: List<TextHeadingEntry>,
+        val suggestedTitle: String,
+        val retryCharset: Charset? = null,
+    )
+
+    private fun scanFileForIndex(
+        source: SeekableTextSource,
+        bomOffset: Int,
+        charset: Charset,
+        allowEncodingRetry: Boolean,
+        targetChunkBytes: Int,
+        compiledRegex: Regex?,
+        isIsolatedNumberRule: Boolean,
+        cleanFallback: String,
+        suggestTitleEnabled: Boolean,
+        onProgress: ((Float) -> Unit)?,
+    ): ScanResult {
+        val fileLen = source.length
+        val unitSize = lineSeparatorUnitSize(charset)
+        val chunkBytes = mutableListOf<Long>()
+        val chunkLines = mutableListOf<Int>()
+        val headings = mutableListOf<TextHeadingEntry>()
+        val openingLines = mutableListOf<String>()
+
+        chunkBytes += bomOffset.toLong()
+        chunkLines += 0
+
+        val readBuf = ByteArray(maxOf(targetChunkBytes, SAMPLE_BYTES))
+        var offset = bomOffset.toLong()
+        var currentLine = 0
+        var lastChunkByte = offset
+        var prevLineBlank = true
+        val leftover = java.io.ByteArrayOutputStream()
+
+        while (offset < fileLen) {
+            val read = source.readAt(offset, readBuf, readBuf.size)
+            if (read <= 0) break
+
+            val isEof = (offset + read) >= fileLen
+            val chunkData: ByteArray
+            val dataBaseOffset: Long
+            if (leftover.size() == 0) {
+                chunkData = readBuf
+                dataBaseOffset = offset
+            } else {
+                leftover.write(readBuf, 0, read)
+                chunkData = leftover.toByteArray()
+                dataBaseOffset = offset - (chunkData.size - read)
+                leftover.reset()
+            }
+            val dataLen = if (chunkData === readBuf) read else chunkData.size
+
+            val processEnd =
+                if (isEof) {
+                    dataLen
+                } else {
+                    val lastLfEnd = findLastNewlineEnd(chunkData, dataLen, charset, unitSize)
+                    if (lastLfEnd > 0) {
+                        leftover.write(chunkData, lastLfEnd, dataLen - lastLfEnd)
+                        lastLfEnd
+                    } else {
+                        // Very long single line without newline — keep accumulating until a newline or EOF,
+                        // unless it exceeds a safe cap (4 MB), in which case flush to bound RAM.
+                        if (dataLen < MAX_UNBROKEN_LINE_BYTES) {
+                            leftover.write(chunkData, 0, dataLen)
+                            offset += read
+                            continue
+                        }
+                        dataLen
+                    }
+                }
+
+            val slice =
+                if (processEnd == chunkData.size) {
+                    chunkData
+                } else {
+                    chunkData.copyOf(processEnd)
+                }
+
+            if (allowEncodingRetry && !TextEncodingDetector.isPureAscii(slice)) {
+                val redetect = TextEncodingDetector.detectCharset(slice, hasMoreBytes = !isEof)
+                if (redetect.charset != charset && !redetect.isBinary) {
+                    return ScanResult(0, LongArray(0), IntArray(0), emptyList(), cleanFallback, retryCharset = redetect.charset)
+                }
+            }
+
+            // Record a new chunk start before scanning this aligned slice if we passed target size.
+            if (dataBaseOffset - lastChunkByte >= targetChunkBytes && dataBaseOffset > chunkBytes.last()) {
+                chunkBytes += dataBaseOffset
+                chunkLines += currentLine
+                lastChunkByte = dataBaseOffset
+            }
+
+            val decoded = decodeLenientBytes(slice, processEnd, charset)
+            // Walk lines with approximate per-line byte offset computed from LF positions when 1-byte unit.
+            var lineStartInDecoded = 0
+            var byteCursor = dataBaseOffset
+            var scanPos = 0
+            val len = decoded.length
+
+            while (scanPos <= len) {
+                val isLineEnd = scanPos == len || decoded[scanPos] == '\n'
+                if (isLineEnd) {
+                    val isTrailingEmptyAtSliceEnd = scanPos == len && decoded.endsWith('\n')
+                    if (!isTrailingEmptyAtSliceEnd) {
+                        val rawEnd = if (scanPos > lineStartInDecoded && decoded[scanPos - 1] == '\r') scanPos - 1 else scanPos
+                        val lineText = decoded.substring(lineStartInDecoded, rawEnd)
+                        if (openingLines.size < MAX_TITLE_SCAN_LINES) {
+                            openingLines += lineText
+                        }
+                        if (compiledRegex != null) {
+                            val trimmed = lineText.trim()
+                            if (trimmed.isNotEmpty() && !inlineBodyNumberRegex.containsMatchIn(lineText)) {
+                                val matches = compiledRegex.matches(lineText)
+                                if (matches && (!isIsolatedNumberRule || prevLineBlank)) {
+                                    headings +=
+                                        TextHeadingEntry(
+                                            lineIndex = currentLine,
+                                            byteOffset = byteCursor,
+                                            level = 2,
+                                            text = trimmed,
+                                            source = HeadingSource.PATTERN,
+                                        )
+                                }
+                            }
+                        }
+                        prevLineBlank = lineText.isBlank()
+                        // Advance chunk anchor if this slice spanned multiple target chunks.
+                        if (scanPos < len && (byteCursor - lastChunkByte) >= targetChunkBytes) {
+                            // Calculate exact next byte offset for LF-delimited slice.
+                            val nextByte = advancePastNewlineByte(chunkData, byteCursor - dataBaseOffset, processEnd, unitSize)
+                            if (nextByte > 0) {
+                                val absNext = dataBaseOffset + nextByte
+                                if (absNext > chunkBytes.last() && absNext < fileLen) {
+                                    chunkBytes += absNext
+                                    chunkLines += currentLine + 1
+                                    lastChunkByte = absNext
+                                }
+                                byteCursor = absNext
+                            }
+                        } else if (scanPos < len) {
+                            val nextByte = advancePastNewlineByte(chunkData, byteCursor - dataBaseOffset, processEnd, unitSize)
+                            if (nextByte > 0) {
+                                byteCursor = dataBaseOffset + nextByte
+                            }
+                        }
+                        currentLine += 1
+                    }
+                    lineStartInDecoded = scanPos + 1
+                }
+                scanPos += 1
+            }
+
+            offset += read
+            if (onProgress != null && fileLen > 0L) {
+                onProgress((offset.toFloat() / fileLen).coerceIn(0f, 1f))
+            }
+        }
+
+        // Flush any leftover bytes at EOF.
+        if (leftover.size() > 0) {
+            val tail = leftover.toByteArray()
+            val decoded = decodeLenientBytes(tail, tail.size, charset)
+            if (decoded.isNotEmpty()) {
+                if (openingLines.size < MAX_TITLE_SCAN_LINES) {
+                    openingLines += decoded.trimEnd('\r', '\n')
+                }
+                currentLine += 1
+            }
+        }
+
+        val title =
+            if (suggestTitleEnabled) {
+                suggestTitleFromLines(openingLines, cleanFallback)
+            } else {
+                cleanFallback
+            }
+
+        return ScanResult(
+            totalLines = currentLine.coerceAtLeast(1),
+            chunkStartBytes = chunkBytes.toLongArray(),
+            chunkStartLines = chunkLines.toIntArray(),
+            headings = headings,
+            suggestedTitle = title,
+        )
+    }
+
+    /**
+     * Reads and parses only chunks from `startChunk` through `endChunkInclusive` using an O(1) seek on [source].
+     * Line indices and progression values match the global full-file index.
+     */
+    fun readWindow(
+        source: SeekableTextSource,
+        index: TextBookIndex,
+        startChunk: Int,
+        endChunkInclusive: Int,
+        format: BookFormat = BookFormat.TXT,
+    ): TextBookWindow {
+        val safeStart = startChunk.coerceIn(0, (index.chunkCount - 1).coerceAtLeast(0))
+        val safeEnd = endChunkInclusive.coerceIn(safeStart, (index.chunkCount - 1).coerceAtLeast(0))
+        val startByte = index.chunkStartBytes[safeStart]
+        val endByte = index.chunkEndByte(safeEnd)
+        val byteLen = (endByte - startByte).coerceAtLeast(0L).toInt()
+        val buf = ByteArray(byteLen)
+        var totalRead = 0
+        while (totalRead < byteLen) {
+            val part =
+                if (totalRead == 0) {
+                    source.readAt(startByte, buf, byteLen)
+                } else {
+                    val tmp = ByteArray(byteLen - totalRead)
+                    val n = source.readAt(startByte + totalRead, tmp, tmp.size)
+                    if (n > 0) System.arraycopy(tmp, 0, buf, totalRead, n)
+                    n
+                }
+            if (part <= 0) break
+            totalRead += part
+        }
+        val charset = runCatching { Charset.forName(index.charsetName) }.getOrDefault(Charsets.UTF_8)
+        val decoded = decodeLenientBytes(buf, totalRead, charset)
+        val lines = normalizeWindowLines(decoded)
+        val baseLine = index.chunkStartLines[safeStart]
+        val headingByLine =
+            index.headings
+                .asSequence()
+                .filter { it.lineIndex in baseLine until (baseLine + lines.size) }
+                .associateBy { it.lineIndex }
+
+        val totalLines = maxOf(index.totalLines, baseLine + lines.size, 1)
+        val blocks = ArrayList<TextBlock>(lines.size)
+        var blockIdx = 0
+        for (i in lines.indices) {
+            val line = lines[i]
+            val globalLine = baseLine + i
+            val progression = globalLine.toDouble() / totalLines
+            val heading = headingByLine[globalLine]
+            if (heading != null) {
+                blocks +=
+                    TextBlock.Heading(
+                        index = blockIdx++,
+                        lineIndex = globalLine,
+                        progression = progression,
+                        level = heading.level,
+                        text = heading.text,
+                        source = heading.source,
+                    )
+                continue
+            }
+            if (line.isBlank()) continue
+            val trimmed = line.trimEnd()
+            for (piece in splitOversizedParagraph(trimmed, MAX_SINGLE_BLOCK_CHARS)) {
+                blocks +=
+                    TextBlock.Paragraph(
+                        index = blockIdx++,
+                        lineIndex = globalLine,
+                        progression = progression,
+                        text = piece,
+                    )
+            }
+        }
+
+        val analyzed =
+            AnalyzedTextBook(
+                blocks = blocks,
+                tocItems = index.toTocItems(),
+                headings = index.toDetectedHeadings(),
+                suggestedTitle = index.suggestedTitle,
+            )
+
+        return TextBookWindow(
+            startChunk = safeStart,
+            endChunkInclusive = safeEnd,
+            totalChunks = index.chunkCount,
+            startByteOffset = startByte,
+            endByteOffset = endByte,
+            fileSizeBytes = index.fileSizeBytes,
+            startLineIndex = baseLine,
+            endLineIndexExclusive = baseLine + lines.size,
+            totalLines = totalLines,
+            analyzedBook = analyzed,
+        )
+    }
+
+    /** Reads a bounded leading sample for live previewing in the Heading Rules sheet. */
+    fun readSampleText(
+        source: SeekableTextSource,
+        index: TextBookIndex,
+        maxBytes: Int = 128 * 1024,
+    ): String {
+        val avail = (source.length - index.bomOffset).coerceAtLeast(0L)
+        val toRead = minOf(avail, maxBytes.toLong()).toInt()
+        if (toRead <= 0) return ""
+        val buf = ByteArray(toRead)
+        val read = source.readAt(index.bomOffset.toLong(), buf, toRead).coerceAtLeast(0)
+        val charset = runCatching { Charset.forName(index.charsetName) }.getOrDefault(Charsets.UTF_8)
+        return decodeLenientBytes(buf, read, charset)
+    }
+
+    private fun lineSeparatorUnitSize(charset: Charset): Int =
+        when (charset.name().uppercase()) {
+            "UTF-16LE", "UTF-16BE", "UTF-16" -> 2
+            "UTF-32LE", "UTF-32BE", "UTF-32" -> 4
+            else -> 1
+        }
+
+    private fun isUtfBe(charset: Charset): Boolean = charset.name().uppercase().endsWith("BE")
+
+    private fun findLastNewlineEnd(
+        bytes: ByteArray,
+        length: Int,
+        charset: Charset,
+        unitSize: Int,
+    ): Int {
+        if (unitSize == 1) {
+            for (i in length - 1 downTo 0) {
+                if (bytes[i] == LF_BYTE) return i + 1
+            }
+            return -1
+        }
+        val be = isUtfBe(charset)
+        val alignedLen = (length / unitSize) * unitSize
+        var i = alignedLen - unitSize
+        while (i >= 0) {
+            val isLf =
+                when (unitSize) {
+                    2 ->
+                        if (be) {
+                            bytes[i] == ZERO_BYTE && bytes[i + 1] == LF_BYTE
+                        } else {
+                            bytes[i] == LF_BYTE && bytes[i + 1] == ZERO_BYTE
+                        }
+                    4 ->
+                        if (be) {
+                            bytes[i] == ZERO_BYTE && bytes[i + 1] == ZERO_BYTE &&
+                                bytes[i + 2] == ZERO_BYTE && bytes[i + 3] == LF_BYTE
+                        } else {
+                            bytes[i] == LF_BYTE && bytes[i + 1] == ZERO_BYTE &&
+                                bytes[i + 2] == ZERO_BYTE && bytes[i + 3] == ZERO_BYTE
+                        }
+                    else -> false
+                }
+            if (isLf) return i + unitSize
+            i -= unitSize
+        }
+        return -1
+    }
+
+    private fun advancePastNewlineByte(
+        bytes: ByteArray,
+        relStart: Long,
+        end: Int,
+        unitSize: Int,
+    ): Int {
+        var i = relStart.toInt().coerceAtLeast(0)
+        if (unitSize == 1) {
+            while (i < end) {
+                if (bytes[i] == LF_BYTE) return i + 1
+                i += 1
+            }
+            return -1
+        }
+        // Align to unit boundary.
+        while (i + unitSize <= end) {
+            val hasLf =
+                (0 until unitSize).any { bytes[i + it] == LF_BYTE } &&
+                    (0 until unitSize).count { bytes[i + it] == ZERO_BYTE } == unitSize - 1
+            if (hasLf) return i + unitSize
+            i += unitSize
+        }
+        return -1
+    }
+
+    private fun decodeLenientBytes(
+        bytes: ByteArray,
+        length: Int,
+        charset: Charset,
+    ): String =
+        runCatching {
+            val decoder =
+                charset
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(CodingErrorAction.REPLACE)
+            decoder.decode(ByteBuffer.wrap(bytes, 0, length)).toString()
+        }.getOrElse { String(bytes, 0, length, Charsets.UTF_8) }
+
+    private fun normalizeWindowLines(raw: String): List<String> {
+        val cleaned =
+            raw
+                .removePrefix("\uFEFF")
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+        val withoutTrailingEmpty = if (cleaned.endsWith('\n')) cleaned.dropLast(1) else cleaned
+        return if (withoutTrailingEmpty.isEmpty()) emptyList() else withoutTrailingEmpty.split('\n')
+    }
+
+    private fun splitOversizedParagraph(
+        text: String,
+        maxChars: Int,
+    ): List<String> {
+        if (text.length <= maxChars) return listOf(text)
+        val chunks = mutableListOf<String>()
+        var start = 0
+        while (start < text.length) {
+            val hardEnd = minOf(text.length, start + maxChars)
+            if (hardEnd == text.length) {
+                chunks += text.substring(start)
+                break
+            }
+            var split = hardEnd
+            for (i in hardEnd downTo maxOf(start + maxChars / 2, start + 1)) {
+                val ch = text[i - 1]
+                if (ch == '。' || ch == '！' || ch == '？' || ch == '.' || ch == '!' || ch == '?' || ch == '\n' || ch == ' ') {
+                    split = i
+                    break
+                }
+            }
+            chunks += text.substring(start, split).trim()
+            start = split
+        }
+        return chunks.filter { it.isNotEmpty() }
+    }
+
+    private fun suggestTitleFromLines(
+        lines: List<String>,
+        cleanFallback: String,
+    ): String {
+        val candidates = lines.map { it.trim() }.filter { it.isNotEmpty() }
+        val firstLine = candidates.firstOrNull() ?: return cleanFallback
+        if (TextEncodingDetector.looksGarbled(firstLine)) return cleanFallback
+        val opening =
+            candidates.firstOrNull { line ->
+                line.length in 2..MAX_SUGGESTED_TITLE_LENGTH &&
+                    !line.startsWith("#") &&
+                    !TextEncodingDetector.looksGarbled(line) &&
+                    line.count { it == '.' || it == '!' || it == '?' || it == '。' } < 2 &&
+                    !(line.endsWith(".") && !line.startsWith("Chapter", ignoreCase = true))
+            }
+        return opening?.take(MAX_SUGGESTED_TITLE_LENGTH) ?: cleanFallback
+    }
+
+    private val inlineBodyNumberRegex = Regex("^\\s*[0-9]+\\.[0-9]+")
+    private const val LF_BYTE: Byte = 0x0A
+    private const val ZERO_BYTE: Byte = 0x00
+    private const val MAX_UNBROKEN_LINE_BYTES = 4 * 1024 * 1024
+}
+
+/**
+ * Stateful random-access session over an indexed TXT file with a bounded LRU chunk cache.
+ * Keeps active window reads O(window) so both 2 MB and 200 MB books turn pages instantaneously.
+ */
+class IndexedTextBookSession(
+    private val source: SeekableTextSource,
+    val index: TextBookIndex,
+    val format: BookFormat = BookFormat.TXT,
+    private val windowRadiusChunks: Int = DEFAULT_WINDOW_RADIUS,
+    private val maxWindowChunks: Int = DEFAULT_MAX_WINDOW_CHUNKS,
+) : Closeable {
+    fun openWindowForChunk(centerChunk: Int): TextBookWindow {
+        val start = (centerChunk - windowRadiusChunks).coerceAtLeast(0)
+        val end = (centerChunk + windowRadiusChunks).coerceAtMost((index.chunkCount - 1).coerceAtLeast(0))
+        return TextBookIndexer.readWindow(source, index, start, end, format)
+    }
+
+    fun openWindowForLine(lineIndex: Int): TextBookWindow {
+        val center = index.findChunkForLine(lineIndex)
+        return openWindowForChunk(center)
+    }
+
+    fun openWindowForProgression(progression: Double): TextBookWindow {
+        val center = index.findChunkForProgression(progression)
+        return openWindowForChunk(center)
+    }
+
+    /** Slides or extends the window toward [direction] (`+1` forward, `-1` backward) while capping RAM. */
+    fun shiftWindow(
+        current: TextBookWindow,
+        direction: Int,
+        anchorLine: Int,
+    ): TextBookWindow {
+        val maxIdx = (index.chunkCount - 1).coerceAtLeast(0)
+        val anchorChunk = index.findChunkForLine(anchorLine)
+        return if (direction > 0) {
+            val newEnd = (current.endChunkInclusive + 2).coerceAtMost(maxIdx)
+            val newStart =
+                maxOf(
+                    current.startChunk,
+                    (newEnd - maxWindowChunks + 1).coerceAtLeast(0),
+                ).coerceAtMost(anchorChunk)
+            TextBookIndexer.readWindow(source, index, newStart, newEnd, format)
+        } else {
+            val newStart = (current.startChunk - 2).coerceAtLeast(0)
+            val newEnd =
+                minOf(
+                    current.endChunkInclusive,
+                    (newStart + maxWindowChunks - 1).coerceAtMost(maxIdx),
+                ).coerceAtLeast(anchorChunk)
+            TextBookIndexer.readWindow(source, index, newStart, newEnd, format)
+        }
+    }
+
+    fun readSampleText(maxBytes: Int = 128 * 1024): String = TextBookIndexer.readSampleText(source, index, maxBytes)
+
+    override fun close() {
+        source.close()
+    }
+
+    companion object {
+        const val DEFAULT_WINDOW_RADIUS = 1 // 3 chunks = ~192 KB active window (~60-120 screens)
+        const val DEFAULT_MAX_WINDOW_CHUNKS = 7 // <= ~448 KB in memory at any moment
+    }
+}

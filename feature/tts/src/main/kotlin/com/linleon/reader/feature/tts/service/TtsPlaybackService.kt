@@ -1,5 +1,11 @@
 package com.linleon.reader.feature.tts.service
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -163,6 +169,53 @@ class TtsPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
+        ensureForegroundNotification()
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun ensureForegroundNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
+            if (manager.getNotificationChannel(NOTIFICATION_CHANNEL_ID) == null) {
+                val channel =
+                    NotificationChannel(
+                        NOTIFICATION_CHANNEL_ID,
+                        "Read aloud",
+                        NotificationManager.IMPORTANCE_LOW,
+                    )
+                manager.createNotificationChannel(channel)
+            }
+        }
+        val activeState = (TtsServiceRegistry.activeController?.state as? kotlinx.coroutines.flow.StateFlow<TtsUiState>)?.value
+        val title =
+            activeState
+                ?.currentSentence
+                ?.locator
+                ?.title
+                ?.takeIf { it.isNotBlank() }
+                ?: "Reader"
+        val notification =
+            Notification
+                .Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+                .setContentTitle(title)
+                .setContentText("Reading aloud")
+                .setOngoing(true)
+                .build()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
@@ -172,5 +225,10 @@ class TtsPlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val NOTIFICATION_CHANNEL_ID = "reader_tts_playback"
+        private const val NOTIFICATION_ID = 4107
     }
 }

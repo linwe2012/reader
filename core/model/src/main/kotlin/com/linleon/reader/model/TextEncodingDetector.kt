@@ -11,6 +11,13 @@ data class DecodedText(
     val isBinary: Boolean = false,
 )
 
+/** Result of detecting the encoding of a TXT/Markdown byte sample. */
+data class DetectedCharset(
+    val charset: Charset,
+    val bomOffset: Int = 0,
+    val isBinary: Boolean = false,
+)
+
 /**
  * Zero-dependency encoding detector for TXT and Markdown books.
  * Handles UTF BOMs, strict UTF-8, and Chinese/Japanese/Korean/Western legacy encodings
@@ -31,6 +38,64 @@ object TextEncodingDetector {
             "windows-1252",
         )
 
+    /**
+     * Detects the most likely charset from a leading sample without requiring the full file in RAM.
+     * When [hasMoreBytes] is true, a trailing partial multibyte sequence at the sample boundary is
+     * tolerated so strict validation does not falsely reject valid UTF-8 or GB18030 streams.
+     */
+    fun detectCharset(
+        sample: ByteArray,
+        hasMoreBytes: Boolean = false,
+    ): DetectedCharset {
+        if (sample.isEmpty()) return DetectedCharset(Charsets.UTF_8)
+
+        detectBom(sample)?.let { (charset, offset) ->
+            return DetectedCharset(charset = charset, bomOffset = offset)
+        }
+
+        if (looksBinary(sample)) {
+            return DetectedCharset(charset = Charsets.UTF_8, isBinary = true)
+        }
+
+        val checkLen = minOf(sample.size, SAMPLE_BYTES)
+        val probe = if (checkLen == sample.size) sample else sample.copyOf(checkLen)
+        val allowTrailing = hasMoreBytes || checkLen < sample.size
+
+        decodeStrict(probe, Charsets.UTF_8, allowTrailingPartial = allowTrailing)?.let { utf8 ->
+            if (!hasSuspiciousControlChars(utf8)) {
+                return DetectedCharset(Charsets.UTF_8)
+            }
+        }
+
+        var bestCharset: Charset = Charsets.UTF_8
+        var bestScore = Double.NEGATIVE_INFINITY
+
+        for (name in candidateCharsets) {
+            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: continue
+            val strictDecoded = decodeStrict(probe, charset, allowTrailingPartial = allowTrailing)
+            val sampleDecoded = strictDecoded ?: decodeLenient(probe, charset)
+            val score = scoreTextQuality(sampleDecoded, strict = strictDecoded != null)
+            if (score > bestScore) {
+                bestScore = score
+                bestCharset = charset
+            }
+        }
+
+        return DetectedCharset(bestCharset)
+    }
+
+    /** Returns true if [bytes] contains only 7-bit ASCII bytes (0x00..0x7F). */
+    fun isPureAscii(
+        bytes: ByteArray,
+        length: Int = bytes.size,
+    ): Boolean {
+        val end = minOf(bytes.size, length)
+        for (i in 0 until end) {
+            if ((bytes[i].toInt() and 0x80) != 0) return false
+        }
+        return true
+    }
+
     fun decode(bytes: ByteArray): DecodedText {
         if (bytes.isEmpty()) return DecodedText(text = "", charsetName = Charsets.UTF_8.name())
 
@@ -50,25 +115,9 @@ object TextEncodingDetector {
             }
         }
 
-        val sampleLen = minOf(bytes.size, SAMPLE_BYTES)
-        val sample = if (sampleLen == bytes.size) bytes else bytes.copyOf(sampleLen)
-
-        var bestCharset: Charset = Charsets.UTF_8
-        var bestScore = Double.NEGATIVE_INFINITY
-
-        for (name in candidateCharsets) {
-            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: continue
-            val strictDecoded = decodeStrict(sample, charset, allowTrailingPartial = sampleLen < bytes.size)
-            val sampleDecoded = strictDecoded ?: decodeLenient(sample, charset)
-            val score = scoreTextQuality(sampleDecoded, strict = strictDecoded != null)
-            if (score > bestScore) {
-                bestScore = score
-                bestCharset = charset
-            }
-        }
-
-        val finalDecoded = decodeLenient(bytes, bestCharset)
-        return DecodedText(text = finalDecoded, charsetName = bestCharset.name())
+        val detected = detectCharset(bytes, hasMoreBytes = false)
+        val finalDecoded = decodeLenient(bytes, detected.charset)
+        return DecodedText(text = finalDecoded, charsetName = detected.charset.name())
     }
 
     /** Detects likely binary files (e.g. ZIP/PDF/DOCX/image misnamed as .txt) via magic headers or NUL bytes. */

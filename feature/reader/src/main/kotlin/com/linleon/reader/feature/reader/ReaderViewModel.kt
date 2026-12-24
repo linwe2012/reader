@@ -21,8 +21,11 @@ import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.FileChannelSeekableTextSource
+import com.linleon.reader.model.FileSeekableTextSource
 import com.linleon.reader.model.HeadingPreset
 import com.linleon.reader.model.HeadingRuleConfig
+import com.linleon.reader.model.IndexedTextBookSession
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalLlmAdvisor
@@ -34,8 +37,11 @@ import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ReadingProgressRepository
+import com.linleon.reader.model.SeekableTextSource
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBookAnalyzer
+import com.linleon.reader.model.TextBookIndexer
+import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TocItem
@@ -74,6 +80,7 @@ data class ReaderUiState(
     val keepScreenOnRemainingSeconds: Int = 0,
     val rawText: String = "",
     val analyzedTextBook: AnalyzedTextBook? = null,
+    val textWindow: TextBookWindow? = null,
     val headingRuleConfig: HeadingRuleConfig? = null,
     val llmSuggestionResult: LlmSuggestionResult? = null,
     val statusMessage: String? = null,
@@ -134,6 +141,8 @@ class ReaderViewModel(
 
     private var debounceJob: Job? = null
     private var keepAwakeJob: Job? = null
+    private var windowJob: Job? = null
+    private var activeTextSession: IndexedTextBookSession? = null
     private var pendingLocator: LocatorData? = null
     private var openedLocalPath: String? = null
 
@@ -245,19 +254,59 @@ class ReaderViewModel(
         savedProgress: ReadingProgress?,
         restoredLocator: LocatorData?,
     ) {
+        val defaultPreset =
+            if (book.format == BookFormat.MARKDOWN) {
+                HeadingPreset.OFF
+            } else {
+                HeadingPreset.ENGLISH_CHAPTER
+            }
+        val savedConfig =
+            textStructureRepository?.getRuleConfig(book.id)
+                ?: HeadingRuleConfig(bookId = book.id, preset = defaultPreset)
+
+        // Fast path for TXT: persistent byte-offset index cache + bounded sliding window streaming.
+        // Works for both local files and seekable SAF/MediaStore URIs with no 24 MB ceiling.
+        if (book.format == BookFormat.TXT) {
+            val indexedResult = openIndexedTxtBook(book, savedConfig, savedProgress, restoredLocator)
+            if (indexedResult != null) {
+                indexedResult
+                    .onSuccess { (session, window, sample) ->
+                        activeTextSession?.close()
+                        activeTextSession = session
+                        openedLocalPath = book.localFilePath
+                        _uiState.update {
+                            it.copy(
+                                book = book,
+                                isLoading = false,
+                                isFixedLayout = false,
+                                rawText = sample,
+                                analyzedTextBook = window.analyzedBook,
+                                textWindow = window,
+                                headingRuleConfig = savedConfig,
+                                tocItems = session.index.toTocItems(),
+                                currentLocator = restoredLocator,
+                                currentProgression = savedProgress?.progression ?: 0.0,
+                            )
+                        }
+                    }.onFailure { error ->
+                        _uiState.update {
+                            it.copy(
+                                book = book,
+                                isLoading = false,
+                                errorMessage = error.message ?: "Unable to read text book",
+                            )
+                        }
+                    }
+                return
+            }
+        }
+
+        activeTextSession?.close()
+        activeTextSession = null
         val textResult = readBookText(book)
         textResult
             .onSuccess { rawText ->
                 openedLocalPath = book.localFilePath
-                val defaultPreset =
-                    if (book.format == BookFormat.MARKDOWN) {
-                        HeadingPreset.OFF
-                    } else {
-                        HeadingPreset.ENGLISH_CHAPTER
-                    }
-                val savedConfig =
-                    textStructureRepository?.getRuleConfig(book.id)
-                        ?: HeadingRuleConfig(bookId = book.id, preset = defaultPreset)
                 val analyzed =
                     withContext(Dispatchers.Default) {
                         TextBookAnalyzer.analyze(
@@ -274,6 +323,7 @@ class ReaderViewModel(
                         isFixedLayout = false,
                         rawText = rawText,
                         analyzedTextBook = analyzed,
+                        textWindow = null,
                         headingRuleConfig = savedConfig,
                         tocItems = analyzed.tocItems,
                         currentLocator = restoredLocator,
@@ -287,6 +337,146 @@ class ReaderViewModel(
                         isLoading = false,
                         errorMessage = error.message ?: "Unable to read text book",
                     )
+                }
+            }
+    }
+
+    private suspend fun openIndexedTxtBook(
+        book: Book,
+        config: HeadingRuleConfig,
+        savedProgress: ReadingProgress?,
+        restoredLocator: LocatorData?,
+    ): Result<Triple<IndexedTextBookSession, TextBookWindow, String>>? =
+        withContext(Dispatchers.IO) {
+            val source = openSeekableTxtSource(book) ?: return@withContext null
+            runCatching {
+                val cacheFile = indexCacheFileFor(book.id)
+                val index =
+                    TextBookIndexer.loadOrBuildIndex(
+                        source = source,
+                        cacheFile = cacheFile,
+                        fallbackFileName = book.title,
+                        config = config,
+                    )
+                val session = IndexedTextBookSession(source = source, index = index, format = book.format)
+                val restoredLine =
+                    restoredLocator
+                        ?.href
+                        ?.takeIf { it.startsWith("line:") }
+                        ?.removePrefix("line:")
+                        ?.toIntOrNull()
+                val window =
+                    when {
+                        restoredLine != null -> session.openWindowForLine(restoredLine)
+                        (savedProgress?.progression ?: 0.0) > 0.0 ->
+                            session.openWindowForProgression(savedProgress?.progression ?: 0.0)
+                        else -> session.openWindowForChunk(0)
+                    }
+                val sample = session.readSampleText(maxBytes = INDEX_PREVIEW_SAMPLE_BYTES)
+                Triple(session, window, sample)
+            }.onFailure {
+                runCatching { source.close() }
+            }
+        }
+
+    private fun openSeekableTxtSource(book: Book): SeekableTextSource? {
+        val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+        if (localPath != null) {
+            val file = File(localPath)
+            if (file.isFile && file.canRead() && file.length() > 0L) {
+                return runCatching { FileSeekableTextSource(file) }.getOrNull()
+            }
+        }
+        val resolver = appContext?.contentResolver ?: return null
+        val uri = book.sourceUri.toUri()
+        return runCatching {
+            val pfd = resolver.openFileDescriptor(uri, "r") ?: return null
+            val input = java.io.FileInputStream(pfd.fileDescriptor)
+            val channel = input.channel
+            val size = channel.size()
+            if (size <= 0L) {
+                input.close()
+                pfd.close()
+                return null
+            }
+            val lastModified = queryUriLastModified(resolver, uri)
+            FileChannelSeekableTextSource(
+                channel = channel,
+                length = size,
+                lastModifiedEpochMs = lastModified,
+                closer =
+                    java.io.Closeable {
+                        runCatching { input.close() }
+                        runCatching { pfd.close() }
+                    },
+            )
+        }.getOrNull()
+    }
+
+    private fun queryUriLastModified(
+        resolver: android.content.ContentResolver,
+        uri: android.net.Uri,
+    ): Long =
+        runCatching {
+            resolver
+                .query(
+                    uri,
+                    arrayOf(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else 0L
+                } ?: 0L
+        }.getOrDefault(0L)
+
+    private fun indexCacheFileFor(bookId: BookId): File? {
+        val dir = appContext?.cacheDir?.let { File(it, "txt_index") } ?: return null
+        val safeKey =
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(bookId.value.toByteArray(Charsets.UTF_8))
+                .take(12)
+                .joinToString("") { "%02x".format(it) }
+        return File(dir, "$safeKey.idx")
+    }
+
+    fun requestTextWindowForLine(lineIndex: Int) {
+        val session = activeTextSession ?: return
+        val current = _uiState.value.textWindow
+        if (current != null && lineIndex in current.startLineIndex until current.endLineIndexExclusive) return
+        windowJob?.cancel()
+        windowJob =
+            viewModelScope.launch {
+                val window = withContext(Dispatchers.IO) { session.openWindowForLine(lineIndex) }
+                _uiState.update { it.copy(textWindow = window, analyzedTextBook = window.analyzedBook) }
+            }
+    }
+
+    fun requestTextWindowForProgression(progression: Double) {
+        val session = activeTextSession ?: return
+        windowJob?.cancel()
+        windowJob =
+            viewModelScope.launch {
+                val window = withContext(Dispatchers.IO) { session.openWindowForProgression(progression) }
+                _uiState.update { it.copy(textWindow = window, analyzedTextBook = window.analyzedBook) }
+            }
+    }
+
+    fun requestTextWindowShift(
+        direction: Int,
+        anchorLine: Int,
+    ) {
+        val session = activeTextSession ?: return
+        val current = _uiState.value.textWindow ?: return
+        if (direction > 0 && !current.hasMoreAfter) return
+        if (direction < 0 && !current.hasMoreBefore) return
+        if (windowJob?.isActive == true) return
+        windowJob =
+            viewModelScope.launch {
+                val shifted = withContext(Dispatchers.IO) { session.shiftWindow(current, direction, anchorLine) }
+                if (shifted.startChunk != current.startChunk || shifted.endChunkInclusive != current.endChunkInclusive) {
+                    _uiState.update { it.copy(textWindow = shifted, analyzedTextBook = shifted.analyzedBook) }
                 }
             }
     }
@@ -339,14 +529,20 @@ class ReaderViewModel(
         viewModelScope.launch {
             textStructureRepository?.saveRuleConfig(config)
             val updatedConfig = textStructureRepository?.getRuleConfig(book.id) ?: config
+            if (activeTextSession != null) {
+                rebuildIndexedTxtHeadings(book, updatedConfig, "Updated chapters")
+                return@launch
+            }
             val analyzed =
-                TextBookAnalyzer.analyze(
-                    rawText = state.rawText,
-                    format = book.format,
-                    fallbackFileName = book.title,
-                    config = updatedConfig,
-                    llmAcceptedHeadings = llmCandidates,
-                )
+                withContext(Dispatchers.Default) {
+                    TextBookAnalyzer.analyze(
+                        rawText = state.rawText,
+                        format = book.format,
+                        fallbackFileName = book.title,
+                        config = updatedConfig,
+                        llmAcceptedHeadings = llmCandidates,
+                    )
+                }
             _uiState.update {
                 it.copy(
                     headingRuleConfig = updatedConfig,
@@ -365,13 +561,19 @@ class ReaderViewModel(
         val repo = textStructureRepository ?: return
         viewModelScope.launch {
             val restored = repo.undoLastRuleConfig(book.id) ?: return@launch
+            if (activeTextSession != null) {
+                rebuildIndexedTxtHeadings(book, restored, "Restored previous heading rule")
+                return@launch
+            }
             val analyzed =
-                TextBookAnalyzer.analyze(
-                    rawText = state.rawText,
-                    format = book.format,
-                    fallbackFileName = book.title,
-                    config = restored,
-                )
+                withContext(Dispatchers.Default) {
+                    TextBookAnalyzer.analyze(
+                        rawText = state.rawText,
+                        format = book.format,
+                        fallbackFileName = book.title,
+                        config = restored,
+                    )
+                }
             _uiState.update {
                 it.copy(
                     headingRuleConfig = restored,
@@ -380,6 +582,52 @@ class ReaderViewModel(
                     statusMessage = "Restored previous heading rule",
                 )
             }
+        }
+    }
+
+    private suspend fun rebuildIndexedTxtHeadings(
+        book: Book,
+        config: HeadingRuleConfig,
+        prefixMessage: String,
+    ) {
+        val currentLine =
+            _uiState.value.currentLocator
+                ?.href
+                ?.takeIf { it.startsWith("line:") }
+                ?.removePrefix("line:")
+                ?.toIntOrNull()
+                ?: _uiState.value.textWindow?.startLineIndex
+                ?: 0
+        val rebuilt =
+            withContext(Dispatchers.IO) {
+                val source = openSeekableTxtSource(book) ?: return@withContext null
+                runCatching {
+                    val index =
+                        TextBookIndexer.loadOrBuildIndex(
+                            source = source,
+                            cacheFile = indexCacheFileFor(book.id),
+                            fallbackFileName = book.title,
+                            config = config,
+                        )
+                    val session = IndexedTextBookSession(source = source, index = index, format = book.format)
+                    val window = session.openWindowForLine(currentLine)
+                    session to window
+                }.onFailure {
+                    runCatching { source.close() }
+                }.getOrNull()
+            } ?: return
+        val (newSession, newWindow) = rebuilt
+        activeTextSession?.close()
+        activeTextSession = newSession
+        _uiState.update {
+            it.copy(
+                headingRuleConfig = config,
+                textWindow = newWindow,
+                analyzedTextBook = newWindow.analyzedBook,
+                tocItems = newSession.index.toTocItems(),
+                showHeadingRulesSheet = false,
+                statusMessage = "$prefixMessage (${newSession.index.headings.size} found)",
+            )
         }
     }
 
@@ -622,7 +870,17 @@ class ReaderViewModel(
         val analyzed = _uiState.value.analyzedTextBook
         val book = _uiState.value.book
         if (analyzed != null && book != null) {
-            val sentences = TextBookAnalyzer.toTtsSentences(analyzed, book.format)
+            val currentLine =
+                _uiState.value.currentLocator
+                    ?.href
+                    ?.takeIf { it.startsWith("line:") }
+                    ?.removePrefix("line:")
+                    ?.toIntOrNull()
+                    ?: 0
+            val sentences =
+                TextBookAnalyzer
+                    .toTtsSentences(analyzed, book.format, startLineIndex = currentLine)
+                    .ifEmpty { TextBookAnalyzer.toTtsSentences(analyzed, book.format, startLineIndex = 0) }
             if (sentences.isEmpty()) {
                 _uiState.update { it.copy(statusMessage = "No readable text found for speech") }
                 return
@@ -649,7 +907,7 @@ class ReaderViewModel(
         }
     }
 
-    fun setThemePreset(preset: ReaderThemePreset) = updateSettings { it.copy(themePreset = preset) }
+    fun setThemePreset(preset: ReaderThemePreset) = updateSettings { it.copy(themePreset = preset, followSystemTheme = false) }
 
     fun setCustomColors(
         backgroundHex: String,
@@ -657,6 +915,7 @@ class ReaderViewModel(
     ) = updateSettings {
         it.copy(
             themePreset = ReaderThemePreset.CUSTOM,
+            followSystemTheme = false,
             customBackgroundHex = ReaderSettings.normalizeHexColor(backgroundHex, it.customBackgroundHex),
             customTextHex = ReaderSettings.normalizeHexColor(textHex, it.customTextHex),
         )
@@ -695,7 +954,10 @@ class ReaderViewModel(
 
     override fun onCleared() {
         keepAwakeJob?.cancel()
+        windowJob?.cancel()
         flushProgressNow()
+        activeTextSession?.close()
+        activeTextSession = null
         _openedPublication.value?.close()
         _openedPublication.value = null
         super.onCleared()
@@ -712,5 +974,6 @@ class ReaderViewModel(
         private const val LLM_SAMPLE_LIMIT = 8_000
         private const val READ_BUFFER_BYTES = 32 * 1024
         private const val MAX_TEXT_FILE_BYTES = 24 * 1024 * 1024
+        private const val INDEX_PREVIEW_SAMPLE_BYTES = 128 * 1024
     }
 }

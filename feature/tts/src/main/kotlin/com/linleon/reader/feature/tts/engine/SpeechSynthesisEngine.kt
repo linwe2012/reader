@@ -167,58 +167,93 @@ class NativeSherpaOnnxRuntime : SherpaOnnxRuntime {
     override fun release() = Unit
 }
 
-/** System Android TextToSpeech backend with utterance completion tracking. */
+/** System Android TextToSpeech backend with utterance completion tracking and lazy init queue. */
 class AndroidTtsEngine(
     context: Context,
 ) : SpeechSynthesisEngine {
     override val engineType: TtsEngineType = TtsEngineType.ANDROID_TTS
 
+    @Volatile
     private var ready = false
+
+    @Volatile
+    private var initFailed = false
+
+    @Volatile
+    private var pendingSpeak: (() -> Unit)? = null
+
+    @Volatile
     private var activeCallback: (() -> Unit)? = null
+
+    @Volatile
     private var activeErrorCallback: ((String) -> Unit)? = null
 
-    private val tts: TextToSpeech =
-        TextToSpeech(context.applicationContext) { status ->
-            ready = (status == TextToSpeech.SUCCESS)
-            if (ready) {
-                tts.language = Locale.getDefault()
+    private var tts: TextToSpeech? = null
+
+    init {
+        val appCtx = context.applicationContext
+        val instance =
+            TextToSpeech(appCtx) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    ready = true
+                    initFailed = false
+                    runCatching {
+                        val langResult = tts?.setLanguage(Locale.getDefault()) ?: TextToSpeech.LANG_MISSING_DATA
+                        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            tts?.setLanguage(Locale.US)
+                        }
+                    }
+                    val queued = pendingSpeak
+                    pendingSpeak = null
+                    queued?.invoke()
+                } else {
+                    ready = false
+                    initFailed = true
+                    pendingSpeak = null
+                    activeErrorCallback?.invoke(
+                        "Android TextToSpeech is not configured. Open System TTS settings to select Speech Services by Google.",
+                    )
+                }
             }
-        }.apply {
-            setOnUtteranceProgressListener(
-                object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
+        instance.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
 
-                    override fun onDone(utteranceId: String?) {
-                        activeCallback?.invoke()
-                    }
+                override fun onDone(utteranceId: String?) {
+                    activeCallback?.invoke()
+                }
 
-                    @Deprecated("Deprecated in Android SDK")
-                    override fun onError(utteranceId: String?) {
-                        activeErrorCallback?.invoke("Speech synthesis failed")
-                    }
+                @Deprecated("Deprecated in Android SDK")
+                override fun onError(utteranceId: String?) {
+                    activeErrorCallback?.invoke("Speech synthesis failed")
+                }
 
-                    override fun onError(
-                        utteranceId: String?,
-                        errorCode: Int,
-                    ) {
-                        activeErrorCallback?.invoke("Speech synthesis error ($errorCode)")
-                    }
-                },
-            )
-        }
+                override fun onError(
+                    utteranceId: String?,
+                    errorCode: Int,
+                ) {
+                    activeErrorCallback?.invoke("Speech synthesis error ($errorCode)")
+                }
+            },
+        )
+        tts = instance
+    }
 
     override fun availableVoices(): List<TtsVoice> {
+        val engine = tts ?: return emptyList()
         if (!ready) return emptyList()
-        return tts.voices
-            .orEmpty()
-            .map { voice ->
-                TtsVoice(
-                    id = voice.name,
-                    name = voice.name,
-                    locale = voice.locale.toLanguageTag(),
-                    engine = TtsEngineType.ANDROID_TTS,
-                )
-            }.sortedBy { it.name }
+        return runCatching {
+            engine.voices
+                .orEmpty()
+                .map { voice ->
+                    TtsVoice(
+                        id = voice.name,
+                        name = voice.name,
+                        locale = voice.locale.toLanguageTag(),
+                        engine = TtsEngineType.ANDROID_TTS,
+                    )
+                }.sortedBy { it.name }
+        }.getOrDefault(emptyList())
     }
 
     override fun speak(
@@ -229,34 +264,64 @@ class AndroidTtsEngine(
         onFinished: () -> Unit,
         onError: (String) -> Unit,
     ) {
-        if (!ready) {
-            onError("Android TextToSpeech is still initializing")
-            return
-        }
         activeCallback = onFinished
         activeErrorCallback = onError
-        tts.setSpeechRate(rate)
-        tts.setPitch(pitch)
+        if (initFailed) {
+            onError("Android TextToSpeech is not configured. Open System TTS settings to choose an engine.")
+            return
+        }
+        if (!ready) {
+            pendingSpeak = {
+                speakNow(sentence, voiceId, rate, pitch, onError)
+            }
+            return
+        }
+        speakNow(sentence, voiceId, rate, pitch, onError)
+    }
+
+    private fun speakNow(
+        sentence: TtsSentence,
+        voiceId: String?,
+        rate: Float,
+        pitch: Float,
+        onError: (String) -> Unit,
+    ) {
+        val engine =
+            tts ?: run {
+                onError("Android TextToSpeech engine unavailable")
+                return
+            }
+        engine.setSpeechRate(rate)
+        engine.setPitch(pitch)
         if (!voiceId.isNullOrBlank()) {
-            tts.voices?.firstOrNull { it.name == voiceId }?.let { tts.voice = it }
+            engine.voices?.firstOrNull { it.name == voiceId }?.let { engine.voice = it }
+        } else if (containsCjk(sentence.text)) {
+            val zhAvail = engine.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE)
+            if (zhAvail >= TextToSpeech.LANG_AVAILABLE) {
+                engine.language = Locale.SIMPLIFIED_CHINESE
+            }
         }
         val utteranceId = "utt_${sentence.index}"
         val params = Bundle()
-        val result = tts.speak(sentence.text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        val result = engine.speak(sentence.text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
         if (result == TextToSpeech.ERROR) {
-            onError("Failed to queue utterance")
+            onError("Failed to queue speech. Check System TTS settings.")
         }
     }
 
+    private fun containsCjk(text: String): Boolean = text.any { ch -> ch.code in 0x4E00..0x9FFF }
+
     override fun stop() {
+        pendingSpeak = null
         activeCallback = null
         activeErrorCallback = null
-        tts.stop()
+        runCatching { tts?.stop() }
     }
 
     override fun release() {
         stop()
-        tts.shutdown()
+        runCatching { tts?.shutdown() }
+        tts = null
     }
 }
 

@@ -12,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
@@ -422,6 +424,29 @@ class MainActivity : AppCompatActivity() {
                         activeReaderViewModel = readerViewModel
                         volumeNavigationEnabled = state.settings.volumeKeyNavigation
 
+                        // System Back closes any active reader sheet, dialog, or overlay before exiting the book.
+                        val hasOpenPopupOrOverlay =
+                            showTtsSheet ||
+                                state.zoomedImageUrl != null ||
+                                state.lookupText != null ||
+                                state.showCollectionsDialog ||
+                                state.showSettingsSheet ||
+                                state.showHeadingRulesSheet ||
+                                state.showTocSheet ||
+                                state.showOverlay
+                        androidx.activity.compose.BackHandler(enabled = hasOpenPopupOrOverlay) {
+                            when {
+                                showTtsSheet -> showTtsSheet = false
+                                state.zoomedImageUrl != null -> readerViewModel.setZoomedImageUrl(null)
+                                state.lookupText != null -> readerViewModel.dismissLookup()
+                                state.showCollectionsDialog -> readerViewModel.setCollectionsDialogVisible(false)
+                                state.showSettingsSheet -> readerViewModel.setSettingsSheetVisible(false)
+                                state.showHeadingRulesSheet -> readerViewModel.setHeadingRulesSheetVisible(false)
+                                state.showTocSheet -> readerViewModel.setTocSheetVisible(false)
+                                state.showOverlay -> readerViewModel.toggleOverlay()
+                            }
+                        }
+
                         LaunchedEffect(state.settings.brightnessOverride) {
                             val attrs = window.attributes
                             attrs.screenBrightness = state.settings.brightnessOverride ?: -1f
@@ -503,10 +528,29 @@ class MainActivity : AppCompatActivity() {
                                         onCancelDownload = readerViewModel::cancelDownload,
                                         onDismissZoomImage = { readerViewModel.setZoomedImageUrl(null) },
                                         onDismissStatus = readerViewModel::dismissStatus,
+                                        onRequestWindowForLine = readerViewModel::requestTextWindowForLine,
+                                        onRequestWindowForProgression = readerViewModel::requestTextWindowForProgression,
+                                        onRequestWindowShift = readerViewModel::requestTextWindowShift,
                                     ),
                             )
 
                             if (showTtsSheet) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                com.linleon.reader.core.ui.theme.LocalReaderSemanticColors.current.scrim
+                                                    .copy(alpha = 0.35f),
+                                            ).clickable(
+                                                interactionSource =
+                                                    remember {
+                                                        androidx.compose.foundation.interaction
+                                                            .MutableInteractionSource()
+                                                    },
+                                                indication = null,
+                                            ) { showTtsSheet = false },
+                                )
                                 TtsControlsSheet(
                                     state = ttsState,
                                     onPlay = ttsController::play,

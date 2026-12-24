@@ -34,11 +34,22 @@ data class CustomFont(
     val supportsVariableWeight: Boolean = false,
 )
 
+/** User-saved custom color theme preset persisted in DataStore. */
+data class CustomThemePreset(
+    val id: String,
+    val name: String,
+    val backgroundHex: String,
+    val textHex: String,
+)
+
 /** Typed typography, theme, layout and navigation preferences persisted in DataStore. */
 data class ReaderSettings(
     val themePreset: ReaderThemePreset = ReaderThemePreset.LIGHT,
+    val followSystemTheme: Boolean = true,
     val customBackgroundHex: String = "#FFFFFF",
     val customTextHex: String = "#1A1A1A",
+    val savedThemePresets: List<CustomThemePreset> = emptyList(),
+    val activeCustomPresetId: String? = null,
     val brightnessOverride: Float? = null,
     val publisherStyles: Boolean = true,
     val fontFamily: String = "System Serif",
@@ -56,6 +67,10 @@ data class ReaderSettings(
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
     val volumeKeyNavigation: Boolean = true,
     val animatePageTurns: Boolean = true,
+    val showFooterBar: Boolean = true,
+    val showFooterChapter: Boolean = true,
+    val showFooterProgress: Boolean = true,
+    val showFooterPageNumber: Boolean = true,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val autoCheckUpdates: Boolean = false,
