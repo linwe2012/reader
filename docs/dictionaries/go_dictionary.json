@@ -1,0 +1,336 @@
+{
+  "schemaVersion": 1,
+  "packId": "builtin-go",
+  "name": {
+    "en": "Go Terminology",
+    "zh": "围棋术语词典",
+    "ja": "囲碁用語辞典"
+  },
+  "domain": "go",
+  "priority": 100,
+  "entries": [
+    {
+      "id": "atari",
+      "title": {
+        "en": "Atari",
+        "zh": "打吃",
+        "ja": "アタリ"
+      },
+      "reading": "dǎchī · atari",
+      "category": "Tactics",
+      "aliases": ["atari", "打吃", "叫吃", "アタリ", "当たり"],
+      "summary": {
+        "en": "A move that leaves an opponent's stone or group with only one liberty left.",
+        "zh": "走棋后使对方棋子或棋块只剩下最后一口气。",
+        "ja": "相手の石や石群のダメを残り1つにする手。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 5,
+        "initialBlack": [[2, 1], [1, 2]],
+        "initialWhite": [[2, 2]],
+        "initialMarkers": [
+          { "x": 3, "y": 2, "type": "liberty" },
+          { "x": 2, "y": 3, "type": "liberty" }
+        ],
+        "initialNote": {
+          "en": "White has 2 liberties remaining.",
+          "zh": "白子目前还剩 2 口气。",
+          "ja": "白石はあと2ダメです。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "Black puts White in atari — only 1 liberty remains.",
+              "zh": "黑棋打吃，白子仅剩最后 1 口气。",
+              "ja": "黒がアタリ。白のダメは残り1つ。"
+            },
+            "markers": [{ "x": 2, "y": 3, "type": "danger" }]
+          }
+        ]
+      }
+    },
+    {
+      "id": "ko",
+      "title": {
+        "en": "Ko",
+        "zh": "劫",
+        "ja": "コウ"
+      },
+      "reading": "jié · kō",
+      "category": "Rules & Tactics",
+      "aliases": ["ko", "ko fight", "劫", "打劫", "劫争", "コウ"],
+      "summary": {
+        "en": "A repeating capture shape where the opponent cannot recapture immediately.",
+        "zh": "可以反复提子的棋形；规则禁止对方立刻原位反提。",
+        "ja": "同形反復を防ぐため、直後の取り返しが禁止される形。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 6,
+        "initialBlack": [[2, 1], [1, 2], [2, 3]],
+        "initialWhite": [[2, 2], [3, 1], [4, 2], [3, 3]],
+        "initialMarkers": [{ "x": 3, "y": 2, "type": "danger" }],
+        "initialNote": {
+          "en": "Classic single-stone ko shape.",
+          "zh": "经典的单子打劫棋形。",
+          "ja": "基本的なコウの形です。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "Black captures 1 stone. White cannot recapture immediately (ko rule).",
+              "zh": "黑棋提劫。白棋不能立刻回提（×处须先找劫材）。",
+              "ja": "黒がコウを抜きます。白は×にすぐ取り返せません。"
+            },
+            "markers": [{ "x": 2, "y": 2, "type": "forbidden_ko" }]
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapback",
+      "title": {
+        "en": "Snapback",
+        "zh": "倒扑",
+        "ja": "ウッテガエシ"
+      },
+      "reading": "dàopū · uttegaeshi",
+      "category": "Tactics",
+      "aliases": ["snapback", "snap back", "倒扑", "倒撲", "ウッテガエシ", "uttegaeshi"],
+      "summary": {
+        "en": "Sacrificing a stone so the capture leaves the enemy in immediate recapture.",
+        "zh": "故意送吃一子，诱使对方提子后反而落入整块被反提的陷阱。",
+        "ja": "1子を捨てて相手に取らせ、直後にまとめて取り返す手筋。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 6,
+        "initialBlack": [[0, 0], [0, 1], [0, 2], [1, 3], [2, 3], [3, 3], [4, 2], [4, 1], [4, 0]],
+        "initialWhite": [[1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [2, 2], [1, 2]],
+        "initialMarkers": [{ "x": 2, "y": 1, "type": "triangle" }],
+        "initialNote": {
+          "en": "White has only 2 liberties inside.",
+          "zh": "白棋大块只剩内部 2 口气。",
+          "ja": "白のダメは内側の2つだけです。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 1,
+            "note": {
+              "en": "1. Black throws a stone inside, giving atari.",
+              "zh": "1. 黑棋扑入，同时叫吃白棋整块。",
+              "ja": "1. 黒が放り込んでアタリにします。"
+            },
+            "markers": [{ "x": 1, "y": 1, "type": "danger" }]
+          },
+          {
+            "color": "W",
+            "x": 1,
+            "y": 1,
+            "note": {
+              "en": "2. White captures Black's stone — self-atari!",
+              "zh": "2. 白棋提子，但整块只剩 1 口气。",
+              "ja": "2. 白が取り返しますが、残り1ダメ。"
+            },
+            "markers": [{ "x": 2, "y": 1, "type": "danger" }]
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 1,
+            "note": {
+              "en": "3. Snapback! Black recaptures all 8 White stones.",
+              "zh": "3. 倒扑成功！黑棋反提全部 8 颗白子。",
+              "ja": "3. ウッテガエシ！白石8子をすべて取ります。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ladder",
+      "title": {
+        "en": "Ladder",
+        "zh": "征子",
+        "ja": "シチョウ"
+      },
+      "reading": "zhēngzǐ · shichō",
+      "category": "Tactics",
+      "aliases": ["ladder", "征子", "扭羊头", "シチョウ", "shicho", "shichō"],
+      "summary": {
+        "en": "A forcing zigzag series of ataris that drives enemy stones across the board.",
+        "zh": "连续叫吃迫使对方沿斜线不断逃跑直至撞边被吃的战术。",
+        "ja": "連続のアタリで相手の石を斜めに追い詰める手筋。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 7,
+        "initialBlack": [[1, 2], [2, 1], [3, 1]],
+        "initialWhite": [[2, 2]],
+        "initialNote": {
+          "en": "White can be chased diagonally in a ladder.",
+          "zh": "白子将被黑棋沿斜线连续征吃。",
+          "ja": "白石を斜めのシチョウに追い込みます。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black starts the ladder with atari.",
+              "zh": "黑棋下方打吃，开始征子。",
+              "ja": "黒がアタリで開始。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "White extends to gain 2 liberties.",
+              "zh": "白棋长出，暂时变成 2 口气。",
+              "ja": "白が逃げて2ダメに。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "Black turns to keep White in atari.",
+              "zh": "黑棋上方挡住，继续叫吃。",
+              "ja": "黒が追ってアタリ。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "White bends downward.",
+              "zh": "白棋再次拐出逃命。",
+              "ja": "白が下へ逃げます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 4,
+            "note": {
+              "en": "Black chases with another atari.",
+              "zh": "黑棋下方再打吃。",
+              "ja": "黒がさらにアタリ。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "White keeps zigzagging.",
+              "zh": "白棋继续走成扭羊头。",
+              "ja": "白がジグザグに逃走。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 5,
+            "y": 3,
+            "note": {
+              "en": "Black presses from the right.",
+              "zh": "黑棋右侧紧逼叫吃。",
+              "ja": "黒が右からアタリ。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "The chase continues toward the edge.",
+              "zh": "征子继续向棋盘边缘推进。",
+              "ja": "そのまま盤端へ追い詰めます。"
+            },
+            "markers": [
+              { "x": 5, "y": 4, "type": "liberty" },
+              { "x": 4, "y": 5, "type": "liberty" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "seki",
+      "title": {
+        "en": "Seki (Mutual Life)",
+        "zh": "双活",
+        "ja": "セキ"
+      },
+      "reading": "shuānghuó · seki",
+      "category": "Life & Death",
+      "aliases": ["seki", "mutual life", "双活", "雙活", "セキ"],
+      "summary": {
+        "en": "Two groups share liberties so neither can play first without losing itself.",
+        "zh": "黑白双方共用公气，谁先动手紧气就会被对方反提，故双方共活。",
+        "ja": "互いにダメを共有し、先に打った方が取られてしまう共生形。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 5,
+        "initialBlack": [
+          [0, 0], [1, 0], [0, 1], [1, 1],
+          [0, 2], [1, 2], [2, 2],
+          [0, 3], [1, 3], [2, 3],
+          [0, 4], [1, 4], [2, 4]
+        ],
+        "initialWhite": [
+          [3, 0], [4, 0], [3, 1], [4, 1],
+          [3, 2], [4, 2], [3, 3], [4, 3],
+          [3, 4], [4, 4]
+        ],
+        "initialMarkers": [
+          { "x": 2, "y": 0, "type": "liberty" },
+          { "x": 2, "y": 1, "type": "liberty" }
+        ],
+        "initialNote": {
+          "en": "Both groups share only these 2 liberties — neither wants to move.",
+          "zh": "黑白两块各只剩中间 2 口公气，双方都不敢先走。",
+          "ja": "両者とも中央の2ダメのみ。先に打つと負けます。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 0,
+            "note": {
+              "en": "If Black tries to attack inside…",
+              "zh": "若黑棋强行填入一口公气……",
+              "ja": "黒が無理に詰めると…"
+            },
+            "markers": [{ "x": 2, "y": 1, "type": "danger" }]
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 1,
+            "note": {
+              "en": "…White captures the entire Black group! So both stay alive.",
+              "zh": "……白棋立刻反提整块黑棋！因此通常保持双活。",
+              "ja": "…白が黒全体を取ってしまいます。だからセキになります。"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+package com.linleon.reader.model
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Localized string bundle embedded in a custom dictionary pack. */
+data class LocalizedDictText(
+    val en: String,
+    val zh: String = en,
+    val ja: String = en,
+    val extra: Map<String, String> = emptyMap(),
+) {
+    /** Resolves the best text for [languageTag], falling back gracefully to English. */
+    fun resolve(languageTag: String): String {
+        val norm = languageTag.trim().lowercase()
+        if (norm.isEmpty()) return en
+        extra[norm]?.let { return it }
+        val baseLang = norm.substringBefore('-').substringBefore('_')
+        extra[baseLang]?.let { return it }
+        return when (baseLang) {
+            "zh" -> zh
+            "ja" -> ja
+            else -> en
+        }
+    }
+}
+
+/** A single frame inside a generic SVG animation visual (for non-Go diagram packs). */
+data class SvgAnimationFrame(
+    val svg: String,
+    val durationMs: Int = DEFAULT_FRAME_DURATION_MS,
+    val note: LocalizedDictText? = null,
+) {
+    companion object {
+        const val DEFAULT_FRAME_DURATION_MS = 1200
+    }
+}
+
+/** Polymorphic visual diagram payload attached to a [DictionaryEntry]. */
+sealed interface DictionaryVisual {
+    /** Text-only dictionary entry with no interactive animation. */
+    data object None : DictionaryVisual
+
+    /** Interactive rule-verified Go board sequence. */
+    data class GoBoard(
+        val boardSize: Int,
+        val initialBlack: List<GoPoint>,
+        val initialWhite: List<GoPoint>,
+        val initialNote: LocalizedDictText,
+        val initialMarkers: List<GoMarker> = emptyList(),
+        val steps: List<GoStep> = emptyList(),
+    ) : DictionaryVisual {
+        val totalStates: Int
+            get() = steps.size + 1
+    }
+
+    /** Generic multi-frame SVG animation defined directly in a dictionary pack. */
+    data class SvgFrames(
+        val width: Int,
+        val height: Int,
+        val frames: List<SvgAnimationFrame>,
+    ) : DictionaryVisual
+}
+
+/** Single terminology entry loaded from a custom dictionary pack. */
+data class DictionaryEntry(
+    val id: String,
+    val packId: String,
+    val title: LocalizedDictText,
+    val reading: String = "",
+    val category: String = "",
+    val aliases: List<String>,
+    val summary: LocalizedDictText,
+    val visual: DictionaryVisual = DictionaryVisual.None,
+) {
+    /** Formatted heading combining the active language with a secondary reference term. */
+    fun displayTitle(languageTag: String): String {
+        val primary = title.resolve(languageTag)
+        val baseLang = languageTag.trim().lowercase().substringBefore('-').substringBefore('_')
+        val secondary =
+            when (baseLang) {
+                "zh", "ja" -> title.en
+                else -> title.zh
+            }
+        return if (secondary.isNotBlank() && secondary != primary) {
+            "$primary · $secondary"
+        } else {
+            primary
+        }
+    }
+}
+
+/** A versioned, self-contained dictionary pack (`.json` or `.json.gz`). */
+data class DictionaryPack(
+    val schemaVersion: Int,
+    val packId: String,
+    val name: LocalizedDictText,
+    val domain: String,
+    val entries: List<DictionaryEntry>,
+    val priority: Int = 0,
+) {
+    companion object {
+        const val SUPPORTED_SCHEMA_VERSION = 1
+    }
+}
+
+/** Match result returned by [CustomDictionaryRegistry.lookup]. */
+data class DictionaryMatch(
+    val entry: DictionaryEntry,
+    val pack: DictionaryPack,
+    val matchedAlias: String,
+    val isExactMatch: Boolean,
+)
+
+/** Read-only snapshot of the registry's background loading and cache status. */
+data class DictionaryRegistryState(
+    val isLoaded: Boolean = false,
+    val isLoading: Boolean = false,
+    val packIds: List<String> = emptyList(),
+    val entryCount: Int = 0,
+    val aliasCount: Int = 0,
+    val lastError: String? = null,
+)
+
+/**
+ * Thread-safe in-memory index and cache over one or more [DictionaryPack]s.
+ * Supports O(1) exact normalized alias lookup, longest-alias substring extraction for short
+ * highlighted passages, and cached [GoBoardSnapshot] simulation results.
+ */
+class CustomDictionaryRegistry(
+    private val maxCachedSimulations: Int = DEFAULT_SIMULATION_CACHE_SIZE,
+) {
+    private val loadMutex = Mutex()
+    private val stateFlow = MutableStateFlow(DictionaryRegistryState())
+
+    /** Observed by UI layers to react once background dictionary loading completes. */
+    val state: StateFlow<DictionaryRegistryState> = stateFlow.asStateFlow()
+
+    @Volatile
+    private var snapshotIndex: DictionaryIndex = DictionaryIndex.EMPTY
+
+    private val simulationCacheLock = Any()
+    private val simulationCache =
+        object : LinkedHashMap<String, List<GoBoardSnapshot>>(INITIAL_CACHE_CAPACITY, CACHE_LOAD_FACTOR, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<GoBoardSnapshot>>?): Boolean =
+                size > maxCachedSimulations
+        }
+
+    /** Registers or replaces [pack] and atomically swaps in a rebuilt lookup index. */
+    suspend fun registerPack(pack: DictionaryPack) {
+        loadMutex.withLock {
+            val currentPacks = snapshotIndex.packs.filterNot { it.packId == pack.packId }
+            val nextPacks = (currentPacks + pack).sortedByDescending { it.priority }
+            swapPacks(nextPacks, error = null)
+        }
+    }
+
+    /** Runs [loader] once off the caller's thread if the registry has not yet been populated. */
+    suspend fun ensureLoaded(loader: suspend () -> List<DictionaryPack>) {
+        if (stateFlow.value.isLoaded) return
+        loadMutex.withLock {
+            if (stateFlow.value.isLoaded) return
+            stateFlow.value = stateFlow.value.copy(isLoading = true, lastError = null)
+            try {
+                val packs = loader().sortedByDescending { it.priority }
+                swapPacks(packs, error = null)
+            } catch (err: Exception) {
+                stateFlow.value =
+                    stateFlow.value.copy(
+                        isLoaded = false,
+                        isLoading = false,
+                        lastError = err.message ?: err::class.simpleName,
+                    )
+                throw err
+            }
+        }
+    }
+
+    /**
+     * Removes a registered pack by [packId] and invalidates any cached simulations belonging to it.
+     */
+    suspend fun unregisterPack(packId: String) {
+        loadMutex.withLock {
+            val nextPacks = snapshotIndex.packs.filterNot { it.packId == packId }
+            swapPacks(nextPacks, error = null)
+        }
+    }
+
+    /**
+     * Looks up [query] in the current in-memory index (lock-free, safe from any thread).
+     * Prefers exact normalized matches before falling back to longest alias inside short phrases.
+     */
+    fun lookup(query: String): DictionaryMatch? {
+        val index = snapshotIndex
+        val normalized = normalizeQuery(query)
+        if (normalized.isEmpty()) return null
+        index.exactAliases[normalized]?.let { hit ->
+            return DictionaryMatch(
+                entry = hit.entry,
+                pack = hit.pack,
+                matchedAlias = hit.alias,
+                isExactMatch = true,
+            )
+        }
+        if (normalized.length > MAX_PASSAGE_MATCH_LENGTH) return null
+        val fallback =
+            index.sortedAliases.firstOrNull { candidate ->
+                if (candidate.isAscii) {
+                    " ${candidate.alias} " in " $normalized "
+                } else {
+                    candidate.alias in normalized
+                }
+            } ?: return null
+        return DictionaryMatch(
+            entry = fallback.entry,
+            pack = fallback.pack,
+            matchedAlias = fallback.alias,
+            isExactMatch = false,
+        )
+    }
+
+    /** Returns cached Go board snapshots for [entry], simulating once on first access. */
+    fun getOrSimulateGoBoard(
+        entry: DictionaryEntry,
+        visual: DictionaryVisual.GoBoard,
+    ): List<GoBoardSnapshot> {
+        val cacheKey = "${entry.packId}:${entry.id}"
+        synchronized(simulationCacheLock) {
+            simulationCache[cacheKey]?.let { return it }
+        }
+        val computed = GoBoardEngine.simulate(entry.id, visual)
+        synchronized(simulationCacheLock) {
+            simulationCache[cacheKey] = computed
+        }
+        return computed
+    }
+
+    private fun swapPacks(
+        packs: List<DictionaryPack>,
+        error: String?,
+    ) {
+        val nextIndex = buildIndex(packs)
+        snapshotIndex = nextIndex
+        synchronized(simulationCacheLock) {
+            simulationCache.clear()
+        }
+        stateFlow.value =
+            DictionaryRegistryState(
+                isLoaded = true,
+                isLoading = false,
+                packIds = packs.map { it.packId },
+                entryCount = nextIndex.entryCount,
+                aliasCount = nextIndex.exactAliases.size,
+                lastError = error,
+            )
+    }
+
+    private fun buildIndex(packs: List<DictionaryPack>): DictionaryIndex {
+        val exact = HashMap<String, IndexedAlias>()
+        var entryTotal = 0
+        for (pack in packs) {
+            entryTotal += pack.entries.size
+            for (entry in pack.entries) {
+                for (rawAlias in entry.aliases) {
+                    val key = normalizeQuery(rawAlias)
+                    if (key.isNotEmpty() && key !in exact) {
+                        exact[key] =
+                            IndexedAlias(
+                                alias = key,
+                                entry = entry,
+                                pack = pack,
+                                isAscii = key.all { it in 'a'..'z' || it in '0'..'9' || it == ' ' },
+                            )
+                    }
+                }
+            }
+        }
+        val sorted = exact.values.sortedByDescending { it.alias.length }
+        return DictionaryIndex(
+            packs = packs,
+            exactAliases = exact,
+            sortedAliases = sorted,
+            entryCount = entryTotal,
+        )
+    }
+
+    private data class IndexedAlias(
+        val alias: String,
+        val entry: DictionaryEntry,
+        val pack: DictionaryPack,
+        val isAscii: Boolean,
+    )
+
+    private class DictionaryIndex(
+        val packs: List<DictionaryPack>,
+        val exactAliases: Map<String, IndexedAlias>,
+        val sortedAliases: List<IndexedAlias>,
+        val entryCount: Int,
+    ) {
+        companion object {
+            val EMPTY = DictionaryIndex(emptyList(), emptyMap(), emptyList(), 0)
+        }
+    }
+
+    companion object {
+        const val DEFAULT_SIMULATION_CACHE_SIZE = 64
+        private const val INITIAL_CACHE_CAPACITY = 16
+        private const val CACHE_LOAD_FACTOR = 0.75f
+        private const val MAX_PASSAGE_MATCH_LENGTH = 28
+        private val PUNCTUATION_REGEX = Regex("[\\p{P}“”‘’「」『』【】（）()·]+")
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
+        /** Lowercases and strips punctuation and excess whitespace for fast alias lookup. */
+        fun normalizeQuery(raw: String): String =
+            raw
+                .trim()
+                .lowercase()
+                .replace(PUNCTUATION_REGEX, " ")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+    }
+}
