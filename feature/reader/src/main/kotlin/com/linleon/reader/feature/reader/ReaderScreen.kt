@@ -332,15 +332,21 @@ fun ReaderScreen(
         }
 
         if (state.showOverlay && hasReadableContent) {
+            // Solid surface + explicit contentColor fixes black-text fallback caused by .copy(alpha).
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = OVERLAY_ALPHA),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 0.dp,
                 shadowElevation = 8.dp,
                 modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
             ) {
                 Column(modifier = Modifier.navigationBarsPadding().padding(horizontal = spacing.md, vertical = spacing.xs)) {
                     val percent = (state.currentProgression * PERCENT_SCALE).roundToInt()
-                    val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: "$percent%"
+                    val chapterLabel =
+                        state.currentLocator
+                            ?.title
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Reading progress"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -591,7 +597,9 @@ private fun TocAndBookmarksSheet(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             PrimaryTabRow(selectedTabIndex = selectedTab) {

@@ -73,6 +73,7 @@ data class ReaderSettings(
     val showFooterPageNumber: Boolean = true,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
+    val accentColorHex: String? = null,
     val autoCheckUpdates: Boolean = false,
     val scanAutostart: Boolean = false,
     val scanEverywhereOnDevice: Boolean = false,

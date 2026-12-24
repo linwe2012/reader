@@ -66,7 +66,9 @@ fun HeadingRulesSheet(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         Column(
             modifier =

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,13 +103,22 @@ fun ReaderSettingsSheet(
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalReaderSpacing.current
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { SWIPE_DISMISS_THRESHOLD_DP.dp.toPx() }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val tabs = listOf("Theme", "Font", "Layout", "Navigation")
 
+    // IMPORTANT: pass explicit contentColor = onSurface and solid surface color so Material 3
+    // never falls back to black LocalContentColor from outside the sheet.
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationY = dragOffsetY },
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = SHEET_ALPHA),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
         shadowElevation = 12.dp,
     ) {
@@ -115,36 +128,43 @@ fun ReaderSettingsSheet(
                     .fillMaxWidth()
                     .navigationBarsPadding(),
         ) {
-            // Drag handle + clear dismiss button header
+            // Interactive swipe-down handle (pull down to dismiss, no redundant top X)
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, start = 16.dp, end = 4.dp),
+                        .height(30.dp)
+                        .pointerInput(dismissThresholdPx) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragOffsetY > dismissThresholdPx) {
+                                        dragOffsetY = 0f
+                                        onDismiss()
+                                    } else {
+                                        dragOffsetY = 0f
+                                    }
+                                },
+                                onDragCancel = { dragOffsetY = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                                },
+                            )
+                        },
+                contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier =
                         Modifier
-                            .align(Alignment.Center)
-                            .width(36.dp)
+                            .width(44.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.outlineVariant),
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
                 )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.CenterEnd).size(40.dp),
-                ) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Close settings",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.primary,
             ) {
                 tabs.forEachIndexed { index, label ->
                     Tab(
@@ -1387,7 +1407,7 @@ private val HUE_GRADIENT_COLORS =
         Color(0xFFFF0000),
     )
 
-private const val SHEET_ALPHA = 0.98f
+private const val SWIPE_DISMISS_THRESHOLD_DP = 72f
 private const val SHEET_BODY_HEIGHT_DP = 320
 private const val PERCENT_SCALE = 100f
 private const val DEFAULT_BRIGHTNESS = 0.5f

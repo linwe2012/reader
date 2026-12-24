@@ -288,9 +288,16 @@ object ReaderThemeResolver {
 @Composable
 fun ReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accentColorHex: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val baseColorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme =
+        if (accentColorHex != null && ReaderSettings.isValidHexColor(accentColorHex)) {
+            applyAccentColor(baseColorScheme, accentColorHex, darkTheme)
+        } else {
+            baseColorScheme
+        }
     val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
     CompositionLocalProvider(
         LocalReaderSpacing provides ReaderSpacing(),
@@ -302,4 +309,49 @@ fun ReaderTheme(
             content = content,
         )
     }
+}
+
+private fun applyAccentColor(
+    base: ColorScheme,
+    hex: String,
+    darkTheme: Boolean,
+): ColorScheme {
+    val clean = hex.trim().removePrefix("#")
+    val rgb = clean.toLongOrNull(16) ?: return base
+    val raw = Color(0xFF000000L or rgb)
+    val luma = 0.299f * raw.red + 0.587f * raw.green + 0.114f * raw.blue
+    val primary =
+        if (darkTheme && luma < 0.35f) {
+            // Gently lift very dark custom accents on dark surfaces so icons/text stay crisp.
+            Color(
+                red = (raw.red * 0.55f + 0.45f).coerceIn(0f, 1f),
+                green = (raw.green * 0.55f + 0.45f).coerceIn(0f, 1f),
+                blue = (raw.blue * 0.55f + 0.45f).coerceIn(0f, 1f),
+            )
+        } else {
+            raw
+        }
+    val primaryLuma = 0.299f * primary.red + 0.587f * primary.green + 0.114f * primary.blue
+    val onPrimary = if (primaryLuma > 0.55f) Color(0xFF111113) else Color(0xFFFFFFFF)
+    val container =
+        if (darkTheme) {
+            Color(
+                red = primary.red * 0.28f + 0.08f,
+                green = primary.green * 0.28f + 0.08f,
+                blue = primary.blue * 0.28f + 0.08f,
+            )
+        } else {
+            Color(
+                red = primary.red * 0.16f + 0.84f,
+                green = primary.green * 0.16f + 0.84f,
+                blue = primary.blue * 0.16f + 0.84f,
+            )
+        }
+    val onContainer = if (darkTheme) Color(0xFFF2F2F5) else Color(0xFF18181B)
+    return base.copy(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = container,
+        onPrimaryContainer = onContainer,
+    )
 }

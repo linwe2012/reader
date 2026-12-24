@@ -566,6 +566,18 @@ class LibraryViewModel(
         }
     }
 
+    fun onUpdateAccentColor(hex: String?) {
+        val repo = settingsRepository ?: return
+        val normalized =
+            hex
+                ?.trim()
+                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                ?.uppercase()
+        viewModelScope.launch {
+            repo.update { it.copy(accentColorHex = normalized) }
+        }
+    }
+
     fun onDismissStatus() {
         statusFlow.value = null
         errorFlow.value = null

@@ -138,7 +138,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ReaderTheme {
+            val appSettings by settingsRepository.settings.collectAsStateWithLifecycle(
+                initialValue =
+                    com.linleon.reader.model
+                        .ReaderSettings(),
+            )
+            ReaderTheme(accentColorHex = appSettings.accentColorHex) {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
 
@@ -292,6 +297,8 @@ class MainActivity : AppCompatActivity() {
                                     startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                                 }
                             },
+                            accentColorHex = uiState.readerSettings.accentColorHex,
+                            onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
                         )
                     }
 

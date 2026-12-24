@@ -107,6 +107,7 @@ class DataStoreReaderSettingsRepository(
             showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
+            accentColorHex = prefs[KEY_ACCENT_COLOR_HEX]?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
             scanAutostart = prefs[KEY_SCAN_AUTOSTART] ?: defaults.scanAutostart,
             scanEverywhereOnDevice = prefs[KEY_SCAN_EVERYWHERE] ?: defaults.scanEverywhereOnDevice,
@@ -179,6 +180,11 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
+        prefs[KEY_ACCENT_COLOR_HEX] =
+            settings.accentColorHex
+                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                ?.uppercase()
+                .orEmpty()
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
         prefs[KEY_SCAN_AUTOSTART] = settings.scanAutostart
         prefs[KEY_SCAN_EVERYWHERE] = settings.scanEverywhereOnDevice
@@ -227,6 +233,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
+        private val KEY_ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         private val KEY_SCAN_AUTOSTART = booleanPreferencesKey("scan_autostart")
         private val KEY_SCAN_EVERYWHERE = booleanPreferencesKey("scan_everywhere")
