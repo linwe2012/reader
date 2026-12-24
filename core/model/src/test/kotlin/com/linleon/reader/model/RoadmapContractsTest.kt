@@ -178,6 +178,9 @@ class RoadmapContractsTest {
         assertTrue(VersionComparator.compare("0.1.0", "v0.2.0") > 0)
         assertTrue(VersionComparator.compare("preview-v0.1.0", "0.1.1") > 0)
         assertEquals(0, VersionComparator.compare("v0.1.0", "preview-v0.1.0"))
+        assertEquals(0, VersionComparator.compare("v0.2.18-preview", "preview-v0.2.18"))
+        assertTrue(VersionComparator.compare("preview-v0.2.9", "v0.2.18-preview") > 0)
+        assertTrue(VersionComparator.compare("0.2.18", "v0.2.19-preview") > 0)
         assertTrue(VersionComparator.compare("0.2.0", "v0.1.9") < 0)
 
         val assets =

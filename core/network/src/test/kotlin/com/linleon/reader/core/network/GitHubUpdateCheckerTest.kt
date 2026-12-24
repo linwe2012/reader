@@ -93,4 +93,47 @@ class GitHubUpdateCheckerTest {
                 server.close()
             }
         }
+
+    @Test
+    fun supportsSemVerPreviewAndLegacyPreviewPrefixTags() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            try {
+                val payload =
+                    """
+                    [
+                      {
+                        "tag_name": "v0.2.19-preview",
+                        "name": "Reader v0.2.19 (Preview APKs)",
+                        "body": "SemVer preview",
+                        "html_url": "https://github.com/linwe2012/reader/releases/tag/v0.2.19-preview",
+                        "prerelease": true,
+                        "draft": false,
+                        "assets": [
+                          {"name": "reader-v0.2.19-arm64-v8a-debug.apk", "browser_download_url": "https://example.com/arm64.apk", "size": 33000000}
+                        ]
+                      },
+                      {
+                        "tag_name": "preview-v0.2.9",
+                        "name": "Reader v0.2.9 (Preview APKs)",
+                        "prerelease": true,
+                        "draft": false,
+                        "assets": []
+                      }
+                    ]
+                    """.trimIndent()
+                server.enqueue(MockResponse(code = 200, body = payload))
+                server.enqueue(MockResponse(code = 200, body = payload))
+
+                val checker = GitHubUpdateChecker(releasesApiUrl = server.url("/releases").toString())
+                val update = checker.checkForUpdate("0.2.18", includePrereleases = true).getOrThrow()
+                assertNotNull(update)
+                assertEquals("v0.2.19-preview", update?.tagName)
+                assertEquals("0.2.19", update?.version)
+                assertNull(checker.checkForUpdate("0.2.19", includePrereleases = true).getOrThrow())
+            } finally {
+                server.close()
+            }
+        }
 }
