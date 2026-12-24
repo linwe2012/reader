@@ -147,6 +147,7 @@ object TextBookAnalyzer {
     private const val MAX_SUGGESTED_TITLE_LENGTH = 80
     private const val MAX_TITLE_SCAN_LINES = 20
     private const val BODY_TEXT_PUNCTUATION_LIMIT = 2
+    private const val MAX_SINGLE_BLOCK_CHARS = 1_200
 
     private val markdownHeadingRegex = Regex("^ {0,3}(#{1,6})[ \\t]+(.+?)\\s*#*$")
     private val fenceRegex = Regex("^ {0,3}(```|~~~)(.*)$")
@@ -426,13 +427,15 @@ object TextBookAnalyzer {
             if (paragraphLines.isNotEmpty()) {
                 val joined = paragraphLines.joinToString("\n").trim()
                 if (joined.isNotEmpty()) {
-                    blocks +=
-                        TextBlock.Paragraph(
-                            index = blockIndex++,
-                            lineIndex = paragraphStart,
-                            progression = paragraphStart.toDouble() / totalLines,
-                            text = joined,
-                        )
+                    for (chunk in splitOversizedParagraph(joined, MAX_SINGLE_BLOCK_CHARS)) {
+                        blocks +=
+                            TextBlock.Paragraph(
+                                index = blockIndex++,
+                                lineIndex = paragraphStart,
+                                progression = paragraphStart.toDouble() / totalLines,
+                                text = chunk,
+                            )
+                    }
                 }
                 paragraphLines.clear()
             }
@@ -528,6 +531,18 @@ object TextBookAnalyzer {
                 }
             }
 
+            if (format == BookFormat.TXT) {
+                // Treat each non-blank line as its own paragraph so novels without blank lines
+                // between paragraphs (common in Chinese TXT files) never collapse into a giant
+                // single Text() block that freezes StaticLayout/ANR.
+                flushParagraph()
+                paragraphStart = i
+                paragraphLines += line.trimEnd()
+                flushParagraph()
+                i += 1
+                continue
+            }
+
             if (paragraphLines.isEmpty()) {
                 paragraphStart = i
             }
@@ -558,6 +573,33 @@ object TextBookAnalyzer {
         if (sentencePunct >= BODY_TEXT_PUNCTUATION_LIMIT) return false
         if (line.endsWith(".") && !line.startsWith("Chapter", ignoreCase = true)) return false
         return true
+    }
+
+    private fun splitOversizedParagraph(
+        text: String,
+        maxChars: Int,
+    ): List<String> {
+        if (text.length <= maxChars) return listOf(text)
+        val chunks = mutableListOf<String>()
+        var start = 0
+        while (start < text.length) {
+            val hardEnd = minOf(text.length, start + maxChars)
+            if (hardEnd == text.length) {
+                chunks += text.substring(start)
+                break
+            }
+            var split = hardEnd
+            for (i in hardEnd downTo maxOf(start + maxChars / 2, start + 1)) {
+                val ch = text[i - 1]
+                if (ch == '。' || ch == '！' || ch == '？' || ch == '.' || ch == '!' || ch == '?' || ch == '\n' || ch == ' ') {
+                    split = i
+                    break
+                }
+            }
+            chunks += text.substring(start, split).trim()
+            start = split
+        }
+        return chunks.filter { it.isNotEmpty() }
     }
 
     private fun normalizeLines(raw: String): List<String> =

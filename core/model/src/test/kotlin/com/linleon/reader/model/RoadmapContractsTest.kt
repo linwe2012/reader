@@ -225,4 +225,32 @@ class RoadmapContractsTest {
             TextBookAnalyzer.suggestTitle("\uFFFD\uFFFDX\uFFFD壺\n正文", BookFormat.TXT, "fallback.txt", true),
         )
     }
+
+    @Test
+    fun txtWithoutBlankLinesSplitsParagraphsAndCapsOversizedBlocks() {
+        val novel = (1..200).joinToString("\n") { "　　第${it}段内容在这里。" }
+        val analyzed =
+            TextBookAnalyzer.analyze(
+                rawText = novel,
+                format = BookFormat.TXT,
+                fallbackFileName = "novel.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.OFF),
+            )
+        assertEquals(200, analyzed.blocks.size)
+
+        val giantLine = "这是一个很长的句子。".repeat(500)
+        val split =
+            TextBookAnalyzer.analyze(
+                rawText = giantLine,
+                format = BookFormat.TXT,
+                fallbackFileName = "giant.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.OFF),
+            )
+        assertTrue(split.blocks.size >= 4)
+        assertTrue(
+            split.blocks.all { block ->
+                block is TextBlock.Paragraph && block.text.length <= 1_200
+            },
+        )
+    }
 }

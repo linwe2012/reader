@@ -562,14 +562,27 @@ private fun chunkGroupsIntoPages(
     for (group in groups) {
         val groupChars =
             group.sumOf { block ->
-                when (block) {
-                    is TextBlock.Heading -> block.text.length + 40
-                    is TextBlock.Paragraph -> block.text.length + 20
-                    is TextBlock.ListItem -> block.text.length + 20
-                    is TextBlock.CodeBlock -> block.code.length + 60
-                    is TextBlock.BlockQuote -> block.text.length + 20
-                    is TextBlock.ThematicBreak -> 30
-                }
+                val rawLen =
+                    when (block) {
+                        is TextBlock.Heading -> block.text.length + 40
+                        is TextBlock.Paragraph -> block.text.length + 28
+                        is TextBlock.ListItem -> block.text.length + 24
+                        is TextBlock.CodeBlock -> block.code.length + 60
+                        is TextBlock.BlockQuote -> block.text.length + 24
+                        is TextBlock.ThematicBreak -> 30
+                    }
+                // Count CJK characters wider visually so paginated pages stay balanced and fill the screen.
+                val textSample =
+                    when (block) {
+                        is TextBlock.Heading -> block.text
+                        is TextBlock.Paragraph -> block.text
+                        is TextBlock.ListItem -> block.text
+                        is TextBlock.CodeBlock -> block.code
+                        is TextBlock.BlockQuote -> block.text
+                        is TextBlock.ThematicBreak -> ""
+                    }
+                val cjkBonus = textSample.count { it.code in 0x2E80..0x9FFF }
+                rawLen + cjkBonus
             }
         if (currentPage.isNotEmpty() && chars + groupChars > maxCharsPerPage) {
             pages += currentPage.toList()
@@ -622,7 +635,7 @@ private fun extractExcerpt(block: TextBlock): String =
     }.take(MAX_EXCERPT_LEN)
 
 private const val BASE_FONT_SIZE_SP = 17f
-private const val MAX_CHARS_PER_PAGE = 900
+private const val MAX_CHARS_PER_PAGE = 960
 private const val MAX_EXCERPT_LEN = 80
 private const val BRIGHTNESS_STRIP_DP = 28
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
