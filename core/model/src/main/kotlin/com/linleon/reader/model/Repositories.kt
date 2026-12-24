@@ -1,6 +1,7 @@
 package com.linleon.reader.model
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Library persistence contract for books and user metadata overrides. */
 interface BookRepository {
@@ -21,6 +22,11 @@ interface BookRepository {
         bookId: BookId,
         openedAtEpochMs: Long,
     )
+
+    suspend fun addReadingTime(
+        bookId: BookId,
+        deltaSeconds: Long,
+    ) = Unit
 
     suspend fun updateDownloadState(
         bookId: BookId,
@@ -75,6 +81,8 @@ interface BookmarkRepository {
 /** Persistence contract for last-read locator positions. */
 interface ReadingProgressRepository {
     fun observeProgress(bookId: BookId): Flow<ReadingProgress?>
+
+    fun observeAllProgress(): Flow<List<ReadingProgress>> = emptyFlow()
 
     suspend fun getProgress(bookId: BookId): ReadingProgress?
 

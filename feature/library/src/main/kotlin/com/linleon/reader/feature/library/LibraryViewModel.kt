@@ -22,6 +22,7 @@ import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
+import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.VersionComparator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +41,7 @@ data class LibraryUiState(
     val isLoading: Boolean = true,
     val isImporting: Boolean = false,
     val books: List<Book> = emptyList(),
+    val bookProgressMap: Map<String, Double> = emptyMap(),
     val collections: List<BookCollection> = emptyList(),
     val folderScanConfigs: List<FolderScanConfig> = emptyList(),
     val activeFolderConfig: FolderScanConfig? = null,
@@ -65,6 +67,7 @@ class LibraryViewModel(
     private val settingsRepository: ReaderSettingsRepository? = null,
     private val updateChecker: AppUpdateChecker? = null,
     private val currentVersion: String = "0.1.0",
+    private val progressRepository: ReadingProgressRepository? = null,
 ) : ViewModel() {
     private val queryFlow = MutableStateFlow(LibraryQuery())
     private val viewModeFlow = MutableStateFlow(LibraryViewMode.GRID)
@@ -98,6 +101,12 @@ class LibraryViewModel(
     private val folderConfigsFlow =
         folderScanRepository
             ?.observeConfigs()
+            ?.catch { emit(emptyList()) }
+            ?: MutableStateFlow(emptyList())
+
+    private val progressMapFlow =
+        progressRepository
+            ?.observeAllProgress()
             ?.catch { emit(emptyList()) }
             ?: MutableStateFlow(emptyList())
 
@@ -139,15 +148,17 @@ class LibraryViewModel(
                 LibraryCoreSlice(books, cols, q, mode)
             },
             combine(isImportingFlow, errorFlow, statusFlow, ::Triple),
-            folderConfigsFlow,
+            combine(folderConfigsFlow, progressMapFlow, ::Pair),
             folderDialogState,
             combine(appSettingsState, settingsFlow, ::Pair),
-        ) { core, flags, folderConfigs, folderUi, appAndSettings ->
+        ) { core, flags, foldersAndProgress, folderUi, appAndSettings ->
+            val (folderConfigs, progressList) = foldersAndProgress
             val (appUi, settings) = appAndSettings
             LibraryUiState(
                 isLoading = false,
                 isImporting = flags.first,
                 books = core.books,
+                bookProgressMap = progressList.associate { it.bookId.value to it.progression },
                 collections = core.collections,
                 folderScanConfigs = folderConfigs,
                 activeFolderConfig = folderUi.activeConfig,

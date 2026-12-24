@@ -146,10 +146,14 @@ class ReaderViewModel(
 
     private var debounceJob: Job? = null
     private var keepAwakeJob: Job? = null
+    private var readingTimerJob: Job? = null
     private var windowJob: Job? = null
     private var activeTextSession: IndexedTextBookSession? = null
     private var pendingLocator: LocatorData? = null
     private var openedLocalPath: String? = null
+    private var lastActivityEpochMs: Long = System.currentTimeMillis()
+    private var lastTimeTickEpochMs: Long = System.currentTimeMillis()
+    private var isReaderForeground: Boolean = true
 
     init {
         observeSettings()
@@ -157,6 +161,7 @@ class ReaderViewModel(
         observeCollections()
         observeBookState()
         loadBook()
+        startReadingTimeLoop()
     }
 
     private fun observeSettings() {
@@ -784,6 +789,7 @@ class ReaderViewModel(
     }
 
     fun onLocatorChanged(locator: LocatorData) {
+        onReaderActivity()
         pendingLocator = locator
         val progression = locator.totalProgression ?: locator.progression ?: 0.0
         _uiState.update {
@@ -800,8 +806,61 @@ class ReaderViewModel(
             }
     }
 
+    /** Records user scroll/page-turn activity so idle sessions (>5 min) stop counting. */
+    fun onReaderActivity(nowEpochMs: Long = System.currentTimeMillis()) {
+        val wasIdle = (nowEpochMs - lastActivityEpochMs) > READING_IDLE_TIMEOUT_MS
+        if (wasIdle) {
+            lastTimeTickEpochMs = nowEpochMs
+        }
+        lastActivityEpochMs = nowEpochMs
+    }
+
+    /** Tracks foreground/background state for accurate per-book reading time. */
+    fun setForegroundActive(active: Boolean) {
+        if (!active && isReaderForeground) {
+            flushReadingTimeNow()
+        } else if (active && !isReaderForeground) {
+            val now = System.currentTimeMillis()
+            lastTimeTickEpochMs = now
+            lastActivityEpochMs = now
+        }
+        isReaderForeground = active
+    }
+
+    private fun startReadingTimeLoop() {
+        readingTimerJob?.cancel()
+        readingTimerJob =
+            viewModelScope.launch {
+                val nowInit = System.currentTimeMillis()
+                lastActivityEpochMs = nowInit
+                lastTimeTickEpochMs = nowInit
+                while (true) {
+                    delay(READING_TICK_INTERVAL_MS)
+                    flushReadingTimeNow()
+                }
+            }
+    }
+
+    private fun flushReadingTimeNow(nowEpochMs: Long = System.currentTimeMillis()) {
+        if (!isReaderForeground) return
+        val idleMs = nowEpochMs - lastActivityEpochMs
+        if (idleMs > READING_IDLE_TIMEOUT_MS) {
+            // Do not count time after 5 minutes without scroll or page-turn activity.
+            lastTimeTickEpochMs = nowEpochMs
+            return
+        }
+        val elapsedMs = (nowEpochMs - lastTimeTickEpochMs).coerceIn(0L, READING_IDLE_TIMEOUT_MS)
+        val deltaSeconds = elapsedMs / ONE_SECOND_MS
+        if (deltaSeconds <= 0L) return
+        lastTimeTickEpochMs = nowEpochMs
+        viewModelScope.launch {
+            bookRepository.addReadingTime(bookId, deltaSeconds)
+        }
+    }
+
     /** Flushes the latest pending reading position immediately (called on onPause / close). */
     fun flushProgressNow() {
+        flushReadingTimeNow()
         debounceJob?.cancel()
         val locator = pendingLocator ?: _uiState.value.currentLocator ?: return
         viewModelScope.launch {
@@ -1021,6 +1080,7 @@ class ReaderViewModel(
     }
 
     override fun onCleared() {
+        readingTimerJob?.cancel()
         keepAwakeJob?.cancel()
         windowJob?.cancel()
         flushProgressNow()
@@ -1039,6 +1099,8 @@ class ReaderViewModel(
         private const val SECONDS_PER_MINUTE = 60
         private const val MAX_KEEP_AWAKE_SECONDS = 3 * 60 * 60
         private const val ONE_SECOND_MS = 1_000L
+        private const val READING_TICK_INTERVAL_MS = 15_000L
+        private const val READING_IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
         private const val LLM_SAMPLE_LIMIT = 8_000
         private const val READ_BUFFER_BYTES = 32 * 1024
         private const val MAX_TEXT_FILE_BYTES = 24 * 1024 * 1024

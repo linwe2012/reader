@@ -53,6 +53,8 @@ data class BookEntity(
     val addedAtEpochMs: Long,
     @ColumnInfo(name = "last_opened_at")
     val lastOpenedAtEpochMs: Long?,
+    @ColumnInfo(name = "total_reading_time_seconds", defaultValue = "0")
+    val totalReadingTimeSeconds: Long = 0L,
     @ColumnInfo(name = "access_revoked")
     val accessRevoked: Boolean,
 )

@@ -590,6 +590,12 @@ private fun LibraryContentBody(
                     BookGridCard(
                         book = book,
                         titleOnly = state.readerSettings.libraryTitleOnly,
+                        progress =
+                            if (state.readerSettings.showLibraryReadProgress) {
+                                state.bookProgressMap[book.id.value]
+                            } else {
+                                null
+                            },
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -605,6 +611,12 @@ private fun LibraryContentBody(
                     BookListRow(
                         book = book,
                         titleOnly = state.readerSettings.libraryTitleOnly,
+                        progress =
+                            if (state.readerSettings.showLibraryReadProgress) {
+                                state.bookProgressMap[book.id.value]
+                            } else {
+                                null
+                            },
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -655,6 +667,7 @@ private fun CollectionChipsBar(
 private fun BookGridCard(
     book: Book,
     titleOnly: Boolean,
+    progress: Double?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -697,10 +710,22 @@ private fun BookGridCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-                    BookFormatBadge(book.format)
-                    SourceStateBadge(book.downloadState, book.accessRevoked)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                        BookFormatBadge(book.format)
+                        SourceStateBadge(book.downloadState, book.accessRevoked)
+                    }
+                    if (progress != null) {
+                        ReadProgressBadge(progress)
+                    }
                 }
+            } else if (progress != null) {
+                Spacer(Modifier.height(4.dp))
+                ReadProgressBadge(progress)
             }
         }
     }
@@ -711,6 +736,7 @@ private fun BookGridCard(
 private fun BookListRow(
     book: Book,
     titleOnly: Boolean,
+    progress: Double?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -759,14 +785,37 @@ private fun BookListRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                        BookFormatBadge(book.format)
-                        SourceStateBadge(book.downloadState, book.accessRevoked)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            BookFormatBadge(book.format)
+                            SourceStateBadge(book.downloadState, book.accessRevoked)
+                        }
+                        if (progress != null) {
+                            ReadProgressBadge(progress)
+                        }
                     }
+                } else if (progress != null) {
+                    Spacer(Modifier.height(4.dp))
+                    ReadProgressBadge(progress)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ReadProgressBadge(progress: Double) {
+    val pct = (progress.coerceIn(0.0, 1.0) * 100.0).toInt()
+    Text(
+        text = "$pct%",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Medium,
+    )
 }
 
 private object CoverBitmapCache {
@@ -1150,7 +1199,19 @@ private fun BookActionsDialog(
                         )
                     }
                     Spacer(Modifier.height(2.dp))
-                    BookFormatBadge(book.format)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BookFormatBadge(book.format)
+                        book.formattedReadingTime?.let { duration ->
+                            Text(
+                                text = "$duration read",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         },

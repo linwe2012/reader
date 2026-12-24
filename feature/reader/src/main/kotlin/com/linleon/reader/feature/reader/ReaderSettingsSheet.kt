@@ -76,6 +76,7 @@ import com.linleon.reader.feature.reader.style.AvailableFontFamily
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.ColumnMode
+import com.linleon.reader.model.FooterTimeFormat
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
@@ -747,6 +748,31 @@ private fun NavigationTabContent(
                 title = "Show page / line",
                 checked = settings.showFooterPageNumber,
                 onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterPageNumber = enabled) } },
+                chrome = chrome,
+            )
+            QuietSwitchRow(
+                title = "Show line separator",
+                subtitle = "Thin divider rule above the bottom bar",
+                checked = settings.showFooterSeparator,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterSeparator = enabled) } },
+                chrome = chrome,
+            )
+            QuietSwitchRow(
+                title = "Show battery %",
+                checked = settings.showFooterBattery,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterBattery = enabled) } },
+                chrome = chrome,
+            )
+            val timeModes = listOf(FooterTimeFormat.OFF, FooterTimeFormat.HOUR, FooterTimeFormat.HOUR_MINUTE)
+            Text(
+                text = "Show current time",
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+            QuietSegmentedControl(
+                items = listOf("Off", "Hour", "Hour:Min"),
+                selectedIndex = timeModes.indexOf(settings.footerTimeFormat).coerceAtLeast(0),
+                onSelect = { idx -> onUpdateSettings { it.copy(footerTimeFormat = timeModes[idx]) } },
                 chrome = chrome,
             )
         }

@@ -62,7 +62,7 @@ object AppModule {
     ): ReaderDatabase =
         Room
             .databaseBuilder(context, ReaderDatabase::class.java, ReaderDatabase.DATABASE_NAME)
-            .addMigrations(ReaderDatabase.MIGRATION_1_2, ReaderDatabase.MIGRATION_2_3)
+            .addMigrations(ReaderDatabase.MIGRATION_1_2, ReaderDatabase.MIGRATION_2_3, ReaderDatabase.MIGRATION_3_4)
             .fallbackToDestructiveMigration(dropAllTables = false)
             .build()
 

@@ -16,6 +16,7 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
+import com.linleon.reader.model.FooterTimeFormat
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.ReaderGestureCodec
 import com.linleon.reader.model.ReaderGestureConfig
@@ -133,6 +134,7 @@ class DataStoreReaderSettingsRepository(
             keepScreenOnWhileReading = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnWhileReading,
             showLibraryBottomBar = prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] ?: defaults.showLibraryBottomBar,
             libraryTitleOnly = prefs[KEY_LIBRARY_TITLE_ONLY] ?: defaults.libraryTitleOnly,
+            showLibraryReadProgress = prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] ?: defaults.showLibraryReadProgress,
             libraryBarItems =
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
@@ -168,6 +170,12 @@ class DataStoreReaderSettingsRepository(
             showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
             showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
             showFooterProgressBar = prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] ?: defaults.showFooterProgressBar,
+            showFooterBattery = prefs[KEY_SHOW_FOOTER_BATTERY] ?: defaults.showFooterBattery,
+            footerTimeFormat =
+                prefs[KEY_FOOTER_TIME_FORMAT]
+                    ?.let { runCatching { FooterTimeFormat.valueOf(it) }.getOrNull() }
+                    ?: defaults.footerTimeFormat,
+            showFooterSeparator = prefs[KEY_SHOW_FOOTER_SEPARATOR] ?: defaults.showFooterSeparator,
             localAiBackend =
                 prefs[KEY_LOCAL_AI_BACKEND]
                     ?.let { runCatching { LocalAiBackend.valueOf(it) }.getOrNull() }
@@ -258,6 +266,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
         prefs[KEY_LIBRARY_TITLE_ONLY] = settings.libraryTitleOnly
+        prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] = settings.showLibraryReadProgress
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
@@ -274,6 +283,9 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
         prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
         prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] = settings.showFooterProgressBar
+        prefs[KEY_SHOW_FOOTER_BATTERY] = settings.showFooterBattery
+        prefs[KEY_FOOTER_TIME_FORMAT] = settings.footerTimeFormat.name
+        prefs[KEY_SHOW_FOOTER_SEPARATOR] = settings.showFooterSeparator
         prefs[KEY_LOCAL_AI_BACKEND] = settings.localAiBackend.name
         prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID] = settings.selectedLocalAiModelId.orEmpty()
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
@@ -338,6 +350,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
         private val KEY_LIBRARY_TITLE_ONLY = booleanPreferencesKey("library_title_only")
+        private val KEY_SHOW_LIBRARY_READ_PROGRESS = booleanPreferencesKey("show_library_read_progress")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
@@ -354,6 +367,9 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
         private val KEY_SHOW_FOOTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_progress_bar")
+        private val KEY_SHOW_FOOTER_BATTERY = booleanPreferencesKey("show_footer_battery")
+        private val KEY_FOOTER_TIME_FORMAT = stringPreferencesKey("footer_time_format")
+        private val KEY_SHOW_FOOTER_SEPARATOR = booleanPreferencesKey("show_footer_separator")
         private val KEY_LOCAL_AI_BACKEND = stringPreferencesKey("local_ai_backend")
         private val KEY_SELECTED_LOCAL_AI_MODEL_ID = stringPreferencesKey("selected_local_ai_model_id")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")

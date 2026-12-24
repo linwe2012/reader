@@ -112,6 +112,7 @@ class RoomAppDataBackupManagerTest {
                     checksumSha256 = "abc123sha",
                     addedAtEpochMs = 10L,
                     lastOpenedAtEpochMs = 999L,
+                    totalReadingTimeSeconds = 5_040L,
                     accessRevoked = false,
                 ),
             )
@@ -221,6 +222,7 @@ class RoomAppDataBackupManagerTest {
             assertNotNull(remappedBook)
             assertEquals("My Clean Title", remappedBook?.titleOverride)
             assertEquals("Author A", remappedBook?.authorOverride)
+            assertEquals(5_040L, remappedBook?.totalReadingTimeSeconds)
             assertEquals(listOf("col-1"), targetDb.collectionDao().getCollectionIdsForBook("book-new"))
             assertEquals(0.42, targetDb.readingProgressDao().getProgress("book-new")?.progression ?: -1.0, 0.001)
             assertEquals(1, targetDb.bookmarkDao().getAllBookmarks().count { it.bookId == "book-new" })

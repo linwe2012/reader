@@ -487,38 +487,70 @@ fun ReaderScreen(
             }
         }
 
-        // Subtle reading progress bar at the bottom for EPUB/PDF when enabled in Navigation settings
+        // Subtle reading status bar at the bottom for EPUB/PDF when enabled in Navigation settings
         if (
             !isTextBook &&
             openedPublication != null &&
             state.settings.showFooterBar &&
-            state.settings.showFooterProgressBar &&
-            !state.focusModeEnabled
+            !state.focusModeEnabled &&
+            (
+                state.settings.showFooterProgressBar ||
+                    state.settings.showFooterSeparator ||
+                    state.settings.showFooterBattery ||
+                    state.settings.footerTimeFormat != com.linleon.reader.model.FooterTimeFormat.OFF
+            )
         ) {
             val fraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
-            Box(
+            val batteryPercent = rememberBatteryPercent(state.settings.showFooterBattery)
+            val clockLabel = rememberFormattedClock(state.settings.footerTimeFormat)
+            val metaText =
+                buildList {
+                    if (batteryPercent != null) add("$batteryPercent%")
+                    if (clockLabel.isNotBlank()) add(clockLabel)
+                }.joinToString(" · ")
+            Column(
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                         .padding(horizontal = state.settings.sanitizedHorizontalMarginDp.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .clip(CircleShape)
-                            .background(palette.textColor.copy(alpha = 0.14f)),
-                ) {
+                if (state.settings.showFooterSeparator) {
                     Box(
                         modifier =
                             Modifier
-                                .fillMaxWidth(fraction.coerceAtLeast(0.005f))
+                                .fillMaxWidth()
+                                .height(0.75.dp)
+                                .background(palette.textColor.copy(alpha = 0.16f)),
+                    )
+                }
+                if (state.settings.showFooterProgressBar) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
                                 .height(2.5.dp)
                                 .clip(CircleShape)
-                                .background(palette.textColor.copy(alpha = 0.45f)),
+                                .background(palette.textColor.copy(alpha = 0.14f)),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth(fraction.coerceAtLeast(0.005f))
+                                    .height(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.textColor.copy(alpha = 0.45f)),
+                        )
+                    }
+                }
+                if (metaText.isNotBlank()) {
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textColor.copy(alpha = 0.55f),
+                        modifier = Modifier.align(Alignment.End),
                     )
                 }
             }

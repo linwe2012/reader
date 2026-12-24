@@ -91,9 +91,22 @@ data class Book(
     val checksumSha256: String? = null,
     val addedAtEpochMs: Long = 0L,
     val lastOpenedAtEpochMs: Long? = null,
+    val totalReadingTimeSeconds: Long = 0L,
     val accessRevoked: Boolean = false,
     val collectionIds: Set<String> = emptySet(),
 ) {
+    val formattedReadingTime: String?
+        get() =
+            when {
+                totalReadingTimeSeconds <= 0L -> null
+                totalReadingTimeSeconds < 60L -> "<1m"
+                totalReadingTimeSeconds < 3_600L -> "${totalReadingTimeSeconds / 60L}m"
+                else -> {
+                    val hours = totalReadingTimeSeconds / 3_600L
+                    val mins = (totalReadingTimeSeconds % 3_600L) / 60L
+                    if (mins == 0L) "${hours}h" else "${hours}h ${mins}m"
+                }
+            }
     val effectiveTitle: String
         get() = titleOverride?.takeIf { it.isNotBlank() } ?: title
 

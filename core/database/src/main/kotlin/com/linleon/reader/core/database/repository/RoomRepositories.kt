@@ -80,6 +80,7 @@ class RoomBookRepository(
                     coverOverridePath = existing.coverOverridePath ?: book.coverOverridePath,
                     addedAtEpochMs = existing.addedAtEpochMs,
                     lastOpenedAtEpochMs = existing.lastOpenedAtEpochMs ?: book.lastOpenedAtEpochMs,
+                    totalReadingTimeSeconds = maxOf(existing.totalReadingTimeSeconds, book.totalReadingTimeSeconds),
                     localFilePath = book.localFilePath ?: existing.localFilePath,
                     downloadState =
                         if (existing.downloadState == DownloadState.LOCAL.name) {
@@ -115,6 +116,15 @@ class RoomBookRepository(
         openedAtEpochMs: Long,
     ) {
         bookDao.markOpened(bookId.value, openedAtEpochMs)
+    }
+
+    override suspend fun addReadingTime(
+        bookId: BookId,
+        deltaSeconds: Long,
+    ) {
+        if (deltaSeconds > 0L) {
+            bookDao.addReadingTime(bookId.value, deltaSeconds)
+        }
     }
 
     override suspend fun updateDownloadState(
@@ -273,6 +283,9 @@ class RoomReadingProgressRepository(
     override fun observeProgress(bookId: BookId): Flow<ReadingProgress?> =
         readingProgressDao.observeProgress(bookId.value).map { it?.toDomain() }
 
+    override fun observeAllProgress(): Flow<List<ReadingProgress>> =
+        readingProgressDao.observeAllProgress().map { list -> list.map { it.toDomain() } }
+
     override suspend fun getProgress(bookId: BookId): ReadingProgress? = readingProgressDao.getProgress(bookId.value)?.toDomain()
 
     override suspend fun saveProgress(progress: ReadingProgress) {
@@ -301,6 +314,7 @@ private fun BookEntity.toDomain(collectionIds: Set<String>): Book =
         checksumSha256 = checksumSha256,
         addedAtEpochMs = addedAtEpochMs,
         lastOpenedAtEpochMs = lastOpenedAtEpochMs,
+        totalReadingTimeSeconds = totalReadingTimeSeconds,
         accessRevoked = accessRevoked,
         collectionIds = collectionIds,
     )
@@ -326,6 +340,7 @@ private fun Book.toEntity(): BookEntity =
         checksumSha256 = checksumSha256,
         addedAtEpochMs = addedAtEpochMs,
         lastOpenedAtEpochMs = lastOpenedAtEpochMs,
+        totalReadingTimeSeconds = totalReadingTimeSeconds,
         accessRevoked = accessRevoked,
     )
 

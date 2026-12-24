@@ -274,6 +274,7 @@ class MainActivity : AppCompatActivity() {
                                             settingsRepository = settingsRepository,
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
+                                            progressRepository = progressRepository,
                                         )
                                     },
                             )
@@ -559,6 +560,7 @@ class MainActivity : AppCompatActivity() {
                                             settingsRepository = settingsRepository,
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
+                                            progressRepository = progressRepository,
                                         )
                                     },
                             )
@@ -666,6 +668,7 @@ class MainActivity : AppCompatActivity() {
                                             settingsRepository = settingsRepository,
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
+                                            progressRepository = progressRepository,
                                         )
                                     },
                             )
@@ -853,6 +856,7 @@ class MainActivity : AppCompatActivity() {
                                             settingsRepository = settingsRepository,
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
+                                            progressRepository = progressRepository,
                                         )
                                     },
                             )
@@ -1328,8 +1332,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        activeReaderViewModel?.setForegroundActive(true)
+    }
+
     override fun onPause() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        activeReaderViewModel?.setForegroundActive(false)
         activeReaderViewModel?.flushProgressNow()
         super.onPause()
     }

@@ -54,6 +54,12 @@ interface BookDao {
         openedAtEpochMs: Long,
     )
 
+    @Query("UPDATE books SET total_reading_time_seconds = total_reading_time_seconds + :deltaSeconds WHERE id = :bookId")
+    suspend fun addReadingTime(
+        bookId: String,
+        deltaSeconds: Long,
+    )
+
     @Query(
         """
         UPDATE books
@@ -156,6 +162,9 @@ interface BookmarkDao {
 interface ReadingProgressDao {
     @Query("SELECT * FROM reading_progress WHERE book_id = :bookId LIMIT 1")
     fun observeProgress(bookId: String): Flow<ReadingProgressEntity?>
+
+    @Query("SELECT * FROM reading_progress")
+    fun observeAllProgress(): Flow<List<ReadingProgressEntity>>
 
     @Query("SELECT * FROM reading_progress")
     suspend fun getAllProgress(): List<ReadingProgressEntity>

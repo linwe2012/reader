@@ -375,6 +375,14 @@ fun SettingsScreen(
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = "Show read progress %",
+                    subtitle = "Display reading percentage on library book cards",
+                    checked = settings.showLibraryReadProgress,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryReadProgress = enabled) } },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.FolderOpen,
                     title = stringResource(UiR.string.library_file_scan),

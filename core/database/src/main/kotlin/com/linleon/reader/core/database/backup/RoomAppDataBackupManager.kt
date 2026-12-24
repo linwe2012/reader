@@ -227,6 +227,11 @@ class RoomAppDataBackupManager(
                     existing.copy(
                         titleOverride = existing.titleOverride ?: titleOverride,
                         authorOverride = existing.authorOverride ?: authorOverride,
+                        totalReadingTimeSeconds =
+                            maxOf(
+                                existing.totalReadingTimeSeconds,
+                                obj.optLong("totalReadingTimeSeconds", 0L).coerceAtLeast(0L),
+                            ),
                         lastOpenedAtEpochMs =
                             listOfNotNull(
                                 existing.lastOpenedAtEpochMs,
@@ -266,6 +271,7 @@ class RoomAppDataBackupManager(
                         checksumSha256 = checksum,
                         addedAtEpochMs = obj.optLong("addedAtEpochMs", System.currentTimeMillis()),
                         lastOpenedAtEpochMs = obj.optLongOrNull("lastOpenedAtEpochMs"),
+                        totalReadingTimeSeconds = obj.optLong("totalReadingTimeSeconds", 0L).coerceAtLeast(0L),
                         accessRevoked = false,
                     )
                 bookDao.upsertBook(restoredEntity)
@@ -436,6 +442,8 @@ class RoomAppDataBackupManager(
             .put("openLastBookOnLaunch", s.openLastBookOnLaunch)
             .put("keepScreenOnWhileReading", s.keepScreenOnWhileReading)
             .put("showLibraryBottomBar", s.showLibraryBottomBar)
+            .put("libraryTitleOnly", s.libraryTitleOnly)
+            .put("showLibraryReadProgress", s.showLibraryReadProgress)
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
@@ -452,6 +460,9 @@ class RoomAppDataBackupManager(
             .put("showFooterProgress", s.showFooterProgress)
             .put("showFooterPageNumber", s.showFooterPageNumber)
             .put("showFooterProgressBar", s.showFooterProgressBar)
+            .put("showFooterBattery", s.showFooterBattery)
+            .put("footerTimeFormat", s.footerTimeFormat.name)
+            .put("showFooterSeparator", s.showFooterSeparator)
             .put("localAiBackend", s.localAiBackend.name)
             .put("selectedLocalAiModelId", s.selectedLocalAiModelId ?: JSONObject.NULL)
             .put("customFonts", encodeCustomFonts(s.customFonts))
@@ -515,6 +526,8 @@ class RoomAppDataBackupManager(
             openLastBookOnLaunch = o.optBoolean("openLastBookOnLaunch", base.openLastBookOnLaunch),
             keepScreenOnWhileReading = o.optBoolean("keepScreenOnWhileReading", base.keepScreenOnWhileReading),
             showLibraryBottomBar = o.optBoolean("showLibraryBottomBar", base.showLibraryBottomBar),
+            libraryTitleOnly = o.optBoolean("libraryTitleOnly", base.libraryTitleOnly),
+            showLibraryReadProgress = o.optBoolean("showLibraryReadProgress", base.showLibraryReadProgress),
             libraryBarItems =
                 o.optStringList("libraryBarItems")?.filter { it != "scan" }?.toSet() ?: base.libraryBarItems,
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),
@@ -538,6 +551,9 @@ class RoomAppDataBackupManager(
             showFooterProgress = o.optBoolean("showFooterProgress", base.showFooterProgress),
             showFooterPageNumber = o.optBoolean("showFooterPageNumber", base.showFooterPageNumber),
             showFooterProgressBar = o.optBoolean("showFooterProgressBar", base.showFooterProgressBar),
+            showFooterBattery = o.optBoolean("showFooterBattery", base.showFooterBattery),
+            footerTimeFormat = o.optEnum("footerTimeFormat", base.footerTimeFormat),
+            showFooterSeparator = o.optBoolean("showFooterSeparator", base.showFooterSeparator),
             localAiBackend = o.optEnum("localAiBackend", base.localAiBackend),
             selectedLocalAiModelId = o.optStringOrNull("selectedLocalAiModelId"),
             customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
@@ -699,6 +715,7 @@ class RoomAppDataBackupManager(
                         .put("checksumSha256", b.checksumSha256 ?: JSONObject.NULL)
                         .put("addedAtEpochMs", b.addedAtEpochMs)
                         .put("lastOpenedAtEpochMs", b.lastOpenedAtEpochMs ?: JSONObject.NULL)
+                        .put("totalReadingTimeSeconds", b.totalReadingTimeSeconds)
                         .put("collectionIds", JSONArray(collectionsByBookId[b.id].orEmpty())),
                 )
             }

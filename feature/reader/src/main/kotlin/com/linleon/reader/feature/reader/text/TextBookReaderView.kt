@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -68,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.rememberBatteryPercent
+import com.linleon.reader.feature.reader.rememberFormattedClock
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.AnalyzedTextBook
@@ -524,17 +527,37 @@ fun TextBookReaderView(
                             } else {
                                 pageIdx.toDouble() / (pages.size - 1)
                             }
+                        val batteryPercent = rememberBatteryPercent(settings.showFooterBar && settings.showFooterBattery)
+                        val clockLabel =
+                            rememberFormattedClock(
+                                if (settings.showFooterBar) {
+                                    settings.footerTimeFormat
+                                } else {
+                                    com.linleon.reader.model.FooterTimeFormat.OFF
+                                },
+                            )
+                        val pageLabel =
+                            if (textWindow != null) {
+                                val windowLines =
+                                    (textWindow.endLineIndexExclusive - textWindow.startLineIndex).coerceAtLeast(1)
+                                val avgLinesPerPage =
+                                    (windowLines.toFloat() / pages.size.coerceAtLeast(1)).coerceAtLeast(1f)
+                                val estTotalPages =
+                                    (textWindow.totalLines / avgLinesPerPage).toInt().coerceAtLeast(1)
+                                val estCurrentPage =
+                                    ((page.firstLineIndex / avgLinesPerPage).toInt() + 1).coerceIn(1, estTotalPages)
+                                "$estCurrentPage / $estTotalPages"
+                            } else {
+                                "${pageIdx + 1} / ${pages.size}"
+                            }
                         val footerRight =
                             buildFooterMetricText(
                                 showProgress = settings.showFooterProgress,
                                 showPageNumber = settings.showFooterPageNumber,
                                 progression = pageProgression,
-                                pageOrLineLabel =
-                                    if (textWindow != null) {
-                                        "L${page.firstLineIndex + 1}"
-                                    } else {
-                                        "${pageIdx + 1} / ${pages.size}"
-                                    },
+                                pageOrLineLabel = pageLabel,
+                                batteryPercent = batteryPercent,
+                                clockLabel = clockLabel,
                             )
                         val accentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
                         val codeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
@@ -573,6 +596,7 @@ fun TextBookReaderView(
                                     rightLabel = footerRight,
                                     textColor = palette.textColor,
                                     showProgressBar = settings.showFooterProgressBar,
+                                    showSeparator = settings.showFooterSeparator,
                                     progression = pageProgression,
                                 )
                             }
@@ -720,23 +744,32 @@ fun TextBookReaderView(
                         }
                     }
                     if (settings.showFooterBar && !focusModeEnabled) {
+                        val batteryPercent = rememberBatteryPercent(settings.showFooterBattery)
+                        val clockLabel = rememberFormattedClock(settings.footerTimeFormat)
+                        val scrollPageLabel =
+                            if (textWindow != null) {
+                                val estTotalPages = (textWindow.totalLines / 28).coerceAtLeast(1)
+                                val estCurrentPage =
+                                    ((currentScrollProg * estTotalPages).toInt() + 1).coerceIn(1, estTotalPages)
+                                "$estCurrentPage / $estTotalPages"
+                            } else {
+                                "L${scrollAnchorLine + 1}"
+                            }
                         val rightLabel =
                             buildFooterMetricText(
                                 showProgress = settings.showFooterProgress,
                                 showPageNumber = settings.showFooterPageNumber,
                                 progression = currentScrollProg,
-                                pageOrLineLabel =
-                                    if (textWindow != null) {
-                                        "L${scrollAnchorLine + 1} / ${textWindow.totalLines}"
-                                    } else {
-                                        "L${scrollAnchorLine + 1}"
-                                    },
+                                pageOrLineLabel = scrollPageLabel,
+                                batteryPercent = batteryPercent,
+                                clockLabel = clockLabel,
                             )
                         ReaderFooterBar(
                             chapterTitle = if (settings.showFooterChapter) currentScrollChapter else "",
                             rightLabel = rightLabel,
                             textColor = palette.textColor,
                             showProgressBar = settings.showFooterProgressBar,
+                            showSeparator = settings.showFooterSeparator,
                             progression = currentScrollProg,
                             modifier =
                                 Modifier.padding(
@@ -804,17 +837,28 @@ private fun ReaderFooterBar(
     rightLabel: String,
     textColor: Color,
     showProgressBar: Boolean,
+    showSeparator: Boolean,
     progression: Double,
     modifier: Modifier = Modifier,
 ) {
-    if (chapterTitle.isBlank() && rightLabel.isBlank() && !showProgressBar) return
+    if (chapterTitle.isBlank() && rightLabel.isBlank() && !showProgressBar && !showSeparator) return
     val subtleColor = remember(textColor) { textColor.copy(alpha = 0.55f) }
     val trackColor = remember(textColor) { textColor.copy(alpha = 0.14f) }
     val fillColor = remember(textColor) { textColor.copy(alpha = 0.45f) }
+    val separatorColor = remember(textColor) { textColor.copy(alpha = 0.16f) }
     Column(
         modifier = modifier.fillMaxWidth().padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (showSeparator) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.75.dp)
+                        .background(separatorColor),
+            )
+        }
         if (showProgressBar) {
             val fraction = progression.toFloat().coerceIn(0f, 1f)
             Box(
@@ -863,6 +907,8 @@ private fun buildFooterMetricText(
     showPageNumber: Boolean,
     progression: Double,
     pageOrLineLabel: String,
+    batteryPercent: Int? = null,
+    clockLabel: String = "",
 ): String =
     buildList {
         if (showPageNumber && pageOrLineLabel.isNotBlank()) {
@@ -870,6 +916,12 @@ private fun buildFooterMetricText(
         }
         if (showProgress) {
             add("%.1f%%".format((progression * 100.0).coerceIn(0.0, 100.0)))
+        }
+        if (batteryPercent != null) {
+            add("$batteryPercent%")
+        }
+        if (clockLabel.isNotBlank()) {
+            add(clockLabel)
         }
     }.joinToString(" · ")
 

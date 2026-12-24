@@ -7,6 +7,13 @@ enum class AppThemeMode {
     DARK,
 }
 
+/** Clock format displayed in the reader bottom status bar. */
+enum class FooterTimeFormat {
+    OFF,
+    HOUR,
+    HOUR_MINUTE,
+}
+
 /** Procedural tactile background textures for distraction-free reading surfaces. */
 enum class BackgroundTexture(
     val label: String,
@@ -99,6 +106,7 @@ data class ReaderSettings(
     val keepScreenOnWhileReading: Boolean = false,
     val showLibraryBottomBar: Boolean = true,
     val libraryTitleOnly: Boolean = false,
+    val showLibraryReadProgress: Boolean = false,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val showReaderBottomTabBar: Boolean = true,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
@@ -115,6 +123,9 @@ data class ReaderSettings(
     val showFooterProgress: Boolean = true,
     val showFooterPageNumber: Boolean = true,
     val showFooterProgressBar: Boolean = false,
+    val showFooterBattery: Boolean = false,
+    val footerTimeFormat: FooterTimeFormat = FooterTimeFormat.OFF,
+    val showFooterSeparator: Boolean = false,
     val localAiBackend: LocalAiBackend = LocalAiBackend.AUTO,
     val selectedLocalAiModelId: String? = null,
     val customFonts: List<CustomFont> = emptyList(),
