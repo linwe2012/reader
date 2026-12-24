@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -105,6 +106,8 @@ import com.linleon.reader.model.BookId
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import com.linleon.reader.core.ui.R as UiR
 
@@ -145,6 +148,7 @@ fun LibraryScreen(
     state: LibraryUiState,
     callbacks: LibraryScreenCallbacks,
     modifier: Modifier = Modifier,
+    isTabMode: Boolean = false,
 ) {
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -205,7 +209,10 @@ fun LibraryScreen(
                     }
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(Lucide.EllipsisVertical, contentDescription = "More actions")
+                            Icon(
+                                imageVector = if (isTabMode) Lucide.Plus else Lucide.EllipsisVertical,
+                                contentDescription = if (isTabMode) "Add book or folder" else "More actions",
+                            )
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -240,14 +247,16 @@ fun LibraryScreen(
                                     callbacks.onPickFolder()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.remote_sources)) },
-                                leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onOpenSources()
-                                },
-                            )
+                            if (!isTabMode) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.remote_sources)) },
+                                    leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onOpenSources()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.new_collection)) },
                                 leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
@@ -256,23 +265,26 @@ fun LibraryScreen(
                                     showCreateCollectionDialog = true
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.settings_and_updates)) },
-                                leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onOpenAppSettings()
-                                },
-                            )
+                            if (!isTabMode) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.settings_and_updates)) },
+                                    leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onOpenAppSettings()
+                                    },
+                                )
+                            }
                         }
                     }
                 },
             )
         },
         bottomBar = {
-            if (state.readerSettings.showLibraryBottomBar) {
+            if (!isTabMode && state.readerSettings.showLibraryBottomBar) {
                 LibraryBottomBar(
                     enabledItems = state.readerSettings.libraryBarItems,
+                    activeKey = "library",
                     onLibrary = { callbacks.onCollectionSelected(null) },
                     onCollections = { showCollectionsPickerDialog = true },
                     onSources = callbacks.onOpenSources,
@@ -743,6 +755,19 @@ private fun BookListRow(
     }
 }
 
+private object CoverBitmapCache {
+    private val cache = android.util.LruCache<String, ImageBitmap>(48)
+
+    fun get(path: String): ImageBitmap? = cache.get(path)
+
+    fun put(
+        path: String,
+        bitmap: ImageBitmap,
+    ) {
+        cache.put(path, bitmap)
+    }
+}
+
 @Composable
 private fun BookCoverThumbnail(
     book: Book,
@@ -750,13 +775,26 @@ private fun BookCoverThumbnail(
     compact: Boolean = false,
 ) {
     val coverPath = book.effectiveCoverPath
-    val bitmap =
-        remember(coverPath) {
-            coverPath?.let { path -> runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
+    // Fast in-memory LRU hit avoids main-thread BitmapFactory stalls when returning to Library.
+    var bitmap by remember(coverPath) {
+        mutableStateOf(coverPath?.let(CoverBitmapCache::get))
+    }
+    LaunchedEffect(coverPath) {
+        if (coverPath != null && bitmap == null) {
+            val decoded =
+                withContext(Dispatchers.IO) {
+                    runCatching { BitmapFactory.decodeFile(coverPath)?.asImageBitmap() }.getOrNull()
+                }
+            if (decoded != null) {
+                CoverBitmapCache.put(coverPath, decoded)
+                bitmap = decoded
+            }
         }
-    if (bitmap != null) {
+    }
+    val loadedBitmap = bitmap
+    if (loadedBitmap != null) {
         Image(
-            bitmap = bitmap,
+            bitmap = loadedBitmap,
             contentDescription = book.effectiveTitle,
             contentScale = ContentScale.Crop,
             modifier =
@@ -835,20 +873,23 @@ private fun BookCoverThumbnail(
     }
 }
 
+/** Public reusable bottom tab bar for both Library-only mode and the persistent MainTabShell. */
 @Composable
-private fun LibraryBottomBar(
+fun LibraryBottomBar(
     enabledItems: Set<String>,
     onLibrary: () -> Unit,
     onCollections: () -> Unit,
     onSources: () -> Unit,
     onScan: () -> Unit,
     onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    activeKey: String = "library",
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -860,7 +901,7 @@ private fun LibraryBottomBar(
                 LibraryBarItem(
                     icon = Lucide.Library,
                     label = "Library",
-                    selected = true,
+                    selected = activeKey == "library",
                     onClick = onLibrary,
                     modifier = Modifier.weight(1f),
                 )
@@ -868,7 +909,7 @@ private fun LibraryBottomBar(
                     LibraryBarItem(
                         icon = Lucide.FolderOpen,
                         label = "Collections",
-                        selected = false,
+                        selected = activeKey == "collections",
                         onClick = onCollections,
                         modifier = Modifier.weight(1f),
                     )
@@ -877,7 +918,7 @@ private fun LibraryBottomBar(
                     LibraryBarItem(
                         icon = Lucide.Cloud,
                         label = "Sources",
-                        selected = false,
+                        selected = activeKey == "sources",
                         onClick = onSources,
                         modifier = Modifier.weight(1f),
                     )
@@ -886,7 +927,7 @@ private fun LibraryBottomBar(
                     LibraryBarItem(
                         icon = Lucide.FolderPlus,
                         label = "Scan",
-                        selected = false,
+                        selected = activeKey == "scan",
                         onClick = onScan,
                         modifier = Modifier.weight(1f),
                     )
@@ -895,12 +936,105 @@ private fun LibraryBottomBar(
                     LibraryBarItem(
                         icon = Lucide.Settings,
                         label = "Settings",
-                        selected = false,
+                        selected = activeKey == "settings",
                         onClick = onSettings,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
+        }
+    }
+}
+
+/** Full-screen Collections tab inside the persistent bottom-bar shell. */
+@Composable
+fun CollectionsTabScreen(
+    collections: List<BookCollection>,
+    books: List<Book>,
+    onSelectCollection: (String?) -> Unit,
+    onCreateCollection: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    var showCreate by remember { mutableStateOf(false) }
+    Scaffold(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ReaderTopBar(
+                title = "Collections",
+                actions = {
+                    IconButton(onClick = { showCreate = true }) {
+                        Icon(Lucide.Plus, contentDescription = "New collection")
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            item {
+                CollectionRowCard(
+                    icon = Lucide.Library,
+                    name = "All books",
+                    count = books.size,
+                    onClick = { onSelectCollection(null) },
+                )
+            }
+            items(collections, key = { it.id }) { collection ->
+                val count = books.count { collection.id in it.collectionIds }
+                CollectionRowCard(
+                    icon = Lucide.FolderOpen,
+                    name = collection.name,
+                    count = count,
+                    onClick = { onSelectCollection(collection.id) },
+                )
+            }
+        }
+    }
+    if (showCreate) {
+        CreateCollectionDialog(
+            onDismiss = { showCreate = false },
+            onCreate = { name ->
+                showCreate = false
+                onCreateCollection(name)
+            },
+        )
+    }
+}
+
+@Composable
+private fun CollectionRowCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    name: String,
+    count: Int,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

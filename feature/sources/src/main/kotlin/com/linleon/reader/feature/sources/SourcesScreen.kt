@@ -89,6 +89,7 @@ fun SourcesScreen(
     state: SourcesUiState,
     callbacks: SourcesScreenCallbacks,
     modifier: Modifier = Modifier,
+    showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -110,8 +111,10 @@ fun SourcesScreen(
             ReaderTopBar(
                 title = title,
                 navigationIcon = {
-                    IconButton(onClick = callbacks.onBack) {
-                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                    if (showBackButton || state.activeProfile != null) {
+                        IconButton(onClick = callbacks.onBack) {
+                            Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {

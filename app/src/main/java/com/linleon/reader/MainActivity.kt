@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -188,6 +189,21 @@ class MainActivity : AppCompatActivity() {
                                     },
                             )
                         val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+                        val tabMode = uiState.readerSettings.showLibraryBottomBar
+                        var activeTab by remember { mutableStateOf("library") }
+
+                        // If the user disables the current tab shortcut, bounce cleanly back to Library.
+                        LaunchedEffect(tabMode, uiState.readerSettings.libraryBarItems) {
+                            if (!tabMode) {
+                                activeTab = "library"
+                            } else if (activeTab != "library" && activeTab !in uiState.readerSettings.libraryBarItems) {
+                                activeTab = "library"
+                            }
+                        }
+
+                        androidx.activity.compose.BackHandler(enabled = tabMode && activeTab != "library") {
+                            activeTab = "library"
+                        }
 
                         // Optionally auto-open the most recently read local book once per cold launch.
                         LaunchedEffect(uiState.isLoading, uiState.readerSettings.openLastBookOnLaunch, uiState.books) {
@@ -220,65 +236,286 @@ class MainActivity : AppCompatActivity() {
                                 uri?.let { libraryViewModel.onImportFolder(it.toString()) }
                             }
 
-                        LibraryScreen(
-                            state = uiState,
-                            callbacks =
-                                LibraryScreenCallbacks(
-                                    onOpenBook = { book ->
-                                        navController.navigate("reader/${book.id.value}")
-                                    },
-                                    onPickFile = {
-                                        filePicker.launch(
-                                            arrayOf(
-                                                "application/epub+zip",
-                                                "application/pdf",
-                                                "text/plain",
-                                                "text/markdown",
-                                                "*/*",
-                                            ),
-                                        )
-                                    },
-                                    onPickFolder = { folderPicker.launch(null) },
-                                    onOpenFileScan = { navController.navigate(ROUTE_FILE_SCAN) },
-                                    onOpenFolderRules = { navController.navigate(ROUTE_FILE_SCAN) },
-                                    onSelectFolderConfig = libraryViewModel::onSelectFolderConfig,
-                                    onPreviewFolderScan = libraryViewModel::onPreviewFolderScan,
-                                    onSaveAndScanFolder = libraryViewModel::onSaveAndScanFolder,
-                                    onDeleteFolderConfig = libraryViewModel::onDeleteFolderConfig,
-                                    onDismissFolderDialog = libraryViewModel::onDismissFolderDialog,
-                                    onOpenAppSettings = { navController.navigate(ROUTE_SETTINGS) },
-                                    onDismissAppSettings = libraryViewModel::onDismissAppSettings,
-                                    onSelectAppLanguage = { tag ->
-                                        libraryViewModel.onSelectAppLanguage(tag)
-                                        val locales =
-                                            if (tag.isBlank()) {
-                                                LocaleListCompat.getEmptyLocaleList()
-                                            } else {
-                                                LocaleListCompat.forLanguageTags(tag)
-                                            }
-                                        AppCompatDelegate.setApplicationLocales(locales)
-                                    },
-                                    onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
-                                    onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
-                                    onOpenUpdateUrl = { url ->
-                                        runCatching {
-                                            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                        val libraryCallbacks =
+                            LibraryScreenCallbacks(
+                                onOpenBook = { book ->
+                                    navController.navigate("reader/${book.id.value}")
+                                },
+                                onPickFile = {
+                                    filePicker.launch(
+                                        arrayOf(
+                                            "application/epub+zip",
+                                            "application/pdf",
+                                            "text/plain",
+                                            "text/markdown",
+                                            "*/*",
+                                        ),
+                                    )
+                                },
+                                onPickFolder = { folderPicker.launch(null) },
+                                onOpenFileScan = {
+                                    if (tabMode && "scan" in uiState.readerSettings.libraryBarItems) {
+                                        activeTab = "scan"
+                                    } else {
+                                        navController.navigate(ROUTE_FILE_SCAN)
+                                    }
+                                },
+                                onOpenFolderRules = {
+                                    if (tabMode && "scan" in uiState.readerSettings.libraryBarItems) {
+                                        activeTab = "scan"
+                                    } else {
+                                        navController.navigate(ROUTE_FILE_SCAN)
+                                    }
+                                },
+                                onSelectFolderConfig = libraryViewModel::onSelectFolderConfig,
+                                onPreviewFolderScan = libraryViewModel::onPreviewFolderScan,
+                                onSaveAndScanFolder = libraryViewModel::onSaveAndScanFolder,
+                                onDeleteFolderConfig = libraryViewModel::onDeleteFolderConfig,
+                                onDismissFolderDialog = libraryViewModel::onDismissFolderDialog,
+                                onOpenAppSettings = {
+                                    if (tabMode && "settings" in uiState.readerSettings.libraryBarItems) {
+                                        activeTab = "settings"
+                                    } else {
+                                        navController.navigate(ROUTE_SETTINGS)
+                                    }
+                                },
+                                onDismissAppSettings = libraryViewModel::onDismissAppSettings,
+                                onSelectAppLanguage = { tag ->
+                                    libraryViewModel.onSelectAppLanguage(tag)
+                                    val locales =
+                                        if (tag.isBlank()) {
+                                            LocaleListCompat.getEmptyLocaleList()
+                                        } else {
+                                            LocaleListCompat.forLanguageTags(tag)
                                         }
-                                    },
-                                    onOpenSources = { navController.navigate(ROUTE_SOURCES) },
-                                    onSearchTextChanged = libraryViewModel::onSearchTextChanged,
-                                    onSortOrderChanged = libraryViewModel::onSortOrderChanged,
-                                    onCollectionSelected = libraryViewModel::onCollectionSelected,
-                                    onToggleViewMode = libraryViewModel::onToggleViewMode,
-                                    onCreateCollection = libraryViewModel::onCreateCollection,
-                                    onSaveMetadata = libraryViewModel::onSaveMetadataOverride,
-                                    onSetCollections = libraryViewModel::onSetBookCollections,
-                                    onRefreshBook = libraryViewModel::onRefreshBook,
-                                    onRemoveBook = libraryViewModel::onRemoveFromLibrary,
-                                    onDownloadBook = libraryViewModel::onDownloadBook,
-                                    onDismissStatus = libraryViewModel::onDismissStatus,
-                                ),
-                        )
+                                    AppCompatDelegate.setApplicationLocales(locales)
+                                },
+                                onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
+                                onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
+                                onOpenUpdateUrl = { url ->
+                                    runCatching {
+                                        startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                                    }
+                                },
+                                onOpenSources = {
+                                    if (tabMode && "sources" in uiState.readerSettings.libraryBarItems) {
+                                        activeTab = "sources"
+                                    } else {
+                                        navController.navigate(ROUTE_SOURCES)
+                                    }
+                                },
+                                onSearchTextChanged = libraryViewModel::onSearchTextChanged,
+                                onSortOrderChanged = libraryViewModel::onSortOrderChanged,
+                                onCollectionSelected = libraryViewModel::onCollectionSelected,
+                                onToggleViewMode = libraryViewModel::onToggleViewMode,
+                                onCreateCollection = libraryViewModel::onCreateCollection,
+                                onSaveMetadata = libraryViewModel::onSaveMetadataOverride,
+                                onSetCollections = libraryViewModel::onSetBookCollections,
+                                onRefreshBook = libraryViewModel::onRefreshBook,
+                                onRemoveBook = libraryViewModel::onRemoveFromLibrary,
+                                onDownloadBook = libraryViewModel::onDownloadBook,
+                                onDismissStatus = libraryViewModel::onDismissStatus,
+                            )
+
+                        if (!tabMode) {
+                            LibraryScreen(
+                                state = uiState,
+                                callbacks = libraryCallbacks,
+                                isTabMode = false,
+                            )
+                        } else {
+                            val sourcesViewModel: SourcesViewModel =
+                                viewModel(
+                                    factory =
+                                        simpleFactory {
+                                            SourcesViewModel(
+                                                profileRepository = sourceProfileRepository,
+                                                catalogRepository = remoteCatalogRepository,
+                                                bookRepository = bookRepository,
+                                                downloadManager = downloadManager,
+                                            )
+                                        },
+                                )
+                            val sourcesState by sourcesViewModel.uiState.collectAsStateWithLifecycle()
+                            var allFilesGranted by remember { mutableStateOf(SafBookImporter.hasAllFilesAccess()) }
+                            val lifecycleOwner = LocalLifecycleOwner.current
+                            DisposableEffect(lifecycleOwner) {
+                                val observer =
+                                    LifecycleEventObserver { _, event ->
+                                        if (event == Lifecycle.Event.ON_RESUME) {
+                                            allFilesGranted = SafBookImporter.hasAllFilesAccess()
+                                        }
+                                    }
+                                lifecycleOwner.lifecycle.addObserver(observer)
+                                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                            }
+
+                            androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    when (activeTab) {
+                                        "collections" -> {
+                                            com.linleon.reader.feature.library.CollectionsTabScreen(
+                                                collections = uiState.collections,
+                                                books = uiState.books,
+                                                onSelectCollection = { id ->
+                                                    libraryViewModel.onCollectionSelected(id)
+                                                    activeTab = "library"
+                                                },
+                                                onCreateCollection = libraryViewModel::onCreateCollection,
+                                            )
+                                        }
+                                        "sources" -> {
+                                            SourcesScreen(
+                                                state = sourcesState,
+                                                showBackButton = false,
+                                                callbacks =
+                                                    SourcesScreenCallbacks(
+                                                        onBack = {
+                                                            if (!sourcesViewModel.navigateUp()) {
+                                                                activeTab = "library"
+                                                            }
+                                                        },
+                                                        onSaveProfile = { id, name, type, host, share, user, pass ->
+                                                            sourcesViewModel.saveProfile(
+                                                                id = id,
+                                                                name = name,
+                                                                type = type,
+                                                                hostOrUrl = host,
+                                                                shareName = share,
+                                                                username = user,
+                                                                password = pass,
+                                                            )
+                                                        },
+                                                        onDeleteProfile = sourcesViewModel::deleteProfile,
+                                                        onOpenProfile = sourcesViewModel::openProfile,
+                                                        onOpenEntry = sourcesViewModel::openEntry,
+                                                        onPauseDownload = sourcesViewModel::pauseDownload,
+                                                        onCancelDownload = sourcesViewModel::cancelDownload,
+                                                        onLoadNextPage = sourcesViewModel::loadNextPage,
+                                                        onSearchQueryChanged = sourcesViewModel::onSearchQueryChanged,
+                                                        onSubmitSearch = sourcesViewModel::submitSearch,
+                                                        onDismissStatus = sourcesViewModel::dismissStatus,
+                                                    ),
+                                            )
+                                        }
+                                        "scan" -> {
+                                            val authorCount =
+                                                remember(uiState.books) {
+                                                    uiState.books
+                                                        .map { book -> book.effectiveAuthor.trim() }
+                                                        .filter { name -> name.isNotEmpty() }
+                                                        .distinct()
+                                                        .size
+                                                }
+                                            FileScanScreen(
+                                                showBackButton = false,
+                                                state =
+                                                    FileScanUiState(
+                                                        settings = uiState.readerSettings,
+                                                        folders = uiState.folderScanConfigs,
+                                                        totalDocuments = uiState.books.size,
+                                                        totalAuthors = authorCount,
+                                                        activeScanTasks = if (uiState.isImporting) 1 else 0,
+                                                        hasAllFilesAccess = allFilesGranted,
+                                                        statusMessage = uiState.statusMessage ?: uiState.errorMessage,
+                                                    ),
+                                                callbacks =
+                                                    FileScanScreenCallbacks(
+                                                        onBack = { activeTab = "library" },
+                                                        onStartScan = libraryViewModel::onStartDeltaScan,
+                                                        onAddFolder = { folderPicker.launch(null) },
+                                                        onRescanFolder = libraryViewModel::onRescanFolder,
+                                                        onRemoveFolder = libraryViewModel::onDeleteFolderConfig,
+                                                        onRequestAllFilesAccess = {
+                                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                                runCatching {
+                                                                    val intent =
+                                                                        Intent(
+                                                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                                        ).apply {
+                                                                            data = "package:$packageName".toUri()
+                                                                        }
+                                                                    startActivity(intent)
+                                                                }.onFailure {
+                                                                    runCatching {
+                                                                        startActivity(
+                                                                            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                                                        onDismissStatus = libraryViewModel::onDismissStatus,
+                                                    ),
+                                            )
+                                        }
+                                        "settings" -> {
+                                            SettingsScreen(
+                                                showBackButton = false,
+                                                selectedLanguageTag = uiState.appLanguageTag,
+                                                bookCount = uiState.books.size,
+                                                folderCount = uiState.folderScanConfigs.size,
+                                                updateState = uiState.updateState,
+                                                onBack = { activeTab = "library" },
+                                                onOpenFileScan = {
+                                                    if ("scan" in uiState.readerSettings.libraryBarItems) {
+                                                        activeTab = "scan"
+                                                    } else {
+                                                        navController.navigate(ROUTE_FILE_SCAN)
+                                                    }
+                                                },
+                                                onSelectLanguage = { tag ->
+                                                    libraryViewModel.onSelectAppLanguage(tag)
+                                                    val locales =
+                                                        if (tag.isBlank()) {
+                                                            LocaleListCompat.getEmptyLocaleList()
+                                                        } else {
+                                                            LocaleListCompat.forLanguageTags(tag)
+                                                        }
+                                                    AppCompatDelegate.setApplicationLocales(locales)
+                                                },
+                                                onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
+                                                onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
+                                                onOpenUpdateUrl = { url ->
+                                                    runCatching {
+                                                        startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                                                    }
+                                                },
+                                                accentColorHex = uiState.readerSettings.accentColorHex,
+                                                onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
+                                                settings = uiState.readerSettings,
+                                                onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                                                onOpenTtsSettings = {
+                                                    runCatching {
+                                                        startActivity(
+                                                            Intent("com.android.settings.TTS_SETTINGS")
+                                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        else -> {
+                                            LibraryScreen(
+                                                state = uiState,
+                                                callbacks = libraryCallbacks,
+                                                isTabMode = true,
+                                            )
+                                        }
+                                    }
+                                }
+                                com.linleon.reader.feature.library.LibraryBottomBar(
+                                    enabledItems = uiState.readerSettings.libraryBarItems,
+                                    activeKey = activeTab,
+                                    onLibrary = { activeTab = "library" },
+                                    onCollections = { activeTab = "collections" },
+                                    onSources = { activeTab = "sources" },
+                                    onScan = { activeTab = "scan" },
+                                    onSettings = { activeTab = "settings" },
+                                )
+                            }
+                        }
                     }
 
                     composable(ROUTE_SETTINGS) {

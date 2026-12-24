@@ -85,6 +85,7 @@ fun FileScanScreen(
     state: FileScanUiState,
     callbacks: FileScanScreenCallbacks,
     modifier: Modifier = Modifier,
+    showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -105,8 +106,10 @@ fun FileScanScreen(
             ReaderTopBar(
                 title = "File scan",
                 navigationIcon = {
-                    IconButton(onClick = callbacks.onBack) {
-                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                    if (showBackButton) {
+                        IconButton(onClick = callbacks.onBack) {
+                            Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                        }
                     }
                 },
             )

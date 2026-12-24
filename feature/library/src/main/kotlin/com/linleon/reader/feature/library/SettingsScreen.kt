@@ -93,6 +93,7 @@ fun SettingsScreen(
     settings: ReaderSettings = ReaderSettings(),
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = {},
     onOpenTtsSettings: () -> Unit = {},
+    showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -105,8 +106,10 @@ fun SettingsScreen(
             ReaderTopBar(
                 title = stringResource(UiR.string.settings_and_updates),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                    if (showBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                        }
                     }
                 },
             )
