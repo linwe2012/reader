@@ -57,6 +57,7 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
 import com.composables.icons.lucide.Monitor
@@ -152,7 +153,7 @@ fun SettingsScreen(
                 CardRowDivider()
                 QuietSettingsToggleRow(
                     icon = Lucide.Sun,
-                    title = "Keep screen on",
+                    title = stringResource(UiR.string.keep_screen_on_10m),
                     subtitle = "Prevent screen sleep while reading a book",
                     checked = settings.keepScreenOnWhileReading,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(keepScreenOnWhileReading = enabled) } },
@@ -182,50 +183,6 @@ fun SettingsScreen(
                     subtitle = "$bookCount books · Downloads + $folderCount added folder${if (folderCount == 1) "" else "s"}",
                     onClick = onOpenFileScan,
                 )
-                CardRowDivider()
-                QuietSettingsToggleRow(
-                    icon = Lucide.Maximize2,
-                    title = "Front-page bottom bar",
-                    subtitle = "Show quick navigation shortcuts on the Library screen",
-                    checked = settings.showLibraryBottomBar,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
-                )
-                if (settings.showLibraryBottomBar) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val barOptions =
-                            listOf(
-                                "collections" to "Collections",
-                                "sources" to "Sources",
-                                "scan" to "Scan",
-                                "settings" to "Settings",
-                            )
-                        for ((key, label) in barOptions) {
-                            val active = key in settings.libraryBarItems
-                            FilterChip(
-                                selected = active,
-                                onClick = {
-                                    onUpdateSettings { current ->
-                                        val next =
-                                            if (key in current.libraryBarItems) {
-                                                current.libraryBarItems - key
-                                            } else {
-                                                current.libraryBarItems + key
-                                            }
-                                        current.copy(libraryBarItems = next)
-                                    }
-                                },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                }
             }
 
             SettingsSectionLabel(stringResource(UiR.string.interface_language))
@@ -516,6 +473,74 @@ private fun AppearancePaletteCard(
                             },
                         ) {
                             Text("Reset")
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Front-page bottom tab bar customization
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                onUpdateSettings { it.copy(showLibraryBottomBar = !settings.showLibraryBottomBar) }
+                            }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsIconBadge(Lucide.LayoutGrid)
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(
+                            text = "Front-page bottom bar",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Show quick navigation tabs on the Library screen",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.showLibraryBottomBar,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
+                    )
+                }
+                if (settings.showLibraryBottomBar) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val barOptions =
+                            listOf(
+                                "collections" to "Collections",
+                                "sources" to "Sources",
+                                "settings" to "Settings",
+                            )
+                        for ((key, label) in barOptions) {
+                            val active = key in settings.libraryBarItems
+                            FilterChip(
+                                selected = active,
+                                onClick = {
+                                    onUpdateSettings { current ->
+                                        val next =
+                                            if (key in current.libraryBarItems) {
+                                                current.libraryBarItems - key
+                                            } else {
+                                                current.libraryBarItems + key
+                                            }
+                                        current.copy(libraryBarItems = next)
+                                    }
+                                },
+                                label = { Text(label) },
+                            )
                         }
                     }
                 }

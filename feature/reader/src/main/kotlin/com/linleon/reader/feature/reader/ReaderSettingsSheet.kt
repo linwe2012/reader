@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +90,7 @@ import com.linleon.reader.model.TextAlignment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Quiet Reader in-book bottom sheet: restrained paper-and-mineral studio uniting
@@ -698,7 +700,7 @@ private fun NavigationTabContent(
                 onClick = onExtendKeepScreenOn,
                 shape = RoundedCornerShape(12.dp),
             ) {
-                Text("Keep screen on +10 min")
+                Text(stringResource(UiR.string.keep_screen_on_10m))
             }
             if (keepScreenOnRemainingSeconds > 0) {
                 TextButton(onClick = onCancelKeepScreenOn) {

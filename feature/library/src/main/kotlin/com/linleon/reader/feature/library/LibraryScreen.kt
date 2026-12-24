@@ -288,7 +288,6 @@ fun LibraryScreen(
                     onLibrary = { callbacks.onCollectionSelected(null) },
                     onCollections = { showCollectionsPickerDialog = true },
                     onSources = callbacks.onOpenSources,
-                    onScan = callbacks.onOpenFileScan,
                     onSettings = callbacks.onOpenAppSettings,
                 )
             }
@@ -880,7 +879,6 @@ fun LibraryBottomBar(
     onLibrary: () -> Unit,
     onCollections: () -> Unit,
     onSources: () -> Unit,
-    onScan: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     activeKey: String = "library",
@@ -920,15 +918,6 @@ fun LibraryBottomBar(
                         label = "Sources",
                         selected = activeKey == "sources",
                         onClick = onSources,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if ("scan" in enabledItems) {
-                    LibraryBarItem(
-                        icon = Lucide.FolderPlus,
-                        label = "Scan",
-                        selected = activeKey == "scan",
-                        onClick = onScan,
                         modifier = Modifier.weight(1f),
                     )
                 }

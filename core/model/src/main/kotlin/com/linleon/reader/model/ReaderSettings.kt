@@ -145,7 +145,7 @@ data class ReaderSettings(
         const val DEFAULT_TEXTURE_INTENSITY = 0.45f
 
         val DEFAULT_LIBRARY_BAR_ITEMS: Set<String> =
-            setOf("collections", "sources", "scan", "settings")
+            setOf("collections", "sources", "settings")
         const val MIN_FONT_SCALE = 0.6f
         const val MAX_FONT_SCALE = 2.5f
         const val DEFAULT_FONT_SCALE = 1.0f

@@ -254,18 +254,10 @@ class MainActivity : AppCompatActivity() {
                                 },
                                 onPickFolder = { folderPicker.launch(null) },
                                 onOpenFileScan = {
-                                    if (tabMode && "scan" in uiState.readerSettings.libraryBarItems) {
-                                        activeTab = "scan"
-                                    } else {
-                                        navController.navigate(ROUTE_FILE_SCAN)
-                                    }
+                                    navController.navigate(ROUTE_FILE_SCAN)
                                 },
                                 onOpenFolderRules = {
-                                    if (tabMode && "scan" in uiState.readerSettings.libraryBarItems) {
-                                        activeTab = "scan"
-                                    } else {
-                                        navController.navigate(ROUTE_FILE_SCAN)
-                                    }
+                                    navController.navigate(ROUTE_FILE_SCAN)
                                 },
                                 onSelectFolderConfig = libraryViewModel::onSelectFolderConfig,
                                 onPreviewFolderScan = libraryViewModel::onPreviewFolderScan,
@@ -337,18 +329,6 @@ class MainActivity : AppCompatActivity() {
                                         },
                                 )
                             val sourcesState by sourcesViewModel.uiState.collectAsStateWithLifecycle()
-                            var allFilesGranted by remember { mutableStateOf(SafBookImporter.hasAllFilesAccess()) }
-                            val lifecycleOwner = LocalLifecycleOwner.current
-                            DisposableEffect(lifecycleOwner) {
-                                val observer =
-                                    LifecycleEventObserver { _, event ->
-                                        if (event == Lifecycle.Event.ON_RESUME) {
-                                            allFilesGranted = SafBookImporter.hasAllFilesAccess()
-                                        }
-                                    }
-                                lifecycleOwner.lifecycle.addObserver(observer)
-                                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                            }
 
                             androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -398,58 +378,6 @@ class MainActivity : AppCompatActivity() {
                                                     ),
                                             )
                                         }
-                                        "scan" -> {
-                                            val authorCount =
-                                                remember(uiState.books) {
-                                                    uiState.books
-                                                        .map { book -> book.effectiveAuthor.trim() }
-                                                        .filter { name -> name.isNotEmpty() }
-                                                        .distinct()
-                                                        .size
-                                                }
-                                            FileScanScreen(
-                                                showBackButton = false,
-                                                state =
-                                                    FileScanUiState(
-                                                        settings = uiState.readerSettings,
-                                                        folders = uiState.folderScanConfigs,
-                                                        totalDocuments = uiState.books.size,
-                                                        totalAuthors = authorCount,
-                                                        activeScanTasks = if (uiState.isImporting) 1 else 0,
-                                                        hasAllFilesAccess = allFilesGranted,
-                                                        statusMessage = uiState.statusMessage ?: uiState.errorMessage,
-                                                    ),
-                                                callbacks =
-                                                    FileScanScreenCallbacks(
-                                                        onBack = { activeTab = "library" },
-                                                        onStartScan = libraryViewModel::onStartDeltaScan,
-                                                        onAddFolder = { folderPicker.launch(null) },
-                                                        onRescanFolder = libraryViewModel::onRescanFolder,
-                                                        onRemoveFolder = libraryViewModel::onDeleteFolderConfig,
-                                                        onRequestAllFilesAccess = {
-                                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                                                runCatching {
-                                                                    val intent =
-                                                                        Intent(
-                                                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                                                        ).apply {
-                                                                            data = "package:$packageName".toUri()
-                                                                        }
-                                                                    startActivity(intent)
-                                                                }.onFailure {
-                                                                    runCatching {
-                                                                        startActivity(
-                                                                            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        },
-                                                        onUpdateSettings = libraryViewModel::onUpdateScanSettings,
-                                                        onDismissStatus = libraryViewModel::onDismissStatus,
-                                                    ),
-                                            )
-                                        }
                                         "settings" -> {
                                             SettingsScreen(
                                                 showBackButton = false,
@@ -459,11 +387,7 @@ class MainActivity : AppCompatActivity() {
                                                 updateState = uiState.updateState,
                                                 onBack = { activeTab = "library" },
                                                 onOpenFileScan = {
-                                                    if ("scan" in uiState.readerSettings.libraryBarItems) {
-                                                        activeTab = "scan"
-                                                    } else {
-                                                        navController.navigate(ROUTE_FILE_SCAN)
-                                                    }
+                                                    navController.navigate(ROUTE_FILE_SCAN)
                                                 },
                                                 onSelectLanguage = { tag ->
                                                     libraryViewModel.onSelectAppLanguage(tag)
@@ -511,7 +435,6 @@ class MainActivity : AppCompatActivity() {
                                     onLibrary = { activeTab = "library" },
                                     onCollections = { activeTab = "collections" },
                                     onSources = { activeTab = "sources" },
-                                    onScan = { activeTab = "scan" },
                                     onSettings = { activeTab = "settings" },
                                 )
                             }

@@ -116,7 +116,7 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
                     ?.map { it.trim() }
-                    ?.filter { it.isNotEmpty() }
+                    ?.filter { it.isNotEmpty() && it != "scan" }
                     ?.toSet()
                     ?: defaults.libraryBarItems,
             ttsMultilingualMode = prefs[KEY_TTS_MULTILINGUAL] ?: defaults.ttsMultilingualMode,
