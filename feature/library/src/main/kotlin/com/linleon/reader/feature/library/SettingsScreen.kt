@@ -344,6 +344,14 @@ fun SettingsScreen(
 
             SettingsSectionLabel("Library & scanning", chrome)
             QuietGroupCard(chrome = chrome) {
+                QuietSwitchRow(
+                    title = "Title only in library",
+                    subtitle = "Hide author, format, and status badges on book cards",
+                    checked = settings.libraryTitleOnly,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(libraryTitleOnly = enabled) } },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.FolderOpen,
                     title = "File scan",

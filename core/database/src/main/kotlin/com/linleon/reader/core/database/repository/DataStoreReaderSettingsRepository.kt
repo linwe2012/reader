@@ -132,6 +132,7 @@ class DataStoreReaderSettingsRepository(
             openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
             keepScreenOnWhileReading = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnWhileReading,
             showLibraryBottomBar = prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] ?: defaults.showLibraryBottomBar,
+            libraryTitleOnly = prefs[KEY_LIBRARY_TITLE_ONLY] ?: defaults.libraryTitleOnly,
             libraryBarItems =
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
@@ -256,6 +257,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
+        prefs[KEY_LIBRARY_TITLE_ONLY] = settings.libraryTitleOnly
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
@@ -335,6 +337,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
+        private val KEY_LIBRARY_TITLE_ONLY = booleanPreferencesKey("library_title_only")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")

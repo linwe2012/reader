@@ -98,6 +98,7 @@ data class ReaderSettings(
     val openLastBookOnLaunch: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
     val showLibraryBottomBar: Boolean = true,
+    val libraryTitleOnly: Boolean = false,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val showReaderBottomTabBar: Boolean = true,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,

@@ -582,6 +582,7 @@ private fun LibraryContentBody(
                 items(state.books, key = { it.id.value }) { book ->
                     BookGridCard(
                         book = book,
+                        titleOnly = state.readerSettings.libraryTitleOnly,
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -596,6 +597,7 @@ private fun LibraryContentBody(
                 items(state.books, key = { it.id.value }) { book ->
                     BookListRow(
                         book = book,
+                        titleOnly = state.readerSettings.libraryTitleOnly,
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -645,6 +647,7 @@ private fun CollectionChipsBar(
 @Composable
 private fun BookGridCard(
     book: Book,
+    titleOnly: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -677,18 +680,20 @@ private fun BookGridCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = book.effectiveAuthor,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-                BookFormatBadge(book.format)
-                SourceStateBadge(book.downloadState, book.accessRevoked)
+            if (!titleOnly) {
+                Text(
+                    text = book.effectiveAuthor,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                    BookFormatBadge(book.format)
+                    SourceStateBadge(book.downloadState, book.accessRevoked)
+                }
             }
         }
     }
@@ -698,6 +703,7 @@ private fun BookGridCard(
 @Composable
 private fun BookListRow(
     book: Book,
+    titleOnly: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -736,18 +742,20 @@ private fun BookListRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = book.effectiveAuthor,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    minLines = 1,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                    BookFormatBadge(book.format)
-                    SourceStateBadge(book.downloadState, book.accessRevoked)
+                if (!titleOnly) {
+                    Text(
+                        text = book.effectiveAuthor,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        minLines = 1,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        BookFormatBadge(book.format)
+                        SourceStateBadge(book.downloadState, book.accessRevoked)
+                    }
                 }
             }
         }
@@ -818,7 +826,7 @@ private fun BookCoverThumbnail(
                     .background(bgColor)
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
+                        color = fgColor.copy(alpha = 0.22f),
                         shape = RoundedCornerShape(if (compact) 6.dp else 10.dp),
                     ),
         ) {
