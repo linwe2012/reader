@@ -80,10 +80,10 @@ class RoadmapContractsTest {
     @Test
     fun numberAndTitleEnglishChineseAndOffPresetsWork() {
         assertEquals(
-            listOf("333. The Return"),
+            listOf("333. The Return", "1.应杰"),
             TextBookAnalyzer
                 .preview(
-                    "333. The Return\n333.5 miles",
+                    "333. The Return\n1.应杰\n333.5 miles",
                     BookFormat.TXT,
                     "a.txt",
                     HeadingRuleConfig(sampleBookId, preset = HeadingPreset.NUMBER_AND_TITLE),

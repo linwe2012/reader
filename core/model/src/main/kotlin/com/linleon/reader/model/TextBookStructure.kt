@@ -10,7 +10,7 @@ enum class HeadingPreset(
 ) {
     OFF("Off", null),
     NUMBERED_LINE("Numbered line (333.)", "^[ \\t]*[0-9]+\\.[ \\t]*$"),
-    NUMBER_AND_TITLE("Number and title (333. Return)", "^[ \\t]*[0-9]+\\.[ \\t]+\\S.*$"),
+    NUMBER_AND_TITLE("Number and title (333. Return)", "^[ \\t]*[0-9]+\\.[ \\t]*[^0-9\\s\\.].*$"),
     ENGLISH_CHAPTER("English (Chapter 12)", "^[ \\t]*(?:chapter|part|book|prologue|epilogue)\\b.*$"),
     CHINESE_CHAPTER("Chinese (第十二章)", "^[ \\t]*(?:第[0-9一二三四五六七八九十百千万零〇两]+[章节回卷部篇]|序章|尾声|楔子).*$"),
     CUSTOM("Custom regex", null),

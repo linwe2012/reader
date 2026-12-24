@@ -58,8 +58,9 @@ object TextEncodingDetector {
 
         for (name in candidateCharsets) {
             val charset = runCatching { Charset.forName(name) }.getOrNull() ?: continue
-            val sampleDecoded = decodeStrict(sample, charset) ?: decodeLenient(sample, charset)
-            val score = scoreTextQuality(sampleDecoded, strict = decodeStrict(sample, charset) != null)
+            val strictDecoded = decodeStrict(sample, charset, allowTrailingPartial = sampleLen < bytes.size)
+            val sampleDecoded = strictDecoded ?: decodeLenient(sample, charset)
+            val score = scoreTextQuality(sampleDecoded, strict = strictDecoded != null)
             if (score > bestScore) {
                 bestScore = score
                 bestCharset = charset
@@ -142,6 +143,7 @@ object TextEncodingDetector {
     private fun decodeStrict(
         bytes: ByteArray,
         charset: Charset,
+        allowTrailingPartial: Boolean = false,
     ): String? =
         runCatching {
             val decoder =
@@ -149,7 +151,16 @@ object TextEncodingDetector {
                     .newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-            decoder.decode(ByteBuffer.wrap(bytes)).toString()
+            val input = ByteBuffer.wrap(bytes)
+            if (!allowTrailingPartial) {
+                return@runCatching decoder.decode(input).toString()
+            }
+            val maxChars = (bytes.size * decoder.maxCharsPerByte()).toInt() + 1
+            val out = java.nio.CharBuffer.allocate(maxChars)
+            val result = decoder.decode(input, out, false)
+            if (result.isError) return@runCatching null
+            out.flip()
+            out.toString()
         }.getOrNull()
 
     private fun decodeLenient(
