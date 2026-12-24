@@ -17,12 +17,15 @@ import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.ReaderGestureCodec
+import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TtsUiState
+import com.linleon.reader.model.VolumeKeyAction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -113,6 +116,17 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { ReadingMode.valueOf(it) }.getOrNull() }
                     ?: defaults.readingMode,
             volumeKeyNavigation = prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation,
+            gestureConfig =
+                prefs[KEY_GESTURE_CONFIG]
+                    ?.let(ReaderGestureCodec::decode)
+                    ?: ReaderGestureConfig(
+                        volumeKeyAction =
+                            if (prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation) {
+                                VolumeKeyAction.PAGE_TURN
+                            } else {
+                                VolumeKeyAction.SYSTEM_VOLUME
+                            },
+                    ),
             animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
             openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
@@ -231,7 +245,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_HYPHENATION] = settings.hyphenation
         prefs[KEY_COLUMN_MODE] = settings.columnMode.name
         prefs[KEY_READING_MODE] = settings.readingMode.name
-        prefs[KEY_VOLUME_KEYS] = settings.volumeKeyNavigation
+        prefs[KEY_VOLUME_KEYS] = settings.gestureConfig.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME
+        prefs[KEY_GESTURE_CONFIG] = ReaderGestureCodec.encode(settings.gestureConfig)
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
@@ -309,6 +324,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_COLUMN_MODE = stringPreferencesKey("column_mode")
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
+        private val KEY_GESTURE_CONFIG = stringPreferencesKey("gesture_config")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")

@@ -114,9 +114,11 @@ import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.TocItem
@@ -162,6 +164,7 @@ data class ReaderScreenCallbacks(
     val onRequestWindowShift: (direction: Int, anchorLine: Int) -> Unit = { _, _ -> },
     val onOpenSettings: () -> Unit = {},
     val onOpenThemeStudio: () -> Unit = {},
+    val onOpenGestureStudio: () -> Unit = {},
     val onSetFocusMode: (Boolean) -> Unit = {},
 )
 
@@ -301,6 +304,87 @@ fun ReaderScreen(
         }
     }
 
+    fun jumpRelativeChapter(delta: Int) {
+        val toc = state.tocItems
+        if (toc.isEmpty()) return
+        val activeHref = state.currentLocator?.href
+        val currentIdx = toc.indexOfFirst { it.href == activeHref }.takeIf { it >= 0 } ?: 0
+        val targetIdx = (currentIdx + delta).coerceIn(0, toc.lastIndex)
+        if (targetIdx != currentIdx || activeHref == null) {
+            selectTocItem(toc[targetIdx])
+        }
+    }
+
+    fun executeReaderAction(action: ReaderAction) {
+        when (action) {
+            ReaderAction.NONE -> Unit
+            ReaderAction.PREVIOUS_PAGE -> {
+                if (isTextBook) {
+                    textNavigatorController.goBackward()
+                } else {
+                    navigatorController.goBackward(state.settings.animatePageTurns)
+                }
+            }
+            ReaderAction.NEXT_PAGE -> {
+                if (isTextBook) {
+                    textNavigatorController.goForward()
+                } else {
+                    navigatorController.goForward(state.settings.animatePageTurns)
+                }
+            }
+            ReaderAction.PREVIOUS_CHAPTER -> jumpRelativeChapter(-1)
+            ReaderAction.NEXT_CHAPTER -> jumpRelativeChapter(1)
+            ReaderAction.TOGGLE_MENU -> callbacks.onToggleOverlay()
+            ReaderAction.OPEN_CHAPTERS -> {
+                if (!state.showOverlay) callbacks.onToggleOverlay()
+                triggerControl(ReaderControlItem.CHAPTERS, openPanelAsPopover = !state.settings.showReaderBottomTabBar)
+            }
+            ReaderAction.OPEN_STYLE -> {
+                if (!state.showOverlay) callbacks.onToggleOverlay()
+                triggerControl(ReaderControlItem.STYLE, openPanelAsPopover = !state.settings.showReaderBottomTabBar)
+            }
+            ReaderAction.OPEN_SEARCH -> callbacks.onOpenLookup("")
+            ReaderAction.TOGGLE_BOOKMARK -> callbacks.onToggleBookmark()
+            ReaderAction.OPEN_VOICE -> {
+                if (!state.showOverlay) callbacks.onToggleOverlay()
+                triggerControl(ReaderControlItem.VOICE, openPanelAsPopover = !state.settings.showReaderBottomTabBar)
+            }
+            ReaderAction.TOGGLE_FOCUS_MODE -> callbacks.onSetFocusMode(!state.focusModeEnabled)
+            ReaderAction.TOGGLE_FULLSCREEN ->
+                callbacks.onUpdateSettings { it.copy(fullScreenMode = !it.fullScreenMode) }
+        }
+    }
+
+    fun handleEdgeDragDelta(
+        action: EdgeDragAction,
+        delta: Float,
+    ) {
+        when (action) {
+            EdgeDragAction.NONE -> Unit
+            EdgeDragAction.BRIGHTNESS ->
+                callbacks.onUpdateSettings { current ->
+                    val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
+                    current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
+                }
+            EdgeDragAction.EXTRA_DIM ->
+                callbacks.onUpdateSettings { current ->
+                    val next = (current.sanitizedExtraDimLevel - delta).coerceIn(
+                        ReaderSettings.MIN_EXTRA_DIM_LEVEL,
+                        ReaderSettings.MAX_EXTRA_DIM_LEVEL,
+                    )
+                    current.copy(extraDimEnabled = true, extraDimLevel = next)
+                }
+            EdgeDragAction.FONT_SIZE ->
+                callbacks.onUpdateSettings { current ->
+                    val next = (current.sanitizedFontSizeScale + delta).coerceIn(
+                        ReaderSettings.MIN_FONT_SCALE,
+                        ReaderSettings.MAX_FONT_SCALE,
+                    )
+                    current.copy(fontSizeScale = next)
+                }
+        }
+    }
+
     LaunchedEffect(state.showOverlay) {
         if (!state.showOverlay) {
             activeDrawerTab = ReaderDrawerTab.CHAPTERS
@@ -369,6 +453,8 @@ fun ReaderScreen(
                     onRequestWindowShift = callbacks.onRequestWindowShift,
                     focusModeEnabled = state.focusModeEnabled,
                     onExitFocusMode = { callbacks.onSetFocusMode(false) },
+                    onReaderAction = ::executeReaderAction,
+                    onEdgeDragDelta = ::handleEdgeDragDelta,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -382,11 +468,10 @@ fun ReaderScreen(
                     onLocatorChanged = callbacks.onLocatorChanged,
                     onToggleOverlay = callbacks.onToggleOverlay,
                     onBrightnessDelta = { delta ->
-                        callbacks.onUpdateSettings { current ->
-                            val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
-                            current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
-                        }
+                        handleEdgeDragDelta(EdgeDragAction.BRIGHTNESS, delta)
                     },
+                    onReaderAction = ::executeReaderAction,
+                    onEdgeDragDelta = ::handleEdgeDragDelta,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -534,6 +619,7 @@ fun ReaderScreen(
                 onUpdateSettings = callbacks.onUpdateSettings,
                 onPickCustomFont = callbacks.onPickCustomFont,
                 onOpenThemeStudio = callbacks.onOpenThemeStudio,
+                onOpenGestureStudio = callbacks.onOpenGestureStudio,
                 onOpenCustomizeControls = { showCustomizeControls = true },
                 voiceDrawerContent = voiceDrawerContent,
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -584,6 +670,10 @@ fun ReaderScreen(
                             onOpenThemeStudio = {
                                 activePopover = null
                                 callbacks.onOpenThemeStudio()
+                            },
+                            onOpenGestureStudio = {
+                                activePopover = null
+                                callbacks.onOpenGestureStudio()
                             },
                             onOpenCustomizeControls = {
                                 activePopover = null
@@ -841,6 +931,7 @@ private fun QuietReaderBottomDrawer(
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
     onOpenThemeStudio: () -> Unit,
+    onOpenGestureStudio: () -> Unit,
     onOpenCustomizeControls: () -> Unit,
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -1020,6 +1111,7 @@ private fun QuietReaderBottomDrawer(
                                 onUpdateSettings = onUpdateSettings,
                                 onPickCustomFont = onPickCustomFont,
                                 onOpenThemeStudio = onOpenThemeStudio,
+                                onOpenGestureStudio = onOpenGestureStudio,
                                 onOpenCustomizeControls = onOpenCustomizeControls,
                                 modifier = Modifier.fillMaxSize(),
                             )

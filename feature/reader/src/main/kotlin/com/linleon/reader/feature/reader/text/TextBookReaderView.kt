@@ -72,15 +72,19 @@ import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.EdgeDragAction
+import com.linleon.reader.model.GestureResolver
 import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
-import com.linleon.reader.model.TapZone
-import com.linleon.reader.model.TapZoneResolver
+import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextBookWindow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -152,6 +156,8 @@ fun TextBookReaderView(
     onRequestWindowShift: ((direction: Int, anchorLine: Int) -> Unit)? = null,
     focusModeEnabled: Boolean = false,
     onExitFocusMode: () -> Unit = {},
+    onReaderAction: ((ReaderAction) -> Unit)? = null,
+    onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
 ) {
     val isSystemDark = com.linleon.reader.core.ui.theme.LocalReaderIsDark.current
     val palette =
@@ -192,6 +198,9 @@ fun TextBookReaderView(
     val latestController by rememberUpdatedState(controller)
     val latestFocusMode by rememberUpdatedState(focusModeEnabled)
     val latestOnExitFocusMode by rememberUpdatedState(onExitFocusMode)
+    val latestGestureConfig by rememberUpdatedState(settings.gestureConfig)
+    val latestOnReaderAction by rememberUpdatedState(onReaderAction)
+    val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
 
     val isImmersive = settings.fullScreenMode || focusModeEnabled
     val readerInsets =
@@ -219,12 +228,15 @@ fun TextBookReaderView(
                     // - Focus mode: single center tap is ignored; two-finger double-tap exits Focus mode.
                     .pointerInput(viewConfig.touchSlop) {
                         var lastTwoFingerTapMs = 0L
+                        var lastCenterTapMs = 0L
+                        var pendingCenterJob: Job? = null
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             val downTime = System.currentTimeMillis()
                             var maxDrag = 0f
                             var maxPointers = 1
                             var releasedAtX = down.position.x
+                            var releasedAtY = down.position.y
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                                 val pressedCount = event.changes.count { it.pressed }
@@ -236,25 +248,75 @@ fun TextBookReaderView(
                                     val dist = kotlin.math.hypot(dx, dy)
                                     if (dist > maxDrag) maxDrag = dist
                                     releasedAtX = change.position.x
+                                    releasedAtY = change.position.y
                                 }
                                 if (event.changes.none { it.pressed }) {
                                     val now = System.currentTimeMillis()
                                     val elapsed = now - downTime
-                                    if (latestFocusMode) {
-                                        if (maxPointers >= 2 && maxDrag < viewConfig.touchSlop * 2f && elapsed < MAX_TAP_DURATION_MS) {
-                                            if (now - lastTwoFingerTapMs < TWO_FINGER_DOUBLE_TAP_MS) {
-                                                lastTwoFingerTapMs = 0L
-                                                latestOnExitFocusMode()
-                                            } else {
-                                                lastTwoFingerTapMs = now
+                                    val cfg = latestGestureConfig
+                                    val dispatch: (ReaderAction) -> Unit = { resolved ->
+                                        val handler = latestOnReaderAction
+                                        if (handler != null) {
+                                            handler(resolved)
+                                        } else {
+                                            when (resolved) {
+                                                ReaderAction.PREVIOUS_PAGE -> latestController.goBackward()
+                                                ReaderAction.NEXT_PAGE -> latestController.goForward()
+                                                ReaderAction.TOGGLE_MENU -> latestOnToggleOverlay()
+                                                ReaderAction.TOGGLE_FOCUS_MODE -> latestOnExitFocusMode()
+                                                else -> Unit
                                             }
                                         }
-                                    } else if (maxPointers == 1 && maxDrag < viewConfig.touchSlop && elapsed < MAX_TAP_DURATION_MS) {
+                                    }
+                                    if (
+                                        maxPointers >= 2 &&
+                                        maxDrag < viewConfig.touchSlop * 2f &&
+                                        elapsed < MAX_TAP_DURATION_MS
+                                    ) {
+                                        if (now - lastTwoFingerTapMs < TWO_FINGER_DOUBLE_TAP_MS) {
+                                            lastTwoFingerTapMs = 0L
+                                            if (latestFocusMode) {
+                                                latestOnExitFocusMode()
+                                            } else {
+                                                dispatch(cfg.twoFingerDoubleTap)
+                                            }
+                                        } else {
+                                            lastTwoFingerTapMs = now
+                                            if (!latestFocusMode && cfg.twoFingerTap != ReaderAction.NONE) {
+                                                dispatch(cfg.twoFingerTap)
+                                            }
+                                        }
+                                    } else if (
+                                        !latestFocusMode &&
+                                        maxPointers == 1 &&
+                                        maxDrag < viewConfig.touchSlop &&
+                                        elapsed < MAX_TAP_DURATION_MS
+                                    ) {
                                         val normalizedX = (releasedAtX / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                        when (TapZoneResolver.resolve(normalizedX)) {
-                                            TapZone.PREVIOUS -> latestController.goBackward()
-                                            TapZone.NEXT -> latestController.goForward()
-                                            TapZone.CENTER_OVERLAY -> latestOnToggleOverlay()
+                                        val normalizedY = (releasedAtY / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        val cell = GestureResolver.resolveCell(normalizedX, normalizedY, cfg)
+                                        val action = cfg.tapGrid[cell] ?: ReaderAction.NONE
+                                        if (
+                                            cell == TapGridCell.MIDDLE_CENTER &&
+                                            cfg.doubleTapCenter != ReaderAction.NONE
+                                        ) {
+                                            if (now - lastCenterTapMs < TWO_FINGER_DOUBLE_TAP_MS) {
+                                                pendingCenterJob?.cancel()
+                                                pendingCenterJob = null
+                                                lastCenterTapMs = 0L
+                                                dispatch(cfg.doubleTapCenter)
+                                            } else {
+                                                lastCenterTapMs = now
+                                                pendingCenterJob?.cancel()
+                                                pendingCenterJob =
+                                                    scope.launch {
+                                                        delay(TWO_FINGER_DOUBLE_TAP_MS)
+                                                        lastCenterTapMs = 0L
+                                                        dispatch(action)
+                                                    }
+                                            }
+                                        } else {
+                                            dispatch(action)
                                         }
                                     }
                                     break
@@ -686,19 +748,49 @@ fun TextBookReaderView(
                 }
             }
 
-            // Left-edge vertical drag strip for live brightness adjustment.
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .width(BRIGHTNESS_STRIP_DP.dp)
-                        .fillMaxHeight()
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures { _, dragAmount ->
-                                latestOnBrightnessDelta(-dragAmount / BRIGHTNESS_DRAG_DIVISOR)
-                            }
-                        },
-            )
+            val stripWidthDp = settings.gestureConfig.sanitized().edgeStripWidthDp.dp
+            val leftAction = settings.gestureConfig.leftEdgeDrag
+            if (leftAction != EdgeDragAction.NONE) {
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .width(stripWidthDp)
+                            .fillMaxHeight()
+                            .pointerInput(leftAction) {
+                                detectVerticalDragGestures { _, dragAmount ->
+                                    val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                    val edgeHandler = latestOnEdgeDragDelta
+                                    if (edgeHandler != null) {
+                                        edgeHandler(leftAction, delta)
+                                    } else if (leftAction == EdgeDragAction.BRIGHTNESS) {
+                                        latestOnBrightnessDelta(delta)
+                                    }
+                                }
+                            },
+                )
+            }
+            val rightAction = settings.gestureConfig.rightEdgeDrag
+            if (rightAction != EdgeDragAction.NONE) {
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(stripWidthDp)
+                            .fillMaxHeight()
+                            .pointerInput(rightAction) {
+                                detectVerticalDragGestures { _, dragAmount ->
+                                    val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                    val edgeHandler = latestOnEdgeDragDelta
+                                    if (edgeHandler != null) {
+                                        edgeHandler(rightAction, delta)
+                                    } else if (rightAction == EdgeDragAction.BRIGHTNESS) {
+                                        latestOnBrightnessDelta(delta)
+                                    }
+                                }
+                            },
+                )
+            }
         }
     }
 }
@@ -1205,7 +1297,6 @@ private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L
 private const val TWO_FINGER_DOUBLE_TAP_MS = 550L
-private const val BRIGHTNESS_STRIP_DP = 28
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val WINDOW_PREFETCH_PAGES = 12
 private const val WINDOW_PREFETCH_BLOCKS = 40

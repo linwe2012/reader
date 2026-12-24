@@ -100,6 +100,7 @@ fun ReaderStyleDrawerContent(
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
     onOpenThemeStudio: () -> Unit = {},
+    onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -135,6 +136,7 @@ fun ReaderStyleDrawerContent(
                         onExtendKeepScreenOn = onExtendKeepScreenOn,
                         onCancelKeepScreenOn = onCancelKeepScreenOn,
                         onUpdateSettings = onUpdateSettings,
+                        onOpenGestureStudio = onOpenGestureStudio,
                         onOpenCustomizeControls = onOpenCustomizeControls,
                     )
             }
@@ -665,6 +667,7 @@ private fun NavigationTabContent(
     onExtendKeepScreenOn: () -> Unit,
     onCancelKeepScreenOn: () -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
 ) {
     QuietGroupCard(chrome = chrome) {
@@ -688,8 +691,21 @@ private fun NavigationTabContent(
         QuietHairlineDivider(chrome)
         QuietSwitchRow(
             title = "Volume key page turns",
-            checked = settings.volumeKeyNavigation,
-            onCheckedChange = { enabled -> onUpdateSettings { it.copy(volumeKeyNavigation = enabled) } },
+            checked = settings.gestureConfig.volumeKeyAction != com.linleon.reader.model.VolumeKeyAction.SYSTEM_VOLUME,
+            onCheckedChange = { enabled ->
+                onUpdateSettings { current ->
+                    val nextAction =
+                        if (enabled) {
+                            com.linleon.reader.model.VolumeKeyAction.PAGE_TURN
+                        } else {
+                            com.linleon.reader.model.VolumeKeyAction.SYSTEM_VOLUME
+                        }
+                    current.copy(
+                        volumeKeyNavigation = enabled,
+                        gestureConfig = current.gestureConfig.copy(volumeKeyAction = nextAction),
+                    )
+                }
+            },
             chrome = chrome,
         )
     }
@@ -738,6 +754,15 @@ private fun NavigationTabContent(
             onCheckedChange = { enabled -> onUpdateSettings { it.copy(showReaderBottomTabBar = enabled) } },
             chrome = chrome,
         )
+        QuietHairlineDivider(chrome)
+        OutlinedButton(
+            onClick = onOpenGestureStudio,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, chrome.border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Gestures & tap zones", color = chrome.ink)
+        }
         QuietHairlineDivider(chrome)
         OutlinedButton(
             onClick = onOpenCustomizeControls,

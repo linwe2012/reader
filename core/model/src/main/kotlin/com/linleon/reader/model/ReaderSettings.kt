@@ -92,6 +92,7 @@ data class ReaderSettings(
     val columnMode: ColumnMode = ColumnMode.AUTO,
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
     val volumeKeyNavigation: Boolean = true,
+    val gestureConfig: ReaderGestureConfig = ReaderGestureConfig(),
     val animatePageTurns: Boolean = true,
     val fullScreenMode: Boolean = true,
     val openLastBookOnLaunch: Boolean = false,

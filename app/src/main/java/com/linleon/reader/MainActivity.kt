@@ -51,6 +51,7 @@ import com.linleon.reader.feature.library.LocalAiSettingsScreen
 import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
+import com.linleon.reader.feature.reader.GestureStudioScreen
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
@@ -82,6 +83,7 @@ import com.linleon.reader.model.SourceProfileRepository
 import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsUiState
+import com.linleon.reader.model.VolumeKeyAction
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -143,7 +145,8 @@ class MainActivity : AppCompatActivity() {
     private var activeNavigatorController: ReaderNavigatorController? = null
     private var activeTextNavigatorController: TextReaderNavigatorController? = null
     private var activeReaderViewModel: ReaderViewModel? = null
-    private var volumeNavigationEnabled: Boolean = true
+    private var volumeKeyAction: VolumeKeyAction = VolumeKeyAction.PAGE_TURN
+    private var invertVolumeKeys: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -443,6 +446,9 @@ class MainActivity : AppCompatActivity() {
                                                 onOpenThemeStudio = {
                                                     navController.navigate(ROUTE_THEME_STUDIO)
                                                 },
+                                                onOpenGestureStudio = {
+                                                    navController.navigate(ROUTE_GESTURE_STUDIO)
+                                                },
                                             )
                                         }
                                         else -> {
@@ -526,6 +532,25 @@ class MainActivity : AppCompatActivity() {
                             },
                             onOpenThemeStudio = {
                                 navController.navigate(ROUTE_THEME_STUDIO)
+                            },
+                            onOpenGestureStudio = {
+                                navController.navigate(ROUTE_GESTURE_STUDIO)
+                            },
+                        )
+                    }
+
+                    composable(ROUTE_GESTURE_STUDIO) {
+                        val settings by settingsRepository.settings.collectAsStateWithLifecycle(
+                            initialValue =
+                                com.linleon.reader.model
+                                    .ReaderSettings(),
+                        )
+                        val scope = rememberCoroutineScope()
+                        GestureStudioScreen(
+                            settings = settings,
+                            onBack = { navController.popBackStack() },
+                            onUpdateSettings = { transform ->
+                                scope.launch { settingsRepository.update(transform) }
                             },
                         )
                     }
@@ -844,7 +869,8 @@ class MainActivity : AppCompatActivity() {
                         activeNavigatorController = navigatorController
                         activeTextNavigatorController = textNavigatorController
                         activeReaderViewModel = readerViewModel
-                        volumeNavigationEnabled = state.settings.volumeKeyNavigation
+                        volumeKeyAction = state.settings.gestureConfig.volumeKeyAction
+                        invertVolumeKeys = state.settings.gestureConfig.invertVolumeKeys
 
                         // System Back closes any active reader sheet, dialog, overlay, or Focus mode before exiting the book.
                         val hasOpenPopupOrOverlay =
@@ -1062,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
                                         onRequestWindowShift = readerViewModel::requestTextWindowShift,
                                         onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                                         onOpenThemeStudio = { navController.navigate(ROUTE_THEME_STUDIO) },
+                                        onOpenGestureStudio = { navController.navigate(ROUTE_GESTURE_STUDIO) },
                                         onSetFocusMode = readerViewModel::setFocusMode,
                                     ),
                             )
@@ -1192,39 +1219,62 @@ class MainActivity : AppCompatActivity() {
     ): Boolean {
         val nav = activeNavigatorController
         val textNav = activeTextNavigatorController
-        if ((nav != null || textNav != null) && volumeNavigationEnabled) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    if (activeReaderViewModel
-                            ?.uiState
-                            ?.value
-                            ?.book
-                            ?.format
-                            ?.isPlainOrMarkdown == true
-                    ) {
-                        textNav?.goForward()
-                    } else {
-                        nav?.goForward(animated = true)
-                    }
-                    return true
+        val readerVm = activeReaderViewModel
+        val action = volumeKeyAction
+        if ((nav != null || textNav != null) && action != VolumeKeyAction.SYSTEM_VOLUME) {
+            val isDown =
+                when (keyCode) {
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> true
+                    KeyEvent.KEYCODE_VOLUME_UP -> false
+                    else -> return super.onKeyDown(keyCode, event)
                 }
-                KeyEvent.KEYCODE_VOLUME_UP -> {
-                    if (activeReaderViewModel
-                            ?.uiState
-                            ?.value
-                            ?.book
-                            ?.format
-                            ?.isPlainOrMarkdown == true
-                    ) {
-                        textNav?.goBackward()
-                    } else {
-                        nav?.goBackward(animated = true)
+            val forward = if (invertVolumeKeys) !isDown else isDown
+            handleVolumeAction(action, forward, nav, textNav, readerVm)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun handleVolumeAction(
+        action: VolumeKeyAction,
+        forward: Boolean,
+        nav: ReaderNavigatorController?,
+        textNav: TextReaderNavigatorController?,
+        readerVm: ReaderViewModel?,
+    ) {
+        val isText = readerVm?.uiState?.value?.book?.format?.isPlainOrMarkdown == true
+        when (action) {
+            VolumeKeyAction.SYSTEM_VOLUME -> Unit
+            VolumeKeyAction.PAGE_TURN -> {
+                if (isText) {
+                    if (forward) textNav?.goForward() else textNav?.goBackward()
+                } else {
+                    if (forward) nav?.goForward(animated = true) else nav?.goBackward(animated = true)
+                }
+            }
+            VolumeKeyAction.CHAPTER_JUMP -> {
+                val vm = readerVm ?: return
+                val ui = vm.uiState.value
+                val toc = ui.tocItems
+                if (toc.isEmpty()) return
+                val currentIdx = toc.indexOfFirst { it.href == ui.currentLocator?.href }.takeIf { it >= 0 } ?: 0
+                val target = toc[(currentIdx + if (forward) 1 else -1).coerceIn(0, toc.lastIndex)]
+                if (isText) {
+                    textNav?.goToLine(target.href.removePrefix("line:").toIntOrNull() ?: 0)
+                } else {
+                    vm.openedPublication.value?.let { pub ->
+                        nav?.goToHref(target.href, pub, animated = ui.settings.animatePageTurns)
                     }
-                    return true
+                }
+            }
+            VolumeKeyAction.BRIGHTNESS -> {
+                val delta = if (forward) -VOLUME_BRIGHTNESS_STEP else VOLUME_BRIGHTNESS_STEP
+                readerVm?.updateSettings { current ->
+                    val base = current.brightnessOverride ?: DEFAULT_VOLUME_BRIGHTNESS
+                    current.copy(brightnessOverride = (base + delta).coerceIn(MIN_VOLUME_BRIGHTNESS, 1f))
                 }
             }
         }
-        return super.onKeyDown(keyCode, event)
     }
 
     private inline fun <reified VM : ViewModel> simpleFactory(crossinline creator: () -> VM): ViewModelProvider.Factory =
@@ -1237,11 +1287,15 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_LIBRARY = "library"
         private const val ROUTE_SETTINGS = "settings"
         private const val ROUTE_THEME_STUDIO = "theme_studio"
+        private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
         private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_SOURCES = "sources"
         private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_READER = "reader/{$ARG_BOOK_ID}"
+        private const val VOLUME_BRIGHTNESS_STEP = 0.08f
+        private const val DEFAULT_VOLUME_BRIGHTNESS = 0.5f
+        private const val MIN_VOLUME_BRIGHTNESS = 0.01f
     }
 }

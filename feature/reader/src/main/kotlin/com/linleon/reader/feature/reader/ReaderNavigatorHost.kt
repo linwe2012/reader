@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,12 +34,17 @@ import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.CustomFont
+import com.linleon.reader.model.EdgeDragAction
+import com.linleon.reader.model.GestureResolver
 import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
-import com.linleon.reader.model.TapZone
-import com.linleon.reader.model.TapZoneResolver
+import com.linleon.reader.model.TapGridCell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
 import org.readium.r2.navigator.Navigator
@@ -100,17 +106,27 @@ fun ReaderNavigatorHost(
     onToggleOverlay: () -> Unit,
     onBrightnessDelta: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    onReaderAction: ((ReaderAction) -> Unit)? = null,
+    onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    val scope = rememberCoroutineScope()
     val containerSize = LocalWindowInfo.current.containerSize
     val isLandscape = containerSize.width > containerSize.height
     val containerId = remember { View.generateViewId() }
     val fragmentTag = remember(openedPublication) { "reader_nav_$containerId" }
     var activeHref by remember(openedPublication) { mutableStateOf<String?>(null) }
     val latestAnimateTurns by rememberUpdatedState(settings.animatePageTurns)
+    val latestGestureConfig by rememberUpdatedState(settings.gestureConfig)
     val latestOnToggleOverlay by rememberUpdatedState(onToggleOverlay)
+    val latestOnReaderAction by rememberUpdatedState(onReaderAction)
+    val latestOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
+    val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
     val latestContainerWidth by rememberUpdatedState(containerSize.width)
+    val latestContainerHeight by rememberUpdatedState(containerSize.height)
+    val pendingTapJob = remember { mutableStateOf<Job?>(null) }
+    val lastCenterTapMs = remember { mutableStateOf(0L) }
 
     val epubPreferences =
         remember(settings, isLandscape) {
@@ -170,11 +186,49 @@ fun ReaderNavigatorHost(
                                     ?.takeIf { it > 0 }
                                     ?.toFloat()
                                     ?: latestContainerWidth.toFloat().coerceAtLeast(1f)
+                            val height =
+                                fragment.view
+                                    ?.height
+                                    ?.takeIf { it > 0 }
+                                    ?.toFloat()
+                                    ?: latestContainerHeight.toFloat().coerceAtLeast(1f)
                             val normalizedX = (event.point.x / width).coerceIn(0f, 1f)
-                            when (TapZoneResolver.resolve(normalizedX)) {
-                                TapZone.PREVIOUS -> controller.goBackward(latestAnimateTurns)
-                                TapZone.NEXT -> controller.goForward(latestAnimateTurns)
-                                TapZone.CENTER_OVERLAY -> latestOnToggleOverlay()
+                            val normalizedY = (event.point.y / height).coerceIn(0f, 1f)
+                            val cfg = latestGestureConfig
+                            val cell = GestureResolver.resolveCell(normalizedX, normalizedY, cfg)
+                            val action = cfg.tapGrid[cell] ?: ReaderAction.NONE
+                            val dispatch: (ReaderAction) -> Unit = { resolved ->
+                                val handler = latestOnReaderAction
+                                if (handler != null) {
+                                    handler(resolved)
+                                } else {
+                                    when (resolved) {
+                                        ReaderAction.PREVIOUS_PAGE -> controller.goBackward(latestAnimateTurns)
+                                        ReaderAction.NEXT_PAGE -> controller.goForward(latestAnimateTurns)
+                                        ReaderAction.TOGGLE_MENU -> latestOnToggleOverlay()
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                            if (cell == TapGridCell.MIDDLE_CENTER && cfg.doubleTapCenter != ReaderAction.NONE) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastCenterTapMs.value < DOUBLE_TAP_WINDOW_MS) {
+                                    pendingTapJob.value?.cancel()
+                                    pendingTapJob.value = null
+                                    lastCenterTapMs.value = 0L
+                                    dispatch(cfg.doubleTapCenter)
+                                } else {
+                                    lastCenterTapMs.value = now
+                                    pendingTapJob.value?.cancel()
+                                    pendingTapJob.value =
+                                        scope.launch {
+                                            delay(DOUBLE_TAP_WINDOW_MS)
+                                            lastCenterTapMs.value = 0L
+                                            dispatch(action)
+                                        }
+                                }
+                            } else {
+                                dispatch(action)
                             }
                             return true
                         }
@@ -229,20 +283,49 @@ fun ReaderNavigatorHost(
             }
         }
 
-        // Left-edge vertical drag gesture for live screen brightness control
-        Box(
-            modifier =
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .width(BRIGHTNESS_GESTURE_STRIP_DP.dp)
-                    .fillMaxHeight()
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
-                            onBrightnessDelta(delta)
-                        }
-                    },
-        )
+        val stripWidthDp = settings.gestureConfig.sanitized().edgeStripWidthDp.dp
+        val leftAction = settings.gestureConfig.leftEdgeDrag
+        if (leftAction != EdgeDragAction.NONE) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(stripWidthDp)
+                        .fillMaxHeight()
+                        .pointerInput(leftAction) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                val edgeHandler = latestOnEdgeDragDelta
+                                if (edgeHandler != null) {
+                                    edgeHandler(leftAction, delta)
+                                } else if (leftAction == EdgeDragAction.BRIGHTNESS) {
+                                    latestOnBrightnessDelta(delta)
+                                }
+                            }
+                        },
+            )
+        }
+        val rightAction = settings.gestureConfig.rightEdgeDrag
+        if (rightAction != EdgeDragAction.NONE) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(stripWidthDp)
+                        .fillMaxHeight()
+                        .pointerInput(rightAction) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                val edgeHandler = latestOnEdgeDragDelta
+                                if (edgeHandler != null) {
+                                    edgeHandler(rightAction, delta)
+                                } else if (rightAction == EdgeDragAction.BRIGHTNESS) {
+                                    latestOnBrightnessDelta(delta)
+                                }
+                            }
+                        },
+            )
+        }
     }
 }
 
@@ -281,5 +364,5 @@ private fun injectScriptIntoWebViews(
     }
 }
 
-private const val BRIGHTNESS_GESTURE_STRIP_DP = 28
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
+private const val DOUBLE_TAP_WINDOW_MS = 250L

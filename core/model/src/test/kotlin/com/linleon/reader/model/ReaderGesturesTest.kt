@@ -1,0 +1,81 @@
+package com.linleon.reader.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReaderGesturesTest {
+    @Test
+    fun balancedPresetMatchesClassicThreeColumnZones() {
+        val config = ReaderGestureConfig.forPreset(TapZonePreset.BALANCED)
+        assertEquals(ReaderAction.PREVIOUS_PAGE, GestureResolver.resolveTapAction(0.15f, 0.50f, config))
+        assertEquals(ReaderAction.TOGGLE_MENU, GestureResolver.resolveTapAction(0.50f, 0.50f, config))
+        assertEquals(ReaderAction.NEXT_PAGE, GestureResolver.resolveTapAction(0.85f, 0.50f, config))
+        assertEquals(ReaderAction.PREVIOUS_PAGE, GestureResolver.resolveTapAction(0.15f, 0.10f, config))
+        assertEquals(ReaderAction.NEXT_PAGE, GestureResolver.resolveTapAction(0.85f, 0.90f, config))
+        assertTrue(GestureResolver.hasMenuEscapeAction(config))
+    }
+
+    @Test
+    fun rtlMirroringFlipsHorizontalZonesWhenEnabled() {
+        val config = ReaderGestureConfig.forPreset(TapZonePreset.RIGHT_HAND)
+        assertEquals(TapGridCell.TOP_LEFT, GestureResolver.resolveCell(0.10f, 0.10f, config, rtl = false))
+        assertEquals(TapGridCell.TOP_RIGHT, GestureResolver.resolveCell(0.10f, 0.10f, config, rtl = true))
+
+        val noMirror = config.copy(mirrorInRtl = false)
+        assertEquals(TapGridCell.TOP_LEFT, GestureResolver.resolveCell(0.10f, 0.10f, noMirror, rtl = true))
+    }
+
+    @Test
+    fun splitBoundariesAreClampedAndPreserveMinimumSpan() {
+        val clamped =
+            ReaderGestureConfig(
+                leftSplit = 0.95f,
+                rightSplit = 0.10f,
+                topSplit = 0.01f,
+                bottomSplit = 0.02f,
+                edgeStripWidthDp = 99,
+            ).sanitized()
+        assertTrue(clamped.rightSplit - clamped.leftSplit >= ReaderGestureConfig.MIN_ZONE_SPAN - 0.001f)
+        assertTrue(clamped.bottomSplit - clamped.topSplit >= ReaderGestureConfig.MIN_ZONE_SPAN - 0.001f)
+        assertEquals(ReaderGestureConfig.MAX_EDGE_STRIP_DP, clamped.edgeStripWidthDp)
+
+        val (l, m, r) = GestureResolver.columnPercentages(ReaderGestureConfig())
+        assertEquals(100, l + m + r)
+    }
+
+    @Test
+    fun codecRoundTripsAllFieldsAndHandlesCorruptInput() {
+        val custom =
+            ReaderGestureConfig
+                .forPreset(TapZonePreset.GRID_3X3)
+                .withCellAction(TapGridCell.BOTTOM_CENTER, ReaderAction.TOGGLE_FOCUS_MODE)
+                .withSplits(left = 0.25f, right = 0.75f, top = 0.20f, bottom = 0.80f)
+                .copy(
+                    doubleTapCenter = ReaderAction.TOGGLE_BOOKMARK,
+                    twoFingerTap = ReaderAction.OPEN_SEARCH,
+                    twoFingerDoubleTap = ReaderAction.TOGGLE_FULLSCREEN,
+                    leftEdgeDrag = EdgeDragAction.EXTRA_DIM,
+                    rightEdgeDrag = EdgeDragAction.FONT_SIZE,
+                    edgeStripWidthDp = 32,
+                    volumeKeyAction = VolumeKeyAction.CHAPTER_JUMP,
+                    invertVolumeKeys = true,
+                    mirrorInRtl = false,
+                )
+
+        val encoded = ReaderGestureCodec.encode(custom)
+        val decoded = ReaderGestureCodec.decode(encoded)
+        assertEquals(custom, decoded)
+        assertEquals(ReaderGestureConfig(), ReaderGestureCodec.decode("bad-payload"))
+    }
+
+    @Test
+    fun detectsMissingMenuEscapeAction() {
+        val locked =
+            ReaderGestureConfig(
+                tapGrid = TapGridCell.entries.associateWith { ReaderAction.NEXT_PAGE },
+            )
+        assertFalse(GestureResolver.hasMenuEscapeAction(locked))
+    }
+}

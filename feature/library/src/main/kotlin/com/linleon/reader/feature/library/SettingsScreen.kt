@@ -48,6 +48,7 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Sparkles
@@ -94,6 +95,7 @@ fun SettingsScreen(
     onOpenTtsSettings: () -> Unit = {},
     onOpenLocalAiSettings: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
+    onOpenGestureStudio: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
@@ -290,6 +292,16 @@ fun SettingsScreen(
                     checked = settings.keepScreenOnWhileReading,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(keepScreenOnWhileReading = enabled) } },
                     chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.LayoutGrid,
+                    title = "Gestures & tap zones",
+                    subtitle =
+                        "${settings.gestureConfig.preset.label} · " +
+                            "Left drag: ${settings.gestureConfig.leftEdgeDrag.label}",
+                    chrome = chrome,
+                    onClick = onOpenGestureStudio,
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
