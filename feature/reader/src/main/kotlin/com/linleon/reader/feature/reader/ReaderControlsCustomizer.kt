@@ -47,6 +47,7 @@ import com.composables.icons.lucide.BookmarkCheck
 import com.composables.icons.lucide.Focus
 import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.Heading
+import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Search
@@ -66,7 +67,8 @@ internal enum class ReaderControlItem(
     CHAPTERS(id = "chapters", label = "Contents", isPanel = true),
     STYLE(id = "style", label = "Appearance", isPanel = true),
     VOICE(id = "voice", label = "Read aloud", isPanel = true),
-    SEARCH(id = "search", label = "Lookup", isPanel = false),
+    SEARCH(id = "search", label = "Search", isPanel = false),
+    LOOKUP(id = "lookup", label = "Dictionary & Translate", isPanel = false),
     BOOKMARK(id = "bookmark", label = "Bookmark", isPanel = false),
     COLLECTIONS(id = "collections", label = "Collections", isPanel = false),
     FOCUS(id = "focus", label = "Focus mode", isPanel = false),
@@ -198,6 +200,8 @@ internal fun ReaderControlIcon(
             Icon(Lucide.Volume2, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.SEARCH ->
             Icon(Lucide.Search, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+        ReaderControlItem.LOOKUP ->
+            Icon(Lucide.Languages, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.BOOKMARK ->
             Icon(
                 imageVector = if (isBookmarked) FilledBookmarkCheckIcon else Lucide.Bookmark,

@@ -51,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -85,7 +86,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
@@ -141,6 +144,8 @@ data class ReaderScreenCallbacks(
     val onPauseDownload: () -> Unit,
     val onCancelDownload: () -> Unit,
     val onLocatorChanged: (LocatorData) -> Unit,
+    val onVisibleLineRangeChanged: (Int, Int) -> Unit = { _, _ -> },
+    val onAddTextAnnotation: (AnnotationKind, Int, String) -> Unit = { _, _, _ -> },
     val onToggleOverlay: () -> Unit,
     val onToggleBookmark: () -> Unit,
     val onDeleteBookmark: (String) -> Unit,
@@ -198,11 +203,53 @@ fun ReaderScreen(
     var drawerDetent by remember { mutableStateOf(DrawerDetent.COLLAPSED) }
     var activePopover by remember { mutableStateOf<ReaderDrawerTab?>(null) }
     var showCustomizeControls by remember { mutableStateOf(false) }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var activeSearchIdx by remember { mutableIntStateOf(0) }
+    var longPressSelection by remember { mutableStateOf<Pair<Int, String>?>(null) }
     val book = state.book
     val analyzedTextBook = state.analyzedTextBook
     val headingRuleConfig = state.headingRuleConfig
     val isTextBook = analyzedTextBook != null && book?.format?.isPlainOrMarkdown == true
     val hasReadableContent = openedPublication != null || isTextBook
+    val inlineAnnotations =
+        remember(state.bookmarks) {
+            state.bookmarks.mapNotNull { bm ->
+                val kind = BookmarkAnnotationCodec.kindOf(bm)
+                if (kind == AnnotationKind.BOOKMARK) return@mapNotNull null
+                val line =
+                    LocatorCodec
+                        .decode(bm.locatorJson)
+                        ?.href
+                        ?.takeIf { it.startsWith("line:") }
+                        ?.removePrefix("line:")
+                        ?.toIntOrNull()
+                        ?: return@mapNotNull null
+                TextInlineAnnotation(
+                    bookmarkId = bm.id,
+                    kind = kind,
+                    lineIndex = line,
+                    text = bm.excerpt,
+                )
+            }
+        }
+    val textSearchMatches =
+        remember(analyzedTextBook, searchQuery, state.textWindow?.totalLines, searchExpanded) {
+            if (searchExpanded && analyzedTextBook != null) {
+                ReaderTextSearch.search(analyzedTextBook, searchQuery, state.textWindow?.totalLines)
+            } else {
+                emptyList()
+            }
+        }
+    val tocSearchMatches =
+        remember(state.tocItems, searchQuery, isTextBook, searchExpanded) {
+            val needle = searchQuery.trim()
+            if (searchExpanded && !isTextBook && needle.length >= 2) {
+                state.tocItems.filter { it.title.contains(needle, ignoreCase = true) }.take(20)
+            } else {
+                emptyList()
+            }
+        }
 
     val topControls =
         remember(state.settings.readerTopBarItems, isTextBook) {
@@ -307,7 +354,15 @@ fun ReaderScreen(
                     }
                 }
             }
-            ReaderControlItem.SEARCH -> callbacks.onOpenLookup("")
+            ReaderControlItem.SEARCH -> {
+                if (!state.showOverlay) callbacks.onToggleOverlay()
+                searchExpanded = !searchExpanded
+                if (!searchExpanded) {
+                    searchQuery = ""
+                    activeSearchIdx = 0
+                }
+            }
+            ReaderControlItem.LOOKUP -> callbacks.onOpenLookup("")
             ReaderControlItem.BOOKMARK -> callbacks.onToggleBookmark()
             ReaderControlItem.COLLECTIONS -> callbacks.onSetCollectionsVisible(true)
             ReaderControlItem.FOCUS -> callbacks.onSetFocusMode(true)
@@ -354,7 +409,10 @@ fun ReaderScreen(
                 if (!state.showOverlay) callbacks.onToggleOverlay()
                 triggerControl(ReaderControlItem.STYLE, openPanelAsPopover = !state.settings.showReaderBottomTabBar)
             }
-            ReaderAction.OPEN_SEARCH -> callbacks.onOpenLookup("")
+            ReaderAction.OPEN_SEARCH -> {
+                if (!state.showOverlay) callbacks.onToggleOverlay()
+                searchExpanded = true
+            }
             ReaderAction.TOGGLE_BOOKMARK -> callbacks.onToggleBookmark()
             ReaderAction.OPEN_VOICE -> {
                 if (!state.showOverlay) callbacks.onToggleOverlay()
@@ -470,6 +528,11 @@ fun ReaderScreen(
                         !state.showOverlay &&
                             !state.focusModeEnabled &&
                             (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
+                    annotations = inlineAnnotations,
+                    onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
+                    onBlockLongPress = { lineIndex, text ->
+                        longPressSelection = lineIndex to text
+                    },
                     onReaderAction = ::executeReaderAction,
                     onEdgeDragDelta = ::handleEdgeDragDelta,
                     modifier = Modifier.fillMaxSize(),
@@ -659,6 +722,46 @@ fun ReaderScreen(
                 onOpenCustomizeControls = { showCustomizeControls = true },
                 onRedownload = callbacks.onDownloadBook,
                 onOpenSettings = callbacks.onOpenSettings,
+                searchExpanded = searchExpanded,
+                searchQuery = searchQuery,
+                searchMatchCount = if (isTextBook) textSearchMatches.size else tocSearchMatches.size,
+                activeSearchIdx = activeSearchIdx,
+                onSearchQueryChange = { q ->
+                    searchQuery = q
+                    activeSearchIdx = 0
+                },
+                onCloseSearch = {
+                    searchExpanded = false
+                    searchQuery = ""
+                    activeSearchIdx = 0
+                },
+                onStepSearch = { delta ->
+                    val count = if (isTextBook) textSearchMatches.size else tocSearchMatches.size
+                    if (count > 0) {
+                        val nextIdx = (activeSearchIdx + delta + count) % count
+                        activeSearchIdx = nextIdx
+                        if (isTextBook) {
+                            textNavigatorController.goToLine(textSearchMatches[nextIdx].lineIndex)
+                        } else {
+                            selectTocItem(tocSearchMatches[nextIdx])
+                        }
+                    }
+                },
+                textSearchMatches = textSearchMatches,
+                tocSearchMatches = tocSearchMatches,
+                onSelectTextMatch = { idx, match ->
+                    activeSearchIdx = idx
+                    textNavigatorController.goToLine(match.lineIndex)
+                },
+                onSelectTocMatch = { idx, item ->
+                    activeSearchIdx = idx
+                    selectTocItem(item)
+                },
+                onLookupSearchQuery = {
+                    val q = searchQuery.trim()
+                    searchExpanded = false
+                    callbacks.onOpenLookup(q)
+                },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }
@@ -823,6 +926,31 @@ fun ReaderScreen(
             )
         }
 
+        longPressSelection?.let { (lineIndex, blockText) ->
+            val blockAnns = remember(inlineAnnotations, lineIndex) { inlineAnnotations.filter { it.lineIndex == lineIndex } }
+            TextSelectionActionDialog(
+                blockText = blockText,
+                existingAnnotations = blockAnns,
+                chrome = chrome,
+                onDismiss = { longPressSelection = null },
+                onDefine = { selected ->
+                    longPressSelection = null
+                    callbacks.onOpenLookup(selected)
+                },
+                onHighlight = { selected ->
+                    callbacks.onAddTextAnnotation(AnnotationKind.HIGHLIGHT, lineIndex, selected)
+                    longPressSelection = null
+                },
+                onUnderline = { selected ->
+                    callbacks.onAddTextAnnotation(AnnotationKind.UNDERLINE, lineIndex, selected)
+                    longPressSelection = null
+                },
+                onDeleteAnnotation = { bmId ->
+                    callbacks.onDeleteBookmark(bmId)
+                },
+            )
+        }
+
         state.lookupText?.let { initial ->
             TextLookupDialog(
                 initialText = initial,
@@ -863,6 +991,18 @@ private fun QuietReaderTopOverlayBar(
     onOpenCustomizeControls: () -> Unit,
     onRedownload: () -> Unit,
     onOpenSettings: () -> Unit,
+    searchExpanded: Boolean = false,
+    searchQuery: String = "",
+    searchMatchCount: Int = 0,
+    activeSearchIdx: Int = 0,
+    onSearchQueryChange: (String) -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onStepSearch: (Int) -> Unit = {},
+    textSearchMatches: List<TextSearchMatch> = emptyList(),
+    tocSearchMatches: List<TocItem> = emptyList(),
+    onSelectTextMatch: (Int, TextSearchMatch) -> Unit = { _, _ -> },
+    onSelectTocMatch: (Int, TocItem) -> Unit = { _, _ -> },
+    onLookupSearchQuery: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val topInsets =
@@ -883,113 +1023,227 @@ private fun QuietReaderTopOverlayBar(
         shadowElevation = 0.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth().windowInsetsPadding(topInsets)) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Lucide.ChevronLeft, contentDescription = "Back", tint = chrome.ink, modifier = Modifier.size(22.dp))
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chrome.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 4.dp),
-                )
-                topControls.forEach { item ->
-                    val tint =
-                        if (item == ReaderControlItem.BOOKMARK && isBookmarked) chrome.accent else chrome.ink
-                    IconButton(onClick = { onTriggerTopControl(item) }) {
-                        ReaderControlIcon(
-                            item = item,
-                            isBookmarked = isBookmarked,
-                            tint = tint,
-                            iconSize = 19.dp,
-                        )
-                    }
-                }
-                Box {
-                    IconButton(onClick = { onShowOverflowChange(true) }) {
-                        Icon(Lucide.Ellipsis, contentDescription = "More options", tint = chrome.ink, modifier = Modifier.size(20.dp))
-                    }
-                    DropdownMenu(
-                        expanded = showOverflowMenu,
-                        onDismissRequest = { onShowOverflowChange(false) },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = chrome.surface,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 8.dp,
-                        border = BorderStroke(1.dp, chrome.border),
+            if (searchExpanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        overflowControls.forEach { item ->
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            placeholder = { Text("Search in book…", color = chrome.inkMuted) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (searchMatchCount > 0) {
+                            Text(
+                                text = "${activeSearchIdx + 1}/$searchMatchCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                            IconButton(onClick = { onStepSearch(-1) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Lucide.ChevronUp, contentDescription = "Previous match", tint = chrome.ink)
+                            }
+                            IconButton(onClick = { onStepSearch(1) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Lucide.ChevronDown, contentDescription = "Next match", tint = chrome.ink)
+                            }
+                        }
+                        IconButton(onClick = onCloseSearch, modifier = Modifier.size(34.dp)) {
+                            Icon(Lucide.X, contentDescription = "Close search", tint = chrome.inkMuted)
+                        }
+                    }
+                    if (searchQuery.trim().length >= 2) {
+                        if (textSearchMatches.isNotEmpty()) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().height(168.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                itemsIndexed(textSearchMatches) { idx, match ->
+                                    val selected = idx == activeSearchIdx
+                                    Column(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) chrome.accentSoft else chrome.groupBg)
+                                                .clickable { onSelectTextMatch(idx, match) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        if (match.chapterTitle.isNotBlank()) {
+                                            Text(
+                                                text = match.chapterTitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = chrome.accent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = match.snippet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (tocSearchMatches.isNotEmpty()) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().height(140.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                itemsIndexed(tocSearchMatches) { idx, item ->
+                                    val selected = idx == activeSearchIdx
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (selected) chrome.accent else chrome.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) chrome.accentSoft else chrome.groupBg)
+                                                .clickable { onSelectTocMatch(idx, item) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "No matching text found.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                )
+                                TextButton(onClick = onLookupSearchQuery) {
+                                    Text("Look up in Dictionary", color = chrome.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Lucide.ChevronLeft, contentDescription = "Back", tint = chrome.ink, modifier = Modifier.size(22.dp))
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                    )
+                    topControls.forEach { item ->
+                        val tint =
+                            if (item == ReaderControlItem.BOOKMARK && isBookmarked) chrome.accent else chrome.ink
+                        IconButton(onClick = { onTriggerTopControl(item) }) {
+                            ReaderControlIcon(
+                                item = item,
+                                isBookmarked = isBookmarked,
+                                tint = tint,
+                                iconSize = 19.dp,
+                            )
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { onShowOverflowChange(true) }) {
+                            Icon(Lucide.Ellipsis, contentDescription = "More options", tint = chrome.ink, modifier = Modifier.size(20.dp))
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { onShowOverflowChange(false) },
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = chrome.surface,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 8.dp,
+                            border = BorderStroke(1.dp, chrome.border),
+                        ) {
+                            overflowControls.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text(item.label, color = chrome.ink) },
+                                    leadingIcon = {
+                                        ReaderControlIcon(
+                                            item = item,
+                                            isBookmarked = isBookmarked,
+                                            tint = chrome.inkMuted,
+                                            iconSize = 18.dp,
+                                        )
+                                    },
+                                    onClick = {
+                                        onShowOverflowChange(false)
+                                        onTriggerOverflowControl(item)
+                                    },
+                                )
+                            }
+                            if (overflowControls.isNotEmpty()) {
+                                HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+                            }
                             DropdownMenuItem(
-                                text = { Text(item.label, color = chrome.ink) },
+                                text = { Text(if (isDarkPaper) "Switch to day paper" else "Switch to Warm Night", color = chrome.ink) },
                                 leadingIcon = {
-                                    ReaderControlIcon(
-                                        item = item,
-                                        isBookmarked = isBookmarked,
+                                    Icon(
+                                        imageVector = if (isDarkPaper) Lucide.Sun else Lucide.Moon,
+                                        contentDescription = null,
                                         tint = chrome.inkMuted,
-                                        iconSize = 18.dp,
                                     )
                                 },
                                 onClick = {
                                     onShowOverflowChange(false)
-                                    onTriggerOverflowControl(item)
+                                    onFlipDayNight()
                                 },
                             )
-                        }
-                        if (overflowControls.isNotEmpty()) {
-                            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
-                        }
-                        DropdownMenuItem(
-                            text = { Text(if (isDarkPaper) "Switch to day paper" else "Switch to Warm Night", color = chrome.ink) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (isDarkPaper) Lucide.Sun else Lucide.Moon,
-                                    contentDescription = null,
-                                    tint = chrome.inkMuted,
-                                )
-                            },
-                            onClick = {
-                                onShowOverflowChange(false)
-                                onFlipDayNight()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Customize reader", color = chrome.ink) },
-                            leadingIcon = {
-                                Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = chrome.inkMuted)
-                            },
-                            onClick = {
-                                onShowOverflowChange(false)
-                                onOpenCustomizeControls()
-                            },
-                        )
-                        if (hasRemoteSource) {
                             DropdownMenuItem(
-                                text = { Text("Re-download remote copy", color = chrome.ink) },
-                                leadingIcon = { Icon(Lucide.Download, contentDescription = null, tint = chrome.inkMuted) },
+                                text = { Text("Customize reader", color = chrome.ink) },
+                                leadingIcon = {
+                                    Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = chrome.inkMuted)
+                                },
                                 onClick = {
                                     onShowOverflowChange(false)
-                                    onRedownload()
+                                    onOpenCustomizeControls()
+                                },
+                            )
+                            if (hasRemoteSource) {
+                                DropdownMenuItem(
+                                    text = { Text("Re-download remote copy", color = chrome.ink) },
+                                    leadingIcon = { Icon(Lucide.Download, contentDescription = null, tint = chrome.inkMuted) },
+                                    onClick = {
+                                        onShowOverflowChange(false)
+                                        onRedownload()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Global settings", color = chrome.ink) },
+                                leadingIcon = { Icon(Lucide.Settings, contentDescription = null, tint = chrome.inkMuted) },
+                                onClick = {
+                                    onShowOverflowChange(false)
+                                    onOpenSettings()
                                 },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Global settings", color = chrome.ink) },
-                            leadingIcon = { Icon(Lucide.Settings, contentDescription = null, tint = chrome.inkMuted) },
-                            onClick = {
-                                onShowOverflowChange(false)
-                                onOpenSettings()
-                            },
-                        )
                     }
                 }
             }
@@ -1501,11 +1755,21 @@ private fun QuietChaptersDrawerPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val annKind = BookmarkAnnotationCodec.kindOf(bookmark)
+                            val titleText =
+                                BookmarkAnnotationCodec
+                                    .displayChapter(bookmark)
+                                    .ifBlank { annKind.label }
                             Text(
-                                text = bookmark.chapterTitle.ifBlank { "Bookmark" },
+                                text =
+                                    if (annKind == AnnotationKind.BOOKMARK) {
+                                        titleText
+                                    } else {
+                                        "${annKind.label} · $titleText"
+                                    },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
-                                color = chrome.ink,
+                                color = if (annKind == AnnotationKind.BOOKMARK) chrome.ink else chrome.accent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

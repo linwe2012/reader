@@ -3,6 +3,7 @@ package com.linleon.reader.feature.reader.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -69,7 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.AnnotationKind
 import com.linleon.reader.feature.reader.BatteryLevelIcon
+import com.linleon.reader.feature.reader.TextInlineAnnotation
 import com.linleon.reader.feature.reader.rememberBatteryPercent
 import com.linleon.reader.feature.reader.rememberFormattedClock
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
@@ -161,6 +164,9 @@ fun TextBookReaderView(
     focusModeEnabled: Boolean = false,
     onExitFocusMode: () -> Unit = {},
     bookmarkRibbonActive: Boolean = false,
+    annotations: List<TextInlineAnnotation> = emptyList(),
+    onVisibleLineRangeChanged: ((Int, Int) -> Unit)? = null,
+    onBlockLongPress: ((Int, String) -> Unit)? = null,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
 ) {
@@ -207,6 +213,13 @@ fun TextBookReaderView(
     val latestDensity by rememberUpdatedState(density)
     val latestRibbonActive by rememberUpdatedState(bookmarkRibbonActive)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
+    val latestOnVisibleRange by rememberUpdatedState(onVisibleLineRangeChanged)
+    val latestOnBlockLongPress by rememberUpdatedState(onBlockLongPress)
+    val annotationsByLine = remember(annotations) { annotations.groupBy { it.lineIndex } }
+    val highlightBgColor =
+        remember(palette.isDark) {
+            if (palette.isDark) Color(0x4AD6A84A) else Color(0x55F2C94C)
+        }
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
 
     val isImmersive = settings.fullScreenMode || focusModeEnabled
@@ -501,6 +514,13 @@ fun TextBookReaderView(
                                         .lastOrNull { it.lineIndex <= page.firstLineIndex }
                                         ?.text
                                 val firstBlock = page.blocks.firstOrNull()
+                                val endLine =
+                                    if (pageIdx + 1 < pages.size) {
+                                        (pages[pageIdx + 1].firstLineIndex - 1).coerceAtLeast(page.firstLineIndex)
+                                    } else {
+                                        page.blocks.lastOrNull()?.lineIndex ?: page.firstLineIndex
+                                    }
+                                latestOnVisibleRange?.invoke(page.firstLineIndex, endLine)
                                 onLocatorChanged(
                                     LocatorData(
                                         href = "line:${page.firstLineIndex}",
@@ -602,6 +622,14 @@ fun TextBookReaderView(
                                         baseFontSizeSp = baseFontSizeSp,
                                         headingBold = settings.headingBold,
                                         headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                        annotations = annotationsByLine[block.lineIndex].orEmpty(),
+                                        highlightBgColor = highlightBgColor,
+                                        onLongPress =
+                                            if (latestOnBlockLongPress != null && !focusModeEnabled) {
+                                                { text -> latestOnBlockLongPress?.invoke(block.lineIndex, text) }
+                                            } else {
+                                                null
+                                            },
                                     )
                                 }
                             }
@@ -692,11 +720,19 @@ fun TextBookReaderView(
                 }
 
                 LaunchedEffect(listState, blocks, textWindow) {
-                    snapshotFlow { listState.firstVisibleItemIndex }
-                        .distinctUntilChanged()
-                        .collect { idx ->
+                    snapshotFlow {
+                        val first = listState.firstVisibleItemIndex
+                        val last =
+                            listState.layoutInfo.visibleItemsInfo
+                                .lastOrNull()
+                                ?.index ?: first
+                        first to last
+                    }.distinctUntilChanged()
+                        .collect { (idx, lastIdx) ->
                             val block = blocks.getOrNull(idx) ?: return@collect
+                            val endBlock = blocks.getOrNull(lastIdx) ?: block
                             scrollAnchorLine = block.lineIndex
+                            latestOnVisibleRange?.invoke(block.lineIndex, endBlock.lineIndex)
                             val totalProg =
                                 if (textWindow != null && textWindow.totalLines > 1) {
                                     (block.lineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
@@ -756,6 +792,14 @@ fun TextBookReaderView(
                                 baseFontSizeSp = baseFontSizeSp,
                                 headingBold = settings.headingBold,
                                 headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                annotations = annotationsByLine[block.lineIndex].orEmpty(),
+                                highlightBgColor = highlightBgColor,
+                                onLongPress =
+                                    if (latestOnBlockLongPress != null && !focusModeEnabled) {
+                                        { text -> latestOnBlockLongPress?.invoke(block.lineIndex, text) }
+                                    } else {
+                                        null
+                                    },
                             )
                         }
                     }
@@ -962,12 +1006,32 @@ private fun SingleBlockView(
     baseFontSizeSp: Float,
     headingBold: Boolean,
     headingSizeScale: Float,
+    annotations: List<TextInlineAnnotation> = emptyList(),
+    highlightBgColor: Color = Color(0x55F2C94C),
+    onLongPress: ((String) -> Unit)? = null,
 ) {
+    val longPressMod =
+        if (onLongPress != null) {
+            Modifier.pointerInput(block.lineIndex, onLongPress) {
+                detectTapGestures(
+                    onLongPress = {
+                        val plain = extractExcerptFull(block)
+                        if (plain.isNotBlank()) onLongPress(plain)
+                    },
+                )
+            }
+        } else {
+            Modifier
+        }
     when (block) {
         is TextBlock.Heading -> {
             val scale = headingScaleForLevel(block.level, headingSizeScale)
+            val annotated =
+                remember(block.text, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(AnnotatedString(block.text), annotations, highlightBgColor, accentColor)
+                }
             Text(
-                text = block.text,
+                text = annotated,
                 color = textColor,
                 style =
                     bodyStyle.copy(
@@ -976,36 +1040,42 @@ private fun SingleBlockView(
                         fontWeight = if (headingBold) FontWeight.Bold else bodyStyle.fontWeight,
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
                     ),
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().then(longPressMod).padding(top = 6.dp, bottom = 2.dp),
             )
         }
         is TextBlock.Paragraph -> {
-            if (format == BookFormat.MARKDOWN) {
-                val parsed = remember(block.text) { parseInlineMarkdown(block.text, accentColor) }
-                Text(
-                    text = parsed.annotated,
-                    color = textColor,
-                    style = bodyStyle.copy(color = textColor),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Text(
-                    text = block.text,
-                    color = textColor,
-                    style = bodyStyle.copy(color = textColor),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            val baseAnnotated =
+                remember(block.text, format, accentColor) {
+                    if (format == BookFormat.MARKDOWN) {
+                        parseInlineMarkdown(block.text, accentColor).annotated
+                    } else {
+                        AnnotatedString(block.text)
+                    }
+                }
+            val decorated =
+                remember(baseAnnotated, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor, accentColor)
+                }
+            Text(
+                text = decorated,
+                color = textColor,
+                style = bodyStyle.copy(color = textColor),
+                modifier = Modifier.fillMaxWidth().then(longPressMod),
+            )
         }
         is TextBlock.ListItem -> {
             val parsed = remember(block.text) { parseInlineMarkdown(block.text, accentColor) }
+            val decorated =
+                remember(parsed.annotated, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor, accentColor)
+                }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
+                modifier = Modifier.fillMaxWidth().then(longPressMod).padding(start = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(text = block.marker, color = textColor, style = bodyStyle.copy(color = textColor))
                 Text(
-                    text = parsed.annotated,
+                    text = decorated,
                     color = textColor,
                     style = bodyStyle.copy(color = textColor),
                     modifier = Modifier.weight(1f),
@@ -1033,11 +1103,15 @@ private fun SingleBlockView(
             }
         }
         is TextBlock.BlockQuote -> {
+            val decorated =
+                remember(block.text, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(AnnotatedString(block.text), annotations, highlightBgColor, accentColor)
+                }
             Text(
-                text = block.text,
+                text = decorated,
                 color = accentColor,
                 style = bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp),
+                modifier = Modifier.fillMaxWidth().then(longPressMod).padding(start = 14.dp),
             )
         }
         is TextBlock.ThematicBreak -> {
@@ -1045,6 +1119,50 @@ private fun SingleBlockView(
                 color = accentColor.copy(alpha = 0.35f),
                 modifier = Modifier.padding(vertical = 6.dp),
             )
+        }
+    }
+}
+
+private fun extractExcerptFull(block: TextBlock): String =
+    when (block) {
+        is TextBlock.Heading -> block.text
+        is TextBlock.Paragraph -> block.text
+        is TextBlock.ListItem -> block.text
+        is TextBlock.BlockQuote -> block.text
+        is TextBlock.CodeBlock -> block.code
+        is TextBlock.ThematicBreak -> ""
+    }
+
+private fun applyInlineAnnotations(
+    source: AnnotatedString,
+    annotations: List<TextInlineAnnotation>,
+    highlightBgColor: Color,
+    underlineColor: Color,
+): AnnotatedString {
+    if (annotations.isEmpty()) return source
+    val raw = source.text
+    return buildAnnotatedString {
+        append(source)
+        for (ann in annotations) {
+            val snippet = ann.text.trim()
+            if (snippet.isEmpty()) continue
+            var from = 0
+            while (true) {
+                val start = raw.indexOf(snippet, startIndex = from, ignoreCase = false)
+                if (start < 0) break
+                val end = (start + snippet.length).coerceAtMost(raw.length)
+                when (ann.kind) {
+                    AnnotationKind.HIGHLIGHT -> addStyle(SpanStyle(background = highlightBgColor), start, end)
+                    AnnotationKind.UNDERLINE ->
+                        addStyle(
+                            SpanStyle(textDecoration = TextDecoration.Underline, color = underlineColor),
+                            start,
+                            end,
+                        )
+                    AnnotationKind.BOOKMARK -> Unit
+                }
+                from = end
+            }
         }
     }
 }

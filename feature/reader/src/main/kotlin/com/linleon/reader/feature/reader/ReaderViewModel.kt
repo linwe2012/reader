@@ -71,6 +71,8 @@ data class ReaderUiState(
     val currentProgression: Double = 0.0,
     val bookmarks: List<Bookmark> = emptyList(),
     val ghostUnbookmarked: Bookmark? = null,
+    val visibleStartLine: Int? = null,
+    val visibleEndLine: Int? = null,
     val collections: List<BookCollection> = emptyList(),
     val settings: ReaderSettings = ReaderSettings(),
     val showOverlay: Boolean = false,
@@ -92,15 +94,35 @@ data class ReaderUiState(
     val statusMessage: String? = null,
 ) {
     val isCurrentPositionBookmarked: Boolean
-        get() {
-            val current = currentLocator ?: return false
-            return bookmarks.any { bm ->
-                val decoded = LocatorCodec.decode(bm.locatorJson)
-                decoded != null &&
-                    decoded.href == current.href &&
-                    kotlin.math.abs((decoded.progression ?: 0.0) - (current.progression ?: 0.0)) < BOOKMARK_EPSILON
-            }
+        get() = findPageBookmark() != null
+
+    /** Returns the page-level bookmark matching the currently visible page range (ignoring highlights/underlines). */
+    fun findPageBookmark(): Bookmark? {
+        val current = currentLocator ?: return null
+        val pageBookmarks = bookmarks.filter(BookmarkAnnotationCodec::isPageBookmark)
+        val start = visibleStartLine
+        val end = visibleEndLine
+        if (start != null && end != null) {
+            val lineHit =
+                pageBookmarks.firstOrNull { bm ->
+                    val decoded = LocatorCodec.decode(bm.locatorJson)
+                    val line =
+                        decoded
+                            ?.href
+                            ?.takeIf { it.startsWith("line:") }
+                            ?.removePrefix("line:")
+                            ?.toIntOrNull()
+                    line != null && line in start..end
+                }
+            if (lineHit != null) return lineHit
         }
+        return pageBookmarks.firstOrNull { bm ->
+            val decoded = LocatorCodec.decode(bm.locatorJson)
+            decoded != null &&
+                decoded.href == current.href &&
+                kotlin.math.abs((decoded.progression ?: 0.0) - (current.progression ?: 0.0)) < BOOKMARK_EPSILON
+        }
+    }
 
     val samplePreviewText: String
         get() =
@@ -972,16 +994,72 @@ class ReaderViewModel(
         _uiState.update { it.copy(zoomedImageUrl = url) }
     }
 
+    fun onVisibleLineRangeChanged(
+        startLine: Int,
+        endLine: Int,
+    ) {
+        val safeStart = minOf(startLine, endLine)
+        val safeEnd = maxOf(startLine, endLine)
+        _uiState.update { cur ->
+            if (cur.visibleStartLine == safeStart && cur.visibleEndLine == safeEnd) {
+                cur
+            } else {
+                cur.copy(visibleStartLine = safeStart, visibleEndLine = safeEnd)
+            }
+        }
+    }
+
+    fun addTextAnnotation(
+        kind: AnnotationKind,
+        lineIndex: Int,
+        selectedText: String,
+    ) {
+        val clean = selectedText.trim()
+        if (clean.isEmpty()) return
+        val current = _uiState.value.currentLocator
+        val analyzed = _uiState.value.analyzedTextBook
+        val totalLines =
+            _uiState.value.textWindow?.totalLines
+                ?: analyzed
+                    ?.blocks
+                    ?.lastOrNull()
+                    ?.lineIndex
+                ?: 1
+        val chapterTitle =
+            analyzed
+                ?.headings
+                ?.lastOrNull { it.lineIndex <= lineIndex }
+                ?.text
+                ?: current?.title.orEmpty()
+        val progression = (lineIndex.toDouble() / totalLines.coerceAtLeast(1)).coerceIn(0.0, 1.0)
+        val locator =
+            LocatorData(
+                href = "$LINE_HREF_PREFIX$lineIndex",
+                type = current?.type ?: "text/plain",
+                title = chapterTitle.ifBlank { null },
+                progression = progression,
+                totalProgression = progression,
+                highlightText = clean,
+            )
+        val bookmark =
+            Bookmark(
+                id = UUID.randomUUID().toString(),
+                bookId = bookId,
+                locatorJson = locator.toJson(),
+                chapterTitle = BookmarkAnnotationCodec.encodeChapterTitle(kind, chapterTitle.ifBlank { "Line ${lineIndex + 1}" }),
+                excerpt = clean,
+                progression = progression,
+                createdAtEpochMs = System.currentTimeMillis(),
+            )
+        viewModelScope.launch {
+            bookmarkRepository.addBookmark(bookmark)
+        }
+    }
+
     fun toggleBookmarkAtCurrentPosition() {
         val current = _uiState.value.currentLocator ?: return
         viewModelScope.launch {
-            val existing =
-                _uiState.value.bookmarks.firstOrNull { bm ->
-                    val decoded = LocatorCodec.decode(bm.locatorJson)
-                    decoded != null &&
-                        decoded.href == current.href &&
-                        kotlin.math.abs((decoded.progression ?: 0.0) - (current.progression ?: 0.0)) < BOOKMARK_MATCH_TOLERANCE
-                }
+            val existing = _uiState.value.findPageBookmark()
             if (existing != null) {
                 bookmarkRepository.deleteBookmark(existing.id)
                 ghostAnchorLine = parseLineIndex(current.href)

@@ -1202,6 +1202,8 @@ class MainActivity : AppCompatActivity() {
                                             fontPicker.launch(arrayOf("*/*"))
                                         },
                                         onLocatorChanged = readerViewModel::onLocatorChanged,
+                                        onVisibleLineRangeChanged = readerViewModel::onVisibleLineRangeChanged,
+                                        onAddTextAnnotation = readerViewModel::addTextAnnotation,
                                         onToggleOverlay = readerViewModel::toggleOverlay,
                                         onToggleBookmark = readerViewModel::toggleBookmarkAtCurrentPosition,
                                         onDeleteBookmark = readerViewModel::deleteBookmark,
