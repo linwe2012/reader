@@ -170,4 +170,61 @@ class TextLookupDialogTest {
 
         composeRule.onNodeWithText("Two-space high pincer · 二间高夹").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun resolveInterfaceLookupLanguageMapsLocaleToMatchingLanguage() {
+        org.junit.Assert.assertEquals(
+            LookupTargetLanguage.CHINESE,
+            resolveInterfaceLookupLanguage(java.util.Locale.SIMPLIFIED_CHINESE),
+        )
+        org.junit.Assert.assertEquals(
+            LookupTargetLanguage.JAPANESE,
+            resolveInterfaceLookupLanguage(java.util.Locale.JAPANESE),
+        )
+        org.junit.Assert.assertEquals(
+            LookupTargetLanguage.ENGLISH,
+            resolveInterfaceLookupLanguage(java.util.Locale.US),
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN")
+    fun chineseInterfaceDefaultsToChineseDictionaryAndLocalizedChrome() {
+        composeRule.setContent {
+            MaterialTheme {
+                TextLookupDialog(
+                    initialText = "atari",
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("词典与翻译").assertIsDisplayed()
+        composeRule.onNodeWithText("打吃 · Atari").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("战术").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("外部词典").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("跟随界面").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun chineseSentenceShowsMultipleGoTermChipsAndWordChips() {
+        composeRule.setContent {
+            MaterialTheme {
+                TextLookupDialog(
+                    initialText = "白棋二间高夹后黑棋打吃",
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Go term: Two-space high pincer").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Go term: Atari").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Go term: Clamp").assertDoesNotExist()
+        composeRule.onNodeWithText("Go term: Two-space high pincer").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Two-space high pincer · 二间高夹").performScrollTo().assertIsDisplayed()
+    }
 }

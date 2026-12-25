@@ -56,6 +56,13 @@ object CustomDictionaryStore {
     /** Performs an O(1) exact alias lookup with short-passage substring fallback. */
     fun lookup(query: String): DictionaryMatch? = registry.lookup(query)
 
+    /** Returns non-overlapping longest-first dictionary matches inside a phrase or sentence. */
+    fun findAllMatches(
+        query: String,
+        maxMatches: Int = 8,
+        allowAlias: (String) -> Boolean = { true },
+    ): List<DictionaryMatch> = registry.findAllMatches(query, maxMatches, allowAlias)
+
     /** Returns cached Go board snapshots for [entry], simulating once on first access. */
     fun getGoSnapshots(
         entry: DictionaryEntry,

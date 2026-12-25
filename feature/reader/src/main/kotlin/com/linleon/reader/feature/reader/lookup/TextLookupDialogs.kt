@@ -42,7 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +62,8 @@ import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
 import com.linleon.reader.model.CustomDictionaryRegistry
 import com.linleon.reader.model.DictionaryMatch
+import java.util.Locale
+import com.linleon.reader.core.ui.R as UiR
 
 /** Target languages supported by the Phase 11 lookup & translation dialog. */
 enum class LookupTargetLanguage(
@@ -73,6 +77,15 @@ enum class LookupTargetLanguage(
     FRENCH("fr", "Français"),
 }
 
+internal fun resolveInterfaceLookupLanguage(locale: Locale?): LookupTargetLanguage =
+    when (locale?.language?.lowercase(Locale.ROOT)) {
+        "zh" -> LookupTargetLanguage.CHINESE
+        "ja" -> LookupTargetLanguage.JAPANESE
+        "es" -> LookupTargetLanguage.SPANISH
+        "fr" -> LookupTargetLanguage.FRENCH
+        else -> LookupTargetLanguage.ENGLISH
+    }
+
 /**
  * Quiet Reader dictionary & translation dialog.
  * Never sends unselected text and requires explicit consent before opening any online translator.
@@ -84,10 +97,18 @@ fun TextLookupDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
     LaunchedEffect(context) {
         CustomDictionaryStore.preload(context)
     }
+
+    val openedDictionaryMsg = stringResource(UiR.string.lookup_opened_dictionary)
+    val noDictionaryAppMsg = stringResource(UiR.string.lookup_no_dictionary_app)
+    val openedTranslatorMsg = stringResource(UiR.string.lookup_opened_translator)
+    val noTranslatorAppMsg = stringResource(UiR.string.lookup_no_translator_app)
+    val openedOnlineMsg = stringResource(UiR.string.lookup_opened_online_translation)
+    val noBrowserMsg = stringResource(UiR.string.lookup_no_browser)
 
     val chrome =
         QuietReaderPalettes.deriveChrome(
@@ -98,7 +119,14 @@ fun TextLookupDialog(
 
     var query by remember(initialText) { mutableStateOf(initialText.trim()) }
     val trimmedQuery = query.trim()
-    var targetLanguage by remember { mutableStateOf(LookupTargetLanguage.ENGLISH) }
+    val interfaceLocale =
+        remember(configuration) {
+            val locales = configuration.locales
+            if (locales.isEmpty) Locale.getDefault() else locales[0]
+        }
+    val interfaceLanguage = remember(interfaceLocale) { resolveInterfaceLookupLanguage(interfaceLocale) }
+    var selectedLanguage by remember { mutableStateOf<LookupTargetLanguage?>(null) }
+    val targetLanguage = selectedLanguage ?: interfaceLanguage
     var onlineConsent by remember(trimmedQuery) { mutableStateOf(false) }
     var resultMessage by remember(trimmedQuery) { mutableStateOf<String?>(null) }
 
@@ -110,7 +138,7 @@ fun TextLookupDialog(
                 null
             }
         }
-    val suggestedMatch =
+    val suggestedMatches =
         remember(
             dictionaryMatch,
             trimmedQuery,
@@ -119,9 +147,17 @@ fun TextLookupDialog(
             registryState.aliasCount,
         ) {
             if (dictionaryMatch == null && registryState.isLoaded && trimmedQuery.isNotEmpty()) {
-                suggestBundledGoTerm(trimmedQuery)
+                findBundledGoTerms(trimmedQuery)
             } else {
-                null
+                emptyList()
+            }
+        }
+    val wordChips =
+        remember(dictionaryMatch, trimmedQuery) {
+            if (dictionaryMatch == null && trimmedQuery.isNotEmpty()) {
+                WordSegmentation.extractWordChips(trimmedQuery)
+            } else {
+                emptyList()
             }
         }
     val isDictionaryLoading =
@@ -132,16 +168,16 @@ fun TextLookupDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = chrome.surface,
             contentColor = chrome.ink,
-            border = BorderStroke(1.dp, chrome.borderSubtle),
+            border = BorderStroke(1.dp, chrome.border),
             tonalElevation = 0.dp,
-            shadowElevation = 14.dp,
+            shadowElevation = 18.dp,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 24.dp)
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
                     .heightIn(max = 640.dp),
         ) {
             Column(
@@ -158,7 +194,7 @@ fun TextLookupDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Dictionary & translate",
+                        text = stringResource(UiR.string.dictionary_and_translate),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.ink,
@@ -166,7 +202,7 @@ fun TextLookupDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Lucide.X,
-                            contentDescription = "Done",
+                            contentDescription = stringResource(UiR.string.action_done),
                             tint = chrome.inkMuted,
                             modifier = Modifier.size(18.dp),
                         )
@@ -180,7 +216,7 @@ fun TextLookupDialog(
                         onValueChange = { query = it },
                         placeholder = {
                             Text(
-                                text = "Search word or term…",
+                                text = stringResource(UiR.string.lookup_search_placeholder),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = chrome.inkMuted,
                             )
@@ -201,7 +237,7 @@ fun TextLookupDialog(
                                 ) {
                                     Icon(
                                         Lucide.X,
-                                        contentDescription = "Clear",
+                                        contentDescription = stringResource(UiR.string.lookup_clear),
                                         tint = chrome.inkMuted,
                                         modifier = Modifier.size(15.dp),
                                     )
@@ -242,28 +278,67 @@ fun TextLookupDialog(
                                 languageTag = targetLanguage.code,
                             )
                         }
-                        suggestedMatch != null -> {
-                            val suggestedLabel = suggestedMatch.entry.title.resolve(targetLanguage.code)
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = chrome.accentSoft,
-                                modifier =
-                                    Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .clickable { query = suggestedMatch.matchedAlias },
-                            ) {
-                                Text(
-                                    text = "Go term: $suggestedLabel",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = chrome.accent,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                )
+                        suggestedMatches.isNotEmpty() || wordChips.isNotEmpty() -> {
+                            if (suggestedMatches.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    for (suggested in suggestedMatches) {
+                                        val suggestedLabel = suggested.entry.title.resolve(targetLanguage.code)
+                                        Surface(
+                                            onClick = { query = suggested.matchedAlias },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = chrome.accentSoft,
+                                        ) {
+                                            Text(
+                                                text = stringResource(UiR.string.lookup_go_term_suggestion, suggestedLabel),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = chrome.accent,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (wordChips.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = stringResource(UiR.string.lookup_words),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = chrome.inkMuted,
+                                        modifier = Modifier.padding(start = 2.dp),
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        for (word in wordChips) {
+                                            Surface(
+                                                onClick = { query = word },
+                                                shape = CircleShape,
+                                                color = chrome.groupBg,
+                                            ) {
+                                                Text(
+                                                    text = word,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = chrome.ink,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         isDictionaryLoading -> {
                             Text(
-                                text = "Loading bundled dictionary…",
+                                text = stringResource(UiR.string.lookup_loading_dictionary),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = chrome.inkMuted,
                                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -271,7 +346,7 @@ fun TextLookupDialog(
                         }
                         trimmedQuery.isNotEmpty() -> {
                             Text(
-                                text = "No match in bundled dictionary.",
+                                text = stringResource(UiR.string.lookup_no_match),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = chrome.inkMuted,
                                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -285,7 +360,12 @@ fun TextLookupDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         LookupActionTile(
-                            label = if (dictionaryMatch != null) "External dictionary" else "Define offline",
+                            label =
+                                if (dictionaryMatch != null) {
+                                    stringResource(UiR.string.lookup_external_dictionary)
+                                } else {
+                                    stringResource(UiR.string.lookup_define_offline)
+                                },
                             icon = Lucide.BookOpen,
                             enabled = trimmedQuery.isNotEmpty(),
                             bgColor = chrome.groupBg,
@@ -294,15 +374,15 @@ fun TextLookupDialog(
                                 val opened = openOfflineDictionary(context, trimmedQuery)
                                 resultMessage =
                                     if (opened) {
-                                        "Opened installed dictionary app."
+                                        openedDictionaryMsg
                                     } else {
-                                        "No offline dictionary app found on this device."
+                                        noDictionaryAppMsg
                                     }
                             },
                             modifier = Modifier.weight(1f),
                         )
                         LookupActionTile(
-                            label = "Translate offline",
+                            label = stringResource(UiR.string.lookup_translate_offline),
                             icon = Lucide.Languages,
                             enabled = trimmedQuery.isNotEmpty(),
                             bgColor = chrome.groupBg,
@@ -311,18 +391,18 @@ fun TextLookupDialog(
                                 val opened = openProcessTextTranslator(context, trimmedQuery)
                                 resultMessage =
                                     if (opened) {
-                                        "Opened installed translator for selected text."
+                                        openedTranslatorMsg
                                     } else {
-                                        "No offline translation app installed. Consent below to open an online lookup for this selection only."
+                                        noTranslatorAppMsg
                                     }
                             },
                             modifier = Modifier.weight(1f),
                         )
                     }
 
-                    // Compact single-row language selector
+                    // Compact language selector with "Match interface" default
                     Text(
-                        text = "Target language",
+                        text = stringResource(UiR.string.lookup_target_language),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Medium,
                         color = chrome.inkMuted,
@@ -333,10 +413,25 @@ fun TextLookupDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        val matchInterfaceSelected = selectedLanguage == null
+                        Surface(
+                            onClick = { selectedLanguage = null },
+                            shape = CircleShape,
+                            color = if (matchInterfaceSelected) chrome.accentSoft else chrome.groupBg,
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.lookup_match_interface_language),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (matchInterfaceSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (matchInterfaceSelected) chrome.accent else chrome.inkMuted,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
                         for (lang in LookupTargetLanguage.entries) {
-                            val selected = targetLanguage == lang
+                            val selected = selectedLanguage == lang
                             Surface(
-                                onClick = { targetLanguage = lang },
+                                onClick = { selectedLanguage = lang },
                                 shape = CircleShape,
                                 color = if (selected) chrome.accentSoft else chrome.groupBg,
                             ) {
@@ -373,7 +468,7 @@ fun TextLookupDialog(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Allow sending only this selected text to an online translator",
+                            text = stringResource(UiR.string.lookup_online_consent),
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
@@ -384,14 +479,17 @@ fun TextLookupDialog(
                                 val opened = openOnlineTranslationConsent(context, trimmedQuery, targetLanguage)
                                 resultMessage =
                                     if (opened) {
-                                        "Opened online translation for the selected text only."
+                                        openedOnlineMsg
                                     } else {
-                                        "No browser available for online translation."
+                                        noBrowserMsg
                                     }
                             },
                             enabled = trimmedQuery.isNotEmpty(),
                         ) {
-                            Text("Translate online (${targetLanguage.label})", color = chrome.accent)
+                            Text(
+                                text = stringResource(UiR.string.lookup_translate_online, targetLanguage.label),
+                                color = chrome.accent,
+                            )
                         }
                     }
                     resultMessage?.let { msg ->
@@ -458,41 +556,27 @@ private val GO_SINGLE_CHAR_SUGGESTIONS =
 
 internal fun lookupBundledDictionary(query: String): DictionaryMatch? = CustomDictionaryStore.lookup(query)?.takeIf { it.isExactMatch }
 
-internal fun suggestBundledGoTerm(query: String): DictionaryMatch? {
+internal fun suggestBundledGoTerm(query: String): DictionaryMatch? = findBundledGoTerms(query).firstOrNull()
+
+internal fun findBundledGoTerms(query: String): List<DictionaryMatch> {
     val normalized = CustomDictionaryRegistry.normalizeQuery(query)
-    if (normalized.isEmpty() || normalized.length > MAX_SUGGESTION_QUERY_LENGTH) return null
+    if (normalized.isEmpty() || normalized.length > MAX_SUGGESTION_QUERY_LENGTH) return emptyList()
     val tokens = normalized.split(' ').filter { it.isNotEmpty() }.take(MAX_SUGGESTION_TOKENS)
     if (tokens.size <= 1) {
-        // Unspaced CJK compound term fallback (e.g. 二间高夹 → 夹).
         val isSingleNonAscii = tokens.size == 1 && tokens[0].any { it.code > 127 }
         if (isSingleNonAscii && tokens[0].length > 1) {
-            val fallback = CustomDictionaryStore.lookup(normalized)
-            if (fallback != null && !fallback.isExactMatch && isUnambiguousSuggestionAlias(fallback.matchedAlias)) {
-                return fallback
-            }
+            return CustomDictionaryStore
+                .findAllMatches(normalized, allowAlias = ::isUnambiguousSuggestionAlias)
+                .filterNot { it.isExactMatch }
         }
-        return null
+        return emptyList()
     }
 
-    var firstMatch: DictionaryMatch? = null
-    var hasGoContext = false
-    var idx = 0
-    while (idx < tokens.size) {
-        val bigramMatch =
-            if (idx + 1 < tokens.size) {
-                lookupBundledDictionary("${tokens[idx]} ${tokens[idx + 1]}")
-            } else {
-                null
-            }
-        val match = bigramMatch ?: lookupBundledDictionary(tokens[idx])
-        if (match != null) {
-            if (firstMatch == null) firstMatch = match
-            if (isUnambiguousSuggestionAlias(match.matchedAlias)) hasGoContext = true
-            if (hasGoContext) return firstMatch
-        }
-        idx += if (bigramMatch != null) 2 else 1
-    }
-    return null
+    // For spaced sentences, require at least one unambiguous Go alias before surfacing ambiguous words (like "capture").
+    val matches = CustomDictionaryStore.findAllMatches(normalized, allowAlias = { true })
+    if (matches.isEmpty()) return emptyList()
+    val hasUnambiguous = matches.any { isUnambiguousSuggestionAlias(it.matchedAlias) }
+    return if (hasUnambiguous) matches else emptyList()
 }
 
 private fun isUnambiguousSuggestionAlias(alias: String): Boolean {
@@ -518,7 +602,7 @@ private fun openOfflineDictionary(
     return runCatching {
         val handlers = context.packageManager.queryIntentActivities(processText, 0)
         if (handlers.isEmpty()) return false
-        context.startActivity(Intent.createChooser(processText, "Define"))
+        context.startActivity(Intent.createChooser(processText, context.getString(UiR.string.lookup_define_chooser)))
         true
     }.getOrDefault(false)
 }

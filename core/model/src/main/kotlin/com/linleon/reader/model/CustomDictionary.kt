@@ -227,6 +227,63 @@ class CustomDictionaryRegistry(
         )
     }
 
+    /**
+     * Finds all non-overlapping dictionary matches inside [query], preferring longest aliases first
+     * and returning them ordered by position of appearance (deduplicated by entry id).
+     */
+    fun findAllMatches(
+        query: String,
+        maxMatches: Int = 8,
+        allowAlias: (String) -> Boolean = { true },
+    ): List<DictionaryMatch> {
+        if (maxMatches <= 0) return emptyList()
+        val index = snapshotIndex
+        val normalized = normalizeQuery(query)
+        if (normalized.isEmpty() || normalized.length > MAX_PASSAGE_MATCH_LENGTH) return emptyList()
+
+        val covered = BooleanArray(normalized.length)
+        val seenEntryIds = HashSet<String>()
+        val hits = mutableListOf<Pair<Int, DictionaryMatch>>()
+        val padded = " $normalized "
+
+        for (candidate in index.sortedAliases) {
+            if (hits.size >= maxMatches) break
+            val alias = candidate.alias
+            if (!allowAlias(alias)) continue
+            if (candidate.entry.id in seenEntryIds) continue
+            val searchPos =
+                if (candidate.isAscii) {
+                    val idx = padded.indexOf(" $alias ")
+                    if (idx >= 0) idx else -1
+                } else {
+                    normalized.indexOf(alias)
+                }
+            if (searchPos < 0) continue
+            val endPos = searchPos + alias.length
+            if (endPos > covered.size) continue
+            var overlaps = false
+            for (i in searchPos until endPos) {
+                if (covered[i]) {
+                    overlaps = true
+                    break
+                }
+            }
+            if (overlaps) continue
+            for (i in searchPos until endPos) covered[i] = true
+            seenEntryIds.add(candidate.entry.id)
+            hits.add(
+                searchPos to
+                    DictionaryMatch(
+                        entry = candidate.entry,
+                        pack = candidate.pack,
+                        matchedAlias = alias,
+                        isExactMatch = alias == normalized,
+                    ),
+            )
+        }
+        return hits.sortedBy { it.first }.map { it.second }
+    }
+
     /** Returns cached Go board snapshots for [entry], simulating once on first access. */
     fun getOrSimulateGoBoard(
         entry: DictionaryEntry,
