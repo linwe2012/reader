@@ -306,15 +306,24 @@ class MainActivity : AppCompatActivity() {
                         }.getOrDefault(1f) == 0f
                 }
                 val openBookWithStage: (Book) -> Unit = { book ->
-                    if (!bookStageController.isTransitioning) {
+                    val canOpen =
+                        !bookStageController.isTransitioning ||
+                            bookStageController.phase == BookStagePhase.CLOSING
+                    if (canOpen) {
                         val origin =
-                            coverBoundsRegistry.resolveOriginOrNull(
-                                bookId = book.id.value,
-                                stageRootOrigin = stageRootOrigin,
-                                stageWidthPx = stageRootSize.width.toFloat(),
-                                stageHeightPx = stageRootSize.height.toFloat(),
-                                density = stageDensity,
-                            )
+                            if (bookStageController.phase == BookStagePhase.CLOSING &&
+                                bookStageController.activeBook?.id == book.id
+                            ) {
+                                bookStageController.activeOrigin
+                            } else {
+                                coverBoundsRegistry.resolveOriginOrNull(
+                                    bookId = book.id.value,
+                                    stageRootOrigin = stageRootOrigin,
+                                    stageWidthPx = stageRootSize.width.toFloat(),
+                                    stageHeightPx = stageRootSize.height.toFloat(),
+                                    density = stageDensity,
+                                )
+                            }
                         hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         scope.launch {
                             bookRepository.markOpened(book.id, System.currentTimeMillis())
@@ -331,15 +340,25 @@ class MainActivity : AppCompatActivity() {
                 }
                 val closeBookWithStage: () -> Unit = {
                     val closingBook = bookStageController.activeBook
-                    if (closingBook != null && !bookStageController.isTransitioning) {
+                    val canClose =
+                        closingBook != null &&
+                            bookStageController.phase != BookStagePhase.CLOSING &&
+                            bookStageController.phase != BookStagePhase.CLOSED
+                    if (canClose) {
                         val latestOrigin =
-                            coverBoundsRegistry.resolveOriginOrNull(
-                                bookId = closingBook.id.value,
-                                stageRootOrigin = stageRootOrigin,
-                                stageWidthPx = stageRootSize.width.toFloat(),
-                                stageHeightPx = stageRootSize.height.toFloat(),
-                                density = stageDensity,
-                            )
+                            if (bookStageController.phase == BookStagePhase.OPENING ||
+                                bookStageController.phase == BookStagePhase.SCRUBBING
+                            ) {
+                                bookStageController.activeOrigin
+                            } else {
+                                coverBoundsRegistry.resolveOriginOrNull(
+                                    bookId = closingBook.id.value,
+                                    stageRootOrigin = stageRootOrigin,
+                                    stageWidthPx = stageRootSize.width.toFloat(),
+                                    stageHeightPx = stageRootSize.height.toFloat(),
+                                    density = stageDensity,
+                                )
+                            }
                         bookStageController.close(
                             latestOrigin = latestOrigin,
                             speed = appSettings.bookAnimationSpeed,
@@ -1475,12 +1494,50 @@ class MainActivity : AppCompatActivity() {
                             remember(appSettings, isAppDark) {
                                 ReaderThemeResolver.resolve(appSettings, systemIsDark = isAppDark)
                             }
-                        // Absorb system Back while 3D open/close transition is mid-flight.
-                        androidx.activity.compose.BackHandler(enabled = isStageOnTop && bookStageController.isTransitioning) {}
-                        // Trigger reverse 3D close when system Back is pressed on the open Reader.
-                        androidx.activity.compose.BackHandler(enabled = isStageOnTop && bookStageController.phase == BookStagePhase.OPEN) {
-                            activeReaderViewModel?.flushProgressNow()
+                        // Pressing Back mid-open reverses smoothly back onto the shelf.
+                        androidx.activity.compose.BackHandler(
+                            enabled = isStageOnTop && bookStageController.phase == BookStagePhase.OPENING,
+                        ) {
                             closeBookWithStage()
+                        }
+                        // Absorb system Back while already closing.
+                        androidx.activity.compose.BackHandler(
+                            enabled = isStageOnTop && bookStageController.phase == BookStagePhase.CLOSING,
+                        ) {}
+                        // Predictive Back scrubbing (Android 14+): peels the book into a ready-to-close pose
+                        // as the user edge-swipes, committing smoothly into close() or springing back on cancel.
+                        androidx.activity.compose.PredictiveBackHandler(
+                            enabled =
+                                isStageOnTop &&
+                                    (
+                                        bookStageController.phase == BookStagePhase.OPEN ||
+                                            bookStageController.phase == BookStagePhase.SCRUBBING
+                                    ),
+                        ) { progress ->
+                            val closingBook = bookStageController.activeBook
+                            val reduceMotion = shouldReduceMotion()
+                            if (closingBook != null && !reduceMotion) {
+                                val latestOrigin =
+                                    coverBoundsRegistry.resolveOriginOrNull(
+                                        bookId = closingBook.id.value,
+                                        stageRootOrigin = stageRootOrigin,
+                                        stageWidthPx = stageRootSize.width.toFloat(),
+                                        stageHeightPx = stageRootSize.height.toFloat(),
+                                        density = stageDensity,
+                                    )
+                                bookStageController.beginPredictiveBack(latestOrigin, reduceMotion)
+                            }
+                            try {
+                                progress.collect { backEvent ->
+                                    if (!reduceMotion) {
+                                        bookStageController.updatePredictiveBack(backEvent.progress)
+                                    }
+                                }
+                                activeReaderViewModel?.flushProgressNow()
+                                closeBookWithStage()
+                            } catch (_: kotlinx.coroutines.CancellationException) {
+                                bookStageController.cancelPredictiveBack(scope)
+                            }
                         }
                         BookOpenStage(
                             controller = bookStageController,
@@ -1495,6 +1552,10 @@ class MainActivity : AppCompatActivity() {
                             bookProgress =
                                 bookStageController.activeBook?.let { latestBookProgressMap[it.id.value] } ?: 0.0,
                             reduceMotion = shouldReduceMotion(),
+                            backgroundTexture = appSettings.backgroundTexture,
+                            backgroundTextureIntensity = appSettings.sanitizedTextureIntensity,
+                            customBackgroundTexture = appSettings.activeCustomTexture,
+                            readerIsDark = readerPalette.isDark,
                             onSeatDownHaptic = {
                                 hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             },
@@ -1510,6 +1571,9 @@ class MainActivity : AppCompatActivity() {
                                     rawBookId = stagedBook.id.value,
                                     isAppDark = isAppDark,
                                     isForegroundOnTop = isStageOnTop,
+                                    isOpeningTransition = bookStageController.phase == BookStagePhase.OPENING,
+                                    applyImmersiveSystemBars =
+                                        isStageOnTop && bookStageController.phase == BookStagePhase.OPEN,
                                     navController = navController,
                                     onExitReader = closeBookWithStage,
                                 )
@@ -1528,6 +1592,8 @@ class MainActivity : AppCompatActivity() {
         isForegroundOnTop: Boolean,
         navController: NavHostController,
         onExitReader: () -> Unit,
+        isOpeningTransition: Boolean = false,
+        applyImmersiveSystemBars: Boolean = isForegroundOnTop,
     ) {
         val scope = rememberCoroutineScope()
         val bookId = remember(rawBookId) { BookId(rawBookId) }
@@ -1636,10 +1702,10 @@ class MainActivity : AppCompatActivity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
-        // True immersive mode: keep layoutInDisplayCutoutMode fixed while reading so
-        // text never shifts, and show the system status bar only when controls are open.
+        // True immersive mode: defer hiding system bars until the opening animation settles
+        // (applyImmersiveSystemBars) so the receding library never jumps from an inset relayout.
         LaunchedEffect(
-            isForegroundOnTop,
+            applyImmersiveSystemBars,
             state.settings.fullScreenMode,
             state.focusModeEnabled,
             state.showOverlay,
@@ -1651,7 +1717,7 @@ class MainActivity : AppCompatActivity() {
             val controller =
                 androidx.core.view.WindowCompat
                     .getInsetsController(window, window.decorView)
-            if (!isForegroundOnTop) {
+            if (!applyImmersiveSystemBars) {
                 controller.isAppearanceLightStatusBars = !isAppDark
                 controller.show(
                     androidx.core.view.WindowInsetsCompat.Type
@@ -1754,6 +1820,7 @@ class MainActivity : AppCompatActivity() {
                 openedPublication = openedPub,
                 navigatorController = navigatorController,
                 textNavigatorController = textNavigatorController,
+                isOpeningTransition = isOpeningTransition,
                 voiceDrawerContent = { chrome ->
                     TtsDrawerContent(
                         state = ttsState,

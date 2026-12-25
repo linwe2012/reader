@@ -139,6 +139,7 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
+import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.feature.reader.text.HeadingRulesSheet
 import com.linleon.reader.feature.reader.text.TextBookReaderView
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
@@ -217,6 +218,7 @@ fun ReaderScreen(
     callbacks: ReaderScreenCallbacks,
     textNavigatorController: TextReaderNavigatorController = remember { TextReaderNavigatorController() },
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)? = null,
+    isOpeningTransition: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isSystemDark = LocalReaderIsDark.current
@@ -584,6 +586,13 @@ fun ReaderScreen(
     ) {
         val screenHeight = maxHeight
         when {
+            state.isLoading && isOpeningTransition ->
+                OpeningPagePaperPlaceholder(
+                    backgroundColor = palette.backgroundColor,
+                    inkColor = palette.textColor,
+                    settings = state.settings,
+                    isDark = palette.isDark,
+                )
             state.isLoading -> LoadingStateView(stringResource(UiR.string.reader_opening_publication))
             state.book != null && state.book.downloadState != DownloadState.LOCAL -> {
                 RemoteDownloadGateView(
@@ -2686,6 +2695,46 @@ private fun ExtraDimTopBarControl(
                 contentDescription = stringResource(UiR.string.action_close),
                 tint = chrome.inkMuted,
                 modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpeningPagePaperPlaceholder(
+    backgroundColor: Color,
+    inkColor: Color,
+    settings: ReaderSettings,
+    isDark: Boolean,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .readerBackgroundTexture(
+                    baseColor = backgroundColor,
+                    texture = settings.backgroundTexture,
+                    intensity = settings.sanitizedTextureIntensity,
+                    isDark = isDark,
+                    customTexture = settings.activeCustomTexture,
+                ).padding(horizontal = 28.dp, vertical = 56.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth(0.56f)
+                    .height(14.dp)
+                    .background(inkColor.copy(alpha = 0.14f), RoundedCornerShape(4.dp)),
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        listOf(0.96f, 0.92f, 0.88f, 0.95f, 0.82f, 0.94f, 0.90f, 0.72f).forEach { fraction ->
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(8.dp)
+                        .background(inkColor.copy(alpha = 0.08f), RoundedCornerShape(3.dp)),
             )
         }
     }

@@ -101,6 +101,10 @@ enum class BookAnimationSpeed(
 
         fun spineDurationFor(baseMs: Int): Int = (baseMs * SPINE_OPEN_MULTIPLIER).toInt()
 
+        fun spineCloseDurationFor(baseMs: Int): Int = (baseMs * SPINE_CLOSE_MULTIPLIER).toInt()
+
+        fun gridListCloseDurationFor(baseMs: Int): Int = (baseMs * GRID_LIST_CLOSE_MULTIPLIER).toInt()
+
         fun pageFlipDurationFor(baseMs: Int): Int = minOf(MAX_PAGE_FLIP_MS, (baseMs * PAGE_FLIP_MULTIPLIER).toInt())
     }
 }
