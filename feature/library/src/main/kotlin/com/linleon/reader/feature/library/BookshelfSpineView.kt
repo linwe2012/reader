@@ -191,28 +191,20 @@ private fun BookSpineItem(
         }
 
         // Upright curved spine body.
+        val spineShape =
+            RoundedCornerShape(
+                topStart = 4.dp,
+                topEnd = 4.dp,
+                bottomStart = 1.dp,
+                bottomEnd = 1.dp,
+            )
         Box(
             modifier =
                 Modifier
                     .width(width)
                     .height(height)
-                    .shadow(
-                        elevation = 4.dp,
-                        shape =
-                            RoundedCornerShape(
-                                topStart = 4.dp,
-                                topEnd = 4.dp,
-                                bottomStart = 1.dp,
-                                bottomEnd = 1.dp,
-                            ),
-                    ).clip(
-                        RoundedCornerShape(
-                            topStart = 4.dp,
-                            topEnd = 4.dp,
-                            bottomStart = 1.dp,
-                            bottomEnd = 1.dp,
-                        ),
-                    )
+                    .shadow(elevation = 4.dp, shape = spineShape)
+                    .clip(spineShape)
                     .background(palette.base)
                     .combinedClickable(
                         onClick = onClick,
