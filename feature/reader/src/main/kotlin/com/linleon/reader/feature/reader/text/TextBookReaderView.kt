@@ -1,5 +1,8 @@
 package com.linleon.reader.feature.reader.text
 
+import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -50,10 +53,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -69,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.AnnotationKind
 import com.linleon.reader.feature.reader.BatteryLevelIcon
@@ -82,6 +92,7 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
 import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
@@ -512,11 +523,29 @@ fun TextBookReaderView(
                         }
                         controller.stepPage = { delta ->
                             val target = (pagerState.currentPage + delta).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-                            scope.launch {
-                                if (settings.animatePageTurns) {
-                                    pagerState.animateScrollToPage(target)
+                            val reduceMotion =
+                                runCatching {
+                                    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                                }.getOrDefault(1f) == 0f
+                            val style =
+                                if (!settings.animatePageTurns || reduceMotion) {
+                                    PageTurnStyle.NONE
                                 } else {
-                                    pagerState.scrollToPage(target)
+                                    settings.pageTurnStyle
+                                }
+                            scope.launch {
+                                when (style) {
+                                    PageTurnStyle.FLIP_3D ->
+                                        pagerState.animateScrollToPage(
+                                            page = target,
+                                            animationSpec =
+                                                tween(
+                                                    durationMillis = PAGE_TURN_3D_DURATION_MS,
+                                                    easing = if (delta >= 0) PageTurn3dForwardEasing else PageTurn3dBackwardEasing,
+                                                ),
+                                        )
+                                    PageTurnStyle.SLIDE -> pagerState.animateScrollToPage(target)
+                                    PageTurnStyle.NONE -> pagerState.scrollToPage(target)
                                 }
                             }
                         }
@@ -570,12 +599,55 @@ fun TextBookReaderView(
                             }
                     }
 
+                    val haptic = LocalHapticFeedback.current
+                    var lastHapticPage by remember { mutableStateOf(pagerState.settledPage) }
+                    LaunchedEffect(pagerState) {
+                        snapshotFlow { pagerState.settledPage }
+                            .distinctUntilChanged()
+                            .collect { settled ->
+                                if (settled != lastHapticPage) {
+                                    lastHapticPage = settled
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                    }
+                    val reduceMotion =
+                        remember(context) {
+                            runCatching {
+                                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                            }.getOrDefault(1f) == 0f
+                        }
+                    val use3dFlip = settings.animatePageTurns && !reduceMotion && settings.pageTurnStyle == PageTurnStyle.FLIP_3D
+                    val pageBacksideColor =
+                        remember(palette.backgroundColor, palette.isDark) {
+                            lerp(
+                                start = palette.backgroundColor,
+                                stop = Color.Black,
+                                fraction = if (palette.isDark) 0.24f else 0.08f,
+                            )
+                        }
+
                     HorizontalPager(
                         state = pagerState,
                         beyondViewportPageCount = 1,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIdx ->
                         val page = pages.getOrNull(pageIdx) ?: return@HorizontalPager
+                        val pageOffset =
+                            if (use3dFlip) {
+                                (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
+                            } else {
+                                0f
+                            }
+                        val isTurningLeaf = use3dFlip && pageOffset > 0f && pageOffset <= 1f
+                        val isUnderneathNext = use3dFlip && pageOffset < 0f && pageOffset >= -1f
+                        val showBackface = isTurningLeaf && pageOffset > 0.5f
+                        val underlyingShadowAlpha =
+                            if (isUnderneathNext) {
+                                ((1f - (1f + pageOffset) * 1.45f).coerceIn(0f, 1f)) * 0.35f
+                            } else {
+                                0f
+                            }
                         val chapterTitle =
                             remember(page.firstLineIndex, analyzedBook.headings) {
                                 analyzedBook.headings
@@ -624,69 +696,141 @@ fun TextBookReaderView(
                             )
                         val accentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
                         val codeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
-                        Column(
+                        Box(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .padding(
-                                        start = settings.sanitizedHorizontalMarginDp.dp,
-                                        end = settings.sanitizedHorizontalMarginDp.dp,
-                                        top = settings.sanitizedVerticalMarginDp.dp,
-                                        bottom = settings.sanitizedVerticalMarginDp.dp,
-                                    ),
+                                    .zIndex(if (isTurningLeaf) 1f else 0f)
+                                    .graphicsLayer {
+                                        if (use3dFlip) {
+                                            clip = false
+                                            cameraDistance = PAGE_TURN_CAMERA_DISTANCE_MULT * density.density
+                                            transformOrigin = TransformOrigin(0f, 0.5f)
+                                            when {
+                                                pageOffset in -1f..1f -> {
+                                                    translationX = size.width * pageOffset
+                                                    rotationY = if (pageOffset > 0f) -180f * pageOffset else 0f
+                                                    alpha = 1f
+                                                }
+                                                else -> {
+                                                    alpha = 0f
+                                                }
+                                            }
+                                        }
+                                    },
                         ) {
-                            ReaderSelectionHost(
-                                surfaceColor = toolbarChrome.surface,
-                                inkColor = toolbarChrome.ink,
-                                borderColor = toolbarChrome.border,
-                                accentColor = toolbarChrome.accent,
-                                enabled = !focusModeEnabled,
-                                onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
-                                onDefine = { selected -> latestOnSelectionLookup(selected) },
-                                onHighlight = { selected ->
-                                    val line = resolveLineForSelection(selected, page.blocks)
-                                    latestOnAddAnnotation?.invoke(AnnotationKind.HIGHLIGHT, line, selected)
-                                },
-                                onUnderline = { selected ->
-                                    val line = resolveLineForSelection(selected, page.blocks)
-                                    latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
-                                },
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .readerBackgroundTexture(
+                                            baseColor = palette.backgroundColor,
+                                            texture = settings.backgroundTexture,
+                                            intensity = settings.sanitizedTextureIntensity,
+                                            isDark = palette.isDark,
+                                        ),
                             ) {
                                 Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .padding(
+                                                start = settings.sanitizedHorizontalMarginDp.dp,
+                                                end = settings.sanitizedHorizontalMarginDp.dp,
+                                                top = settings.sanitizedVerticalMarginDp.dp,
+                                                bottom = settings.sanitizedVerticalMarginDp.dp,
+                                            ),
                                 ) {
-                                    for (block in page.blocks) {
-                                        SingleBlockView(
-                                            block = block,
-                                            format = format,
-                                            bodyStyle = bodyStyle,
+                                    ReaderSelectionHost(
+                                        surfaceColor = toolbarChrome.surface,
+                                        inkColor = toolbarChrome.ink,
+                                        borderColor = toolbarChrome.border,
+                                        accentColor = toolbarChrome.accent,
+                                        enabled = !focusModeEnabled,
+                                        onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
+                                        onDefine = { selected -> latestOnSelectionLookup(selected) },
+                                        onHighlight = { selected ->
+                                            val line = resolveLineForSelection(selected, page.blocks)
+                                            latestOnAddAnnotation?.invoke(AnnotationKind.HIGHLIGHT, line, selected)
+                                        },
+                                        onUnderline = { selected ->
+                                            val line = resolveLineForSelection(selected, page.blocks)
+                                            latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
+                                        },
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
+                                        ) {
+                                            for (block in page.blocks) {
+                                                SingleBlockView(
+                                                    block = block,
+                                                    format = format,
+                                                    bodyStyle = bodyStyle,
+                                                    textColor = palette.textColor,
+                                                    accentColor = accentColor,
+                                                    codeBg = codeBg,
+                                                    baseFontSizeSp = baseFontSizeSp,
+                                                    headingBold = settings.headingBold,
+                                                    headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                                    chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
+                                                    chapterTitleBottomMarginLines =
+                                                        settings.sanitizedChapterTitleBottomMarginLines,
+                                                    annotations = annotationsByLine[block.lineIndex].orEmpty(),
+                                                    highlightBgColor = highlightBgColor,
+                                                    chineseScriptMode = settings.chineseScriptMode,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    if (settings.showFooterBar && !focusModeEnabled) {
+                                        ReaderFooterBar(
+                                            chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
+                                            rightLabel = footerRight,
+                                            batteryPercent = batteryPercent,
                                             textColor = palette.textColor,
-                                            accentColor = accentColor,
-                                            codeBg = codeBg,
-                                            baseFontSizeSp = baseFontSizeSp,
-                                            headingBold = settings.headingBold,
-                                            headingSizeScale = settings.sanitizedHeadingSizeScale,
-                                            chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
-                                            chapterTitleBottomMarginLines =
-                                                settings.sanitizedChapterTitleBottomMarginLines,
-                                            annotations = annotationsByLine[block.lineIndex].orEmpty(),
-                                            highlightBgColor = highlightBgColor,
-                                            chineseScriptMode = settings.chineseScriptMode,
+                                            showProgressBar = settings.showFooterProgressBar,
+                                            showSeparator = settings.showFooterSeparator,
+                                            progression = pageProgression,
                                         )
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.weight(1f))
-                            if (settings.showFooterBar && !focusModeEnabled) {
-                                ReaderFooterBar(
-                                    chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
-                                    rightLabel = footerRight,
-                                    batteryPercent = batteryPercent,
-                                    textColor = palette.textColor,
-                                    showProgressBar = settings.showFooterProgressBar,
-                                    showSeparator = settings.showFooterSeparator,
-                                    progression = pageProgression,
+                            // Manual backface culling at -90 degrees: solid tinted paper back with subtle spine shadow.
+                            if (showBackface) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(pageBacksideColor)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    colors =
+                                                        listOf(
+                                                            Color.Black.copy(alpha = 0.22f),
+                                                            Color.Transparent,
+                                                        ),
+                                                ),
+                                            ),
+                                )
+                            }
+                            // Dynamic cast shadow on the underlying page as the turning leaf sweeps past -90 degrees.
+                            if (underlyingShadowAlpha > 0.005f) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    colors =
+                                                        listOf(
+                                                            Color.Black.copy(alpha = underlyingShadowAlpha),
+                                                            Color.Black.copy(alpha = underlyingShadowAlpha * 0.35f),
+                                                            Color.Transparent,
+                                                        ),
+                                                ),
+                                            ),
                                 )
                             }
                         }
@@ -1605,3 +1749,7 @@ private const val BOOKMARK_RIBBON_HIT_H_DP = 56f
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val WINDOW_PREFETCH_PAGES = 12
 private const val WINDOW_PREFETCH_BLOCKS = 40
+private const val PAGE_TURN_3D_DURATION_MS = 480
+private const val PAGE_TURN_CAMERA_DISTANCE_MULT = 15f
+private val PageTurn3dForwardEasing = CubicBezierEasing(0.32f, 0.10f, 0.25f, 1.0f)
+private val PageTurn3dBackwardEasing = CubicBezierEasing(0.25f, 0.80f, 0.25f, 1.0f)

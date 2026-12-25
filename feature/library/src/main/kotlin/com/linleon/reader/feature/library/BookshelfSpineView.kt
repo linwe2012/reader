@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,8 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,26 +28,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
+import com.linleon.reader.model.LibrarySpineWidth
+import com.linleon.reader.model.LibraryViewMode
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Upright physical bookshelf view displaying books by their spines resting on wooden ledges.
- * Books with saved bookmarks render silk swallowtail ribbon(s) peeking out from the top edge.
+ * Books with saved bookmarks render flat-minimal draped swallowtail ribbon(s) flush at the top edge.
+ * Supports collision-free neighbor parting on the render thread during 3D open/close transitions.
  */
 @Composable
 fun BookshelfSpineView(
@@ -56,15 +73,22 @@ fun BookshelfSpineView(
     onBookClick: (Book) -> Unit,
     onBookLongPress: (Book) -> Unit,
     modifier: Modifier = Modifier,
+    spineWidth: LibrarySpineWidth = LibrarySpineWidth.MEDIUM,
+    showRibbons: Boolean = true,
+    showFormat: Boolean = true,
+    showProgress: Boolean = true,
+    transitionHooks: LibraryTransitionHooks = LibraryTransitionHooks(),
+    onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     val isDark = LocalReaderIsDark.current
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val availableWidthDp = (maxWidth - spacing.md * 2).value.coerceAtLeast(180f)
+    BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
+        val horizontalPaddingDp = SHELF_HORIZONTAL_PADDING_DP.dp
+        val availableWidthDp = (maxWidth - horizontalPaddingDp * 2).value.coerceAtLeast(180f)
         val shelves =
-            remember(books, availableWidthDp) {
-                packBooksIntoShelves(books, availableWidthDp)
+            remember(books, availableWidthDp, spineWidth) {
+                packBooksIntoShelves(books, availableWidthDp, spineWidth)
             }
 
         LazyColumn(
@@ -75,33 +99,146 @@ fun BookshelfSpineView(
             itemsIndexed(
                 items = shelves,
                 key = { idx, row -> "shelf_${idx}_${row.firstOrNull()?.book?.id?.value}" },
-            ) { _, row ->
-                Column(modifier = Modifier.fillMaxWidth()) {
+            ) { rowIndex, row ->
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { clip = false },
+                ) {
                     Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = spacing.md)
-                                .height(SHELF_ROW_HEIGHT_DP.dp),
+                                .padding(horizontal = horizontalPaddingDp)
+                                .height(SHELF_ROW_HEIGHT_DP.dp)
+                                .graphicsLayer { clip = false },
                         horizontalArrangement = Arrangement.spacedBy(SPINE_GAP_DP.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        row.forEach { slot ->
+                        row.forEachIndexed { indexInRow, slot ->
                             BookSpineItem(
                                 book = slot.book,
                                 width = slot.widthDp.dp,
                                 height = slot.heightDp.dp,
-                                progress = bookProgressMap[slot.book.id.value] ?: 0.0,
+                                progress = if (showProgress) (bookProgressMap[slot.book.id.value] ?: 0.0) else 0.0,
                                 bookmarkCount = bookmarkCounts[slot.book.id.value] ?: 0,
+                                showBookmarkRibbons = showRibbons,
+                                showFormat = showFormat,
                                 isDark = isDark,
                                 onClick = { onBookClick(slot.book) },
                                 onLongClick = { onBookLongPress(slot.book) },
+                                onSpineBoundsChanged = { rect ->
+                                    onRegisterLaunchAnchor(
+                                        BookLaunchAnchor(
+                                            bookId = slot.book.id.value,
+                                            mode = LibraryViewMode.SPINE_SHELF,
+                                            boundsInRoot = rect,
+                                            rowIndex = rowIndex,
+                                            indexInRow = indexInRow,
+                                            spineWidthPx = rect.width,
+                                            spineHeightPx = rect.height,
+                                            cornerRadiusDp = SPINE_OPEN_CORNER_RADIUS_DP,
+                                        ),
+                                    )
+                                },
+                                modifier =
+                                    Modifier.shelfNeighborParting(
+                                        indexInRow = indexInRow,
+                                        currentRowIndex = rowIndex,
+                                        activeTransition = transitionHooks.activeSpineTransition,
+                                        partingProgressProvider = transitionHooks.shelfPartingProgressProvider,
+                                        hideTappedProvider = transitionHooks.hideTappedItemProvider,
+                                    ),
                             )
                         }
                     }
                     ShelfPlank(isDark = isDark)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Applies render-thread neighbor parting (horizontal slide, outward lean, focus dimming) and
+ * hides the tapped spine slot without removing it from layout composition.
+ */
+fun Modifier.shelfNeighborParting(
+    indexInRow: Int,
+    currentRowIndex: Int,
+    activeTransition: ActiveSpineTransition?,
+    partingProgressProvider: () -> Float,
+    hideTappedProvider: () -> Boolean,
+): Modifier =
+    this.graphicsLayer {
+        clip = false
+        val metrics = activeTransition?.metrics
+        if (metrics == null || metrics.rowIndex != currentRowIndex) return@graphicsLayer
+
+        if (indexInRow == metrics.tappedIndexInRow) {
+            alpha = if (hideTappedProvider()) 0f else 1f
+            return@graphicsLayer
+        }
+
+        val p = partingProgressProvider()
+        if (p <= 0.0001f) return@graphicsLayer
+
+        val isLeft = indexInRow < metrics.tappedIndexInRow
+        val dist = abs(indexInRow - metrics.tappedIndexInRow).toFloat().coerceAtLeast(1f)
+
+        transformOrigin = TransformOrigin(0.5f, 1f)
+        translationX = (if (isLeft) -metrics.shiftLeftPx else metrics.shiftRightPx) * p
+        rotationZ = ((if (isLeft) -NEIGHBOR_LEAN_MAX_DEG else NEIGHBOR_LEAN_MAX_DEG) / sqrt(dist)) * p
+        alpha = 1f - (NEIGHBOR_DIM_DELTA * p)
+    }
+
+/** Single-shelf live preview reusing the exact [BookSpineItem] and [ShelfPlank] rendering. */
+@Composable
+internal fun BookshelfSpinePreviewRow(
+    books: List<Book>,
+    bookProgressMap: Map<String, Double>,
+    bookmarkCounts: Map<String, Int>,
+    spineWidth: LibrarySpineWidth,
+    showRibbons: Boolean,
+    showFormat: Boolean,
+    showProgress: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalReaderIsDark.current
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val availableWidthDp = (maxWidth - 16.dp).value.coerceAtLeast(160f)
+        val row =
+            remember(books, availableWidthDp, spineWidth) {
+                packBooksIntoShelves(books, availableWidthDp, spineWidth).firstOrNull().orEmpty()
+            }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .height(PREVIEW_SHELF_ROW_HEIGHT_DP.dp),
+                horizontalArrangement = Arrangement.spacedBy(SPINE_GAP_DP.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                row.forEach { slot ->
+                    val scaledHeight = (slot.heightDp * PREVIEW_HEIGHT_SCALE).dp
+                    BookSpineItem(
+                        book = slot.book,
+                        width = slot.widthDp.dp,
+                        height = scaledHeight,
+                        progress = if (showProgress) (bookProgressMap[slot.book.id.value] ?: 0.0) else 0.0,
+                        bookmarkCount = bookmarkCounts[slot.book.id.value] ?: 0,
+                        showBookmarkRibbons = showRibbons,
+                        showFormat = showFormat,
+                        isDark = isDark,
+                        onClick = {},
+                        onLongClick = {},
+                    )
+                }
+            }
+            ShelfPlank(isDark = isDark)
         }
     }
 }
@@ -115,10 +252,14 @@ private data class SpineSlot(
 private fun packBooksIntoShelves(
     books: List<Book>,
     maxRowWidthDp: Float,
+    spineWidth: LibrarySpineWidth = LibrarySpineWidth.MEDIUM,
 ): List<List<SpineSlot>> {
     val shelves = mutableListOf<List<SpineSlot>>()
     var currentRow = mutableListOf<SpineSlot>()
     var usedWidth = 0f
+    val mult = spineWidth.widthMultiplier
+    val minW = MIN_SPINE_WIDTH_DP * mult
+    val maxW = MAX_SPINE_WIDTH_DP * mult
 
     for (book in books) {
         val h = abs(book.id.value.hashCode())
@@ -129,8 +270,8 @@ private fun packBooksIntoShelves(
                 book.fileSizeBytes >= 500_000L -> 4f
                 else -> 0f
             }
-        val rawWidth = BASE_SPINE_WIDTH_DP + (h % 5) * 1.5f + sizeBoost
-        val widthDp = rawWidth.coerceIn(MIN_SPINE_WIDTH_DP, MAX_SPINE_WIDTH_DP)
+        val rawWidth = (BASE_SPINE_WIDTH_DP + (h % 5) * 1.5f + sizeBoost) * mult
+        val widthDp = rawWidth.coerceIn(minW, maxW)
         val heightDp = MIN_SPINE_HEIGHT_DP + ((h / 7) % 9) * 5f
         val slotWidth = if (currentRow.isEmpty()) widthDp else widthDp + SPINE_GAP_DP
 
@@ -154,140 +295,141 @@ private fun BookSpineItem(
     height: Dp,
     progress: Double,
     bookmarkCount: Int,
+    showBookmarkRibbons: Boolean,
+    showFormat: Boolean,
     isDark: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSpineBoundsChanged: (Rect) -> Unit = {},
+) {
+    // Upright curved spine body (measured directly for pixel-accurate 3D stage alignment).
+    val spineShape =
+        RoundedCornerShape(
+            topStart = 5.dp,
+            topEnd = 5.dp,
+            bottomStart = 1.dp,
+            bottomEnd = 1.dp,
+        )
+    Box(
+        modifier =
+            modifier
+                .width(width)
+                .height(height)
+                .onGloballyPositioned { coords -> onSpineBoundsChanged(coords.boundsInRoot()) }
+                .shadow(elevation = 4.dp, shape = spineShape)
+                .clip(spineShape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
+    ) {
+        BookSpineFace(
+            book = book,
+            height = height,
+            progress = progress,
+            showFormat = showFormat,
+            isDark = isDark,
+            bookmarkCount = bookmarkCount,
+            showBookmarkRibbons = showBookmarkRibbons,
+            spineWidth = width,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/**
+ * Reusable upright book spine surface rendered identically on the wooden shelf and on the
+ * sibling-projected 3D open/close stage.
+ */
+@Composable
+fun BookSpineFace(
+    book: Book,
+    height: Dp,
+    progress: Double,
+    showFormat: Boolean,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    bookmarkCount: Int = 0,
+    showBookmarkRibbons: Boolean = true,
+    spineWidth: Dp = REFERENCE_SPINE_WIDTH_DP.dp,
 ) {
     val palette = remember(book.id.value, isDark) { spinePaletteFor(book.id.value, isDark) }
     val title = book.effectiveTitle
     val isCjk = remember(title) { title.any { it.code in 0x2E80..0x9FFF || it.code in 0x3040..0x30FF } }
 
-    Box(
-        modifier =
-            Modifier
-                .width(width)
-                .height(height + RIBBON_PEEK_HEIGHT_DP.dp),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        // Silk bookmark ribbon(s) sticking out above the top edge when bookmarks exist.
-        if (bookmarkCount > 0) {
-            val primaryRibbon = if (isDark) Color(0xFFC05E4E) else Color(0xFFA84234)
-            BookmarkRibbonTip(
-                color = primaryRibbon,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .offset(x = if (bookmarkCount >= 3) (-5).dp else 0.dp, y = 2.dp),
-            )
-            if (bookmarkCount >= 3) {
-                BookmarkRibbonTip(
-                    color = if (isDark) Color(0xFFC4A15A) else Color(0xFFAE863B),
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .offset(x = 6.dp, y = 7.dp),
-                )
-            }
-        }
-
-        // Upright curved spine body.
-        val spineShape =
-            RoundedCornerShape(
-                topStart = 4.dp,
-                topEnd = 4.dp,
-                bottomStart = 1.dp,
-                bottomEnd = 1.dp,
-            )
+    Box(modifier = modifier.background(palette.base)) {
+        // Cylindrical lighting sheen & edge shadow so the spine feels rounded.
         Box(
             modifier =
                 Modifier
-                    .width(width)
-                    .height(height)
-                    .shadow(elevation = 4.dp, shape = spineShape)
-                    .clip(spineShape)
-                    .background(palette.base)
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onLongClick,
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to Color.Black.copy(alpha = 0.22f),
+                            0.26f to Color.White.copy(alpha = 0.12f),
+                            0.50f to Color.Transparent,
+                            0.85f to Color.Black.copy(alpha = 0.12f),
+                            1f to Color.Black.copy(alpha = 0.30f),
+                        ),
                     ),
+        )
+
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 8.dp, horizontal = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Subtle cylindrical lighting sheen & edge shadow so the spine feels rounded.
+            // Top decorative cloth ridge (74% width, 2dp height).
             Box(
                 modifier =
                     Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0f to Color.Black.copy(alpha = 0.22f),
-                                0.18f to Color.White.copy(alpha = 0.10f),
-                                0.45f to Color.Transparent,
-                                0.85f to Color.Black.copy(alpha = 0.10f),
-                                1f to Color.Black.copy(alpha = 0.28f),
-                            ),
-                        ),
+                        .fillMaxWidth(0.74f)
+                        .height(2.dp)
+                        .background(palette.accent.copy(alpha = 0.55f)),
             )
 
-            Column(
+            // Spine title (vertical tate-chu-yoko with dynamic auto-fit for CJK, rotated 90° for Latin).
+            Box(
                 modifier =
                     Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 8.dp, horizontal = 3.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 4.dp, start = 1.dp, end = 1.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                // Top decorative cloth band.
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(palette.accent.copy(alpha = 0.55f)),
-                )
-
-                // Spine title (vertical characters for CJK, rotated 90° for Latin).
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isCjk) {
-                        val compactTitle = title.replace(Regex("\\s+"), "").take(10)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            compactTitle.forEach { ch ->
-                                Text(
-                                    text = ch.toString(),
-                                    color = palette.ink,
-                                    fontSize = 11.sp,
-                                    lineHeight = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = title,
-                            color = palette.ink,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier =
-                                Modifier
-                                    .width(height - 54.dp)
-                                    .graphicsLayer { rotationZ = 90f },
-                        )
-                    }
+                if (isCjk) {
+                    VerticalSpineTitle(
+                        title = title,
+                        inkColor = palette.ink,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = title,
+                        color = palette.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier =
+                            Modifier
+                                .width((height - 54.dp).coerceAtLeast(48.dp))
+                                .graphicsLayer { rotationZ = 90f },
+                    )
                 }
+            }
 
-                // Bottom format micro-label + decorative band.
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
+            // Bottom format micro-label + decorative ridge.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (showFormat) {
                     Text(
                         text = book.format.extension.uppercase(),
                         color = palette.ink.copy(alpha = 0.65f),
@@ -295,78 +437,450 @@ private fun BookSpineItem(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .background(palette.accent.copy(alpha = 0.55f)),
-                    )
                 }
-            }
-
-            // Delicate reading progress thread along the bottom spine edge.
-            if (progress > 0.01) {
                 Box(
                     modifier =
                         Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth(progress.toFloat().coerceIn(0.05f, 1f))
-                            .height(2.5.dp)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .fillMaxWidth(0.74f)
+                            .height(2.dp)
+                            .background(palette.accent.copy(alpha = 0.55f)),
                 )
+            }
+        }
+
+        // Delicate reading progress thread along the bottom spine edge.
+        if (progress > 0.01) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(progress.toFloat().coerceIn(0.05f, 1f))
+                        .height(2.5.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+
+        // Flat-minimal Dusty Clay bookmark ribbon overlay anchored flush at y = 0dp.
+        BookSpineBookmarkRibbonOverlay(
+            bookmarkCount = bookmarkCount,
+            showBookmarkRibbons = showBookmarkRibbons,
+            isDarkTheme = isDark,
+            spineWidth = spineWidth,
+        )
+    }
+}
+
+data class RibbonPalette(
+    val primary: Color,
+    val secondary: Color,
+    val topEdgeHighlight: Color,
+    val shadow: Color,
+)
+
+fun dustyClayRibbonPalette(isDarkTheme: Boolean): RibbonPalette =
+    if (isDarkTheme) {
+        RibbonPalette(
+            primary = Color(0xFF9E685E),
+            secondary = Color(0xFF7D4F47),
+            topEdgeHighlight = Color(0x29FFFFFF),
+            shadow = Color(0x6B000000),
+        )
+    } else {
+        RibbonPalette(
+            primary = Color(0xFFA4665B),
+            secondary = Color(0xFF804D44),
+            topEdgeHighlight = Color(0x3DFFFFFF),
+            shadow = Color(0x38000000),
+        )
+    }
+
+/** Resolves the number of bookmark ribbon strands to draw (0, 1, or hard-capped at 2). */
+fun visibleRibbonCount(
+    bookmarkCount: Int,
+    showBookmarkRibbons: Boolean,
+): Int =
+    when {
+        !showBookmarkRibbons || bookmarkCount <= 0 -> 0
+        bookmarkCount == 1 -> 1
+        else -> 2
+    }
+
+/**
+ * Flat-minimal draped swallowtail bookmark ribbon overlay anchored flush at y = 0dp (TopEnd)
+ * above the spine background and top decorative band.
+ */
+@Composable
+fun BookSpineBookmarkRibbonOverlay(
+    bookmarkCount: Int,
+    showBookmarkRibbons: Boolean,
+    modifier: Modifier = Modifier,
+    isDarkTheme: Boolean = isSystemInDarkTheme(),
+    spineWidth: Dp = REFERENCE_SPINE_WIDTH_DP.dp,
+) {
+    val strandCount = visibleRibbonCount(bookmarkCount, showBookmarkRibbons)
+    if (strandCount == 0) return
+
+    val palette = dustyClayRibbonPalette(isDarkTheme)
+    val scale = (spineWidth.value / REFERENCE_SPINE_WIDTH_DP).coerceIn(0.75f, 1.25f)
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (strandCount >= 2) {
+            // Back ribbon (drawn first, slightly shorter and darker)
+            FlatSwallowtailRibbon(
+                width = (8.5f * scale).dp,
+                height = (18f * scale).dp,
+                fillColor = palette.secondary,
+                topHighlightColor = palette.topEdgeHighlight,
+                shadowColor = palette.shadow,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = (13.5f * scale).dp),
+            )
+            // Front ribbon (drawn on top)
+            FlatSwallowtailRibbon(
+                width = (9.5f * scale).dp,
+                height = (23f * scale).dp,
+                fillColor = palette.primary,
+                topHighlightColor = palette.topEdgeHighlight,
+                shadowColor = palette.shadow,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = (6.5f * scale).dp),
+            )
+        } else {
+            // Single ribbon
+            FlatSwallowtailRibbon(
+                width = (9.5f * scale).dp,
+                height = (23f * scale).dp,
+                fillColor = palette.primary,
+                topHighlightColor = palette.topEdgeHighlight,
+                shadowColor = palette.shadow,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = (7f * scale).dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlatSwallowtailRibbon(
+    width: Dp,
+    height: Dp,
+    fillColor: Color,
+    topHighlightColor: Color,
+    shadowColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(width = width, height = height)) {
+        val w = size.width
+        val h = size.height
+        val notchY = h - (w * 0.45f)
+        val shadowOffsetY = 1.5.dp.toPx()
+
+        fun buildRibbonPath(offsetY: Float = 0f): Path =
+            Path().apply {
+                moveTo(0f, offsetY)
+                lineTo(w, offsetY)
+                lineTo(w, h + offsetY)
+                lineTo(w / 2f, notchY + offsetY)
+                lineTo(0f, h + offsetY)
+                close()
+            }
+
+        // Subtle downward separation shadow
+        drawPath(path = buildRibbonPath(offsetY = shadowOffsetY), color = shadowColor)
+
+        // Flat minimal ribbon fill
+        drawPath(path = buildRibbonPath(), color = fillColor)
+
+        // Seamless 1dp top edge highlight matching the spine's top bevel
+        drawRect(
+            color = topHighlightColor,
+            topLeft = Offset.Zero,
+            size = Size(width = w, height = 1.dp.toPx()),
+        )
+    }
+}
+
+// Safe Spine Title Tokenizer (Zero Semantic / Colon Guessing)
+sealed interface SpineTitleSegment {
+    /** 1–3 ASCII alphanumeric chars rendered horizontally in a single upright slot (tate-chu-yoko). */
+    data class CompactLatin(
+        val text: String,
+    ) : SpineTitleSegment
+
+    /** 4+ ASCII alphanumeric chars rotated 90° clockwise as a sideways run. */
+    data class RotatedLatin(
+        val text: String,
+    ) : SpineTitleSegment
+
+    /** CJK character or punctuation rendered upright in one vertical slot. */
+    data class UprightChar(
+        val char: String,
+    ) : SpineTitleSegment
+}
+
+fun tokenizeSpineTitle(title: String): List<SpineTitleSegment> {
+    val result = mutableListOf<SpineTitleSegment>()
+    val regex = Regex("([A-Za-z0-9]+)")
+    var cursor = 0
+
+    for (match in regex.findAll(title)) {
+        if (match.range.first > cursor) {
+            title.substring(cursor, match.range.first).forEach { ch ->
+                result += SpineTitleSegment.UprightChar(ch.toString())
+            }
+        }
+        val token = match.value
+        result +=
+            if (token.length <= 3) {
+                SpineTitleSegment.CompactLatin(token)
+            } else {
+                SpineTitleSegment.RotatedLatin(token)
+            }
+        cursor = match.range.last + 1
+    }
+
+    if (cursor < title.length) {
+        title.substring(cursor).forEach { ch ->
+            result += SpineTitleSegment.UprightChar(ch.toString())
+        }
+    }
+    return result
+}
+
+internal data class SpineTitleFitPlan(
+    val segments: List<SpineTitleSegment>,
+    val fontSizeSp: Float,
+    val slotSpacingDp: Float,
+)
+
+internal fun estimateSegmentSlots(segment: SpineTitleSegment): Float =
+    when (segment) {
+        is SpineTitleSegment.UprightChar -> 1f
+        is SpineTitleSegment.CompactLatin -> 1f
+        is SpineTitleSegment.RotatedLatin -> (segment.text.length * 0.58f).coerceAtLeast(1.5f)
+    }
+
+internal fun fitSpineTitleSegments(
+    rawSegments: List<SpineTitleSegment>,
+    availableHeightDp: Float,
+): SpineTitleFitPlan {
+    val nonBlank =
+        rawSegments.filterNot { segment ->
+            segment is SpineTitleSegment.UprightChar && segment.char.isBlank()
+        }
+    if (nonBlank.isEmpty()) {
+        return SpineTitleFitPlan(emptyList(), fontSizeSp = 11f, slotSpacingDp = 1.5f)
+    }
+
+    val totalSlots = nonBlank.sumOf { estimateSegmentSlots(it).toDouble() }.toFloat()
+    var fontSizeSp =
+        when {
+            totalSlots <= 5f -> 11f
+            totalSlots <= 8f -> 10.5f
+            totalSlots <= 11f -> 9.5f
+            else -> 9.0f
+        }
+    var spacingDp =
+        when {
+            totalSlots <= 5f -> 1.5f
+            totalSlots <= 8f -> 1.0f
+            totalSlots <= 11f -> 0.4f
+            else -> 0.2f
+        }
+
+    fun estimatedHeight(
+        segments: List<SpineTitleSegment>,
+        fontSp: Float,
+        gapDp: Float,
+    ): Float {
+        if (segments.isEmpty()) return 0f
+        val slots = segments.sumOf { estimateSegmentSlots(it).toDouble() }.toFloat()
+        val compactCount = segments.count { it is SpineTitleSegment.CompactLatin }
+        return slots * (fontSp * 1.12f) + (segments.size - 1) * gapDp + compactCount * 3f
+    }
+
+    while (estimatedHeight(nonBlank, fontSizeSp, spacingDp) > availableHeightDp && fontSizeSp > MIN_SPINE_TITLE_SP) {
+        fontSizeSp = (fontSizeSp - 0.5f).coerceAtLeast(MIN_SPINE_TITLE_SP)
+        spacingDp = if (fontSizeSp <= 9.0f) 0.2f else spacingDp.coerceAtMost(0.4f)
+    }
+
+    if (estimatedHeight(nonBlank, fontSizeSp, spacingDp) <= availableHeightDp) {
+        return SpineTitleFitPlan(nonBlank, fontSizeSp = fontSizeSp, slotSpacingDp = spacingDp)
+    }
+
+    // Truncate gracefully with a trailing ellipsis when still taller than available height at the floor size.
+    val ellipsis = SpineTitleSegment.UprightChar("…")
+    val kept = mutableListOf<SpineTitleSegment>()
+    for (segment in nonBlank) {
+        val candidate = kept + segment + ellipsis
+        if (estimatedHeight(candidate, fontSizeSp, spacingDp) <= availableHeightDp) {
+            kept += segment
+        } else {
+            break
+        }
+    }
+    val finalSegments = if (kept.isEmpty()) listOf(ellipsis) else kept + ellipsis
+    return SpineTitleFitPlan(finalSegments, fontSizeSp = fontSizeSp, slotSpacingDp = spacingDp)
+}
+
+@Composable
+private fun VerticalSpineTitle(
+    title: String,
+    inkColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val rawSegments = remember(title) { tokenizeSpineTitle(title) }
+    val textShadow =
+        remember(inkColor, density) {
+            if (inkColor.luminance() > 0.5f) {
+                val px = with(density) { 1.dp.toPx() }
+                Shadow(
+                    color = Color(0x73000000),
+                    offset = Offset(0f, px),
+                    blurRadius = px,
+                )
+            } else {
+                null
+            }
+        }
+
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        val availableHeightDp = maxHeight.value.coerceAtLeast(24f)
+        val fitPlan =
+            remember(rawSegments, availableHeightDp) {
+                fitSpineTitleSegments(rawSegments, availableHeightDp)
+            }
+        val activeFontSp = fitPlan.fontSizeSp.sp
+        val activeLineHeightSp = (fitPlan.fontSizeSp * 1.12f).sp
+        val compactFontSp = (fitPlan.fontSizeSp * 0.80f).sp
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(fitPlan.slotSpacingDp.dp, Alignment.CenterVertically),
+        ) {
+            fitPlan.segments.forEach { segment ->
+                when (segment) {
+                    is SpineTitleSegment.UprightChar -> {
+                        Text(
+                            text = segment.char,
+                            color = inkColor,
+                            style =
+                                TextStyle(
+                                    fontSize = activeFontSp,
+                                    lineHeight = activeLineHeightSp,
+                                    fontWeight = FontWeight.Medium,
+                                    shadow = textShadow,
+                                ),
+                            maxLines = 1,
+                        )
+                    }
+                    is SpineTitleSegment.CompactLatin -> {
+                        Text(
+                            text = segment.text,
+                            color = inkColor,
+                            style =
+                                TextStyle(
+                                    fontSize = compactFontSp,
+                                    lineHeight = compactFontSp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.04).em,
+                                    shadow = textShadow,
+                                ),
+                            maxLines = 1,
+                            modifier = Modifier.padding(vertical = 1.5.dp),
+                        )
+                    }
+                    is SpineTitleSegment.RotatedLatin -> {
+                        Text(
+                            text = segment.text,
+                            color = inkColor,
+                            style =
+                                TextStyle(
+                                    fontSize = activeFontSp,
+                                    lineHeight = activeLineHeightSp,
+                                    fontWeight = FontWeight.Medium,
+                                    shadow = textShadow,
+                                ),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier =
+                                Modifier
+                                    .layout { measurable, constraints ->
+                                        val placeable =
+                                            measurable.measure(
+                                                constraints.copy(
+                                                    minWidth = 0,
+                                                    maxWidth = constraints.maxHeight,
+                                                    minHeight = 0,
+                                                    maxHeight = constraints.maxWidth,
+                                                ),
+                                            )
+                                        layout(placeable.height, placeable.width) {
+                                            placeable.place(
+                                                x = (placeable.height - placeable.width) / 2,
+                                                y = (placeable.width - placeable.height) / 2,
+                                            )
+                                        }
+                                    }.graphicsLayer { rotationZ = 90f },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BookmarkRibbonTip(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier.width(10.dp).height((RIBBON_PEEK_HEIGHT_DP + 6).dp)) {
-        val w = size.width
-        val h = size.height
-        val path =
-            Path().apply {
-                moveTo(0f, h)
-                lineTo(0f, h * 0.22f)
-                lineTo(w * 0.5f, 0f)
-                lineTo(w, h * 0.22f)
-                lineTo(w, h)
-                close()
-            }
-        drawPath(path = path, color = color)
-        // Subtle silk sheen line down the center of the ribbon.
-        drawLine(
-            color = Color.White.copy(alpha = 0.22f),
-            start = Offset(w * 0.5f, 2f),
-            end = Offset(w * 0.5f, h),
-            strokeWidth = 1.2f,
-        )
-    }
-}
-
-@Composable
 private fun ShelfPlank(isDark: Boolean) {
-    val topColor = if (isDark) Color(0xFF39322C) else Color(0xFFCBBBA4)
-    val frontColor = if (isDark) Color(0xFF28221D) else Color(0xFFB39F86)
     Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(topColor),
-        )
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .background(frontColor),
-        )
+        if (isDark) {
+            // 1dp warm top highlight + 11dp wooden plank gradient.
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color(0xFFFFE8CE).copy(alpha = 0.14f)),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(11.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color(0xFF4F4236),
+                                0.52f to Color(0xFF372D25),
+                                1f to Color(0xFF261F1A),
+                            ),
+                        ),
+            )
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Color(0xFFCBBBA4)),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .background(Color(0xFFB39F86)),
+            )
+        }
         Spacer(
             modifier =
                 Modifier
@@ -421,7 +935,14 @@ private fun spinePaletteFor(
 private const val BASE_SPINE_WIDTH_DP = 38f
 private const val MIN_SPINE_WIDTH_DP = 36f
 private const val MAX_SPINE_WIDTH_DP = 56f
+private const val REFERENCE_SPINE_WIDTH_DP = 48f
 private const val MIN_SPINE_HEIGHT_DP = 156f
-private const val SHELF_ROW_HEIGHT_DP = 216
-private const val SPINE_GAP_DP = 3f
-private const val RIBBON_PEEK_HEIGHT_DP = 16
+private const val MIN_SPINE_TITLE_SP = 8.5f
+private const val SHELF_ROW_HEIGHT_DP = 220
+private const val PREVIEW_SHELF_ROW_HEIGHT_DP = 178
+private const val PREVIEW_HEIGHT_SCALE = 0.80f
+private const val SHELF_HORIZONTAL_PADDING_DP = 14
+private const val SPINE_GAP_DP = 4f
+private const val SPINE_OPEN_CORNER_RADIUS_DP = 10f
+private const val NEIGHBOR_LEAN_MAX_DEG = 2.4f
+private const val NEIGHBOR_DIM_DELTA = 0.28f

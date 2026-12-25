@@ -137,6 +137,8 @@
     <!-- Dictionary & translate dialog -->
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="lookup_external_dictionary">Dictionnaire externe</string>
     <string name="lookup_define_offline">Définir hors ligne</string>
     <string name="lookup_translate_offline">Traduire hors ligne</string>
@@ -615,6 +617,10 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="reader_mode_paginated">Paginé</string>
     <string name="reader_mode_scroll">Défilement continu</string>
     <string name="reader_animate_turns">Animer les tours de page</string>
+    <string name="reader_page_turn_style">Style de tournage</string>
+    <string name="reader_turn_3d_flip">Feuilletage 3D</string>
+    <string name="reader_turn_slide">Glisser</string>
+    <string name="reader_turn_none">Aucun</string>
     <string name="reader_volume_turns">Tourner les pages avec le volume</string>
     <string name="reader_bottom_tab_bar_short">Barre d\'onglets inférieure</string>
     <string name="reader_bottom_tab_bar_minimal">Désactivée, le tiroir est minimal et les outils passent dans ⋯</string>
@@ -739,6 +745,8 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="library_settings_view_mode">Mode d\'affichage</string>
     <string name="library_settings_home_nav_section">Navigation d\'accueil</string>
     <string name="library_settings_bottom_bar_hint">Bibliothèque reste toujours épinglée en premier. Activez les raccourcis de la barre inférieure.</string>
+    <string name="library_settings_book_open_anim">Animation 3D d\'ouverture de livre</string>
+    <string name="library_settings_book_open_anim_sub">Anime les livres lorsqu\'ils s\'ouvrent depuis l\'étagère et se referment</string>
     <string name="library_preview_sample_1_title">Le Problème à trois corps</string>
     <string name="library_preview_sample_1_author">Liu Cixin</string>
     <string name="library_preview_sample_2_title">Vivre !</string>
@@ -752,4 +760,30 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="backup_stat_folders">Dossiers</string>
     <string name="backup_stat_themes">Thèmes enregistrés</string>
     <string name="backup_actions_section">Actions de sauvegarde et restauration</string>
+    <string name="library_settings_grid_columns">Colonnes de grille</string>
+    <string name="library_settings_cover_ratio">Format de couverture</string>
+    <string name="library_cover_ratio_standard">Classique</string>
+    <string name="library_cover_ratio_tall">Allongé</string>
+    <string name="library_cover_ratio_square">Compact</string>
+    <string name="library_settings_cover_corners">Coins de couverture</string>
+    <string name="library_cover_corners_sharp">Nets</string>
+    <string name="library_cover_corners_soft">Doux</string>
+    <string name="library_cover_corners_rounded">Arrondis</string>
+    <string name="library_settings_progress_style">Style de progression</string>
+    <string name="library_progress_style_badge">Badge</string>
+    <string name="library_progress_style_bar">Barre sur couverture</string>
+    <string name="library_progress_style_both">Les deux</string>
+    <string name="library_preview_sample_4_title">Dune</string>
+    <string name="library_preview_sample_4_author">Frank Herbert</string>
+    <string name="settings_library_shelf">Étagère</string>
+    <string name="library_settings_spine_width">Épaisseur du dos</string>
+    <string name="library_spine_width_compact">Fin</string>
+    <string name="library_spine_width_medium">Moyen</string>
+    <string name="library_spine_width_wide">Large</string>
+    <string name="library_settings_spine_ribbons">Rubans de signet</string>
+    <string name="library_settings_spine_ribbons_sub">Afficher des rubans au-dessus des livres avec signets</string>
+    <string name="library_settings_spine_format">Badge de format</string>
+    <string name="library_settings_spine_format_sub">Afficher EPUB, PDF ou TXT en bas du dos</string>
+    <string name="library_settings_spine_progress">Fil de progression</string>
+    <string name="library_settings_spine_progress_sub">Afficher une fine barre de progression en bas du dos</string>
 </resources>

@@ -28,6 +28,31 @@ enum class LibraryCardDisplayMode {
     COVER_ONLY,
 }
 
+/** Cover aspect ratio preset for Library book cards. */
+enum class LibraryCoverRatio(
+    val ratio: Float,
+) {
+    STANDARD(0.68f),
+    TALL(0.60f),
+    SQUARE(0.85f),
+}
+
+/** Reading progress indicator style for Library book cards and list rows. */
+enum class LibraryProgressStyle {
+    BADGE,
+    BAR,
+    BOTH,
+}
+
+/** Spine width density preset for the Bookshelf Spine library view. */
+enum class LibrarySpineWidth(
+    val widthMultiplier: Float,
+) {
+    COMPACT(0.82f),
+    MEDIUM(1.0f),
+    WIDE(1.22f),
+}
+
 /** Procedural tactile background textures for distraction-free reading surfaces. */
 enum class BackgroundTexture(
     val label: String,
@@ -148,6 +173,8 @@ data class ReaderSettings(
     val gestureConfig: ReaderGestureConfig = ReaderGestureConfig(),
     val verticalGestureConfig: ReaderGestureConfig? = null,
     val animatePageTurns: Boolean = true,
+    val pageTurnStyle: PageTurnStyle = PageTurnStyle.FLIP_3D,
+    val animateBookOpenTransition: Boolean = true,
     val fullScreenMode: Boolean = true,
     val hideReaderStatusBar: Boolean = false,
     val hideReaderNavigationBar: Boolean = true,
@@ -162,6 +189,14 @@ data class ReaderSettings(
     val libraryListDisplayMode: LibraryCardDisplayMode? = null,
     val libraryListFrameMode: LibraryCardFrameMode? = null,
     val libraryListItems: Set<String>? = null,
+    val libraryGridColumns: Int = 0,
+    val libraryCoverRatio: LibraryCoverRatio = LibraryCoverRatio.STANDARD,
+    val libraryCoverRadiusDp: Int = DEFAULT_LIBRARY_COVER_RADIUS_DP,
+    val libraryProgressStyle: LibraryProgressStyle = LibraryProgressStyle.BADGE,
+    val librarySpineWidth: LibrarySpineWidth = LibrarySpineWidth.MEDIUM,
+    val librarySpineShowRibbons: Boolean = true,
+    val librarySpineShowFormat: Boolean = true,
+    val librarySpineShowProgress: Boolean = true,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val showReaderBottomTabBar: Boolean = true,
     val showFloatingLightingControl: Boolean = false,
@@ -242,6 +277,12 @@ data class ReaderSettings(
     val sanitizedExtraDimLevel: Float
         get() = extraDimLevel.coerceIn(MIN_EXTRA_DIM_LEVEL, MAX_EXTRA_DIM_LEVEL)
 
+    val sanitizedLibraryGridColumns: Int
+        get() = if (libraryGridColumns in MIN_LIBRARY_GRID_COLUMNS..MAX_LIBRARY_GRID_COLUMNS) libraryGridColumns else 0
+
+    val sanitizedLibraryCoverRadiusDp: Int
+        get() = libraryCoverRadiusDp.coerceIn(0, MAX_LIBRARY_COVER_RADIUS_DP)
+
     /** Returns the gesture config active for [mode] (vertical scroll falls back to horizontal config). */
     fun effectiveGestureConfig(mode: ReadingMode): ReaderGestureConfig =
         if (mode == ReadingMode.CONTINUOUS_VERTICAL) {
@@ -286,6 +327,11 @@ data class ReaderSettings(
         const val MIN_EXTRA_DIM_LEVEL = 0.05f
         const val MAX_EXTRA_DIM_LEVEL = 0.80f
         const val DEFAULT_EXTRA_DIM_LEVEL = 0.35f
+
+        const val MIN_LIBRARY_GRID_COLUMNS = 2
+        const val MAX_LIBRARY_GRID_COLUMNS = 4
+        const val DEFAULT_LIBRARY_COVER_RADIUS_DP = 10
+        const val MAX_LIBRARY_COVER_RADIUS_DP = 20
 
         val DEFAULT_LIBRARY_CARD_ITEMS: Set<String> =
             setOf("title", "author", "format", "status")

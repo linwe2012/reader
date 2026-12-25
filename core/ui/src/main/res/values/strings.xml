@@ -137,6 +137,8 @@
     <!-- Dictionary & translate dialog -->
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="lookup_external_dictionary">External dictionary</string>
     <string name="lookup_define_offline">Define offline</string>
     <string name="lookup_translate_offline">Translate offline</string>
@@ -615,6 +617,10 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="reader_mode_paginated">Paginated</string>
     <string name="reader_mode_scroll">Continuous scroll</string>
     <string name="reader_animate_turns">Animate page turns</string>
+    <string name="reader_page_turn_style">Page turn style</string>
+    <string name="reader_turn_3d_flip">3D Flip</string>
+    <string name="reader_turn_slide">Slide</string>
+    <string name="reader_turn_none">None</string>
     <string name="reader_volume_turns">Volume key page turns</string>
     <string name="reader_bottom_tab_bar_short">Bottom tab bar</string>
     <string name="reader_bottom_tab_bar_minimal">When off, drawer is minimal and tools fold into ⋯</string>
@@ -739,6 +745,8 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="library_settings_view_mode">View mode</string>
     <string name="library_settings_home_nav_section">Home navigation</string>
     <string name="library_settings_bottom_bar_hint">Library is always pinned first. Toggle shortcuts to show on the home bottom bar.</string>
+    <string name="library_settings_book_open_anim">3D book open animation</string>
+    <string name="library_settings_book_open_anim_sub">Animate books opening from the shelf and closing back into place</string>
     <string name="library_preview_sample_1_title">The Three-Body Problem</string>
     <string name="library_preview_sample_1_author">Liu Cixin</string>
     <string name="library_preview_sample_2_title">To Live</string>
@@ -752,4 +760,30 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="backup_stat_folders">Folders</string>
     <string name="backup_stat_themes">Saved themes</string>
     <string name="backup_actions_section">Backup &amp; restore actions</string>
+    <string name="library_settings_grid_columns">Grid columns</string>
+    <string name="library_settings_cover_ratio">Cover shape</string>
+    <string name="library_cover_ratio_standard">Classic</string>
+    <string name="library_cover_ratio_tall">Tall</string>
+    <string name="library_cover_ratio_square">Compact</string>
+    <string name="library_settings_cover_corners">Cover corners</string>
+    <string name="library_cover_corners_sharp">Sharp</string>
+    <string name="library_cover_corners_soft">Soft</string>
+    <string name="library_cover_corners_rounded">Rounded</string>
+    <string name="library_settings_progress_style">Progress style</string>
+    <string name="library_progress_style_badge">Badge</string>
+    <string name="library_progress_style_bar">Cover bar</string>
+    <string name="library_progress_style_both">Both</string>
+    <string name="library_preview_sample_4_title">Dune</string>
+    <string name="library_preview_sample_4_author">Frank Herbert</string>
+    <string name="settings_library_shelf">Shelf</string>
+    <string name="library_settings_spine_width">Spine thickness</string>
+    <string name="library_spine_width_compact">Compact</string>
+    <string name="library_spine_width_medium">Medium</string>
+    <string name="library_spine_width_wide">Wide</string>
+    <string name="library_settings_spine_ribbons">Bookmark ribbons</string>
+    <string name="library_settings_spine_ribbons_sub">Show silk ribbons above books that have saved bookmarks</string>
+    <string name="library_settings_spine_format">Format badge</string>
+    <string name="library_settings_spine_format_sub">Display EPUB, PDF, or TXT label near the spine base</string>
+    <string name="library_settings_spine_progress">Reading progress thread</string>
+    <string name="library_settings_spine_progress_sub">Show a subtle progress bar along the bottom edge of each spine</string>
 </resources>

@@ -21,7 +21,11 @@ import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.FooterTimeFormat
 import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
+import com.linleon.reader.model.LibraryCoverRatio
+import com.linleon.reader.model.LibraryProgressStyle
+import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderGestureCodec
 import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.ReaderSettings
@@ -163,6 +167,16 @@ class DataStoreReaderSettingsRepository(
                     ?.takeIf { it.isNotBlank() }
                     ?.let(ReaderGestureCodec::decode),
             animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
+            pageTurnStyle =
+                prefs[KEY_PAGE_TURN_STYLE]
+                    ?.let { runCatching { PageTurnStyle.valueOf(it) }.getOrNull() }
+                    ?: if (prefs[KEY_ANIMATE_TURNS] == false) {
+                        PageTurnStyle.NONE
+                    } else {
+                        defaults.pageTurnStyle
+                    },
+            animateBookOpenTransition =
+                prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] ?: defaults.animateBookOpenTransition,
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
             hideReaderStatusBar = prefs[KEY_HIDE_READER_STATUS_BAR] ?: defaults.hideReaderStatusBar,
             hideReaderNavigationBar = prefs[KEY_HIDE_READER_NAV_BAR] ?: defaults.hideReaderNavigationBar,
@@ -218,6 +232,23 @@ class DataStoreReaderSettingsRepository(
                                 .toSet()
                         }
                     },
+            libraryGridColumns = prefs[KEY_LIBRARY_GRID_COLUMNS] ?: defaults.libraryGridColumns,
+            libraryCoverRatio =
+                prefs[KEY_LIBRARY_COVER_RATIO]
+                    ?.let { runCatching { LibraryCoverRatio.valueOf(it) }.getOrNull() }
+                    ?: defaults.libraryCoverRatio,
+            libraryCoverRadiusDp = prefs[KEY_LIBRARY_COVER_RADIUS_DP] ?: defaults.libraryCoverRadiusDp,
+            libraryProgressStyle =
+                prefs[KEY_LIBRARY_PROGRESS_STYLE]
+                    ?.let { runCatching { LibraryProgressStyle.valueOf(it) }.getOrNull() }
+                    ?: defaults.libraryProgressStyle,
+            librarySpineWidth =
+                prefs[KEY_LIBRARY_SPINE_WIDTH]
+                    ?.let { runCatching { LibrarySpineWidth.valueOf(it) }.getOrNull() }
+                    ?: defaults.librarySpineWidth,
+            librarySpineShowRibbons = prefs[KEY_LIBRARY_SPINE_SHOW_RIBBONS] ?: defaults.librarySpineShowRibbons,
+            librarySpineShowFormat = prefs[KEY_LIBRARY_SPINE_SHOW_FORMAT] ?: defaults.librarySpineShowFormat,
+            librarySpineShowProgress = prefs[KEY_LIBRARY_SPINE_SHOW_PROGRESS] ?: defaults.librarySpineShowProgress,
             libraryBarItems =
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
@@ -381,6 +412,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_VERTICAL_GESTURE_CONFIG] =
             settings.verticalGestureConfig?.let(ReaderGestureCodec::encode).orEmpty()
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
+        prefs[KEY_PAGE_TURN_STYLE] = settings.pageTurnStyle.name
+        prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] = settings.animateBookOpenTransition
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
         prefs[KEY_HIDE_READER_STATUS_BAR] = settings.hideReaderStatusBar
         prefs[KEY_HIDE_READER_NAV_BAR] = settings.hideReaderNavigationBar
@@ -395,6 +428,14 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LIBRARY_LIST_DISPLAY_MODE] = settings.libraryListDisplayMode?.name.orEmpty()
         prefs[KEY_LIBRARY_LIST_FRAME_MODE] = settings.libraryListFrameMode?.name.orEmpty()
         prefs[KEY_LIBRARY_LIST_ITEMS] = settings.libraryListItems?.joinToString(",") ?: UNSET_LIST_ITEMS
+        prefs[KEY_LIBRARY_GRID_COLUMNS] = settings.sanitizedLibraryGridColumns
+        prefs[KEY_LIBRARY_COVER_RATIO] = settings.libraryCoverRatio.name
+        prefs[KEY_LIBRARY_COVER_RADIUS_DP] = settings.sanitizedLibraryCoverRadiusDp
+        prefs[KEY_LIBRARY_PROGRESS_STYLE] = settings.libraryProgressStyle.name
+        prefs[KEY_LIBRARY_SPINE_WIDTH] = settings.librarySpineWidth.name
+        prefs[KEY_LIBRARY_SPINE_SHOW_RIBBONS] = settings.librarySpineShowRibbons
+        prefs[KEY_LIBRARY_SPINE_SHOW_FORMAT] = settings.librarySpineShowFormat
+        prefs[KEY_LIBRARY_SPINE_SHOW_PROGRESS] = settings.librarySpineShowProgress
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] = settings.showFloatingLightingControl
@@ -484,6 +525,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_GESTURE_CONFIG = stringPreferencesKey("gesture_config")
         private val KEY_VERTICAL_GESTURE_CONFIG = stringPreferencesKey("vertical_gesture_config")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
+        private val KEY_PAGE_TURN_STYLE = stringPreferencesKey("page_turn_style")
+        private val KEY_ANIMATE_BOOK_OPEN_TRANSITION = booleanPreferencesKey("animate_book_open_transition")
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
         private val KEY_HIDE_READER_STATUS_BAR = booleanPreferencesKey("hide_reader_status_bar")
         private val KEY_HIDE_READER_NAV_BAR = booleanPreferencesKey("hide_reader_nav_bar")
@@ -498,6 +541,14 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LIBRARY_LIST_DISPLAY_MODE = stringPreferencesKey("library_list_display_mode")
         private val KEY_LIBRARY_LIST_FRAME_MODE = stringPreferencesKey("library_list_frame_mode")
         private val KEY_LIBRARY_LIST_ITEMS = stringPreferencesKey("library_list_items")
+        private val KEY_LIBRARY_GRID_COLUMNS = intPreferencesKey("library_grid_columns")
+        private val KEY_LIBRARY_COVER_RATIO = stringPreferencesKey("library_cover_ratio")
+        private val KEY_LIBRARY_COVER_RADIUS_DP = intPreferencesKey("library_cover_radius_dp")
+        private val KEY_LIBRARY_PROGRESS_STYLE = stringPreferencesKey("library_progress_style")
+        private val KEY_LIBRARY_SPINE_WIDTH = stringPreferencesKey("library_spine_width")
+        private val KEY_LIBRARY_SPINE_SHOW_RIBBONS = booleanPreferencesKey("library_spine_show_ribbons")
+        private val KEY_LIBRARY_SPINE_SHOW_FORMAT = booleanPreferencesKey("library_spine_show_format")
+        private val KEY_LIBRARY_SPINE_SHOW_PROGRESS = booleanPreferencesKey("library_spine_show_progress")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
         private const val UNSET_LIST_ITEMS = "__UNSET__"
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")

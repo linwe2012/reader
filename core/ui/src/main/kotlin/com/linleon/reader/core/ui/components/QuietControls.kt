@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -28,6 +30,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -42,16 +48,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -590,5 +602,380 @@ fun QuietThemeSwatchCapsules(
                         .border(0.75.dp, borderColor, CircleShape),
             )
         }
+    }
+}
+
+/**
+ * Unified bordered search box used across Library, Sources, Reader search, Font search, and Lookup.
+ * Features a pill silhouette, 1dp border that highlights on focus, built-in search glyph, and clear button.
+ */
+@Composable
+fun QuietSearchBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    chrome: QuietChromeTokens? = null,
+    enabled: Boolean = true,
+    showClearButton: Boolean = true,
+    onSearch: (() -> Unit)? = null,
+    onClear: (() -> Unit)? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val inkColor = chrome?.ink ?: MaterialTheme.colorScheme.onSurface
+    val mutedColor = chrome?.inkMuted ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val accentColor = chrome?.accent ?: MaterialTheme.colorScheme.primary
+    val containerTarget =
+        if (isFocused) {
+            chrome?.card ?: MaterialTheme.colorScheme.surface
+        } else {
+            chrome?.groupBg ?: MaterialTheme.colorScheme.surfaceContainerLow
+        }
+    val borderTarget =
+        if (isFocused) {
+            accentColor
+        } else {
+            chrome?.border ?: MaterialTheme.colorScheme.outlineVariant
+        }
+    val containerColor by animateColorAsState(containerTarget, label = "quiet search bg")
+    val borderColor by animateColorAsState(borderTarget, label = "quiet search border")
+    val shape = RoundedCornerShape(50)
+
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 44.dp)
+                .clip(shape)
+                .background(containerColor, shape)
+                .border(1.dp, borderColor, shape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        QuietSearchGlyph(color = if (isFocused) accentColor else mutedColor)
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = inkColor),
+                cursorBrush = SolidColor(accentColor),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isFocused = it.isFocused },
+            )
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (showClearButton && value.isNotEmpty() && enabled) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            if (onClear != null) {
+                                onClear()
+                            } else {
+                                onValueChange("")
+                            }
+                        },
+                contentAlignment = Alignment.Center,
+            ) {
+                QuietClearGlyph(color = mutedColor)
+            }
+        }
+        if (trailingContent != null) {
+            trailingContent()
+        }
+    }
+}
+
+/**
+ * Unified borderless text input used across dialogs, forms, and settings.
+ * Uses a soft filled surface with zero border strokes, an optional clean label above,
+ * and optional supporting/error text below.
+ */
+@Composable
+fun QuietTextInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    supportingText: String? = null,
+    isError: Boolean = false,
+    readOnly: Boolean = false,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    chrome: QuietChromeTokens? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val inkColor = chrome?.ink ?: MaterialTheme.colorScheme.onSurface
+    val mutedColor = chrome?.inkMuted ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val accentColor = chrome?.accent ?: MaterialTheme.colorScheme.primary
+    val errorColor = MaterialTheme.colorScheme.error
+    val containerTarget =
+        when {
+            isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.30f)
+            isFocused -> chrome?.card ?: MaterialTheme.colorScheme.surfaceContainer
+            else -> chrome?.groupBg ?: MaterialTheme.colorScheme.surfaceContainerLow
+        }
+    val containerColor by animateColorAsState(containerTarget, label = "quiet input bg")
+    val shape = RoundedCornerShape(12.dp)
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color =
+                    when {
+                        isError -> errorColor
+                        isFocused -> accentColor
+                        else -> mutedColor
+                    },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(shape)
+                    .background(containerColor, shape)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    readOnly = readOnly,
+                    singleLine = singleLine,
+                    maxLines = maxLines,
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = inkColor),
+                    cursorBrush = SolidColor(if (isError) errorColor else accentColor),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isFocused = it.isFocused },
+                )
+                if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedColor.copy(alpha = 0.72f),
+                        maxLines = if (singleLine) 1 else maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (trailingContent != null) {
+                trailingContent()
+            }
+        }
+        if (!supportingText.isNullOrBlank()) {
+            Text(
+                text = supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) errorColor else mutedColor,
+            )
+        }
+    }
+}
+
+/**
+ * [TextFieldValue] overload of [QuietTextInput] for selection-aware or read-only selectable fields.
+ */
+@Composable
+fun QuietTextInput(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    supportingText: String? = null,
+    isError: Boolean = false,
+    readOnly: Boolean = false,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    chrome: QuietChromeTokens? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val inkColor = chrome?.ink ?: MaterialTheme.colorScheme.onSurface
+    val mutedColor = chrome?.inkMuted ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val accentColor = chrome?.accent ?: MaterialTheme.colorScheme.primary
+    val errorColor = MaterialTheme.colorScheme.error
+    val containerTarget =
+        when {
+            isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.30f)
+            isFocused -> chrome?.card ?: MaterialTheme.colorScheme.surfaceContainer
+            else -> chrome?.groupBg ?: MaterialTheme.colorScheme.surfaceContainerLow
+        }
+    val containerColor by animateColorAsState(containerTarget, label = "quiet input tfv bg")
+    val shape = RoundedCornerShape(12.dp)
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color =
+                    when {
+                        isError -> errorColor
+                        isFocused -> accentColor
+                        else -> mutedColor
+                    },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(shape)
+                    .background(containerColor, shape)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    readOnly = readOnly,
+                    singleLine = singleLine,
+                    maxLines = maxLines,
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = inkColor),
+                    cursorBrush = SolidColor(if (isError) errorColor else accentColor),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isFocused = it.isFocused },
+                )
+                if (value.text.isEmpty() && !placeholder.isNullOrBlank()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedColor.copy(alpha = 0.72f),
+                        maxLines = if (singleLine) 1 else maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (trailingContent != null) {
+                trailingContent()
+            }
+        }
+        if (!supportingText.isNullOrBlank()) {
+            Text(
+                text = supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) errorColor else mutedColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuietSearchGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(16.dp)) {
+        val stroke = 1.6.dp.toPx()
+        val radius = size.minDimension * 0.34f
+        val center = Offset(size.width * 0.42f, size.height * 0.42f)
+        drawCircle(
+            color = color,
+            radius = radius,
+            center = center,
+            style = Stroke(width = stroke),
+        )
+        val startOffset = radius * 0.72f
+        drawLine(
+            color = color,
+            start = Offset(center.x + startOffset, center.y + startOffset),
+            end = Offset(size.width * 0.88f, size.height * 0.88f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun QuietClearGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(13.dp)) {
+        val stroke = 1.6.dp.toPx()
+        val pad = size.minDimension * 0.18f
+        drawLine(
+            color = color,
+            start = Offset(pad, pad),
+            end = Offset(size.width - pad, size.height - pad),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width - pad, pad),
+            end = Offset(pad, size.height - pad),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
     }
 }

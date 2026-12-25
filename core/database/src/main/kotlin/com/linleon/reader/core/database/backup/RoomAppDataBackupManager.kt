@@ -465,6 +465,8 @@ class RoomAppDataBackupManager(
                 "verticalGestureConfig",
                 s.verticalGestureConfig?.let(ReaderGestureCodec::encode) ?: JSONObject.NULL,
             ).put("animatePageTurns", s.animatePageTurns)
+            .put("pageTurnStyle", s.pageTurnStyle.name)
+            .put("animateBookOpenTransition", s.animateBookOpenTransition)
             .put("fullScreenMode", s.fullScreenMode)
             .put("hideReaderStatusBar", s.hideReaderStatusBar)
             .put("hideReaderNavigationBar", s.hideReaderNavigationBar)
@@ -479,6 +481,14 @@ class RoomAppDataBackupManager(
             .put("libraryListDisplayMode", s.libraryListDisplayMode?.name ?: JSONObject.NULL)
             .put("libraryListFrameMode", s.libraryListFrameMode?.name ?: JSONObject.NULL)
             .put("libraryListItems", s.libraryListItems?.let { JSONArray(it.toList()) } ?: JSONObject.NULL)
+            .put("libraryGridColumns", s.libraryGridColumns)
+            .put("libraryCoverRatio", s.libraryCoverRatio.name)
+            .put("libraryCoverRadiusDp", s.libraryCoverRadiusDp)
+            .put("libraryProgressStyle", s.libraryProgressStyle.name)
+            .put("librarySpineWidth", s.librarySpineWidth.name)
+            .put("librarySpineShowRibbons", s.librarySpineShowRibbons)
+            .put("librarySpineShowFormat", s.librarySpineShowFormat)
+            .put("librarySpineShowProgress", s.librarySpineShowProgress)
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
             .put("showFloatingLightingControl", s.showFloatingLightingControl)
@@ -603,6 +613,8 @@ class RoomAppDataBackupManager(
             verticalGestureConfig =
                 o.optStringOrNull("verticalGestureConfig")?.let(ReaderGestureCodec::decode),
             animatePageTurns = o.optBoolean("animatePageTurns", base.animatePageTurns),
+            pageTurnStyle = o.optEnum("pageTurnStyle", base.pageTurnStyle),
+            animateBookOpenTransition = o.optBoolean("animateBookOpenTransition", base.animateBookOpenTransition),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
             hideReaderStatusBar = o.optBoolean("hideReaderStatusBar", base.hideReaderStatusBar),
             hideReaderNavigationBar = o.optBoolean("hideReaderNavigationBar", base.hideReaderNavigationBar),
@@ -629,6 +641,14 @@ class RoomAppDataBackupManager(
                     }.getOrNull()
                 },
             libraryListItems = o.optStringList("libraryListItems")?.toSet(),
+            libraryGridColumns = o.optInt("libraryGridColumns", base.libraryGridColumns),
+            libraryCoverRatio = o.optEnum("libraryCoverRatio", base.libraryCoverRatio),
+            libraryCoverRadiusDp = o.optInt("libraryCoverRadiusDp", base.libraryCoverRadiusDp),
+            libraryProgressStyle = o.optEnum("libraryProgressStyle", base.libraryProgressStyle),
+            librarySpineWidth = o.optEnum("librarySpineWidth", base.librarySpineWidth),
+            librarySpineShowRibbons = o.optBoolean("librarySpineShowRibbons", base.librarySpineShowRibbons),
+            librarySpineShowFormat = o.optBoolean("librarySpineShowFormat", base.librarySpineShowFormat),
+            librarySpineShowProgress = o.optBoolean("librarySpineShowProgress", base.librarySpineShowProgress),
             libraryBarItems =
                 o.optStringList("libraryBarItems")?.filter { it != "scan" }?.toSet() ?: base.libraryBarItems,
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),

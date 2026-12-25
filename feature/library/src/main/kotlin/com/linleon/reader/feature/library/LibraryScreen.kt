@@ -43,15 +43,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,18 +59,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Check
@@ -99,6 +100,8 @@ import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
@@ -110,8 +113,10 @@ import com.linleon.reader.model.BookId
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
+import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
+import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -156,6 +161,8 @@ fun LibraryScreen(
     callbacks: LibraryScreenCallbacks,
     modifier: Modifier = Modifier,
     isTabMode: Boolean = false,
+    transitionHooks: LibraryTransitionHooks = LibraryTransitionHooks(),
+    onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -164,7 +171,6 @@ fun LibraryScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var showCollectionsPickerDialog by remember { mutableStateOf(false) }
-    var searchFocused by remember { mutableStateOf(false) }
     var actionMenuBook by remember { mutableStateOf<Book?>(null) }
     var editMetadataBook by remember { mutableStateOf<Book?>(null) }
     var assignCollectionsBook by remember { mutableStateOf<Book?>(null) }
@@ -344,62 +350,15 @@ fun LibraryScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             if (showSearch) {
-                val searchBg =
-                    if (searchFocused) {
-                        MaterialTheme.colorScheme.surface
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    }
-                val searchBorder =
-                    if (searchFocused) {
-                        MaterialTheme.colorScheme.outline
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = searchBg,
-                    border = BorderStroke(1.dp, searchBorder),
+                QuietSearchBox(
+                    value = state.query.searchText,
+                    onValueChange = callbacks.onSearchTextChanged,
+                    placeholder = stringResource(UiR.string.library_search_placeholder),
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = spacing.md, vertical = spacing.xs),
-                ) {
-                    TextField(
-                        value = state.query.searchText,
-                        onValueChange = callbacks.onSearchTextChanged,
-                        placeholder = { Text(stringResource(UiR.string.library_search_placeholder)) },
-                        leadingIcon = { Icon(Lucide.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon =
-                            if (state.query.searchText.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { callbacks.onSearchTextChanged("") }) {
-                                        Icon(
-                                            Lucide.X,
-                                            contentDescription = stringResource(UiR.string.library_clear_search_cd),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                        singleLine = true,
-                        colors =
-                            TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                disabledContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                                disabledIndicatorColor = Color.Transparent,
-                            ),
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { searchFocused = it.isFocused },
-                    )
-                }
+                )
             }
             CollectionChipsBar(
                 collections = state.collections,
@@ -409,6 +368,8 @@ fun LibraryScreen(
             )
             LibraryContentBody(
                 state = state,
+                transitionHooks = transitionHooks,
+                onRegisterLaunchAnchor = onRegisterLaunchAnchor,
                 onBookClick = { book ->
                     if (book.isLocallyReadable) {
                         callbacks.onOpenBook(book)
@@ -597,6 +558,8 @@ fun LibraryScreen(
 @Composable
 private fun LibraryContentBody(
     state: LibraryUiState,
+    transitionHooks: LibraryTransitionHooks,
+    onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit,
     onBookClick: (Book) -> Unit,
     onBookLongPress: (Book) -> Unit,
     onImportClick: () -> Unit,
@@ -634,85 +597,93 @@ private fun LibraryContentBody(
             )
         }
         state.viewMode == LibraryViewMode.GRID -> {
+            val settings = state.readerSettings
+            val visuals = resolveLibraryCardVisuals(settings, isList = false)
+            val fixedCols = settings.sanitizedLibraryGridColumns
+            val gridCells =
+                if (fixedCols > 0) {
+                    GridCells.Fixed(fixedCols)
+                } else {
+                    GridCells.Adaptive(minSize = 148.dp)
+                }
+            val gridGap = if (fixedCols >= 3) spacing.xs else spacing.sm
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 148.dp),
+                columns = gridCells,
                 contentPadding = PaddingValues(spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(gridGap),
+                verticalArrangement = Arrangement.spacedBy(gridGap),
             ) {
                 items(state.books, key = { it.id.value }) { book ->
-                    val settings = state.readerSettings
-                    val displayMode = settings.effectiveLibraryDisplayMode(isList = false)
-                    val items = settings.effectiveLibraryItems(isList = false)
-                    val showTitle =
-                        displayMode == LibraryCardDisplayMode.TITLE_ONLY ||
-                            (displayMode == LibraryCardDisplayMode.CUSTOM && "title" in items)
-                    val showAuthor = displayMode == LibraryCardDisplayMode.CUSTOM && "author" in items
-                    val showFormat = displayMode == LibraryCardDisplayMode.CUSTOM && "format" in items
-                    val showStatus = displayMode == LibraryCardDisplayMode.CUSTOM && "status" in items
-                    val showProgress = displayMode == LibraryCardDisplayMode.CUSTOM && "progress" in items
-                    val showReadTime = displayMode == LibraryCardDisplayMode.CUSTOM && "read_time" in items
-                    val lineCount =
-                        (if (showTitle) 1 else 0) +
-                            (if (showAuthor) 1 else 0) +
-                            (if (showFormat || showStatus || showProgress || showReadTime) 1 else 0)
-                    val frameless =
-                        when (settings.effectiveLibraryFrameMode(isList = false)) {
-                            LibraryCardFrameMode.FRAMELESS -> true
-                            LibraryCardFrameMode.CARD -> false
-                            LibraryCardFrameMode.AUTO -> lineCount <= 1
-                        }
+                    val isTargetBook = transitionHooks.activeBookId == book.id.value
                     BookGridCard(
                         book = book,
-                        showTitle = showTitle,
-                        showAuthor = showAuthor,
-                        showFormat = showFormat,
-                        showStatus = showStatus,
-                        showReadTime = showReadTime,
-                        frameless = frameless,
-                        progress = if (showProgress) state.bookProgressMap[book.id.value] else null,
+                        visuals = visuals,
+                        progress = if (visuals.showProgress) state.bookProgressMap[book.id.value] else null,
+                        compactGrid = fixedCols >= 3,
+                        hideCoverProvider = { isTargetBook && transitionHooks.hideTappedItemProvider() },
+                        onCoverBoundsChanged = { rect ->
+                            onRegisterLaunchAnchor(
+                                BookLaunchAnchor(
+                                    bookId = book.id.value,
+                                    mode = LibraryViewMode.GRID,
+                                    boundsInRoot = rect,
+                                    cornerRadiusDp = visuals.coverRadiusDp.toFloat(),
+                                ),
+                            )
+                        },
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
                 }
             }
         }
+        state.viewMode == LibraryViewMode.SPINE_SHELF -> {
+            val settings = state.readerSettings
+            BookshelfSpineView(
+                books = state.books,
+                bookProgressMap = state.bookProgressMap,
+                bookmarkCounts = state.bookmarkCounts,
+                onBookClick = onBookClick,
+                onBookLongPress = onBookLongPress,
+                spineWidth = settings.librarySpineWidth,
+                showRibbons = settings.librarySpineShowRibbons,
+                showFormat = settings.librarySpineShowFormat,
+                showProgress = settings.librarySpineShowProgress,
+                transitionHooks = transitionHooks,
+                onRegisterLaunchAnchor = onRegisterLaunchAnchor,
+            )
+        }
         else -> {
+            val visuals = resolveLibraryCardVisuals(state.readerSettings, isList = true)
+            val thumbRadiusDp = (visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).toFloat()
             LazyColumn(
                 contentPadding = PaddingValues(spacing.md),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 items(state.books, key = { it.id.value }) { book ->
-                    val settings = state.readerSettings
-                    val displayMode = settings.effectiveLibraryDisplayMode(isList = true)
-                    val items = settings.effectiveLibraryItems(isList = true)
-                    val showTitle =
-                        displayMode == LibraryCardDisplayMode.TITLE_ONLY ||
-                            (displayMode == LibraryCardDisplayMode.CUSTOM && "title" in items)
-                    val showAuthor = displayMode == LibraryCardDisplayMode.CUSTOM && "author" in items
-                    val showFormat = displayMode == LibraryCardDisplayMode.CUSTOM && "format" in items
-                    val showStatus = displayMode == LibraryCardDisplayMode.CUSTOM && "status" in items
-                    val showProgress = displayMode == LibraryCardDisplayMode.CUSTOM && "progress" in items
-                    val showReadTime = displayMode == LibraryCardDisplayMode.CUSTOM && "read_time" in items
-                    val lineCount =
-                        (if (showTitle) 1 else 0) +
-                            (if (showAuthor) 1 else 0) +
-                            (if (showFormat || showStatus || showProgress || showReadTime) 1 else 0)
-                    val frameless =
-                        when (settings.effectiveLibraryFrameMode(isList = true)) {
-                            LibraryCardFrameMode.FRAMELESS -> true
-                            LibraryCardFrameMode.CARD -> false
-                            LibraryCardFrameMode.AUTO -> lineCount <= 1
-                        }
+                    val isTargetBook = transitionHooks.activeBookId == book.id.value
+                    val isTargetListBook = isTargetBook && transitionHooks.activeMode == LibraryViewMode.LIST
                     BookListRow(
                         book = book,
-                        showTitle = showTitle,
-                        showAuthor = showAuthor,
-                        showFormat = showFormat,
-                        showStatus = showStatus,
-                        showReadTime = showReadTime,
-                        frameless = frameless,
-                        progress = if (showProgress) state.bookProgressMap[book.id.value] else null,
+                        visuals = visuals,
+                        progress = if (visuals.showProgress) state.bookProgressMap[book.id.value] else null,
+                        hideCoverProvider = { isTargetBook && transitionHooks.hideTappedItemProvider() },
+                        titleExitProgressProvider =
+                            if (isTargetListBook) {
+                                transitionHooks.listTitleExitProgressProvider
+                            } else {
+                                { 0f }
+                            },
+                        onCoverBoundsChanged = { rect ->
+                            onRegisterLaunchAnchor(
+                                BookLaunchAnchor(
+                                    bookId = book.id.value,
+                                    mode = LibraryViewMode.LIST,
+                                    boundsInRoot = rect,
+                                    cornerRadiusDp = thumbRadiusDp,
+                                ),
+                            )
+                        },
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -758,61 +729,132 @@ private fun CollectionChipsBar(
     }
 }
 
+internal data class LibraryCardVisuals(
+    val showTitle: Boolean,
+    val showAuthor: Boolean,
+    val showFormat: Boolean,
+    val showStatus: Boolean,
+    val showProgress: Boolean,
+    val showReadTime: Boolean,
+    val frameless: Boolean,
+    val coverAspectRatio: Float,
+    val coverRadiusDp: Int,
+    val progressStyle: LibraryProgressStyle,
+)
+
+internal fun resolveLibraryCardVisuals(
+    settings: ReaderSettings,
+    isList: Boolean,
+): LibraryCardVisuals {
+    val displayMode = settings.effectiveLibraryDisplayMode(isList = isList)
+    val items = settings.effectiveLibraryItems(isList = isList)
+    val showTitle =
+        displayMode == LibraryCardDisplayMode.TITLE_ONLY ||
+            (displayMode == LibraryCardDisplayMode.CUSTOM && "title" in items)
+    val showAuthor = displayMode == LibraryCardDisplayMode.CUSTOM && "author" in items
+    val showFormat = displayMode == LibraryCardDisplayMode.CUSTOM && "format" in items
+    val showStatus = displayMode == LibraryCardDisplayMode.CUSTOM && "status" in items
+    val showProgress = displayMode == LibraryCardDisplayMode.CUSTOM && "progress" in items
+    val showReadTime = displayMode == LibraryCardDisplayMode.CUSTOM && "read_time" in items
+    val progressStyle = settings.libraryProgressStyle
+    val showsBadgeInMetaRow =
+        showFormat ||
+            showStatus ||
+            showReadTime ||
+            (showProgress && progressStyle != LibraryProgressStyle.BAR)
+    val lineCount =
+        (if (showTitle) 1 else 0) +
+            (if (showAuthor) 1 else 0) +
+            (if (showsBadgeInMetaRow) 1 else 0)
+    val frameless =
+        when (settings.effectiveLibraryFrameMode(isList = isList)) {
+            LibraryCardFrameMode.FRAMELESS -> true
+            LibraryCardFrameMode.CARD -> false
+            LibraryCardFrameMode.AUTO -> lineCount <= 1
+        }
+    return LibraryCardVisuals(
+        showTitle = showTitle,
+        showAuthor = showAuthor,
+        showFormat = showFormat,
+        showStatus = showStatus,
+        showProgress = showProgress,
+        showReadTime = showReadTime,
+        frameless = frameless,
+        coverAspectRatio = settings.libraryCoverRatio.ratio,
+        coverRadiusDp = settings.sanitizedLibraryCoverRadiusDp,
+        progressStyle = progressStyle,
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookGridCard(
+internal fun BookGridCard(
     book: Book,
-    showTitle: Boolean,
-    showAuthor: Boolean,
-    showFormat: Boolean,
-    showStatus: Boolean,
-    showReadTime: Boolean,
-    frameless: Boolean,
+    visuals: LibraryCardVisuals,
     progress: Double?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compactGrid: Boolean = false,
+    hideCoverProvider: () -> Boolean = { false },
+    onCoverBoundsChanged: (Rect) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
-    val readTimeLabel = if (showReadTime) book.formattedReadingTime else null
-    val hasBadgeRow = showFormat || showStatus || progress != null || readTimeLabel != null
-    val hasAnyText = showTitle || showAuthor || hasBadgeRow
-    val cardShape = if (frameless) RectangleShape else RoundedCornerShape(14.dp)
+    val readTimeLabel = if (visuals.showReadTime) book.formattedReadingTime else null
+    val showProgressBadge = progress != null && visuals.progressStyle != LibraryProgressStyle.BAR
+    val showProgressBar = progress != null && visuals.progressStyle != LibraryProgressStyle.BADGE
+    val hasBadgeRow = visuals.showFormat || visuals.showStatus || showProgressBadge || readTimeLabel != null
+    val hasAnyText = visuals.showTitle || visuals.showAuthor || hasBadgeRow
+    val coverRadius = visuals.coverRadiusDp.dp
+    val cardRadius = (visuals.coverRadiusDp + 4).coerceAtLeast(4).dp
+    val cardShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(cardRadius)
     Surface(
         shape = cardShape,
-        color = if (frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
-        border = if (frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (visuals.frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
+        border = if (visuals.frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(cardShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .semantics { contentDescription = book.effectiveTitle },
     ) {
-        Column(modifier = Modifier.padding(if (frameless) 0.dp else spacing.xs)) {
+        val contentPadding =
+            when {
+                visuals.frameless -> 0.dp
+                compactGrid -> 6.dp
+                else -> spacing.xs
+            }
+        Column(modifier = Modifier.padding(contentPadding)) {
             BookCoverThumbnail(
                 book = book,
+                compact = compactGrid,
+                cornerRadius = coverRadius,
+                progressBar = if (showProgressBar) progress.toFloat() else null,
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .aspectRatio(COVER_ASPECT_RATIO)
-                        .clip(RoundedCornerShape(10.dp)),
+                        .aspectRatio(visuals.coverAspectRatio)
+                        .onGloballyPositioned { coords -> onCoverBoundsChanged(coords.boundsInRoot()) }
+                        .graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
+                        .clip(RoundedCornerShape(coverRadius)),
             )
             if (hasAnyText) {
-                Spacer(Modifier.height(spacing.xs))
+                Spacer(Modifier.height(if (compactGrid) 5.dp else spacing.xs))
             }
-            if (showTitle) {
+            if (visuals.showTitle) {
                 Text(
                     text = book.effectiveTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    minLines = if (frameless) 1 else 2,
+                    style = if (compactGrid) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    minLines = if (visuals.frameless || compactGrid) 1 else 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (showAuthor) {
+            if (visuals.showAuthor) {
                 Text(
                     text = book.effectiveAuthor,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = if (compactGrid) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     minLines = 1,
                     maxLines = 1,
@@ -820,15 +862,15 @@ private fun BookGridCard(
                 )
             }
             if (hasBadgeRow) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (compactGrid) 4.dp else 6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-                        if (showFormat) BookFormatBadge(book.format)
-                        if (showStatus) SourceStateBadge(book.downloadState, book.accessRevoked)
+                        if (visuals.showFormat) BookFormatBadge(book.format)
+                        if (visuals.showStatus) SourceStateBadge(book.downloadState, book.accessRevoked)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (readTimeLabel != null) {
@@ -838,7 +880,7 @@ private fun BookGridCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (progress != null) {
+                        if (showProgressBadge) {
                             ReadProgressBadge(progress)
                         }
                     }
@@ -850,28 +892,33 @@ private fun BookGridCard(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookListRow(
+internal fun BookListRow(
     book: Book,
-    showTitle: Boolean,
-    showAuthor: Boolean,
-    showFormat: Boolean,
-    showStatus: Boolean,
-    showReadTime: Boolean,
-    frameless: Boolean,
+    visuals: LibraryCardVisuals,
     progress: Double?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    hideCoverProvider: () -> Boolean = { false },
+    titleExitProgressProvider: () -> Float = { 0f },
+    onCoverBoundsChanged: (Rect) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
-    val readTimeLabel = if (showReadTime) book.formattedReadingTime else null
-    val hasBadgeRow = showFormat || showStatus || progress != null || readTimeLabel != null
-    val rowShape = if (frameless) RectangleShape else RoundedCornerShape(12.dp)
+    val readTimeLabel = if (visuals.showReadTime) book.formattedReadingTime else null
+    val showProgressBadge = progress != null && visuals.progressStyle != LibraryProgressStyle.BAR
+    val showProgressBar = progress != null && visuals.progressStyle != LibraryProgressStyle.BADGE
+    val hasBadgeRow = visuals.showFormat || visuals.showStatus || showProgressBadge || readTimeLabel != null
+    val thumbRadius = (visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).dp
+    val rowRadius = (visuals.coverRadiusDp + 2).coerceAtLeast(4).dp
+    val rowShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(rowRadius)
+    val thumbHeight = 74.dp
+    val thumbWidth = (74f * visuals.coverAspectRatio).coerceIn(44f, 64f).dp
     Surface(
         shape = rowShape,
-        color = if (frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
-        border = if (frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (visuals.frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
+        border = if (visuals.frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(rowShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -880,20 +927,35 @@ private fun BookListRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(if (frameless) 2.dp else spacing.sm),
+                    .padding(if (visuals.frameless) 2.dp else spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BookCoverThumbnail(
                 book = book,
                 compact = true,
+                cornerRadius = thumbRadius,
+                progressBar = if (showProgressBar) progress.toFloat() else null,
                 modifier =
                     Modifier
-                        .size(width = 52.dp, height = 74.dp)
-                        .clip(RoundedCornerShape(6.dp)),
+                        .size(width = thumbWidth, height = thumbHeight)
+                        .onGloballyPositioned { coords -> onCoverBoundsChanged(coords.boundsInRoot()) }
+                        .graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
+                        .clip(RoundedCornerShape(thumbRadius)),
             )
             Spacer(Modifier.width(spacing.sm))
-            Column(modifier = Modifier.weight(1f)) {
-                if (showTitle) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            val exit = titleExitProgressProvider().coerceIn(0f, 1f)
+                            if (exit > 0.0001f) {
+                                alpha = 1f - exit
+                                translationX = 12.dp.toPx() * exit
+                            }
+                        },
+            ) {
+                if (visuals.showTitle) {
                     Text(
                         text = book.effectiveTitle,
                         style = MaterialTheme.typography.titleMedium,
@@ -902,7 +964,7 @@ private fun BookListRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (showAuthor) {
+                if (visuals.showAuthor) {
                     Text(
                         text = book.effectiveAuthor,
                         style = MaterialTheme.typography.bodySmall,
@@ -920,8 +982,8 @@ private fun BookListRow(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                            if (showFormat) BookFormatBadge(book.format)
-                            if (showStatus) SourceStateBadge(book.downloadState, book.accessRevoked)
+                            if (visuals.showFormat) BookFormatBadge(book.format)
+                            if (visuals.showStatus) SourceStateBadge(book.downloadState, book.accessRevoked)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (readTimeLabel != null) {
@@ -931,7 +993,7 @@ private fun BookListRow(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (progress != null) {
+                            if (showProgressBadge) {
                                 ReadProgressBadge(progress)
                             }
                         }
@@ -967,10 +1029,12 @@ private object CoverBitmapCache {
 }
 
 @Composable
-private fun BookCoverThumbnail(
+fun BookCoverThumbnail(
     book: Book,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    cornerRadius: Dp = if (compact) 6.dp else 10.dp,
+    progressBar: Float? = null,
 ) {
     val coverPath = book.effectiveCoverPath
     // Fast in-memory LRU hit avoids main-thread BitmapFactory stalls when returning to Library.
@@ -990,82 +1054,107 @@ private fun BookCoverThumbnail(
         }
     }
     val loadedBitmap = bitmap
-    if (loadedBitmap != null) {
-        Image(
-            bitmap = loadedBitmap,
-            contentDescription = book.effectiveTitle,
-            contentScale = ContentScale.Crop,
-            modifier =
-                modifier.border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = RoundedCornerShape(if (compact) 6.dp else 10.dp),
-                ),
-        )
-    } else {
-        // Editorial typographic hardcover placeholder using semantic theme tokens.
-        val palette = LocalReaderSemanticColors.current.coverPalette
-        val (bgColor, fgColor) =
-            if (palette.isNotEmpty()) {
-                palette[abs(book.id.value.hashCode()) % palette.size]
-            } else {
-                MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-            }
-        Box(
-            modifier =
-                modifier
-                    .background(bgColor)
-                    .border(
-                        width = 1.dp,
-                        color = fgColor.copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(if (compact) 6.dp else 10.dp),
-                    ),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxHeight()
-                        .width(if (compact) 4.dp else 8.dp)
-                        .background(fgColor.copy(alpha = 0.16f)),
-            )
-            Column(
+    val borderShape = RoundedCornerShape(cornerRadius)
+    Box(modifier = modifier) {
+        if (loadedBitmap != null) {
+            Image(
+                bitmap = loadedBitmap,
+                contentDescription = book.effectiveTitle,
+                contentScale = ContentScale.Crop,
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .padding(
-                            start = if (compact) 8.dp else 16.dp,
-                            end = if (compact) 6.dp else 12.dp,
-                            top = if (compact) 6.dp else 14.dp,
-                            bottom = if (compact) 6.dp else 12.dp,
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = borderShape,
                         ),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = if (book.format == BookFormat.MARKDOWN) "MD" else book.format.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = fgColor.copy(alpha = 0.65f),
-                    maxLines = 1,
-                )
-                if (!compact) {
-                    Text(
-                        text = book.effectiveTitle,
-                        style =
-                            MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        color = fgColor,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = book.effectiveAuthor,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fgColor.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            )
+        } else {
+            // Editorial typographic hardcover placeholder using semantic theme tokens.
+            val palette = LocalReaderSemanticColors.current.coverPalette
+            val (bgColor, fgColor) =
+                if (palette.isNotEmpty()) {
+                    palette[abs(book.id.value.hashCode()) % palette.size]
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
                 }
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(bgColor)
+                        .border(
+                            width = 1.dp,
+                            color = fgColor.copy(alpha = 0.22f),
+                            shape = borderShape,
+                        ),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxHeight()
+                            .width(if (compact) 4.dp else 8.dp)
+                            .background(fgColor.copy(alpha = 0.16f)),
+                )
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(
+                                start = if (compact) 8.dp else 16.dp,
+                                end = if (compact) 6.dp else 12.dp,
+                                top = if (compact) 6.dp else 14.dp,
+                                bottom = if (compact) 6.dp else 12.dp,
+                            ),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (book.format == BookFormat.MARKDOWN) "MD" else book.format.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fgColor.copy(alpha = 0.65f),
+                        maxLines = 1,
+                    )
+                    if (!compact) {
+                        Text(
+                            text = book.effectiveTitle,
+                            style =
+                                MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            color = fgColor,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = book.effectiveAuthor,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fgColor.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        if (progressBar != null) {
+            val fraction = progressBar.coerceIn(0f, 1f)
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(if (compact) 3.dp else 4.dp)
+                        .background(Color.Black.copy(alpha = 0.28f)),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary),
+                )
             }
         }
     }
@@ -1484,17 +1573,17 @@ private fun EditMetadataDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(UiR.string.library_edit_metadata)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuietTextInput(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text(stringResource(UiR.string.settings_library_item_title)) },
+                    label = stringResource(UiR.string.settings_library_item_title),
                     singleLine = true,
                 )
-                OutlinedTextField(
+                QuietTextInput(
                     value = author,
                     onValueChange = { author = it },
-                    label = { Text(stringResource(UiR.string.settings_library_item_author)) },
+                    label = stringResource(UiR.string.settings_library_item_author),
                     singleLine = true,
                 )
             }
@@ -1561,10 +1650,10 @@ private fun CreateCollectionDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(UiR.string.new_collection)) },
         text = {
-            OutlinedTextField(
+            QuietTextInput(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(stringResource(UiR.string.library_collection_name)) },
+                label = stringResource(UiR.string.library_collection_name),
                 singleLine = true,
             )
         },

@@ -145,6 +145,8 @@
     <!-- Dictionary & translate dialog -->
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="dictionary_previous_step">上一步</string>
     <string name="dictionary_pause_animation">暂停动画</string>
     <string name="dictionary_play_animation">播放动画</string>
@@ -615,6 +617,10 @@
     <string name="reader_mode_paginated">翻页</string>
     <string name="reader_mode_scroll">连续滚动</string>
     <string name="reader_animate_turns">翻页动画</string>
+    <string name="reader_page_turn_style">翻页方式</string>
+    <string name="reader_turn_3d_flip">3D 翻页</string>
+    <string name="reader_turn_slide">平移</string>
+    <string name="reader_turn_none">无动画</string>
     <string name="reader_volume_turns">音量键翻页</string>
     <string name="reader_bottom_tab_bar_short">底部标签栏</string>
     <string name="reader_bottom_tab_bar_minimal">关闭后抽屉更精简，工具收纳至 ⋯ 菜单</string>
@@ -739,6 +745,8 @@
     <string name="library_settings_view_mode">视图模式</string>
     <string name="library_settings_home_nav_section">首页导航结构</string>
     <string name="library_settings_bottom_bar_hint">「书库」始终固定在首位，勾选要在首页底栏显示的快捷入口。</string>
+    <string name="library_settings_book_open_anim">3D 翻开书籍动画</string>
+    <string name="library_settings_book_open_anim_sub">打开和关闭书籍时播放从书架翻开与归位的 3D 过渡动画</string>
     <string name="library_preview_sample_1_title">三体</string>
     <string name="library_preview_sample_1_author">刘慈欣</string>
     <string name="library_preview_sample_2_title">活着</string>
@@ -752,4 +760,30 @@
     <string name="backup_stat_folders">扫描目录</string>
     <string name="backup_stat_themes">自定义主题</string>
     <string name="backup_actions_section">备份与恢复操作</string>
+    <string name="library_settings_grid_columns">网格列数</string>
+    <string name="library_settings_cover_ratio">封面比例</string>
+    <string name="library_cover_ratio_standard">经典</string>
+    <string name="library_cover_ratio_tall">修长</string>
+    <string name="library_cover_ratio_square">紧凑</string>
+    <string name="library_settings_cover_corners">封面圆角</string>
+    <string name="library_cover_corners_sharp">微圆</string>
+    <string name="library_cover_corners_soft">柔和</string>
+    <string name="library_cover_corners_rounded">圆润</string>
+    <string name="library_settings_progress_style">进度样式</string>
+    <string name="library_progress_style_badge">百分比</string>
+    <string name="library_progress_style_bar">封面进度条</string>
+    <string name="library_progress_style_both">全部显示</string>
+    <string name="library_preview_sample_4_title">沙丘</string>
+    <string name="library_preview_sample_4_author">弗兰克·赫伯特</string>
+    <string name="settings_library_shelf">书架</string>
+    <string name="library_settings_spine_width">书脊厚度</string>
+    <string name="library_spine_width_compact">紧凑</string>
+    <string name="library_spine_width_medium">适中</string>
+    <string name="library_spine_width_wide">宽厚</string>
+    <string name="library_settings_spine_ribbons">书签丝带</string>
+    <string name="library_settings_spine_ribbons_sub">在已添加书签的书籍顶部显示丝带</string>
+    <string name="library_settings_spine_format">格式标识</string>
+    <string name="library_settings_spine_format_sub">在书脊底部显示 EPUB、PDF 或 TXT 标签</string>
+    <string name="library_settings_spine_progress">阅读进度条</string>
+    <string name="library_settings_spine_progress_sub">在书脊底边显示细微的阅读进度线</string>
 </resources>

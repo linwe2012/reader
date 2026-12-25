@@ -6,6 +6,13 @@ enum class ReadingMode {
     CONTINUOUS_VERTICAL,
 }
 
+/** Page turn transition style in horizontal paginated reading mode. */
+enum class PageTurnStyle {
+    FLIP_3D,
+    SLIDE,
+    NONE,
+}
+
 /** Tap regions for reader navigation and overlay toggling. */
 enum class TapZone {
     PREVIOUS,

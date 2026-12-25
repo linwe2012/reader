@@ -30,8 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,8 +53,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
@@ -209,58 +207,13 @@ fun TextLookupDialog(
                     }
                 }
 
-                // Filled borderless search input
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    TextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = {
-                            Text(
-                                text = stringResource(UiR.string.lookup_search_placeholder),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = chrome.inkMuted,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Lucide.Search,
-                                contentDescription = null,
-                                tint = chrome.inkMuted,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { query = "" },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(
-                                        Lucide.X,
-                                        contentDescription = stringResource(UiR.string.lookup_clear),
-                                        tint = chrome.inkMuted,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors =
-                            TextFieldDefaults.colors(
-                                focusedContainerColor = chrome.groupBg,
-                                unfocusedContainerColor = chrome.groupBg,
-                                disabledContainerColor = chrome.groupBg,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                                disabledIndicatorColor = Color.Transparent,
-                                focusedTextColor = chrome.ink,
-                                unfocusedTextColor = chrome.ink,
-                                cursorColor = chrome.accent,
-                            ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                QuietSearchBox(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(UiR.string.lookup_search_placeholder),
+                    chrome = chrome,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
 
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),

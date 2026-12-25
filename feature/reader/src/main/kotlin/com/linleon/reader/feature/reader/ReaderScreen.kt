@@ -21,6 +21,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,7 +65,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -77,6 +78,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,11 +87,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,6 +120,7 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -131,7 +136,7 @@ import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.text.HeadingRulesSheet
 import com.linleon.reader.feature.reader.text.TextBookReaderView
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
-import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookFormat
@@ -147,6 +152,7 @@ import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.TocItem
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 private enum class ReaderDrawerTab { CHAPTERS, STYLE, LIGHTING, VOICE }
 
@@ -225,6 +231,7 @@ fun ReaderScreen(
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
     var searchExpanded by remember { mutableStateOf(false) }
+    var extraDimExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeSearchIdx by remember { mutableIntStateOf(0) }
     val book = state.book
@@ -402,7 +409,9 @@ fun ReaderScreen(
             ReaderControlItem.SEARCH -> {
                 if (!state.showOverlay) callbacks.onToggleOverlay()
                 searchExpanded = !searchExpanded
-                if (!searchExpanded) {
+                if (searchExpanded) {
+                    extraDimExpanded = false
+                } else {
                     searchQuery = ""
                     activeSearchIdx = 0
                 }
@@ -456,6 +465,7 @@ fun ReaderScreen(
             }
             ReaderAction.OPEN_SEARCH -> {
                 if (!state.showOverlay) callbacks.onToggleOverlay()
+                extraDimExpanded = false
                 searchExpanded = true
             }
             ReaderAction.TOGGLE_BOOKMARK -> callbacks.onToggleBookmark()
@@ -507,6 +517,7 @@ fun ReaderScreen(
             drawerDetent = DrawerDetent.COLLAPSED
             activePopover = null
             showOverflowMenu = false
+            extraDimExpanded = false
         }
     }
 
@@ -543,7 +554,7 @@ fun ReaderScreen(
     ) {
         val screenHeight = maxHeight
         when {
-            state.isLoading -> LoadingStateView("Opening publication")
+            state.isLoading -> LoadingStateView(stringResource(UiR.string.reader_opening_publication))
             state.book != null && state.book.downloadState != DownloadState.LOCAL -> {
                 RemoteDownloadGateView(
                     book = state.book,
@@ -556,7 +567,7 @@ fun ReaderScreen(
             state.errorMessage != null ->
                 ErrorStateView(
                     message = state.errorMessage,
-                    retryLabel = "Back to library",
+                    retryLabel = stringResource(UiR.string.reader_back_to_library),
                     onRetry = callbacks.onBack,
                 )
             isTextBook -> {
@@ -735,7 +746,7 @@ fun ReaderScreen(
         // Harmonized Quiet Reader Top Overlay Bar (visibility-independent insets to prevent page jump)
         if (state.showOverlay) {
             QuietReaderTopOverlayBar(
-                title = state.book?.effectiveTitle ?: "Reader",
+                title = state.book?.effectiveTitle ?: stringResource(UiR.string.reader_title_default),
                 chrome = chrome,
                 isBookmarked = state.isCurrentPositionBookmarked,
                 isDarkPaper = palette.isDark,
@@ -749,31 +760,42 @@ fun ReaderScreen(
                 onTriggerOverflowControl = { item -> triggerControl(item, openPanelAsPopover = true) },
                 onFlipDayNight = {
                     callbacks.onUpdateSettings { current ->
-                        if (palette.isDark) {
-                            current.copy(
-                                themePreset = ReaderThemePreset.CUSTOM,
-                                followSystemTheme = false,
-                                customBackgroundHex = "#DCCFBE",
-                                customTextHex = "#4E463E",
-                                accentColorHex = "#8C98A0",
-                                activeCustomPresetId = null,
-                            )
-                        } else {
-                            val applyPaper = current.backgroundTexture == BackgroundTexture.NONE
-                            current.copy(
-                                themePreset = ReaderThemePreset.CUSTOM,
-                                followSystemTheme = false,
-                                customBackgroundHex = "#231F1A",
-                                customTextHex = "#C4B8A2",
-                                accentColorHex = "#B29A78",
-                                backgroundTexture = if (applyPaper) BackgroundTexture.PAPER_GRAIN else current.backgroundTexture,
-                                backgroundTextureIntensity =
-                                    if (applyPaper) WARM_NIGHT_TEXTURE_INTENSITY else current.backgroundTextureIntensity,
-                                activeCustomPresetId = null,
-                            )
-                        }
+                        val targetMode = if (palette.isDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                        val (lightBg, lightInk) = ReaderThemeResolver.resolvedLightPair(current)
+                        val (darkBg, darkInk) = ReaderThemeResolver.resolvedDarkPair(current)
+                        val (activeBg, activeInk) = if (targetMode == AppThemeMode.DARK) darkBg to darkInk else lightBg to lightInk
+                        current.copy(
+                            themePreset = ReaderThemePreset.CUSTOM,
+                            readerThemeMode = targetMode,
+                            followSystemTheme = false,
+                            customBackgroundHex = activeBg,
+                            customTextHex = activeInk,
+                            lightBackgroundHex = lightBg,
+                            lightTextHex = lightInk,
+                            darkBackgroundHex = darkBg,
+                            darkTextHex = darkInk,
+                        )
                     }
                 },
+                extraDimExpanded = extraDimExpanded,
+                extraDimEnabled = state.settings.extraDimEnabled,
+                extraDimLevel = state.settings.sanitizedExtraDimLevel,
+                onOpenExtraDim = {
+                    searchExpanded = false
+                    extraDimExpanded = true
+                    if (!state.settings.extraDimEnabled) {
+                        callbacks.onUpdateSettings { it.copy(extraDimEnabled = true) }
+                    }
+                },
+                onExtraDimChange = { enabled, level ->
+                    callbacks.onUpdateSettings {
+                        it.copy(
+                            extraDimEnabled = enabled,
+                            extraDimLevel = level.coerceIn(ReaderSettings.MIN_EXTRA_DIM_LEVEL, ReaderSettings.MAX_EXTRA_DIM_LEVEL),
+                        )
+                    }
+                },
+                onCloseExtraDim = { extraDimExpanded = false },
                 onOpenCustomizeControls = { showCustomizeControls = true },
                 onRedownload = callbacks.onDownloadBook,
                 onOpenSettings = callbacks.onOpenSettings,
@@ -878,10 +900,10 @@ fun ReaderScreen(
         if (popoverTab != null && hasReadableContent) {
             val popoverTitle =
                 when (popoverTab) {
-                    ReaderDrawerTab.CHAPTERS -> "Contents"
-                    ReaderDrawerTab.STYLE -> "Appearance"
+                    ReaderDrawerTab.CHAPTERS -> stringResource(UiR.string.reader_nav_contents)
+                    ReaderDrawerTab.STYLE -> stringResource(UiR.string.reader_nav_appearance)
                     ReaderDrawerTab.LIGHTING -> "Lighting"
-                    ReaderDrawerTab.VOICE -> "Read aloud"
+                    ReaderDrawerTab.VOICE -> stringResource(UiR.string.read_aloud)
                 }
             ReaderPopoverPanel(
                 title = popoverTitle,
@@ -895,7 +917,9 @@ fun ReaderScreen(
                             tocItems = state.tocItems,
                             bookmarks = state.bookmarks,
                             currentLocator = state.currentLocator,
-                            activeChapterTitle = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: "Reading progress",
+                            activeChapterTitle =
+                                state.currentLocator?.title?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(UiR.string.reader_reading_progress),
                             isExpanded = true,
                             chrome = chrome,
                             onSelectToc = ::selectTocItem,
@@ -1073,6 +1097,12 @@ private fun QuietReaderTopOverlayBar(
     onTriggerTopControl: (ReaderControlItem) -> Unit,
     onTriggerOverflowControl: (ReaderControlItem) -> Unit,
     onFlipDayNight: () -> Unit,
+    extraDimExpanded: Boolean = false,
+    extraDimEnabled: Boolean = false,
+    extraDimLevel: Float = ReaderSettings.DEFAULT_EXTRA_DIM_LEVEL,
+    onOpenExtraDim: () -> Unit = {},
+    onExtraDimChange: (Boolean, Float) -> Unit = { _, _ -> },
+    onCloseExtraDim: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit,
     onRedownload: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1112,7 +1142,15 @@ private fun QuietReaderTopOverlayBar(
         shadowElevation = 0.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth().windowInsetsPadding(topInsets)) {
-            if (searchExpanded) {
+            if (extraDimExpanded) {
+                ExtraDimTopBarControl(
+                    enabled = extraDimEnabled,
+                    level = extraDimLevel,
+                    chrome = chrome,
+                    onExtraDimChange = onExtraDimChange,
+                    onClose = onCloseExtraDim,
+                )
+            } else if (searchExpanded) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1122,11 +1160,11 @@ private fun QuietReaderTopOverlayBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        OutlinedTextField(
+                        QuietSearchBox(
                             value = searchQuery,
                             onValueChange = onSearchQueryChange,
-                            placeholder = { Text("Search in book…", color = chrome.inkMuted) },
-                            singleLine = true,
+                            placeholder = stringResource(UiR.string.reader_search_placeholder),
+                            chrome = chrome,
                             modifier = Modifier.weight(1f),
                         )
                         if (searchMatchCount > 0) {
@@ -1137,14 +1175,22 @@ private fun QuietReaderTopOverlayBar(
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                             IconButton(onClick = { onStepSearch(-1) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Lucide.ChevronUp, contentDescription = "Previous match", tint = chrome.ink)
+                                Icon(
+                                    Lucide.ChevronUp,
+                                    contentDescription = stringResource(UiR.string.reader_search_prev),
+                                    tint = chrome.ink,
+                                )
                             }
                             IconButton(onClick = { onStepSearch(1) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Lucide.ChevronDown, contentDescription = "Next match", tint = chrome.ink)
+                                Icon(
+                                    Lucide.ChevronDown,
+                                    contentDescription = stringResource(UiR.string.reader_search_next),
+                                    tint = chrome.ink,
+                                )
                             }
                         }
                         IconButton(onClick = onCloseSearch, modifier = Modifier.size(34.dp)) {
-                            Icon(Lucide.X, contentDescription = "Close search", tint = chrome.inkMuted)
+                            Icon(Lucide.X, contentDescription = stringResource(UiR.string.library_close_search), tint = chrome.inkMuted)
                         }
                     }
                     if (searchQuery.trim().length >= 2) {
@@ -1213,12 +1259,12 @@ private fun QuietReaderTopOverlayBar(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "No matching text found.",
+                                    text = stringResource(UiR.string.reader_search_no_match),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = chrome.inkMuted,
                                 )
                                 TextButton(onClick = onLookupSearchQuery) {
-                                    Text("Look up in Dictionary", color = chrome.accent)
+                                    Text(stringResource(UiR.string.reader_lookup_dictionary), color = chrome.accent)
                                 }
                             }
                         }
@@ -1234,7 +1280,12 @@ private fun QuietReaderTopOverlayBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Lucide.ChevronLeft, contentDescription = "Back", tint = chrome.ink, modifier = Modifier.size(22.dp))
+                        Icon(
+                            Lucide.ChevronLeft,
+                            contentDescription = stringResource(UiR.string.action_back),
+                            tint = chrome.ink,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                     Text(
                         text = title,
@@ -1259,7 +1310,12 @@ private fun QuietReaderTopOverlayBar(
                     }
                     Box {
                         IconButton(onClick = { onShowOverflowChange(true) }) {
-                            Icon(Lucide.Ellipsis, contentDescription = "More options", tint = chrome.ink, modifier = Modifier.size(20.dp))
+                            Icon(
+                                Lucide.Ellipsis,
+                                contentDescription = stringResource(UiR.string.reader_more_options),
+                                tint = chrome.ink,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -1272,7 +1328,7 @@ private fun QuietReaderTopOverlayBar(
                         ) {
                             overflowControls.forEach { item ->
                                 DropdownMenuItem(
-                                    text = { Text(item.label, color = chrome.ink) },
+                                    text = { Text(item.localizedLabel(), color = chrome.ink) },
                                     leadingIcon = {
                                         ReaderControlIcon(
                                             item = item,
@@ -1291,7 +1347,14 @@ private fun QuietReaderTopOverlayBar(
                                 HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
                             }
                             DropdownMenuItem(
-                                text = { Text(if (isDarkPaper) "Switch to day paper" else "Switch to Warm Night", color = chrome.ink) },
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (isDarkPaper) UiR.string.reader_switch_day_paper else UiR.string.reader_switch_warm_night,
+                                        ),
+                                        color = chrome.ink,
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = if (isDarkPaper) Lucide.Sun else Lucide.Moon,
@@ -1305,7 +1368,33 @@ private fun QuietReaderTopOverlayBar(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Customize reader", color = chrome.ink) },
+                                text = { Text(stringResource(UiR.string.settings_extra_dim), color = chrome.ink) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Lucide.Moon,
+                                        contentDescription = null,
+                                        tint = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
+                                    )
+                                },
+                                trailingIcon = {
+                                    Text(
+                                        text =
+                                            if (extraDimEnabled) {
+                                                "${(extraDimLevel * PERCENT_SCALE).roundToInt()}%"
+                                            } else {
+                                                stringResource(UiR.string.label_off)
+                                            },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
+                                    )
+                                },
+                                onClick = {
+                                    onShowOverflowChange(false)
+                                    onOpenExtraDim()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.reader_customize_reader), color = chrome.ink) },
                                 leadingIcon = {
                                     Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = chrome.inkMuted)
                                 },
@@ -1319,7 +1408,7 @@ private fun QuietReaderTopOverlayBar(
                                     text = {
                                         Column {
                                             Text(
-                                                text = "Convert this novel to UTF-8",
+                                                text = stringResource(UiR.string.reader_convert_novel_utf8),
                                                 color = chrome.ink,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -1344,7 +1433,7 @@ private fun QuietReaderTopOverlayBar(
                                         ) {
                                             Icon(
                                                 Lucide.Info,
-                                                contentDescription = "Why convert to UTF-8?",
+                                                contentDescription = stringResource(UiR.string.utf8_why_title),
                                                 tint = chrome.inkMuted,
                                                 modifier = Modifier.size(17.dp),
                                             )
@@ -1358,7 +1447,7 @@ private fun QuietReaderTopOverlayBar(
                             }
                             if (hasRemoteSource) {
                                 DropdownMenuItem(
-                                    text = { Text("Re-download remote copy", color = chrome.ink) },
+                                    text = { Text(stringResource(UiR.string.reader_redownload_remote), color = chrome.ink) },
                                     leadingIcon = { Icon(Lucide.Download, contentDescription = null, tint = chrome.inkMuted) },
                                     onClick = {
                                         onShowOverflowChange(false)
@@ -1367,7 +1456,7 @@ private fun QuietReaderTopOverlayBar(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Global settings", color = chrome.ink) },
+                                text = { Text(stringResource(UiR.string.reader_global_settings), color = chrome.ink) },
                                 leadingIcon = { Icon(Lucide.Settings, contentDescription = null, tint = chrome.inkMuted) },
                                 onClick = {
                                     onShowOverflowChange(false)
@@ -1410,7 +1499,7 @@ private fun QuietReaderBottomDrawer(
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: "Reading progress"
+    val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.reader_reading_progress)
     val percent = (state.currentProgression * PERCENT_SCALE).roundToInt()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -1638,7 +1727,11 @@ private fun QuietReaderBottomDrawer(
                                         )
                                         if (state.keepScreenOnRemainingSeconds > 0) {
                                             Text(
-                                                text = "Awake ${formatCountdown(state.keepScreenOnRemainingSeconds)} · ",
+                                                text =
+                                                    stringResource(
+                                                        UiR.string.reader_awake_prefix,
+                                                        formatCountdown(state.keepScreenOnRemainingSeconds),
+                                                    ),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = chrome.accent,
                                             )
@@ -1888,20 +1981,31 @@ private fun QuietChaptersDrawerPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (mode == 0) "Contents" else "Bookmarks",
+                text = stringResource(if (mode == 0) UiR.string.reader_nav_contents else UiR.string.reader_bookmarks),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = chrome.ink,
             )
             Text(
-                text = if (mode == 0) "${tocItems.size} chapters" else "${bookmarks.size} saved",
+                text =
+                    if (mode ==
+                        0
+                    ) {
+                        stringResource(UiR.string.reader_chapters_count, tocItems.size)
+                    } else {
+                        stringResource(UiR.string.reader_saved_count, bookmarks.size)
+                    },
                 style = MaterialTheme.typography.labelMedium,
                 color = chrome.inkMuted,
             )
         }
         if (bookmarks.isNotEmpty()) {
             QuietSegmentedControl(
-                items = listOf("Chapters (${tocItems.size})", "Bookmarks (${bookmarks.size})"),
+                items =
+                    listOf(
+                        stringResource(UiR.string.reader_tab_chapters_count, tocItems.size),
+                        stringResource(UiR.string.reader_tab_bookmarks_count, bookmarks.size),
+                    ),
                 selectedIndex = mode,
                 onSelect = { mode = it },
                 chrome = chrome,
@@ -1964,16 +2068,17 @@ private fun QuietChaptersDrawerPanel(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             val annKind = BookmarkAnnotationCodec.kindOf(bookmark)
+                            val annLabel = annKind.localizedLabel()
                             val titleText =
                                 BookmarkAnnotationCodec
                                     .displayChapter(bookmark)
-                                    .ifBlank { annKind.label }
+                                    .ifBlank { annLabel }
                             Text(
                                 text =
                                     if (annKind == AnnotationKind.BOOKMARK) {
                                         titleText
                                     } else {
-                                        "${annKind.label} · $titleText"
+                                        "$annLabel · $titleText"
                                     },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
@@ -1994,7 +2099,7 @@ private fun QuietChaptersDrawerPanel(
                         IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
                             Icon(
                                 Lucide.Trash2,
-                                contentDescription = "Delete bookmark",
+                                contentDescription = stringResource(UiR.string.reader_delete_bookmark),
                                 tint = chrome.inkMuted,
                                 modifier = Modifier.size(17.dp),
                             )
@@ -2023,7 +2128,7 @@ private fun RemoteDownloadGateView(
             title = book.effectiveTitle,
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                    Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
                 }
             },
         )
@@ -2042,10 +2147,10 @@ private fun RemoteDownloadGateView(
                 Text(
                     text =
                         when (book.downloadState) {
-                            DownloadState.QUEUED -> "Queued for offline download"
-                            DownloadState.DOWNLOADING -> "Downloading ($percent%)"
-                            DownloadState.FAILED -> "Download failed"
-                            else -> "Download this remote book to read offline"
+                            DownloadState.QUEUED -> stringResource(UiR.string.reader_queued_offline)
+                            DownloadState.DOWNLOADING -> stringResource(UiR.string.reader_downloading_pct, percent)
+                            DownloadState.FAILED -> stringResource(UiR.string.reader_download_failed)
+                            else -> stringResource(UiR.string.reader_download_remote_prompt)
                         },
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
@@ -2057,12 +2162,22 @@ private fun RemoteDownloadGateView(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                        OutlinedButton(onClick = onPause) { Text("Pause") }
-                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        OutlinedButton(onClick = onPause) { Text(stringResource(UiR.string.action_pause)) }
+                        TextButton(onClick = onCancel) { Text(stringResource(UiR.string.action_cancel)) }
                     }
                 } else {
                     Button(onClick = onDownload) {
-                        Text(if (book.downloadState == DownloadState.FAILED) "Retry download" else "Download now")
+                        Text(
+                            stringResource(
+                                if (book.downloadState ==
+                                    DownloadState.FAILED
+                                ) {
+                                    UiR.string.reader_retry_download
+                                } else {
+                                    UiR.string.reader_download_now
+                                },
+                            ),
+                        )
                     }
                 }
             }
@@ -2080,10 +2195,10 @@ private fun QuickCollectionsDialog(
     var selected by remember(currentIds) { mutableStateOf(currentIds) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Assign collections") },
+        title = { Text(stringResource(UiR.string.reader_assign_collections)) },
         text = {
             if (collections.isEmpty()) {
-                Text("No collections created yet.")
+                Text(stringResource(UiR.string.reader_no_collections))
             } else {
                 Column {
                     for (collection in collections) {
@@ -2100,8 +2215,8 @@ private fun QuickCollectionsDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(selected) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onSave(selected) }) { Text(stringResource(UiR.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) } },
     )
 }
 
@@ -2138,7 +2253,7 @@ private fun ZoomableImageDialog(
             if (bitmap != null) {
                 Image(
                     bitmap = bitmap,
-                    contentDescription = "Zoomed publication image",
+                    contentDescription = stringResource(UiR.string.reader_zoomed_image_cd),
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -2157,7 +2272,7 @@ private fun ZoomableImageDialog(
                         .align(Alignment.TopEnd)
                         .padding(16.dp),
             ) {
-                Icon(Lucide.X, contentDescription = "Close zoom")
+                Icon(Lucide.X, contentDescription = stringResource(UiR.string.reader_close_zoom_cd))
             }
         }
     }
@@ -2171,7 +2286,7 @@ private fun KindleBookmarkRibbon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val label = if (filled) "Remove bookmark" else "Restore bookmark"
+    val label = stringResource(if (filled) UiR.string.reader_remove_bookmark else UiR.string.reader_restore_bookmark)
     Box(
         modifier =
             modifier
@@ -2207,6 +2322,166 @@ private fun KindleBookmarkRibbon(
     }
 }
 
+@Composable
+private fun ExtraDimTopBarControl(
+    enabled: Boolean,
+    level: Float,
+    chrome: QuietChromeTokens,
+    onExtraDimChange: (Boolean, Float) -> Unit,
+    onClose: () -> Unit,
+) {
+    val minDim = ReaderSettings.MIN_EXTRA_DIM_LEVEL
+    val maxDim = ReaderSettings.MAX_EXTRA_DIM_LEVEL
+    val clampedLevel = level.coerceIn(minDim, maxDim)
+    val currentLevel by rememberUpdatedState(clampedLevel)
+    val currentCallback by rememberUpdatedState(onExtraDimChange)
+
+    // Position 0f = darkest (maxDim), EXTRA_DIM_OFF_TAIL_START = lightest dim (minDim), 1f = Off tail.
+    val knobFraction =
+        if (!enabled) {
+            1f
+        } else {
+            val dimProgress = ((maxDim - clampedLevel) / (maxDim - minDim)).coerceIn(0f, 1f)
+            dimProgress * EXTRA_DIM_OFF_TAIL_START
+        }
+
+    fun applyFraction(rawFraction: Float) {
+        val clamped = rawFraction.coerceIn(0f, 1f)
+        if (clamped >= EXTRA_DIM_OFF_TAIL_START) {
+            currentCallback(false, currentLevel)
+        } else {
+            val dimRatio = 1f - (clamped / EXTRA_DIM_OFF_TAIL_START)
+            val nextLevel = (minDim + dimRatio * (maxDim - minDim)).coerceIn(minDim, maxDim)
+            currentCallback(true, nextLevel)
+        }
+    }
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Lucide.Moon,
+            contentDescription = stringResource(UiR.string.settings_extra_dim),
+            tint = if (enabled) chrome.accent else chrome.inkMuted,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text =
+                if (enabled) {
+                    "${(clampedLevel * PERCENT_SCALE).roundToInt()}%"
+                } else {
+                    stringResource(UiR.string.label_off)
+                },
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (enabled) chrome.accent else chrome.inkMuted,
+            modifier = Modifier.width(36.dp),
+        )
+        Canvas(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            if (size.width > 0) {
+                                applyFraction(offset.x / size.width.toFloat())
+                            }
+                        }
+                    }.pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            if (size.width > 0) {
+                                applyFraction(change.position.x / size.width.toFloat())
+                            }
+                        }
+                    },
+        ) {
+            val thumbRadius = 9.dp.toPx()
+            val trackStart = thumbRadius
+            val trackEnd = (size.width - thumbRadius).coerceAtLeast(trackStart + 1f)
+            val trackWidth = trackEnd - trackStart
+            val centerY = size.height / 2f
+            val tailStartX = trackStart + trackWidth * EXTRA_DIM_OFF_TAIL_START
+            val thumbX = trackStart + trackWidth * knobFraction
+            val trackStroke = 4.dp.toPx()
+
+            // Base dim track (left side: active dimming range)
+            drawLine(
+                color = chrome.border,
+                start = Offset(trackStart, centerY),
+                end = Offset(tailStartX, centerY),
+                strokeWidth = trackStroke,
+                cap = StrokeCap.Round,
+            )
+            // Right-side "Off" tail segment (distinct subtle track past the notch)
+            drawLine(
+                color = chrome.inkMuted.copy(alpha = 0.25f),
+                start = Offset(tailStartX + 3.dp.toPx(), centerY),
+                end = Offset(trackEnd, centerY),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            // Active dim fill from left edge to knob when enabled
+            if (enabled) {
+                drawLine(
+                    color = chrome.accent,
+                    start = Offset(trackStart, centerY),
+                    end = Offset(thumbX.coerceAtMost(tailStartX), centerY),
+                    strokeWidth = trackStroke,
+                    cap = StrokeCap.Round,
+                )
+            }
+            // Vertical notch marking the boundary into the Off tail
+            val notchHalfHeight = 6.dp.toPx()
+            drawLine(
+                color = chrome.inkMuted.copy(alpha = 0.65f),
+                start = Offset(tailStartX, centerY - notchHalfHeight),
+                end = Offset(tailStartX, centerY + notchHalfHeight),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            // Thumb knob
+            drawCircle(
+                color = if (enabled) chrome.accent else chrome.surface,
+                radius = thumbRadius,
+                center = Offset(thumbX, centerY),
+            )
+            drawCircle(
+                color = if (enabled) chrome.surface else chrome.inkMuted,
+                radius = thumbRadius,
+                center = Offset(thumbX, centerY),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+        Text(
+            text = stringResource(UiR.string.label_off),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (!enabled) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (!enabled) chrome.accent else chrome.inkMuted,
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onExtraDimChange(false, clampedLevel) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+        )
+        IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Lucide.X,
+                contentDescription = stringResource(UiR.string.action_close),
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
 private const val DEFAULT_BRIGHTNESS = 0.5f
 private const val MIN_BRIGHTNESS = 0.01f
 private const val PERCENT_SCALE = 100.0
@@ -2218,5 +2493,5 @@ private const val HALF_DRAWER_RATIO = 0.48f
 private const val FULL_DRAWER_RATIO = 0.80f
 private const val POPOVER_MAX_HEIGHT_RATIO = 0.72f
 private const val DRAG_SNAP_THRESHOLD_DP = 36f
-private const val WARM_NIGHT_TEXTURE_INTENSITY = 0.38f
 private const val BOOKMARK_RIBBON_END_DP = 36f
+private const val EXTRA_DIM_OFF_TAIL_START = 0.86f
