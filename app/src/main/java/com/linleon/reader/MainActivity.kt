@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -296,8 +297,8 @@ class MainActivity : AppCompatActivity() {
                 val stageDensity = androidx.compose.ui.platform.LocalDensity.current.density
                 var latestBookProgressMap by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
                 var latestBookmarkCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-                // Freeze resting anchor updates while the library layer is scaled/receded so Close never drifts.
-                coverBoundsRegistry.freezeUpdates = bookStageController.isBookMounted && isStageOnTop
+                // Accept new anchors while reading if the recents order changes under the reader.
+                coverBoundsRegistry.freezeUpdates = bookStageController.isTransitioning
                 val shouldReduceMotion: () -> Boolean = {
                     !appSettings.animateBookOpenTransition ||
                         runCatching {
@@ -614,6 +615,7 @@ class MainActivity : AppCompatActivity() {
 
                             if (!tabMode) {
                                 LibraryScreen(
+                                    modifier = Modifier.onPlaced { coverBoundsRegistry.shelfRoot = it },
                                     state = uiState,
                                     callbacks = libraryCallbacks,
                                     isTabMode = false,
@@ -778,6 +780,7 @@ class MainActivity : AppCompatActivity() {
                                             }
                                             else -> {
                                                 LibraryScreen(
+                                                    modifier = Modifier.onPlaced { coverBoundsRegistry.shelfRoot = it },
                                                     state = uiState,
                                                     callbacks = libraryCallbacks,
                                                     isTabMode = true,

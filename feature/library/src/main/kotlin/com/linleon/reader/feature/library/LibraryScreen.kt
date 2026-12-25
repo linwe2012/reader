@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -64,19 +63,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -124,7 +126,7 @@ import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
+import java.lang.ref.WeakReference
 import com.linleon.reader.core.ui.R as UiR
 
 /** Callbacks exposed from LibraryScreen to the host activity / navigation layer. */
@@ -626,13 +628,16 @@ private fun LibraryContentBody(
                         progress = if (visuals.showProgress) state.bookProgressMap[book.id.value] else null,
                         compactGrid = fixedCols >= 3,
                         hideCoverProvider = { isTargetBook && transitionHooks.hideTappedItemProvider() },
-                        onCoverBoundsChanged = { rect ->
+                        onCoverBoundsChanged = { coords ->
                             onRegisterLaunchAnchor(
                                 BookLaunchAnchor(
                                     bookId = book.id.value,
                                     mode = LibraryViewMode.GRID,
-                                    boundsInRoot = rect,
-                                    cornerRadiusDp = visuals.coverRadiusDp.toFloat(),
+                                    boundsInRoot = coords.boundsInRoot(),
+                                    slot = WeakReference(coords),
+                                    cornerRadiusDp = book.faceRadius(visuals.coverRadiusDp.toFloat()),
+                                    compact = fixedCols >= 3 && visuals.showTitle,
+                                    progressOnCover = visuals.showProgress && visuals.progressStyle != LibraryProgressStyle.BADGE,
                                 ),
                             )
                         },
@@ -679,13 +684,16 @@ private fun LibraryContentBody(
                             } else {
                                 { 0f }
                             },
-                        onCoverBoundsChanged = { rect ->
+                        onCoverBoundsChanged = { coords ->
                             onRegisterLaunchAnchor(
                                 BookLaunchAnchor(
                                     bookId = book.id.value,
                                     mode = LibraryViewMode.LIST,
-                                    boundsInRoot = rect,
-                                    cornerRadiusDp = thumbRadiusDp,
+                                    boundsInRoot = coords.boundsInRoot(),
+                                    slot = WeakReference(coords),
+                                    cornerRadiusDp = book.faceRadius(thumbRadiusDp),
+                                    compact = true,
+                                    progressOnCover = visuals.showProgress && visuals.progressStyle != LibraryProgressStyle.BADGE,
                                 ),
                             )
                         },
@@ -841,7 +849,7 @@ internal fun BookGridCard(
     modifier: Modifier = Modifier,
     compactGrid: Boolean = false,
     hideCoverProvider: () -> Boolean = { false },
-    onCoverBoundsChanged: (Rect) -> Unit = {},
+    onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     val readTimeLabel = if (visuals.showReadTime) book.formattedReadingTime else null
@@ -849,7 +857,7 @@ internal fun BookGridCard(
     val showProgressBar = progress != null && visuals.progressStyle != LibraryProgressStyle.BADGE
     val hasBadgeRow = visuals.showFormat || visuals.showStatus || showProgressBadge || readTimeLabel != null
     val hasAnyText = visuals.showTitle || visuals.showAuthor || hasBadgeRow
-    val coverRadius = visuals.coverRadiusDp.dp
+    val coverRadius = book.faceRadius(visuals.coverRadiusDp.toFloat()).dp
     val cardRadius = (visuals.coverRadiusDp + 4).coerceAtLeast(4).dp
     val cardShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(cardRadius)
     val cardInteraction = remember { MutableInteractionSource() }
@@ -886,7 +894,7 @@ internal fun BookGridCard(
         Column(modifier = Modifier.padding(contentPadding)) {
             BookCoverThumbnail(
                 book = book,
-                compact = compactGrid,
+                compact = compactGrid && visuals.showTitle,
                 cornerRadius = coverRadius,
                 progressBar = if (showProgressBar) progress.toFloat() else null,
                 modifier =
@@ -894,7 +902,7 @@ internal fun BookGridCard(
                         .fillMaxWidth()
                         .aspectRatio(visuals.coverAspectRatio)
                         .onGloballyPositioned { coords ->
-                            if (!isCardPressed) onCoverBoundsChanged(coords.boundsInRoot())
+                            if (!isCardPressed) onCoverBoundsChanged(coords)
                         }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(coverRadius)),
             )
@@ -960,14 +968,14 @@ internal fun BookListRow(
     modifier: Modifier = Modifier,
     hideCoverProvider: () -> Boolean = { false },
     titleExitProgressProvider: () -> Float = { 0f },
-    onCoverBoundsChanged: (Rect) -> Unit = {},
+    onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     val readTimeLabel = if (visuals.showReadTime) book.formattedReadingTime else null
     val showProgressBadge = progress != null && visuals.progressStyle != LibraryProgressStyle.BAR
     val showProgressBar = progress != null && visuals.progressStyle != LibraryProgressStyle.BADGE
     val hasBadgeRow = visuals.showFormat || visuals.showStatus || showProgressBadge || readTimeLabel != null
-    val thumbRadius = (visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).dp
+    val thumbRadius = book.faceRadius((visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).toFloat()).dp
     val rowRadius = (visuals.coverRadiusDp + 2).coerceAtLeast(4).dp
     val rowShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(rowRadius)
     val thumbHeight = 74.dp
@@ -1013,7 +1021,7 @@ internal fun BookListRow(
                     Modifier
                         .size(width = thumbWidth, height = thumbHeight)
                         .onGloballyPositioned { coords ->
-                            if (!isRowPressed) onCoverBoundsChanged(coords.boundsInRoot())
+                            if (!isRowPressed) onCoverBoundsChanged(coords)
                         }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(thumbRadius)),
             )
@@ -1103,6 +1111,8 @@ private object CoverBitmapCache {
     }
 }
 
+private fun Book.faceRadius(radius: Float): Float = if (format == BookFormat.PDF) radius.coerceAtMost(1.5f) else radius
+
 @Composable
 fun BookCoverThumbnail(
     book: Book,
@@ -1129,89 +1139,65 @@ fun BookCoverThumbnail(
         }
     }
     val loadedBitmap = bitmap
-    val borderShape = RoundedCornerShape(cornerRadius)
-    Box(modifier = modifier) {
-        if (loadedBitmap != null) {
-            Image(
-                bitmap = loadedBitmap,
-                contentDescription = book.effectiveTitle,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = borderShape,
-                        ),
-            )
-        } else {
-            // Editorial typographic hardcover placeholder using semantic theme tokens.
-            val palette = LocalReaderSemanticColors.current.coverPalette
-            val (bgColor, fgColor) =
-                if (palette.isNotEmpty()) {
-                    palette[abs(book.id.value.hashCode()) % palette.size]
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                }
+    val sheet = book.format == BookFormat.PDF
+    val paint = MaterialTheme.colorScheme
+    Box(modifier = modifier.clip(RoundedCornerShape(cornerRadius))) {
+        if (loadedBitmap != null || sheet) {
+            // Keep all four page margins and any original jacket lettering. No foil over artwork.
             Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .background(bgColor)
-                        .border(
-                            width = 1.dp,
-                            color = fgColor.copy(alpha = 0.22f),
-                            shape = borderShape,
-                        ),
+                        .background(if (sheet) paint.surface else paint.surfaceContainerHigh)
+                        .drawWithCache {
+                            val crease = size.width * if (sheet) 0.025f else 0.075f
+                            val depth =
+                                Brush.horizontalGradient(
+                                    0f to paint.scrim.copy(alpha = if (sheet) 0.14f else 0.30f),
+                                    0.42f to Color.Transparent,
+                                    0.68f to paint.scrim.copy(alpha = if (sheet) 0.04f else 0.19f),
+                                    1f to Color.Transparent,
+                                    endX = crease,
+                                )
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(depth, size = Size(crease, size.height))
+                                drawRect(paint.scrim, alpha = 0.15f, style = Stroke(1.dp.toPx()))
+                            }
+                        },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxHeight()
-                            .width(if (compact) 4.dp else 8.dp)
-                            .background(fgColor.copy(alpha = 0.16f)),
-                )
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(
-                                start = if (compact) 8.dp else 16.dp,
-                                end = if (compact) 6.dp else 12.dp,
-                                top = if (compact) 6.dp else 14.dp,
-                                bottom = if (compact) 6.dp else 12.dp,
-                            ),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = if (book.format == BookFormat.MARKDOWN) "MD" else book.format.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fgColor.copy(alpha = 0.65f),
-                        maxLines = 1,
+                if (loadedBitmap != null) {
+                    Image(
+                        bitmap = loadedBitmap,
+                        contentDescription = book.effectiveTitle,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    if (!compact) {
-                        Text(
-                            text = book.effectiveTitle,
-                            style =
-                                MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            color = fgColor,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = book.effectiveAuthor,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = fgColor.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                } else {
+                    Text(
+                        book.effectiveTitle,
+                        modifier = Modifier.padding(6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = paint.onSurface,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
+        } else {
+            val palette = LocalReaderSemanticColors.current.coverPalette
+            val (paper, ink) =
+                if (palette.isEmpty()) {
+                    paint.primaryContainer to paint.onPrimaryContainer
+                } else {
+                    palette[
+                        book.id.value
+                            .hashCode()
+                            .mod(palette.size),
+                    ]
+                }
+            ClothboundGeneratedCover(book, paper, ink, compact)
         }
         if (progressBar != null) {
             val fraction = progressBar.coerceIn(0f, 1f)

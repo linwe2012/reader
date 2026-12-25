@@ -42,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -51,6 +50,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -68,6 +68,7 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LibraryViewMode
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -139,12 +140,14 @@ fun BookshelfSpineView(
                                 isDark = isDark,
                                 onClick = { onBookClick(slot.book) },
                                 onLongClick = { onBookLongPress(slot.book) },
-                                onSpineBoundsChanged = { rect ->
+                                onSpineBoundsChanged = { coords ->
+                                    val rect = coords.boundsInRoot()
                                     onRegisterLaunchAnchor(
                                         BookLaunchAnchor(
                                             bookId = slot.book.id.value,
                                             mode = LibraryViewMode.SPINE_SHELF,
                                             boundsInRoot = rect,
+                                            slot = WeakReference(coords),
                                             rowIndex = rowIndex,
                                             indexInRow = indexInRow,
                                             spineWidthPx = rect.width,
@@ -312,7 +315,7 @@ private fun BookSpineItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onSpineBoundsChanged: (Rect) -> Unit = {},
+    onSpineBoundsChanged: (LayoutCoordinates) -> Unit = {},
 ) {
     // Tactile hover lift (-4dp, +7% brightness) and press micro-bounce (-1dp, 0.985f scale).
     val interactionSource = remember { MutableInteractionSource() }
@@ -347,10 +350,11 @@ private fun BookSpineItem(
         )
     Box(
         modifier =
-            modifier
+            Modifier
                 .width(width)
                 .height(height)
-                .onGloballyPositioned { coords -> onSpineBoundsChanged(coords.boundsInRoot()) }
+                .onGloballyPositioned { coords -> onSpineBoundsChanged(coords) }
+                .then(modifier)
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     translationY = liftY.toPx()

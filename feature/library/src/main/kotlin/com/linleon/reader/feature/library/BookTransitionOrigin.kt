@@ -1,7 +1,9 @@
 package com.linleon.reader.feature.library
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import com.linleon.reader.model.LibraryViewMode
+import java.lang.ref.WeakReference
 
 /** Precomputed horizontal clearance metrics for parting sibling spines in a bookshelf row. */
 data class ShelfNeighborMetrics(
@@ -22,6 +24,9 @@ data class BookLaunchAnchor(
     val spineWidthPx: Float = 0f,
     val spineHeightPx: Float = 0f,
     val cornerRadiusDp: Float = 10f,
+    val compact: Boolean = false,
+    val progressOnCover: Boolean = false,
+    val slot: WeakReference<LayoutCoordinates>? = null,
 )
 
 /** Active spine-shelf transition state consumed by sibling spines inside `graphicsLayer` with zero recompositions. */
