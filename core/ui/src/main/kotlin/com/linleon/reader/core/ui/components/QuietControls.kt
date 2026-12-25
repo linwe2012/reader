@@ -115,6 +115,9 @@ fun QuietSoftSwitch(
 
 /**
  * Hairline 4dp slider with a 15dp mineral-accent circular thumb ringed in surface color.
+ * Optionally renders a subtle vertical tick at [defaultValue], fills from [bipolarOrigin]
+ * instead of the left edge (e.g. for centered ±0 controls), and reports active drag state
+ * via [onDragStateChange] for live Drag-to-Ghost previews.
  */
 @Composable
 fun QuietThinSlider(
@@ -123,12 +126,27 @@ fun QuietThinSlider(
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    defaultValue: Float? = null,
+    bipolarOrigin: Float? = null,
+    onDragStateChange: ((Boolean) -> Unit)? = null,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val intervals = if (steps > 0) steps + 1 else 0
+    val snapFraction: (Float) -> Float = { raw ->
+        val clamped = raw.coerceIn(0f, 1f)
+        if (intervals > 0) {
+            kotlin.math.round(clamped * intervals) / intervals.toFloat()
+        } else {
+            clamped
+        }
+    }
+    val fraction = snapFraction((value - valueRange.start) / span)
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentOnFinish by rememberUpdatedState(onValueChangeFinished)
+    val currentOnDragStateChange by rememberUpdatedState(onDragStateChange)
+    val currentFraction by rememberUpdatedState(fraction)
     var widthPx by remember { mutableFloatStateOf(1f) }
 
     Canvas(
@@ -137,20 +155,29 @@ fun QuietThinSlider(
                 .fillMaxWidth()
                 .height(34.dp)
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(valueRange) {
+                .pointerInput(valueRange, steps) {
                     detectTapGestures { offset ->
-                        val nextFrac = (offset.x / widthPx).coerceIn(0f, 1f)
+                        val nextFrac = snapFraction(offset.x / widthPx)
                         currentOnChange(valueRange.start + nextFrac * span)
                         currentOnFinish?.invoke()
                     }
-                }.pointerInput(valueRange) {
+                }.pointerInput(valueRange, steps) {
                     detectHorizontalDragGestures(
-                        onDragEnd = { currentOnFinish?.invoke() },
-                        onDragCancel = { currentOnFinish?.invoke() },
+                        onDragStart = { currentOnDragStateChange?.invoke(true) },
+                        onDragEnd = {
+                            currentOnDragStateChange?.invoke(false)
+                            currentOnFinish?.invoke()
+                        },
+                        onDragCancel = {
+                            currentOnDragStateChange?.invoke(false)
+                            currentOnFinish?.invoke()
+                        },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
-                            val nextFrac = (change.position.x / widthPx).coerceIn(0f, 1f)
-                            currentOnChange(valueRange.start + nextFrac * span)
+                            val nextFrac = snapFraction(change.position.x / widthPx)
+                            if (intervals == 0 || kotlin.math.abs(nextFrac - currentFraction) > 0.0001f) {
+                                currentOnChange(valueRange.start + nextFrac * span)
+                            }
                         },
                     )
                 },
@@ -160,22 +187,67 @@ fun QuietThinSlider(
         val ringStroke = 2.dp.toPx()
         val startX = thumbRadius
         val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+        val trackWidth = endX - startX
         val centerY = size.height / 2f
-        val thumbX = startX + (endX - startX) * fraction
+        val thumbX = startX + trackWidth * fraction
         val trackCorner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
         drawRoundRect(
             color = chrome.inkMuted.copy(alpha = 0.22f),
             topLeft = Offset(startX, centerY - trackHeight / 2f),
-            size = Size(endX - startX, trackHeight),
+            size = Size(trackWidth, trackHeight),
             cornerRadius = trackCorner,
         )
-        drawRoundRect(
-            color = chrome.accent,
-            topLeft = Offset(startX, centerY - trackHeight / 2f),
-            size = Size((thumbX - startX).coerceAtLeast(0f), trackHeight),
-            cornerRadius = trackCorner,
-        )
+        val fillStartX: Float
+        val fillWidth: Float
+        if (bipolarOrigin != null) {
+            val originFrac = ((bipolarOrigin - valueRange.start) / span).coerceIn(0f, 1f)
+            val originX = startX + trackWidth * originFrac
+            fillStartX = minOf(originX, thumbX)
+            fillWidth = kotlin.math.abs(thumbX - originX)
+        } else {
+            fillStartX = startX
+            fillWidth = (thumbX - startX).coerceAtLeast(0f)
+        }
+        if (fillWidth > 0f) {
+            drawRoundRect(
+                color = chrome.accent,
+                topLeft = Offset(fillStartX, centerY - trackHeight / 2f),
+                size = Size(fillWidth, trackHeight),
+                cornerRadius = trackCorner,
+            )
+        }
+        val defaultFrac = defaultValue?.let { ((it - valueRange.start) / span).coerceIn(0f, 1f) }
+        if (intervals > 0) {
+            val dotRadius = 1.4.dp.toPx()
+            for (i in 0..intervals) {
+                val stepFrac = i / intervals.toFloat()
+                if (defaultFrac != null && kotlin.math.abs(stepFrac - defaultFrac) < 0.001f) continue
+                val stepX = startX + trackWidth * stepFrac
+                val filled = stepFrac <= fraction + 0.001f
+                drawCircle(
+                    color =
+                        if (filled) {
+                            chrome.surface.copy(alpha = 0.65f)
+                        } else {
+                            chrome.inkMuted.copy(alpha = 0.45f)
+                        },
+                    radius = dotRadius,
+                    center = Offset(stepX, centerY),
+                )
+            }
+        }
+        if (defaultFrac != null) {
+            val defaultX = startX + trackWidth * defaultFrac
+            val tickWidth = 2.dp.toPx()
+            val tickHeight = 10.dp.toPx()
+            drawRoundRect(
+                color = chrome.inkMuted.copy(alpha = 0.62f),
+                topLeft = Offset(defaultX - tickWidth / 2f, centerY - tickHeight / 2f),
+                size = Size(tickWidth, tickHeight),
+                cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),
+            )
+        }
         drawCircle(
             color = Color.Black.copy(alpha = 0.14f),
             radius = thumbRadius + ringStroke * 0.5f,

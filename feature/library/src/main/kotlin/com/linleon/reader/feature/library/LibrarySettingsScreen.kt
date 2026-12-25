@@ -643,20 +643,72 @@ fun LibrarySettingsScreen(
                 )
                 if (settings.animateBookOpenTransition) {
                     QuietHairlineDivider(chrome)
-                    val speeds = BookAnimationSpeed.entries
-                    Text(
-                        text = "Animation speed",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = chrome.ink,
-                    )
-                    QuietSegmentedControl(
-                        items = speeds.map { it.label },
-                        selectedIndex = speeds.indexOf(settings.bookAnimationSpeed).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            onUpdateSettings { it.copy(bookAnimationSpeed = speeds[idx]) }
+                    val speedMultiplier = settings.sanitizedBookAnimationSpeedMultiplier
+                    val durationMs = settings.bookGridListDurationMs
+                    val formattedSpeed =
+                        String.format(java.util.Locale.US, "%.1f× · %d ms", speedMultiplier, durationMs)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Animation speed",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text = formattedSpeed,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.accent,
+                        )
+                    }
+                    com.linleon.reader.core.ui.components.QuietThinSlider(
+                        value = speedMultiplier,
+                        onValueChange = { next ->
+                            val step = ReaderSettings.BOOK_ANIMATION_SPEED_STEP
+                            val snapped =
+                                (
+                                    kotlin.math.round(
+                                        (next - ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER) / step,
+                                    ) * step + ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER
+                                ).coerceIn(
+                                    ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER,
+                                    ReaderSettings.MAX_BOOK_ANIMATION_SPEED_MULTIPLIER,
+                                )
+                            onUpdateSettings {
+                                it.copy(
+                                    bookAnimationSpeedMultiplier = snapped,
+                                    bookAnimationSpeed = BookAnimationSpeed.forMultiplier(snapped),
+                                )
+                            }
                         },
+                        valueRange =
+                            ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER..ReaderSettings.MAX_BOOK_ANIMATION_SPEED_MULTIPLIER,
+                        steps = ReaderSettings.BOOK_ANIMATION_SPEED_STEPS,
+                        defaultValue = ReaderSettings.DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER,
                         chrome = chrome,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "0.4× Slow",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                        )
+                        Text(
+                            text = "1.0× Default",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                        )
+                        Text(
+                            text = "2.5× Fast",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
                     QuietHairlineDivider(chrome)
                     QuietSwitchRow(
                         title = "Background depth & blur",

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -240,6 +241,23 @@ fun ReaderScreen(
     var noteDraft by remember { mutableStateOf<NoteEditorDraft?>(null) }
     var searchExpanded by remember { mutableStateOf(false) }
     var extraDimExpanded by remember { mutableStateOf(false) }
+    var activeLayoutDrag by remember { mutableStateOf<ActiveLayoutDrag?>(null) }
+    var lastLayoutDrag by remember { mutableStateOf<ActiveLayoutDrag?>(null) }
+    val isGhostingLayout = activeLayoutDrag != null
+    val hudGhostAlpha by animateFloatAsState(
+        targetValue = if (isGhostingLayout) 0f else 1f,
+        animationSpec = tween(durationMillis = if (isGhostingLayout) 180 else 220),
+        label = "layout drag hud ghost alpha",
+    )
+    val hudGhostShiftPx by animateFloatAsState(
+        targetValue = if (isGhostingLayout) 28f else 0f,
+        animationSpec = tween(durationMillis = if (isGhostingLayout) 180 else 220),
+        label = "layout drag hud ghost shift",
+    )
+    val handleLayoutDragChange: (ActiveLayoutDrag?) -> Unit = { drag ->
+        if (drag != null) lastLayoutDrag = drag
+        activeLayoutDrag = drag
+    }
     var searchQuery by remember { mutableStateOf("") }
     var activeSearchIdx by remember { mutableIntStateOf(0) }
     val book = state.book
@@ -529,6 +547,7 @@ fun ReaderScreen(
             activePopover = null
             showOverflowMenu = false
             extraDimExpanded = false
+            activeLayoutDrag = null
         }
     }
 
@@ -878,6 +897,11 @@ fun ReaderScreen(
                     searchExpanded = false
                     callbacks.onOpenLookup(q)
                 },
+                modifier =
+                    Modifier.graphicsLayer {
+                        alpha = hudGhostAlpha
+                        translationY = -hudGhostShiftPx
+                    },
             )
         }
 
@@ -955,7 +979,13 @@ fun ReaderScreen(
                 onOpenThemeStudio = callbacks.onOpenThemeStudio,
                 onOpenGestureStudio = callbacks.onOpenGestureStudio,
                 onOpenCustomizeControls = { showCustomizeControls = true },
+                onLayoutDragChange = handleLayoutDragChange,
                 voiceDrawerContent = voiceDrawerContent,
+                modifier =
+                    Modifier.graphicsLayer {
+                        alpha = hudGhostAlpha
+                        translationY = hudGhostShiftPx
+                    },
             )
         }
 
@@ -974,6 +1004,11 @@ fun ReaderScreen(
                 chrome = chrome,
                 maxHeight = (screenHeight * POPOVER_MAX_HEIGHT_RATIO).coerceAtLeast(320.dp),
                 onDismiss = { activePopover = null },
+                modifier =
+                    Modifier.graphicsLayer {
+                        alpha = hudGhostAlpha
+                        translationY = hudGhostShiftPx
+                    },
             ) {
                 when (popoverTab) {
                     ReaderDrawerTab.CHAPTERS -> {
@@ -1033,6 +1068,7 @@ fun ReaderScreen(
                                 activePopover = null
                                 showCustomizeControls = true
                             },
+                            onLayoutDragChange = handleLayoutDragChange,
                             modifier = Modifier.fillMaxWidth().height((screenHeight * 0.56f).coerceIn(300.dp, 520.dp)),
                         )
                     }
@@ -1184,6 +1220,35 @@ fun ReaderScreen(
                         null
                     },
             )
+        }
+
+        AnimatedVisibility(
+            visible = isGhostingLayout && hasReadableContent,
+            enter = fadeIn(animationSpec = tween(150)),
+            exit = fadeOut(animationSpec = tween(180)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            lastLayoutDrag?.let { drag ->
+                ReaderLayoutLiveGuides(
+                    activeDrag = drag,
+                    settings = state.settings,
+                    chrome = chrome,
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isGhostingLayout && hasReadableContent,
+            enter = fadeIn(animationSpec = tween(150)),
+            exit = fadeOut(animationSpec = tween(180)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            lastLayoutDrag?.let { drag ->
+                ReaderLayoutGhostBar(
+                    activeDrag = drag,
+                    chrome = chrome,
+                )
+            }
         }
 
         SnackbarHost(
@@ -1618,6 +1683,7 @@ private fun QuietReaderBottomDrawer(
     onOpenThemeStudio: () -> Unit,
     onOpenGestureStudio: () -> Unit,
     onOpenCustomizeControls: () -> Unit,
+    onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -1888,6 +1954,7 @@ private fun QuietReaderBottomDrawer(
                                 onOpenThemeStudio = onOpenThemeStudio,
                                 onOpenGestureStudio = onOpenGestureStudio,
                                 onOpenCustomizeControls = onOpenCustomizeControls,
+                                onLayoutDragChange = onLayoutDragChange,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

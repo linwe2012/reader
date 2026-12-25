@@ -283,11 +283,12 @@ internal fun ReaderPopoverPanel(
     chrome: QuietChromeTokens,
     maxHeight: Dp,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Box(
         modifier =
-            Modifier
+            modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.28f))
                 .clickable(

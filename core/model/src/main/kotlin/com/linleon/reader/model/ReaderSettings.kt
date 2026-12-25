@@ -84,6 +84,24 @@ enum class BookAnimationSpeed(
         private const val GRID_LIST_CLOSE_MULTIPLIER = 0.92f
         private const val PAGE_FLIP_MULTIPLIER = 0.65f
         private const val MAX_PAGE_FLIP_MS = 540
+
+        fun forMultiplier(multiplier: Float): BookAnimationSpeed =
+            when {
+                multiplier >= 1.3f -> BRISK
+                multiplier <= 0.7f -> SLOW_MO
+                else -> STANDARD
+            }
+
+        fun defaultMultiplierFor(speed: BookAnimationSpeed): Float =
+            when (speed) {
+                BRISK -> 1.5f
+                STANDARD -> 1.0f
+                SLOW_MO -> 0.5f
+            }
+
+        fun spineDurationFor(baseMs: Int): Int = (baseMs * SPINE_OPEN_MULTIPLIER).toInt()
+
+        fun pageFlipDurationFor(baseMs: Int): Int = minOf(MAX_PAGE_FLIP_MS, (baseMs * PAGE_FLIP_MULTIPLIER).toInt())
     }
 }
 
@@ -210,6 +228,7 @@ data class ReaderSettings(
     val pageTurnStyle: PageTurnStyle = PageTurnStyle.FLIP_3D,
     val animateBookOpenTransition: Boolean = true,
     val bookAnimationSpeed: BookAnimationSpeed = BookAnimationSpeed.STANDARD,
+    val bookAnimationSpeedMultiplier: Float = DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER,
     val bookDepthEffectEnabled: Boolean = true,
     val fullScreenMode: Boolean = true,
     val hideReaderStatusBar: Boolean = false,
@@ -356,7 +375,33 @@ data class ReaderSettings(
             libraryCardFrameMode
         }
 
+    val sanitizedBookAnimationSpeedMultiplier: Float
+        get() {
+            val raw =
+                bookAnimationSpeedMultiplier.takeIf { it.isFinite() }
+                    ?: DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER
+            val clamped = raw.coerceIn(MIN_BOOK_ANIMATION_SPEED_MULTIPLIER, MAX_BOOK_ANIMATION_SPEED_MULTIPLIER)
+            val step = BOOK_ANIMATION_SPEED_STEP
+            return kotlin.math.round((clamped - MIN_BOOK_ANIMATION_SPEED_MULTIPLIER) / step) * step +
+                MIN_BOOK_ANIMATION_SPEED_MULTIPLIER
+        }
+
+    val bookGridListDurationMs: Int
+        get() = kotlin.math.round(BookAnimationSpeed.STANDARD.baseDurationMs / sanitizedBookAnimationSpeedMultiplier).toInt()
+
+    val bookSpineDurationMs: Int
+        get() = BookAnimationSpeed.spineDurationFor(bookGridListDurationMs)
+
+    val bookPageFlipDurationMs: Int
+        get() = BookAnimationSpeed.pageFlipDurationFor(bookGridListDurationMs)
+
     companion object {
+        const val MIN_BOOK_ANIMATION_SPEED_MULTIPLIER = 0.4f
+        const val MAX_BOOK_ANIMATION_SPEED_MULTIPLIER = 2.5f
+        const val DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER = 1.0f
+        const val BOOK_ANIMATION_SPEED_STEP = 0.1f
+        const val BOOK_ANIMATION_SPEED_STEPS = 20
+
         const val MIN_TEXTURE_INTENSITY = 0.1f
         const val MAX_TEXTURE_INTENSITY = 1.0f
         const val DEFAULT_TEXTURE_INTENSITY = 0.45f

@@ -122,6 +122,7 @@ fun ReaderStyleDrawerContent(
     onOpenThemeStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
+    onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -171,7 +172,7 @@ fun ReaderStyleDrawerContent(
                 when (tab) {
                     0 -> ReaderThemeTabContent(settings, chrome, onUpdateSettings, onOpenThemeStudio)
                     1 -> FontTabContent(settings, chrome, isFixedLayout, sampleText, onUpdateSettings, onPickCustomFont)
-                    2 -> LayoutTabContent(settings, chrome, isFixedLayout, onUpdateSettings)
+                    2 -> LayoutTabContent(settings, chrome, isFixedLayout, onUpdateSettings, onLayoutDragChange)
                     else ->
                         NavigationTabContent(
                             settings = settings,
@@ -690,7 +691,11 @@ private fun LayoutTabContent(
     chrome: QuietChromeTokens,
     isFixedLayout: Boolean,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onLayoutDragChange(null) }
+    }
     if (isFixedLayout) {
         QuietGroupCard(chrome = chrome) {
             Text(
@@ -710,68 +715,222 @@ private fun LayoutTabContent(
         settings.sanitizedHorizontalMarginDp,
     ) { mutableFloatStateOf(settings.sanitizedHorizontalMarginDp.toFloat()) }
     var draftVMargin by remember(settings.sanitizedVerticalMarginDp) { mutableFloatStateOf(settings.sanitizedVerticalMarginDp.toFloat()) }
+    var draggingMetric by remember { mutableStateOf<LayoutDragMetric?>(null) }
+
+    val lineLabel = stringResource(UiR.string.reader_line_spacing)
+    val paraLabel = stringResource(UiR.string.reader_paragraph_spacing)
+    val letterLabel = stringResource(UiR.string.reader_letter_spacing)
+    val hMarginLabel = stringResource(UiR.string.reader_h_margin)
+    val vMarginLabel = stringResource(UiR.string.reader_v_margin)
+
+    val lineRange = ReaderSettings.MIN_LINE_HEIGHT..ReaderSettings.MAX_LINE_HEIGHT
+    val paraRange = 0f..ReaderSettings.MAX_PARAGRAPH_SPACING
+    val letterRange = ReaderSettings.MIN_LETTER_SPACING..ReaderSettings.MAX_LETTER_SPACING
+    val marginRange = ReaderSettings.MIN_MARGIN_DP.toFloat()..ReaderSettings.MAX_MARGIN_DP.toFloat()
+
+    fun fractionOf(
+        value: Float,
+        range: ClosedFloatingPointRange<Float>,
+    ): Float = ((value - range.start) / (range.endInclusive - range.start).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+
+    fun buildDragState(
+        metric: LayoutDragMetric,
+        value: Float,
+    ): ActiveLayoutDrag =
+        when (metric) {
+            LayoutDragMetric.LINE_HEIGHT ->
+                ActiveLayoutDrag(
+                    metric = metric,
+                    label = lineLabel,
+                    valueText = "%.2f".format(value),
+                    fraction = fractionOf(value, lineRange),
+                    defaultFraction = fractionOf(ReaderSettings.DEFAULT_LINE_HEIGHT, lineRange),
+                )
+            LayoutDragMetric.PARAGRAPH_SPACING ->
+                ActiveLayoutDrag(
+                    metric = metric,
+                    label = paraLabel,
+                    valueText = "${"%.2f".format(value)} em",
+                    fraction = fractionOf(value, paraRange),
+                    defaultFraction = fractionOf(ReaderSettings.DEFAULT_PARAGRAPH_SPACING, paraRange),
+                )
+            LayoutDragMetric.LETTER_SPACING ->
+                ActiveLayoutDrag(
+                    metric = metric,
+                    label = letterLabel,
+                    valueText = "${"%.2f".format(value)} em",
+                    fraction = fractionOf(value, letterRange),
+                    defaultFraction = fractionOf(0f, letterRange),
+                    bipolarOriginFraction = fractionOf(0f, letterRange),
+                )
+            LayoutDragMetric.HORIZONTAL_MARGIN ->
+                ActiveLayoutDrag(
+                    metric = metric,
+                    label = hMarginLabel,
+                    valueText = "${value.roundToInt()} dp",
+                    fraction = fractionOf(value, marginRange),
+                    defaultFraction = fractionOf(ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP.toFloat(), marginRange),
+                )
+            LayoutDragMetric.VERTICAL_MARGIN ->
+                ActiveLayoutDrag(
+                    metric = metric,
+                    label = vMarginLabel,
+                    valueText = "${value.roundToInt()} dp",
+                    fraction = fractionOf(value, marginRange),
+                    defaultFraction = fractionOf(ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP.toFloat(), marginRange),
+                )
+        }
 
     QuietGroupCard(chrome = chrome) {
-        QuietSliderLabelRow(stringResource(UiR.string.reader_line_spacing), "%.2f".format(draftLineHeight), chrome)
+        QuietSliderLabelRow(
+            label = lineLabel,
+            valueText = "%.2f".format(draftLineHeight),
+            chrome = chrome,
+            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.LINE_HEIGHT, tint = chrome.inkMuted) },
+        )
         QuietThinSlider(
             value = draftLineHeight,
-            onValueChange = { draftLineHeight = it },
+            onValueChange = { next ->
+                draftLineHeight = next
+                onUpdateSettings { it.copy(lineHeight = next, publisherStyles = false) }
+                if (draggingMetric == LayoutDragMetric.LINE_HEIGHT) {
+                    onLayoutDragChange(buildDragState(LayoutDragMetric.LINE_HEIGHT, next))
+                }
+            },
+            onDragStateChange = { dragging ->
+                draggingMetric = if (dragging) LayoutDragMetric.LINE_HEIGHT else null
+                onLayoutDragChange(if (dragging) buildDragState(LayoutDragMetric.LINE_HEIGHT, draftLineHeight) else null)
+            },
             onValueChangeFinished = {
                 val committed = draftLineHeight
                 onUpdateSettings { it.copy(lineHeight = committed, publisherStyles = false) }
             },
             chrome = chrome,
-            valueRange = ReaderSettings.MIN_LINE_HEIGHT..ReaderSettings.MAX_LINE_HEIGHT,
+            valueRange = lineRange,
+            defaultValue = ReaderSettings.DEFAULT_LINE_HEIGHT,
         )
         QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(stringResource(UiR.string.reader_paragraph_spacing), "${"%.2f".format(draftParagraphSpacing)} em", chrome)
+        QuietSliderLabelRow(
+            label = paraLabel,
+            valueText = "${"%.2f".format(draftParagraphSpacing)} em",
+            chrome = chrome,
+            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.PARAGRAPH_SPACING, tint = chrome.inkMuted) },
+        )
         QuietThinSlider(
             value = draftParagraphSpacing,
-            onValueChange = { draftParagraphSpacing = it },
+            onValueChange = { next ->
+                draftParagraphSpacing = next
+                onUpdateSettings { it.copy(paragraphSpacingEm = next, publisherStyles = false) }
+                if (draggingMetric == LayoutDragMetric.PARAGRAPH_SPACING) {
+                    onLayoutDragChange(buildDragState(LayoutDragMetric.PARAGRAPH_SPACING, next))
+                }
+            },
+            onDragStateChange = { dragging ->
+                draggingMetric = if (dragging) LayoutDragMetric.PARAGRAPH_SPACING else null
+                onLayoutDragChange(if (dragging) buildDragState(LayoutDragMetric.PARAGRAPH_SPACING, draftParagraphSpacing) else null)
+            },
             onValueChangeFinished = {
                 val committed = draftParagraphSpacing
                 onUpdateSettings { it.copy(paragraphSpacingEm = committed, publisherStyles = false) }
             },
             chrome = chrome,
-            valueRange = 0f..ReaderSettings.MAX_PARAGRAPH_SPACING,
+            valueRange = paraRange,
+            defaultValue = ReaderSettings.DEFAULT_PARAGRAPH_SPACING,
         )
         QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(stringResource(UiR.string.reader_letter_spacing), "${"%.2f".format(draftLetterSpacing)} em", chrome)
+        QuietSliderLabelRow(
+            label = letterLabel,
+            valueText = "${"%.2f".format(draftLetterSpacing)} em",
+            chrome = chrome,
+            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.LETTER_SPACING, tint = chrome.inkMuted) },
+        )
         QuietThinSlider(
             value = draftLetterSpacing,
-            onValueChange = { draftLetterSpacing = it },
+            onValueChange = { next ->
+                draftLetterSpacing = next
+                onUpdateSettings { it.copy(letterSpacingEm = next, publisherStyles = false) }
+                if (draggingMetric == LayoutDragMetric.LETTER_SPACING) {
+                    onLayoutDragChange(buildDragState(LayoutDragMetric.LETTER_SPACING, next))
+                }
+            },
+            onDragStateChange = { dragging ->
+                draggingMetric = if (dragging) LayoutDragMetric.LETTER_SPACING else null
+                onLayoutDragChange(if (dragging) buildDragState(LayoutDragMetric.LETTER_SPACING, draftLetterSpacing) else null)
+            },
             onValueChangeFinished = {
                 val committed = draftLetterSpacing
                 onUpdateSettings { it.copy(letterSpacingEm = committed, publisherStyles = false) }
             },
             chrome = chrome,
-            valueRange = ReaderSettings.MIN_LETTER_SPACING..ReaderSettings.MAX_LETTER_SPACING,
+            valueRange = letterRange,
+            defaultValue = 0f,
+            bipolarOrigin = 0f,
         )
     }
 
     QuietGroupCard(chrome = chrome) {
-        QuietSliderLabelRow(stringResource(UiR.string.reader_h_margin), "${draftHMargin.roundToInt()} dp", chrome)
+        QuietSliderLabelRow(
+            label = hMarginLabel,
+            valueText = "${draftHMargin.roundToInt()} dp",
+            chrome = chrome,
+            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.HORIZONTAL_MARGIN, tint = chrome.inkMuted) },
+        )
         QuietThinSlider(
             value = draftHMargin,
-            onValueChange = { draftHMargin = it },
+            onValueChange = { next ->
+                val prevDp = draftHMargin.roundToInt()
+                draftHMargin = next
+                val nextDp = next.roundToInt()
+                if (nextDp != prevDp) {
+                    onUpdateSettings { it.copy(horizontalMarginDp = nextDp) }
+                }
+                if (draggingMetric == LayoutDragMetric.HORIZONTAL_MARGIN) {
+                    onLayoutDragChange(buildDragState(LayoutDragMetric.HORIZONTAL_MARGIN, next))
+                }
+            },
+            onDragStateChange = { dragging ->
+                draggingMetric = if (dragging) LayoutDragMetric.HORIZONTAL_MARGIN else null
+                onLayoutDragChange(if (dragging) buildDragState(LayoutDragMetric.HORIZONTAL_MARGIN, draftHMargin) else null)
+            },
             onValueChangeFinished = {
                 val committed = draftHMargin.roundToInt()
                 onUpdateSettings { it.copy(horizontalMarginDp = committed) }
             },
             chrome = chrome,
-            valueRange = ReaderSettings.MIN_MARGIN_DP.toFloat()..ReaderSettings.MAX_MARGIN_DP.toFloat(),
+            valueRange = marginRange,
+            defaultValue = ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP.toFloat(),
         )
         QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(stringResource(UiR.string.reader_v_margin), "${draftVMargin.roundToInt()} dp", chrome)
+        QuietSliderLabelRow(
+            label = vMarginLabel,
+            valueText = "${draftVMargin.roundToInt()} dp",
+            chrome = chrome,
+            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.VERTICAL_MARGIN, tint = chrome.inkMuted) },
+        )
         QuietThinSlider(
             value = draftVMargin,
-            onValueChange = { draftVMargin = it },
+            onValueChange = { next ->
+                val prevDp = draftVMargin.roundToInt()
+                draftVMargin = next
+                val nextDp = next.roundToInt()
+                if (nextDp != prevDp) {
+                    onUpdateSettings { it.copy(verticalMarginDp = nextDp) }
+                }
+                if (draggingMetric == LayoutDragMetric.VERTICAL_MARGIN) {
+                    onLayoutDragChange(buildDragState(LayoutDragMetric.VERTICAL_MARGIN, next))
+                }
+            },
+            onDragStateChange = { dragging ->
+                draggingMetric = if (dragging) LayoutDragMetric.VERTICAL_MARGIN else null
+                onLayoutDragChange(if (dragging) buildDragState(LayoutDragMetric.VERTICAL_MARGIN, draftVMargin) else null)
+            },
             onValueChangeFinished = {
                 val committed = draftVMargin.roundToInt()
                 onUpdateSettings { it.copy(verticalMarginDp = committed) }
             },
             chrome = chrome,
-            valueRange = ReaderSettings.MIN_MARGIN_DP.toFloat()..ReaderSettings.MAX_MARGIN_DP.toFloat(),
+            valueRange = marginRange,
+            defaultValue = ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP.toFloat(),
         )
     }
 
@@ -981,13 +1140,22 @@ private fun QuietSliderLabelRow(
     label: String,
     valueText: String,
     chrome: QuietChromeTokens,
+    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = chrome.ink)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (leadingIcon != null) {
+                leadingIcon()
+            }
+            Text(text = label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = chrome.ink)
+        }
         Text(text = valueText, style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
     }
 }

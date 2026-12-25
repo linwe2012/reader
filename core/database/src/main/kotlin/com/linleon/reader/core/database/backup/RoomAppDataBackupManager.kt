@@ -468,6 +468,7 @@ class RoomAppDataBackupManager(
             .put("pageTurnStyle", s.pageTurnStyle.name)
             .put("animateBookOpenTransition", s.animateBookOpenTransition)
             .put("bookAnimationSpeed", s.bookAnimationSpeed.name)
+            .put("bookAnimationSpeedMultiplier", s.sanitizedBookAnimationSpeedMultiplier.toDouble())
             .put("bookDepthEffectEnabled", s.bookDepthEffectEnabled)
             .put("fullScreenMode", s.fullScreenMode)
             .put("hideReaderStatusBar", s.hideReaderStatusBar)
@@ -619,6 +620,14 @@ class RoomAppDataBackupManager(
             pageTurnStyle = o.optEnum("pageTurnStyle", base.pageTurnStyle),
             animateBookOpenTransition = o.optBoolean("animateBookOpenTransition", base.animateBookOpenTransition),
             bookAnimationSpeed = o.optEnum("bookAnimationSpeed", base.bookAnimationSpeed),
+            bookAnimationSpeedMultiplier =
+                if (o.has("bookAnimationSpeedMultiplier") && !o.isNull("bookAnimationSpeedMultiplier")) {
+                    o.optDouble("bookAnimationSpeedMultiplier", base.bookAnimationSpeedMultiplier.toDouble()).toFloat()
+                } else {
+                    com.linleon.reader.model.BookAnimationSpeed.defaultMultiplierFor(
+                        o.optEnum("bookAnimationSpeed", base.bookAnimationSpeed),
+                    )
+                },
             bookDepthEffectEnabled = o.optBoolean("bookDepthEffectEnabled", base.bookDepthEffectEnabled),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
             hideReaderStatusBar = o.optBoolean("hideReaderStatusBar", base.hideReaderStatusBar),

@@ -322,6 +322,7 @@ class MainActivity : AppCompatActivity() {
                             speed = appSettings.bookAnimationSpeed,
                             reduceMotion = shouldReduceMotion(),
                             scope = scope,
+                            baseDurationMs = appSettings.bookGridListDurationMs,
                         )
                     }
                 }
@@ -341,6 +342,7 @@ class MainActivity : AppCompatActivity() {
                             speed = appSettings.bookAnimationSpeed,
                             reduceMotion = shouldReduceMotion(),
                             scope = scope,
+                            baseDurationMs = appSettings.bookGridListDurationMs,
                         )
                     }
                 }

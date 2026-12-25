@@ -542,7 +542,7 @@ fun TextBookReaderView(
                                             page = target,
                                             animationSpec =
                                                 tween(
-                                                    durationMillis = settings.bookAnimationSpeed.pageFlipDurationMs,
+                                                    durationMillis = settings.bookPageFlipDurationMs,
                                                     easing = if (delta >= 0) PageTurn3dForwardEasing else PageTurn3dBackwardEasing,
                                                 ),
                                         )

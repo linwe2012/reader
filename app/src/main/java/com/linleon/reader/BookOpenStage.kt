@@ -235,9 +235,13 @@ class BookStageController {
         return when (phase) {
             BookStagePhase.CLOSED -> 0f
             BookStagePhase.OPEN -> 1f
-            BookStagePhase.OPENING, BookStagePhase.CLOSING -> {
+            BookStagePhase.OPENING -> {
                 val raw = rawProgress.value.coerceIn(0f, 1f)
                 EaseDepth.transform(raw)
+            }
+            BookStagePhase.CLOSING -> {
+                val closeRaw = (1f - rawProgress.value).coerceIn(0f, 1f)
+                1f - EaseDepth.transform(closeRaw)
             }
         }
     }
@@ -277,9 +281,13 @@ class BookStageController {
                 when (phase) {
                     BookStagePhase.CLOSED -> 0f
                     BookStagePhase.OPEN -> 1f
-                    BookStagePhase.OPENING, BookStagePhase.CLOSING -> {
+                    BookStagePhase.OPENING -> {
                         val u = (rawProgress.value / SPINE_OPEN_PART_END).coerceIn(0f, 1f)
                         EaseTurnOpen.transform(u)
+                    }
+                    BookStagePhase.CLOSING -> {
+                        val closeU = ((1f - rawProgress.value) / SPINE_OPEN_PART_END).coerceIn(0f, 1f)
+                        1f - EaseTurnOpen.transform(closeU)
                     }
                 }
             },
@@ -287,9 +295,13 @@ class BookStageController {
                 when (phase) {
                     BookStagePhase.CLOSED -> 0f
                     BookStagePhase.OPEN -> 1f
-                    BookStagePhase.OPENING, BookStagePhase.CLOSING -> {
+                    BookStagePhase.OPENING -> {
                         val u = (rawProgress.value / LIST_TITLE_OPEN_FRACTION).coerceIn(0f, 1f)
                         FastOutSlowInEasing.transform(u)
+                    }
+                    BookStagePhase.CLOSING -> {
+                        val closeU = ((1f - rawProgress.value) / LIST_TITLE_OPEN_FRACTION).coerceIn(0f, 1f)
+                        1f - FastOutSlowInEasing.transform(closeU)
                     }
                 }
             },
@@ -302,6 +314,7 @@ class BookStageController {
         speed: BookAnimationSpeed,
         reduceMotion: Boolean,
         scope: CoroutineScope,
+        baseDurationMs: Int = speed.gridListOpenDurationMs,
     ) {
         if (isTransitioning) return
         if (phase == BookStagePhase.OPEN && activeBook?.id == book.id) return
@@ -316,8 +329,8 @@ class BookStageController {
                 when {
                     reduceMotion -> REDUCE_MOTION_FADE_MS
                     origin == null -> FALLBACK_OPEN_MS
-                    origin.mode == LibraryViewMode.SPINE_SHELF -> speed.spineOpenDurationMs
-                    else -> speed.gridListOpenDurationMs
+                    origin.mode == LibraryViewMode.SPINE_SHELF -> BookAnimationSpeed.spineDurationFor(baseDurationMs)
+                    else -> baseDurationMs
                 }
             rawProgress.animateTo(
                 targetValue = 1f,
@@ -332,6 +345,7 @@ class BookStageController {
         speed: BookAnimationSpeed,
         reduceMotion: Boolean,
         scope: CoroutineScope,
+        baseDurationMs: Int = speed.gridListOpenDurationMs,
     ) {
         if (isTransitioning || phase != BookStagePhase.OPEN) return
         activeOrigin = latestOrigin
@@ -344,8 +358,8 @@ class BookStageController {
                 when {
                     reduceMotion -> REDUCE_MOTION_FADE_MS
                     latestOrigin == null -> FALLBACK_OPEN_MS
-                    latestOrigin.mode == LibraryViewMode.SPINE_SHELF -> speed.spineOpenDurationMs
-                    else -> speed.gridListOpenDurationMs
+                    latestOrigin.mode == LibraryViewMode.SPINE_SHELF -> BookAnimationSpeed.spineDurationFor(baseDurationMs)
+                    else -> baseDurationMs
                 }
             rawProgress.animateTo(
                 targetValue = 0f,
@@ -468,7 +482,12 @@ fun BookOpenStage(
                         .fillMaxSize()
                         .graphicsLayer {
                             val raw = controller.rawProgress.value.coerceIn(0f, 1f)
-                            val eased = EaseDepth.transform(raw)
+                            val eased =
+                                if (isOpening) {
+                                    EaseDepth.transform(raw)
+                                } else {
+                                    1f - EaseDepth.transform(1f - raw)
+                                }
                             alpha = eased
                             val s = if (reduceMotion) 1f else lerp(FALLBACK_SCALE_MIN, 1f, eased)
                             scaleX = s
@@ -572,8 +591,10 @@ private fun GridOrListBook3DOverlay(
         val t = raw.coerceIn(0f, 1f)
         // Use the same path in reverse on close. The shelf anchor stays fixed
         // as the surface grows directly into the viewport.
-        val openness = if (isOpening) t else 1f - t
-        val u = EaseToPage.transform(openness)
+        // Apply the same fast-start, slow-end ease-out curve in the forward time of both
+        // opening and closing rather than replaying opening backwards.
+        val eased = EaseToPage.transform(t)
+        val u = if (isOpening) eased else 1f - eased
         val sweep = sin(u * PI).toFloat()
         return FlatBookFrame(
             leftPx = lerp(startRect.left, 0f, u),
@@ -821,8 +842,10 @@ private fun SpineBook3DOverlay(
         val t = raw.coerceIn(0f, 1f)
         // Turn within the local shelf pocket, then expand directly from that
         // hinge. There is no intermediate centered spread or dwell.
-        val openness = if (isOpening) t else 1f - t
-        val u = EaseToPage.transform(openness)
+        // Apply the same fast-start, slow-end ease-out curve in the forward time of both
+        // opening and closing rather than replaying opening backwards.
+        val eased = EaseToPage.transform(t)
+        val u = if (isOpening) eased else 1f - eased
         val pull = sin(u * PI).toFloat().coerceAtLeast(0f)
         val angle = 90f * (1f - u)
         val board = ((90f - angle) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
@@ -1577,5 +1600,5 @@ private const val DROP_SHADOW_BLUR_DP = 12f
 private const val FALLBACK_SCALE_MIN = 0.88f
 
 private val EaseDepth = CubicBezierEasing(0.24f, 0.90f, 0.25f, 1.0f)
-private val EaseToPage = CubicBezierEasing(0.38f, 0.06f, 0.22f, 1.0f)
+private val EaseToPage = CubicBezierEasing(0.33f, 1.0f, 0.68f, 1.0f)
 private val EaseTurnOpen = CubicBezierEasing(0.32f, 0f, 0.42f, 1f)
