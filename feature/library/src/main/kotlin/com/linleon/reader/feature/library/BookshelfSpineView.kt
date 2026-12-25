@@ -1,7 +1,9 @@
 package com.linleon.reader.feature.library
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -34,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -68,6 +71,8 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LibraryViewMode
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -90,6 +95,7 @@ fun BookshelfSpineView(
     showFormat: Boolean = true,
     showProgress: Boolean = true,
     transitionHooks: LibraryTransitionHooks = LibraryTransitionHooks(),
+    animateReordering: Boolean = false,
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
@@ -103,6 +109,47 @@ fun BookshelfSpineView(
                 packBooksIntoShelves(books, availableWidthDp, spineWidth)
             }
 
+        // Spine rows are packed dynamically, so lazy item placement cannot follow a book
+        // between rows. Keep the position animation by book ID while the shelf is mounted.
+        val density = LocalDensity.current
+        val rowStepPx = with(density) { (SHELF_ROW_HEIGHT_DP.dp + 22.dp + 22.dp).toPx() }
+        val positions =
+            remember(shelves, density) {
+                buildMap {
+                    shelves.forEachIndexed { rowIndex, row ->
+                        var x = with(density) { horizontalPaddingDp.toPx() }
+                        row.forEach { slot ->
+                            val y =
+                                rowIndex * rowStepPx +
+                                    with(density) { (SHELF_ROW_HEIGHT_DP.dp - slot.heightDp.dp).toPx() }
+                            put(slot.book.id.value, Offset(x, y))
+                            x += with(density) { (slot.widthDp + SPINE_GAP_DP).dp.toPx() }
+                        }
+                    }
+                }
+            }
+        val motion = remember { mutableMapOf<String, Animatable<Offset, *>>() }
+        positions.forEach { (id, position) ->
+            motion.getOrPut(id) { Animatable(position, Offset.VectorConverter) }
+        }
+        LaunchedEffect(positions, animateReordering) {
+            motion.keys.retainAll(positions.keys)
+            coroutineScope {
+                positions.forEach { (id, position) ->
+                    val animation = motion.getValue(id)
+                    if (animation.value != position) {
+                        launch {
+                            if (animateReordering) {
+                                animation.animateTo(position, tween(420))
+                            } else {
+                                animation.snapTo(position)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(vertical = spacing.md),
@@ -110,7 +157,7 @@ fun BookshelfSpineView(
         ) {
             itemsIndexed(
                 items = shelves,
-                key = { idx, row -> "shelf_${idx}_${row.firstOrNull()?.book?.id?.value}" },
+                key = { idx, _ -> "shelf_$idx" },
             ) { rowIndex, row ->
                 Column(
                     modifier =
@@ -157,13 +204,23 @@ fun BookshelfSpineView(
                                     )
                                 },
                                 modifier =
-                                    Modifier.shelfNeighborParting(
-                                        indexInRow = indexInRow,
-                                        currentRowIndex = rowIndex,
-                                        activeTransition = transitionHooks.activeSpineTransition,
-                                        partingProgressProvider = transitionHooks.shelfPartingProgressProvider,
-                                        hideTappedProvider = transitionHooks.hideTappedItemProvider,
-                                    ),
+                                    Modifier
+                                        .graphicsLayer {
+                                            if (animateReordering) {
+                                                val delta =
+                                                    (motion[slot.book.id.value]?.value ?: Offset.Zero) -
+                                                        (positions[slot.book.id.value] ?: Offset.Zero)
+                                                translationX = delta.x
+                                                translationY = delta.y
+                                            }
+                                        }.shelfNeighborParting(
+                                            isTargetBook = transitionHooks.activeBookId == slot.book.id.value,
+                                            indexInRow = indexInRow,
+                                            currentRowIndex = rowIndex,
+                                            activeTransition = transitionHooks.activeSpineTransition,
+                                            partingProgressProvider = transitionHooks.shelfPartingProgressProvider,
+                                            hideTappedProvider = transitionHooks.hideTappedItemProvider,
+                                        ),
                             )
                         }
                     }
@@ -179,6 +236,7 @@ fun BookshelfSpineView(
  * hides the tapped spine slot without removing it from layout composition.
  */
 fun Modifier.shelfNeighborParting(
+    isTargetBook: Boolean,
     indexInRow: Int,
     currentRowIndex: Int,
     activeTransition: ActiveSpineTransition?,
@@ -187,13 +245,13 @@ fun Modifier.shelfNeighborParting(
 ): Modifier =
     this.graphicsLayer {
         clip = false
-        val metrics = activeTransition?.metrics
-        if (metrics == null || metrics.rowIndex != currentRowIndex) return@graphicsLayer
-
-        if (indexInRow == metrics.tappedIndexInRow) {
+        if (isTargetBook) {
             alpha = if (hideTappedProvider()) 0f else 1f
             return@graphicsLayer
         }
+        val metrics = activeTransition?.metrics
+        if (metrics == null || metrics.rowIndex != currentRowIndex) return@graphicsLayer
+        if (indexInRow == metrics.tappedIndexInRow) return@graphicsLayer
 
         val p = partingProgressProvider()
         if (p <= 0.0001f) return@graphicsLayer

@@ -34,7 +34,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -571,6 +573,7 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryContentBody(
     state: LibraryUiState,
@@ -582,6 +585,27 @@ private fun LibraryContentBody(
     onRetry: () -> Unit,
 ) {
     val spacing = LocalReaderSpacing.current
+    // The reader's persisted last-opened timestamp can arrive after the lift starts.
+    // Present the tapped book at its eventual sorted position immediately. Once storage
+    // catches up, this list has the same IDs in the same order and does not move again.
+    val liftingBookId =
+        transitionHooks.activeBookId?.takeIf {
+            state.readerSettings.animateBookOpenTransition &&
+                state.query.sortOrder == LibrarySortOrder.LAST_OPENED
+        }
+    val isRecencyMove =
+        remember(liftingBookId) {
+            liftingBookId != null && state.books.indexOfFirst { it.id.value == liftingBookId } > 0
+        }
+    val presentedBooks =
+        remember(state.books, liftingBookId) {
+            val index = state.books.indexOfFirst { it.id.value == liftingBookId }
+            if (index <= 0) {
+                state.books
+            } else {
+                listOf(state.books[index]) + state.books.filterIndexed { i, _ -> i != index }
+            }
+        }
     when {
         state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
         state.errorMessage != null && state.books.isEmpty() ->
@@ -614,19 +638,39 @@ private fun LibraryContentBody(
                     GridCells.Adaptive(minSize = 148.dp)
                 }
             val gridGap = if (fixedCols >= 3) spacing.xs else spacing.sm
+            val gridState = rememberLazyGridState()
+            LaunchedEffect(liftingBookId) {
+                if (liftingBookId != null && gridState.firstVisibleItemIndex == 0) {
+                    gridState.requestScrollToItem(0, gridState.firstVisibleItemScrollOffset)
+                }
+            }
             LazyVerticalGrid(
+                state = gridState,
                 columns = gridCells,
                 contentPadding = PaddingValues(spacing.md),
                 horizontalArrangement = Arrangement.spacedBy(gridGap),
                 verticalArrangement = Arrangement.spacedBy(gridGap),
             ) {
-                items(state.books, key = { it.id.value }) { book ->
+                items(presentedBooks, key = { it.id.value }) { book ->
                     val isTargetBook = transitionHooks.activeBookId == book.id.value
                     BookGridCard(
                         book = book,
                         visuals = visuals,
                         progress = if (visuals.showProgress) state.bookProgressMap[book.id.value] else null,
                         compactGrid = fixedCols >= 3,
+                        modifier =
+                            Modifier.animateItem(
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
+                                placementSpec =
+                                    if (state.readerSettings.animateBookOpenTransition &&
+                                        state.query.sortOrder == LibrarySortOrder.LAST_OPENED
+                                    ) {
+                                        tween(420)
+                                    } else {
+                                        null
+                                    },
+                            ),
                         hideCoverProvider = { isTargetBook && transitionHooks.hideTappedItemProvider() },
                         onCoverBoundsChanged = { coords ->
                             onRegisterLaunchAnchor(
@@ -650,7 +694,7 @@ private fun LibraryContentBody(
         state.viewMode == LibraryViewMode.SPINE_SHELF -> {
             val settings = state.readerSettings
             BookshelfSpineView(
-                books = state.books,
+                books = presentedBooks,
                 bookProgressMap = state.bookProgressMap,
                 bookmarkCounts = state.bookmarkCounts,
                 onBookClick = onBookClick,
@@ -659,24 +703,54 @@ private fun LibraryContentBody(
                 showRibbons = settings.librarySpineShowRibbons,
                 showFormat = settings.librarySpineShowFormat,
                 showProgress = settings.librarySpineShowProgress,
-                transitionHooks = transitionHooks,
+                animateReordering =
+                    settings.animateBookOpenTransition &&
+                        state.query.sortOrder == LibrarySortOrder.LAST_OPENED,
+                transitionHooks =
+                    if (isRecencyMove) {
+                        // The selected spine leaves its slot as the other books reflow.
+                        // Avoid adding a second lateral parting offset to that reflow.
+                        transitionHooks.copy(activeSpineTransition = null)
+                    } else {
+                        transitionHooks
+                    },
                 onRegisterLaunchAnchor = onRegisterLaunchAnchor,
             )
         }
         else -> {
             val visuals = resolveLibraryCardVisuals(state.readerSettings, isList = true)
             val thumbRadiusDp = (visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).toFloat()
+            val listState = rememberLazyListState()
+            LaunchedEffect(liftingBookId) {
+                if (liftingBookId != null && listState.firstVisibleItemIndex == 0) {
+                    listState.requestScrollToItem(0, listState.firstVisibleItemScrollOffset)
+                }
+            }
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(spacing.md),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                items(state.books, key = { it.id.value }) { book ->
+                items(presentedBooks, key = { it.id.value }) { book ->
                     val isTargetBook = transitionHooks.activeBookId == book.id.value
                     val isTargetListBook = isTargetBook && transitionHooks.activeMode == LibraryViewMode.LIST
                     BookListRow(
                         book = book,
                         visuals = visuals,
                         progress = if (visuals.showProgress) state.bookProgressMap[book.id.value] else null,
+                        modifier =
+                            Modifier.animateItem(
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
+                                placementSpec =
+                                    if (state.readerSettings.animateBookOpenTransition &&
+                                        state.query.sortOrder == LibrarySortOrder.LAST_OPENED
+                                    ) {
+                                        tween(420)
+                                    } else {
+                                        null
+                                    },
+                            ),
                         hideCoverProvider = { isTargetBook && transitionHooks.hideTappedItemProvider() },
                         titleExitProgressProvider =
                             if (isTargetListBook) {

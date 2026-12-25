@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -249,194 +250,76 @@ internal fun ClothboundGeneratedCover(
                 topLeft = Offset(ridgeShadowStart, 0f),
                 size = Size(ridgeShadowW, h),
             )
+        }
 
-            // Inset pressed/foil rules.
-            val left = boardStartDp.toPx()
-            val right = (w - boardEndDp.toPx()).coerceAtLeast(left + 4f)
-            val top = boardVertDp.toPx()
-            val bottom = (h - boardVertDp.toPx()).coerceAtLeast(top + 4f)
-            val cornerR = (if (isMini) 1.5.dp else 2.5.dp).toPx()
-            drawRoundRect(
-                color = foilColor.copy(alpha = if (isMini) 0.24f else 0.30f),
-                topLeft = Offset(left, top),
-                size = Size(right - left, bottom - top),
-                cornerRadius = CornerRadius(cornerR, cornerR),
-                style = Stroke(width = (if (isMini) 0.75.dp else 1.dp).toPx()),
+        // Keep the generated cover's familiar format, title and author hierarchy.
+        // Bindings remain decorative and scale with the board during transitions.
+        val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
+        val padStart = spineWidthDp + if (compact) 3.dp else 8.dp
+        val padSide = if (compact) 4.dp else 12.dp
+        val longestWord =
+            book.effectiveTitle
+                .trim()
+                .split(WHITESPACE_REGEX)
+                .maxOfOrNull { it.length } ?: 1
+        val availableWidth = (coverWidthDp - padStart.value - padSide.value).coerceAtLeast(1f)
+        val preferredTitleSize = (coverWidthDp * 0.105f).coerceIn(8f, 20f)
+        val titleSize =
+            if (compact) {
+                minOf(preferredTitleSize, availableWidth / (longestWord.coerceAtLeast(1) * 0.68f)).coerceAtLeast(6f)
+            } else {
+                preferredTitleSize
+            }
+        val labelSize = (coverWidthDp * 0.065f).coerceIn(7f, 12f)
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = padStart,
+                        end = padSide,
+                        top = if (compact) 5.dp else 14.dp,
+                        bottom = if (compact) 5.dp else 12.dp,
+                    ),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatText,
+                color = fgColor.copy(alpha = 0.82f),
+                style =
+                    TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = labelSize.sp,
+                    ),
+                maxLines = 1,
             )
-
-            if (!isMini && fullTitleBlend > 0.01f) {
-                val inset = 3.5.dp.toPx()
-                val inL = left + inset
-                val inR = right - inset
-                val inT = top + inset
-                val inB = bottom - inset
-                if (inR > inL + 8f && inB > inT + 8f) {
-                    drawRoundRect(
-                        color = foilColor.copy(alpha = 0.16f * fullTitleBlend),
-                        topLeft = Offset(inL, inT),
-                        size = Size(inR - inL, inB - inT),
-                        cornerRadius = CornerRadius(cornerR * 0.6f, cornerR * 0.6f),
-                        style = Stroke(width = 0.65.dp.toPx()),
-                    )
-                    val d = 2.4.dp.toPx()
-                    val diamondColor = foilColor.copy(alpha = 0.24f * fullTitleBlend)
-                    val halfD = d * 0.5f
-                    drawDiamond(diamondPath, inL + halfD, inT + halfD, d, diamondColor)
-                    drawDiamond(diamondPath, inR - halfD, inT + halfD, d, diamondColor)
-                    drawDiamond(diamondPath, inL + halfD, inB - halfD, d, diamondColor)
-                    drawDiamond(diamondPath, inR - halfD, inB - halfD, d, diamondColor)
-                }
-            }
-        }
-
-        val titleText = book.effectiveTitle
-        val authorText = book.effectiveAuthor.trim()
-        val showOrnament = !isTightBoard
-        val showAuthor = !isTightBoard && authorText.isNotEmpty()
-        val isCjk =
-            remember(titleText) {
-                titleText.any { it.code in 0x2E80..0x9FFF || it.code in 0x3040..0x30FF }
-            }
-        val pressShadow =
-            remember(isDarkBg, scrim, surface, density) {
-                val offsetPx = with(density) { 0.8.dp.toPx() }
-                Shadow(
-                    color = if (isDarkBg) scrim.copy(alpha = 0.55f) else surface.copy(alpha = 0.55f),
-                    offset = Offset(0f, offsetPx),
-                    blurRadius = offsetPx,
-                )
-            }
-
-        val innerPadStart = boardStartDp + (if (isTightBoard) 3.dp else 7.dp)
-        val innerPadEnd = boardEndDp + (if (isTightBoard) 3.dp else 7.dp)
-        val innerPadVert = boardVertDp + (if (isTightBoard) 3.dp else 12.dp)
-
-        if (showMonogram) {
-            val glyph =
-                remember(titleText, isCjk) {
-                    val trimmed = titleText.trim()
-                    when {
-                        trimmed.isEmpty() -> "•"
-                        isCjk -> trimmed.take(2)
-                        else -> trimmed.take(1).uppercase()
-                    }
-                }
             Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - fullTitleBlend }
-                        .padding(start = innerPadStart, end = innerPadEnd, top = innerPadVert, bottom = innerPadVert),
-                contentAlignment = Alignment.Center,
+                modifier = if (compact) Modifier.weight(1f).fillMaxWidth().padding(vertical = 3.dp) else Modifier,
+                contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    text = glyph,
-                    color = foilColor.copy(alpha = 0.90f),
+                    text = book.effectiveTitle,
+                    color = fgColor,
                     style =
                         TextStyle(
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = (coverWidthDp * 0.30f).coerceIn(11f, 22f).sp,
-                            shadow = pressShadow,
+                            fontSize = titleSize.sp,
+                            lineHeight = (titleSize * 1.18f).sp,
                         ),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
-            }
-        }
-
-        if (showFullFace) {
-            val lenFactor =
-                when {
-                    titleText.length <= 10 -> 1.0f
-                    titleText.length <= 20 -> 0.88f
-                    titleText.length <= 36 -> 0.76f
-                    else -> 0.66f
-                }
-            val innerTextWidthDp = (coverWidthDp - innerPadStart.value - innerPadEnd.value).coerceAtLeast(24f)
-            val longestWordLen =
-                remember(titleText, isCjk) {
-                    if (isCjk) {
-                        1
-                    } else {
-                        titleText
-                            .trim()
-                            .split(WHITESPACE_REGEX)
-                            .maxOfOrNull { it.length }
-                            ?.coerceAtLeast(1) ?: 1
-                    }
-                }
-            val baseTitleSizeSp = (coverWidthDp * 0.145f) * lenFactor
-            val maxWordFitSp = if (isCjk) baseTitleSizeSp else innerTextWidthDp / (longestWordLen * 0.64f)
-            val minSp = if (isTightBoard) 7.5f else 11f
-            val titleSizeSp = minOf(baseTitleSizeSp, maxWordFitSp).coerceIn(minSp, 24f)
-            val authorSizeSp = (coverWidthDp * 0.068f).coerceIn(9.5f, 13.5f)
-            val ornamentWidthDp = (coverWidthDp * 0.38f).coerceIn(38f, 96f).dp
-
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = fullTitleBlend }
-                        .padding(start = innerPadStart, end = innerPadEnd, top = innerPadVert, bottom = innerPadVert),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                if (showOrnament) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .width((coverWidthDp * 0.16f).coerceIn(18f, 44f).dp)
-                                .height(1.dp)
-                                .background(foilColor.copy(alpha = 0.38f)),
-                    )
-                    Spacer(Modifier.height((coverHeightDp * 0.045f).coerceIn(8f, 18f).dp))
-                }
-
-                Text(
-                    text = titleText,
-                    color = foilColor.copy(alpha = 0.96f),
-                    style =
-                        TextStyle(
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = titleSizeSp.sp,
-                            lineHeight = (titleSizeSp * 1.18f).sp,
-                            letterSpacing = if (isCjk) 0.04.em else (-0.01).em,
-                            shadow = pressShadow,
-                        ),
-                    textAlign = TextAlign.Center,
-                    maxLines = 4,
+                    maxLines = if (compact) 3 else 4,
                     overflow = TextOverflow.Ellipsis,
                 )
-
-                if (showOrnament) {
-                    Spacer(Modifier.height((coverHeightDp * 0.05f).coerceIn(10f, 20f).dp))
-                    TypesetterOrnament(
-                        variant = motifVariant,
-                        color = foilColor.copy(alpha = 0.56f),
-                        modifier = Modifier.size(width = ornamentWidthDp, height = 14.dp),
-                    )
-                }
-
-                if (showAuthor) {
-                    Spacer(Modifier.height((coverHeightDp * 0.04f).coerceIn(8f, 16f).dp))
-                    Text(
-                        text = authorText,
-                        color = foilColor.copy(alpha = 0.78f),
-                        style =
-                            TextStyle(
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = authorSizeSp.sp,
-                                lineHeight = (authorSizeSp * 1.25f).sp,
-                                letterSpacing = 0.06.em,
-                            ),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            }
+            if (!compact) {
+                Text(
+                    text = book.effectiveAuthor,
+                    color = fgColor.copy(alpha = 0.82f),
+                    style = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = labelSize.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

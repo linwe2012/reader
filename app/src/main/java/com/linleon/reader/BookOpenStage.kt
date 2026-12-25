@@ -40,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.feature.library.ActiveSpineTransition
 import com.linleon.reader.feature.library.BookCoverThumbnail
 import com.linleon.reader.feature.library.BookLaunchAnchor
@@ -80,8 +83,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.ui.graphics.lerp as lerpColor
 
 enum class BookStagePhase {
     CLOSED,
@@ -277,12 +283,12 @@ class BookStageController {
                     BookStagePhase.OPEN -> 1f
                     BookStagePhase.OPENING -> {
                         val u = (rawProgress.value / SPINE_OPEN_PART_END).coerceIn(0f, 1f)
-                        EasePartOpen.transform(u)
+                        EaseTurnOpen.transform(u)
                     }
                     BookStagePhase.CLOSING -> {
                         val closeRaw = (1f - rawProgress.value).coerceIn(0f, 1f)
                         val u = ((closeRaw - SPINE_CLOSE_PART_START) / SPINE_CLOSE_PART_SPAN).coerceIn(0f, 1f)
-                        1f - EasePartClose.transform(u)
+                        EaseTurnOpen.transform(1f - u)
                     }
                 }
             },
@@ -435,6 +441,15 @@ fun BookOpenStage(
     if (controller.phase == BookStagePhase.CLOSED) return
 
     val phase = controller.phase
+    val coverPalette = LocalReaderSemanticColors.current.coverPalette
+    val boardColor =
+        if (controller.activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
+            spineBoardColor(book.id.value, appIsDark)
+        } else {
+            coverPalette.getOrNull(Math.floorMod(book.id.value.hashCode(), coverPalette.size.coerceAtLeast(1)))?.first
+                ?: readerBackgroundColor
+        }
+    val normalizedProgress = if (bookProgress.isFinite()) bookProgress.coerceIn(0.0, 1.0).toFloat() else 0f
     val origin = controller.activeOrigin
     val latestReaderContent by rememberUpdatedState(readerContent)
     // Preserve reader subtree (Readium WebView / HorizontalPager) across OPENING <-> OPEN <-> CLOSING.
@@ -515,7 +530,9 @@ fun BookOpenStage(
                 spineShowProgress = spineShowProgress,
                 spineShowRibbons = spineShowRibbons,
                 bookmarkCount = bookmarkCount,
-                bookProgress = bookProgress,
+                bookProgress = normalizedProgress.toDouble(),
+                volumeProgress = normalizedProgress,
+                boardColor = boardColor,
                 readerContent = movableReaderContent,
             )
         } else {
@@ -528,7 +545,9 @@ fun BookOpenStage(
                 stageWidthPx = stageWidthPx,
                 stageHeightPx = stageHeightPx,
                 readerBackgroundColor = readerBackgroundColor,
-                coverProgress = if (origin.progressOnCover) bookProgress.toFloat() else null,
+                coverProgress = if (origin.progressOnCover) normalizedProgress else null,
+                volumeProgress = normalizedProgress,
+                boardColor = boardColor,
                 readerContent = movableReaderContent,
             )
         }
@@ -552,6 +571,8 @@ private fun GridOrListBook3DOverlay(
     stageHeightPx: Float,
     readerBackgroundColor: Color,
     coverProgress: Float?,
+    volumeProgress: Float,
+    boardColor: Color,
     readerContent: @Composable (Book) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -566,21 +587,21 @@ private fun GridOrListBook3DOverlay(
     val coverLayoutH = startRect.height
     val coverLayoutWDp = with(density) { coverLayoutW.toDp() }
     val coverLayoutHDp = with(density) { coverLayoutH.toDp() }
-    val pose = SpreadPose(stageWidthPx, stageHeightPx, coverLayoutW / coverLayoutH, sheet)
 
     fun frame(raw: Float): FlatBookFrame {
         val t = raw.coerceIn(0f, 1f)
-        val lift = if (isOpening) EaseLift.segment(t, 0f, 0.42f) else 1f - CloseBoundsEasing.segment(t, 0.42f, 1f)
-        val expand = if (isOpening) EaseToPage.segment(t, 0.39f, 1f) else 1f - CloseBoundsEasing.segment(t, 0f, 0.55f)
-        // Let the page bow into view before the rigid cover reaches the text.
-        val hinge = if (isOpening) OpenHingeEasing.segment(t, 0.10f, 0.90f) else 1f - CloseHingeEasing.segment(t, 0.13f, 0.72f)
+        // Use the same path in reverse on close. The shelf anchor stays fixed
+        // as the surface grows directly into the viewport.
+        val openness = if (isOpening) t else 1f - t
+        val expand = EaseToPage.segment(openness, 0f, 1f)
+        val hinge = OpenHingeEasing.segment(openness, 0.08f, 0.90f)
         val sweep = sin(hinge * PI).toFloat()
-        val airborne = lift * (1f - expand)
+        val airborne = sin(expand * PI).toFloat()
         return FlatBookFrame(
-            leftPx = pose.x(startRect.left, lift, expand),
-            topPx = pose.y(startRect.top, lift, expand),
-            currW = pose.width(coverLayoutW, lift, expand),
-            currH = pose.height(coverLayoutH, lift, expand),
+            leftPx = lerp(startRect.left, 0f, expand),
+            topPx = lerp(startRect.top, 0f, expand),
+            currW = lerp(coverLayoutW, stageWidthPx, expand),
+            currH = lerp(coverLayoutH, stageHeightPx, expand),
             coverAngle = if (sheet) 0f else COVER_OPEN_ANGLE_DEG * hinge,
             // A PDF thumbnail already *is* its first page. Dissolve it into the
             // live viewport while expanding, without flipping a duplicate jacket.
@@ -632,7 +653,13 @@ private fun GridOrListBook3DOverlay(
                         scaleY = sy
                         shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                         clip = f.cornerDp > 0.25f
-                    }.background(readerBackgroundColor),
+                    }.volumeUnderlay(
+                        sheet = sheet,
+                        paper = readerBackgroundColor,
+                        board = boardColor,
+                        progress = volumeProgress,
+                        depth = { volumeDepth(frame(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress()) },
+                    ),
         ) pageContent@{
             // Keep the same reader subtree through the hinge and into full screen.
             val page =
@@ -641,7 +668,16 @@ private fun GridOrListBook3DOverlay(
                 } else {
                     Modifier.fillMaxSize().paperCurlEffect(readerBackgroundColor, darkPaper, rawProgress, false)
                 }
-            Box(page) { readerContent(book) }
+            Box(
+                page.volumeLeafInset(
+                    sheet = sheet,
+                    widthPx = stageWidthPx,
+                    heightPx = stageHeightPx,
+                    density = densityScale,
+                    progress = volumeProgress,
+                    depth = { volumeDepth(frame(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress()) },
+                ),
+            ) { readerContent(book) }
             if (atRest) return@pageContent
             if (!sheet) {
                 StaticGutterShadow(
@@ -666,7 +702,7 @@ private fun GridOrListBook3DOverlay(
                         translationX = f.leftPx + f.currW - (1f * densityScale)
                         translationY = f.topPx
                         scaleY = (f.currH / stageHeightPx).coerceAtLeast(0.01f)
-                        alpha = f.pageEdgeAlpha.coerceIn(0f, 1f)
+                        alpha = if (sheet) f.pageEdgeAlpha.coerceIn(0f, 1f) else 0f
                     },
         )
 
@@ -776,6 +812,8 @@ private fun SpineBook3DOverlay(
     spineShowRibbons: Boolean,
     bookmarkCount: Int,
     bookProgress: Double,
+    volumeProgress: Float,
+    boardColor: Color,
     readerContent: @Composable (Book) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -793,8 +831,6 @@ private fun SpineBook3DOverlay(
     val sheet = book.format == BookFormat.PDF
     val darkPaper = readerBackgroundColor.luminance() < 0.45f
     // Match the cover's physical 0.71 aspect ratio so the jacket is never stretched 1.58x horizontally.
-    val coverAspect = SPINE_COVER_ASPECT_RATIO
-    val pose = SpreadPose(stageWidthPx, stageHeightPx, coverAspect, sheet)
     val coverLayoutW = initCoverW
     val coverLayoutH = spineH
     val coverLayoutWDp = with(density) { coverLayoutW.toDp() }
@@ -802,33 +838,32 @@ private fun SpineBook3DOverlay(
 
     fun frameKinematics(raw: Float): SpineFrame {
         val t = raw.coerceIn(0f, 1f)
-        // Follow the reference's overlapping phases: clear the slot, pull, face the
-        // reader, then hinge. On return, seat the spine before closing the gap.
-        val turn = if (isOpening) EaseTurnOpen.segment(t, .08f, .50f) else 1f - EaseTurnClose.segment(t, .40f, .92f)
-        val lift = if (isOpening) EaseExpandOpen.segment(t, .20f, .56f) else 1f - EaseShrinkClose.segment(t, .38f, .74f)
-        val expand = if (isOpening) EaseToPage.segment(t, .55f, 1f) else 1f - EaseShrinkClose.segment(t, .04f, .48f)
-        // Delay the hinge until the page starts curling, keeping the shelf turn on time.
-        val hinge = if (isOpening) EaseHingeOpen.segment(t, .42f, 1f) else 1f - EaseHingeClose.segment(t, .10f, .52f)
+        // Turn within the local shelf pocket, then expand directly from that
+        // hinge. There is no intermediate centered spread or dwell.
+        val openness = if (isOpening) t else 1f - t
+        val turn = EaseTurnOpen.segment(openness, 0f, .28f)
+        val expand = EaseToPage.segment(openness, .10f, 1f)
+        val hinge = EaseHingeOpen.segment(openness, .20f, .92f)
         val pull = sin(turn * PI).toFloat().coerceAtLeast(0f)
         val angle = 90f * (1f - turn)
         val board = ((90f - angle) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
         val airborne = (turn + pull * .45f).coerceAtMost(1f) * (1f - expand)
         val landed = !isOpening && t >= SPINE_CLOSE_HANDOFF_T
         return SpineFrame(
-            hingeX = pose.x(lerp(spineRightEdge, pocketLeft, turn), lift, expand),
-            topY = pose.y(spineTop, lift, expand) - pull * 14f * densityScale,
-            currW = pose.width(initCoverW, lift, expand),
-            currH = pose.height(spineH, lift, expand),
+            hingeX = lerp(lerp(spineRightEdge, pocketLeft, turn), 0f, expand),
+            topY = lerp(spineTop, 0f, expand) - pull * 4f * densityScale,
+            currW = lerp(initCoverW, stageWidthPx, expand),
+            currH = lerp(spineH, stageHeightPx, expand),
             rotY = angle,
             coverAngle = if (sheet) 0f else COVER_OPEN_ANGLE_DEG * hinge,
             // A PDF thumbnail already *is* its first page. Dissolve it into the
             // live viewport while expanding, without flipping a duplicate jacket.
             faceAlpha = if (sheet) 1f - FastOutSlowInEasing.segment(expand, 0f, 0.42f) else 1f,
-            pullScale = 1f + pull * .075f,
+            pullScale = 1f + pull * .025f,
             // Elevated Android outlines project sharp wedges above a rotated
             // board. Keep the soft drop shadow and add contact only once flat.
-            shadowElevationDp = if (sheet) airborne * 5f * lift else 0f,
-            spineAlpha = if (landed) 0f else ((1f - turn) * 10f).coerceIn(0f, 1f),
+            shadowElevationDp = if (sheet) airborne * 5f * expand else 0f,
+            spineAlpha = if (landed) 0f else FastOutSlowInEasing.segment(1f - turn, 0f, .25f),
             spineDarkenAlpha = turn * .42f,
             cornerDp = (if (sheet) 1.5f else COVER_CORNER_RADIUS_DP) * (1f - expand),
             castShadowAlpha = if (sheet) 0f else 1f - hinge,
@@ -941,7 +976,15 @@ private fun SpineBook3DOverlay(
                         alpha = ((90f - f.rotY) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
                         shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                         clip = f.cornerDp > 0.25f
-                    }.background(readerBackgroundColor),
+                    }.volumeUnderlay(
+                        sheet = sheet,
+                        paper = readerBackgroundColor,
+                        board = boardColor,
+                        progress = volumeProgress,
+                        depth = {
+                            volumeDepth(frameKinematics(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress())
+                        },
+                    ),
         ) pageContent@{
             // Keep the same reader subtree through the hinge and into full screen.
             val page =
@@ -950,7 +993,18 @@ private fun SpineBook3DOverlay(
                 } else {
                     Modifier.fillMaxSize().paperCurlEffect(readerBackgroundColor, darkPaper, rawProgress, true)
                 }
-            Box(page) { readerContent(book) }
+            Box(
+                page.volumeLeafInset(
+                    sheet = sheet,
+                    widthPx = stageWidthPx,
+                    heightPx = stageHeightPx,
+                    density = densityScale,
+                    progress = volumeProgress,
+                    depth = {
+                        volumeDepth(frameKinematics(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress())
+                    },
+                ),
+            ) { readerContent(book) }
             if (atRest) return@pageContent
             if (!sheet) {
                 StaticGutterShadow(
@@ -984,7 +1038,7 @@ private fun SpineBook3DOverlay(
                         translationX = f.hingeX + projW - (1f * densityScale)
                         translationY = (f.topY + f.currH * 0.5f) - scaledH * 0.5f
                         scaleY = (scaledH / stageHeightPx).coerceAtLeast(0.01f)
-                        alpha = f.pageEdgeAlpha.coerceIn(0f, 1f)
+                        alpha = if (sheet) f.pageEdgeAlpha.coerceIn(0f, 1f) else 0f
                     },
         )
 
@@ -1064,6 +1118,168 @@ private fun SpineBook3DOverlay(
             )
         }
     }
+}
+
+// The board, paper block and live page share the enclosing projection. These
+// insets are in the untransformed viewport's coordinates, so the layers stay
+// aligned as that viewport travels from the shelf.
+private data class VolumeInsets(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val lip: Float,
+    val stack: Float,
+)
+
+private fun smoothUnit(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+private fun volumeDepth(
+    coverAngle: Float,
+    openness: Float,
+): Float {
+    val crack = smoothUnit(abs(coverAngle) / 32f)
+    val fullscreen = 1f - smoothUnit((openness - .85f) / .15f)
+    return crack * fullscreen
+}
+
+private fun volumeInsets(
+    density: Float,
+    progress: Float,
+    depth: Float,
+): VolumeInsets {
+    val d = depth.coerceIn(0f, 1f) * density
+    val lip = 5f * d
+    val stack = (3f + 13f * (1f - progress)) * d
+    val vertical = lip + 2f * d + stack * .30f
+    return VolumeInsets(
+        left = lip,
+        top = vertical,
+        right = lip + stack,
+        bottom = vertical,
+        lip = lip,
+        stack = stack,
+    )
+}
+
+private fun Modifier.volumeUnderlay(
+    sheet: Boolean,
+    paper: Color,
+    board: Color,
+    progress: Float,
+    depth: () -> Float,
+): Modifier =
+    if (sheet) {
+        background(paper)
+    } else {
+        drawBehind {
+            val amount = depth().coerceIn(0f, 1f)
+            drawRect(paper)
+            if (amount <= .001f) return@drawBehind
+            val d = this.density
+            val inset = volumeInsets(d, progress, amount)
+            val radius = CornerRadius(3f * d * amount)
+            // The back board extends past the fore-edge and both ends of the leaves.
+            val boardFace = lerpColor(board, Color.Black, .18f)
+            drawRoundRect(boardFace, cornerRadius = radius)
+            drawRoundRect(
+                color = lerpColor(board, Color.White, .22f),
+                cornerRadius = radius,
+                style = Stroke(width = (.7f * d * amount).coerceAtLeast(.1f)),
+            )
+            val contrast = if (paper.luminance() < .45f) Color.White else Color.Black
+            val leaves = ceil(2f + 3f * (1f - progress)).toInt().coerceIn(2, 5)
+            // Broad, softly shaded folds show at the head and tail. Each sheet
+            // slips a little further as the cover opens.
+            for (leaf in 0 until leaves) {
+                val fraction = (leaf + 1f) / (leaves + 1f)
+                val slip = smoothUnit((amount - fraction * .16f) / (1f - fraction * .16f))
+                val left = inset.lip
+                val right = size.width - inset.lip - inset.stack * fraction * slip
+                val top = inset.lip + (inset.top - inset.lip) * fraction * slip
+                val bottom = size.height - inset.lip - (inset.bottom - inset.lip) * fraction * slip
+                if (right <= left || bottom <= top) continue
+                val bend = (1f + fraction) * d * amount
+                val corner = 2f * d * amount
+                val leafShape =
+                    Path().apply {
+                        moveTo(left, top + bend)
+                        quadraticTo((left + right) / 2f, top - bend, right - corner, top)
+                        quadraticTo(right, top, right, top + corner)
+                        lineTo(right, bottom - corner)
+                        quadraticTo(right, bottom, right - corner, bottom)
+                        quadraticTo((left + right) / 2f, bottom + bend, left, bottom - bend)
+                        close()
+                    }
+                val light = lerpColor(paper, contrast, (.04f + .018f * (leaves - leaf)) * amount)
+                val shade = lerpColor(light, contrast, .10f * amount)
+                drawPath(
+                    path = leafShape,
+                    brush =
+                        Brush.verticalGradient(
+                            0f to shade,
+                            .025f to light,
+                            .975f to light,
+                            1f to shade,
+                            startY = top,
+                            endY = bottom,
+                        ),
+                )
+                // Shade the exposed ends instead of ruling the full fore-edge.
+                val edgeWidth = (1.25f * d * amount).coerceAtLeast(.1f)
+                drawLine(
+                    color = contrast.copy(alpha = .16f * amount),
+                    start = Offset(left + bend, top + bend),
+                    end = Offset(right - corner, top),
+                    strokeWidth = edgeWidth,
+                )
+                drawLine(
+                    color = contrast.copy(alpha = .19f * amount),
+                    start = Offset(left + bend, bottom - bend),
+                    end = Offset(right - corner, bottom),
+                    strokeWidth = edgeWidth,
+                )
+            }
+        }
+    }
+
+private fun Modifier.volumeLeafInset(
+    sheet: Boolean,
+    widthPx: Float,
+    heightPx: Float,
+    density: Float,
+    progress: Float,
+    depth: () -> Float,
+): Modifier =
+    if (sheet) {
+        this
+    } else {
+        graphicsLayer {
+            val inset = volumeInsets(density, progress, depth().coerceIn(0f, 1f))
+            transformOrigin = TransformOrigin(0f, 0f)
+            translationX = inset.left
+            translationY = inset.top
+            scaleX = ((widthPx - inset.left - inset.right) / widthPx).coerceAtLeast(.01f)
+            scaleY = ((heightPx - inset.top - inset.bottom) / heightPx).coerceAtLeast(.01f)
+        }
+    }
+
+private fun spineBoardColor(
+    id: String,
+    dark: Boolean,
+): Color {
+    // Match the library's cloth spine swatches.
+    val swatches =
+        if (dark) {
+            listOf(0xFF323E46, 0xFF47352D, 0xFF344036, 0xFF4D453B, 0xFF3D333C, 0xFF2B2825, 0xFF523B2F, 0xFF31403F)
+        } else {
+            listOf(0xFF4A5862, 0xFF6B4F43, 0xFF4F5D51, 0xFF8C7D6B, 0xFF5A4C58, 0xFF3E3B37, 0xFF7D5A47, 0xFF556664)
+        }
+    val index = (abs(id.hashCode().toLong()) % swatches.size).toInt()
+    return Color(swatches[index])
 }
 
 /** Give the board thickness at the point where the face itself becomes edge-on. */
@@ -1354,43 +1570,6 @@ private fun Easing.segment(
     to: Float,
 ): Float = transform(((t - from) / (to - from)).coerceIn(0f, 1f))
 
-// An intermediate open spread leaves room on the left for the inside front cover.
-// Constrain by both dimensions so the same hinge works in portrait and landscape.
-private class SpreadPose(
-    private val w: Float,
-    private val h: Float,
-    aspect: Float,
-    sheet: Boolean,
-) {
-    private val panel = minOf(w * if (sheet) .68f else .47f, h * .72f * aspect)
-    private val hinge = if (sheet) (w - panel) * .5f else w * .48f
-    private val height = panel / aspect
-
-    fun x(
-        from: Float,
-        lift: Float,
-        expand: Float,
-    ) = lerp(lerp(from, hinge, lift), 0f, expand)
-
-    fun y(
-        from: Float,
-        lift: Float,
-        expand: Float,
-    ) = lerp(lerp(from, (h - height) * .5f, lift), 0f, expand)
-
-    fun width(
-        from: Float,
-        lift: Float,
-        expand: Float,
-    ) = lerp(lerp(from, panel, lift), w, expand)
-
-    fun height(
-        from: Float,
-        lift: Float,
-        expand: Float,
-    ) = lerp(lerp(from, height, lift), h, expand)
-}
-
 private data class FlatBookFrame(
     val leftPx: Float,
     val topPx: Float,
@@ -1441,10 +1620,10 @@ private const val SHELF_RIGHT_MARGIN_DP = 18f
 private const val SHELF_LEFT_CLEARANCE_DP = 26f
 private const val SHELF_RIGHT_CLEARANCE_DP = 20f
 private const val EDGE_FADE_DEGREES = 7f
-private const val SPINE_OPEN_PART_END = 0.34f
-private const val SPINE_CLOSE_PART_START = 0.48f
-private const val SPINE_CLOSE_PART_SPAN = 0.52f
-private const val SPINE_CLOSE_HANDOFF_T = 0.94f
+private const val SPINE_OPEN_PART_END = 0.28f
+private const val SPINE_CLOSE_PART_START = 0.72f
+private const val SPINE_CLOSE_PART_SPAN = 0.28f
+private const val SPINE_CLOSE_HANDOFF_T = 1f
 private const val LIST_TITLE_OPEN_FRACTION = 0.29f
 private const val LIST_TITLE_CLOSE_START = 0.74f
 private const val SHELF_RECEDE_SCALE = 0.935f
@@ -1454,18 +1633,10 @@ private const val FALLBACK_SCALE_MIN = 0.88f
 
 private val EaseDepth = CubicBezierEasing(0.24f, 0.90f, 0.25f, 1.0f)
 private val CloseDepth = CubicBezierEasing(0.38f, 0.10f, 0.32f, 1.0f)
-private val EaseLift = CubicBezierEasing(0.24f, 0.90f, 0.25f, 1.0f)
 private val EaseToPage = CubicBezierEasing(0.38f, 0.06f, 0.22f, 1.0f)
 private val OpenHingeEasing = CubicBezierEasing(0.32f, 0.08f, 0.22f, 1.0f)
-private val CloseBoundsEasing = CubicBezierEasing(0.28f, 0.84f, 0.30f, 1.0f)
-private val CloseHingeEasing = CubicBezierEasing(0.22f, 0.72f, 0.25f, 1.0f)
 
-private val EasePartOpen = CubicBezierEasing(0.22f, 0.90f, 0.25f, 1.0f)
-private val EaseTurnOpen = CubicBezierEasing(0.24f, 0.85f, 0.28f, 1.0f)
-private val EaseExpandOpen = CubicBezierEasing(0.26f, 0.88f, 0.25f, 1.0f)
+private val EaseTurnOpen = CubicBezierEasing(0.32f, 0f, 0.42f, 1f)
 private val EaseHingeOpen = CubicBezierEasing(0.32f, 0.08f, 0.22f, 1.0f)
 
-private val EaseHingeClose = CubicBezierEasing(0.24f, 0.78f, 0.26f, 1.0f)
 private val EaseShrinkClose = CubicBezierEasing(0.26f, 0.84f, 0.28f, 1.0f)
-private val EaseTurnClose = CubicBezierEasing(0.30f, 0.08f, 0.22f, 1.0f)
-private val EasePartClose = CubicBezierEasing(0.34f, 0.04f, 0.22f, 1.0f)
