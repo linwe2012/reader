@@ -636,12 +636,6 @@ fun TextBookReaderView(
                                 0f
                             }
                         }
-                        val showBackface by remember(use3dFlip, pageIdx) {
-                            derivedStateOf {
-                                val off = offsetProvider()
-                                use3dFlip && off > 0.5f && off <= 1f
-                            }
-                        }
                         // Keep the actively turning leaf on top across the entire 0° <-> -180° arc (no mid-flip pop).
                         val isTurningFront by remember(use3dFlip, pageIdx) {
                             derivedStateOf {
@@ -797,7 +791,7 @@ fun TextBookReaderView(
                                 }
                             }
                             // Trailing edge shadow on front face as it lifts forward (transparent 60% -> 0.22 at 100%).
-                            if (use3dFlip && !showBackface) {
+                            if (use3dFlip) {
                                 Box(
                                     modifier =
                                         Modifier
@@ -812,24 +806,30 @@ fun TextBookReaderView(
                                                 ),
                                             ),
                                 )
-                            }
-                            // Manual backface culling at -90 degrees: solid tinted paper back with subtle spine shadow.
-                            if (showBackface) {
+                                // Counter-mirrored backface toggled via alpha inside graphicsLayer (0 recompositions).
                                 Box(
                                     modifier =
                                         Modifier
                                             .fillMaxSize()
-                                            .background(pageBacksideColor)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    colors =
-                                                        listOf(
-                                                            Color.Black.copy(alpha = 0.22f),
-                                                            Color.Transparent,
-                                                        ),
+                                            .graphicsLayer {
+                                                val off = offsetProvider()
+                                                scaleX = -1f
+                                                alpha = if (off > 0.5f && off <= 1f) 1f else 0f
+                                            }.background(pageBacksideColor),
+                                ) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .fillMaxHeight()
+                                                .width(26.dp)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
+                                                    ),
                                                 ),
-                                            ),
-                                )
+                                    )
+                                }
                             }
                             // Leading gutter shadow on incoming page (0.20 at 0% -> transparent at 35%).
                             if (use3dFlip) {

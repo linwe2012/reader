@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
@@ -41,14 +42,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -282,7 +283,7 @@ class MainActivity : AppCompatActivity() {
                 val currentBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = currentBackStackEntry?.destination?.route
                 val isStageOnTop = bookStageController.isBookMounted && currentRoute == ROUTE_LIBRARY
-                val haptic = LocalHapticFeedback.current
+                val hostView = LocalView.current
                 val stageDensity = androidx.compose.ui.platform.LocalDensity.current.density
                 var latestBookProgressMap by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
                 var latestBookmarkCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -304,7 +305,7 @@ class MainActivity : AppCompatActivity() {
                                 stageHeightPx = stageRootSize.height.toFloat(),
                                 density = stageDensity,
                             )
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         bookStageController.open(
                             book = book,
                             origin = origin,
@@ -366,7 +367,16 @@ class MainActivity : AppCompatActivity() {
                                     },
                                     depthEnabled = appSettings.bookDepthEffectEnabled,
                                     densityPx = stageDensity,
-                                ),
+                                ).drawWithContent {
+                                    drawContent()
+                                    if (isStageOnTop && appSettings.bookDepthEffectEnabled) {
+                                        val scrimAlpha =
+                                            bookStageController.shelfRecedeProgress().coerceIn(0f, 1f) * 0.32f
+                                        if (scrimAlpha > 0.001f) {
+                                            drawRect(color = Color.Black, alpha = scrimAlpha)
+                                        }
+                                    }
+                                },
                         enterTransition = {
                             if (isPushAnimatedRoute(targetState.destination.route)) {
                                 slideInHorizontally(
@@ -1373,7 +1383,6 @@ class MainActivity : AppCompatActivity() {
                             readerBackgroundColor = readerPalette.backgroundColor,
                             readerInkColor = readerPalette.textColor,
                             appIsDark = isAppDark,
-                            depthEnabled = appSettings.bookDepthEffectEnabled,
                             spineShowFormat = appSettings.librarySpineShowFormat,
                             spineShowProgress = appSettings.librarySpineShowProgress,
                             spineShowRibbons = appSettings.librarySpineShowRibbons,
@@ -1383,7 +1392,7 @@ class MainActivity : AppCompatActivity() {
                                 bookStageController.activeBook?.let { latestBookProgressMap[it.id.value] } ?: 0.0,
                             reduceMotion = shouldReduceMotion(),
                             onSeatDownHaptic = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             },
                             modifier =
                                 if (isStageOnTop) {

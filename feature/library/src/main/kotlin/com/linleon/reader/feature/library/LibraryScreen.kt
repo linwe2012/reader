@@ -2,6 +2,7 @@ package com.linleon.reader.feature.library
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -965,8 +966,8 @@ internal fun BookListRow(
     val rowInteraction = remember { MutableInteractionSource() }
     val isRowPressed by rowInteraction.collectIsPressedAsState()
     val rowScale by animateFloatAsState(
-        targetValue = if (isRowPressed) 0.965f else 1f,
-        animationSpec = tween(durationMillis = 180, easing = CardPressEasing),
+        targetValue = if (isRowPressed) 0.975f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "rowScale",
     )
     Surface(

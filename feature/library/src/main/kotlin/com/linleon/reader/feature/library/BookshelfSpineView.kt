@@ -1,12 +1,14 @@
 package com.linleon.reader.feature.library
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -319,20 +321,20 @@ private fun BookSpineItem(
     val liftY by animateDpAsState(
         targetValue =
             when {
-                isPressed -> (-1).dp
+                isPressed -> (-2).dp
                 isHovered -> (-4).dp
                 else -> 0.dp
             },
         animationSpec =
             tween(
                 durationMillis = if (isPressed) 120 else 200,
-                easing = SpineMicroBounceEasing,
+                easing = if (isPressed) FastOutSlowInEasing else SpineMicroBounceEasing,
             ),
         label = "spineLift",
     )
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.985f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = SpineMicroBounceEasing),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "spineScale",
     )
     // Upright curved spine body (measured directly for pixel-accurate 3D stage alignment).
@@ -405,7 +407,16 @@ fun BookSpineFace(
     val title = book.effectiveTitle
     val isCjk = remember(title) { title.any { it.code in 0x2E80..0x9FFF || it.code in 0x3040..0x30FF } }
 
-    Box(modifier = modifier.background(palette.base)) {
+    val spineShape =
+        RoundedCornerShape(
+            topStart = 5.dp,
+            topEnd = 5.dp,
+            bottomStart = 1.dp,
+            bottomEnd = 1.dp,
+        )
+    Box(
+        modifier = modifier.background(palette.base).border(0.8.dp, Color(0x22FFFFFF), spineShape),
+    ) {
         // Cylindrical lighting sheen & edge shadow + inset left specular rim / right depth shadow.
         Box(
             modifier =
@@ -438,13 +449,18 @@ fun BookSpineFace(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top decorative cloth ridge (74% width, 2dp height).
+            // Top embossed cloth ridge (74% width, 2dp height).
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth(0.74f)
                         .height(2.dp)
-                        .background(palette.accent.copy(alpha = 0.55f)),
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0x38FFFFFF), Color(0x59000000)),
+                            ),
+                        ),
             )
 
             // Spine title (vertical tate-chu-yoko with dynamic auto-fit for CJK, rotated 90° for Latin).
@@ -498,7 +514,12 @@ fun BookSpineFace(
                         Modifier
                             .fillMaxWidth(0.74f)
                             .height(2.dp)
-                            .background(palette.accent.copy(alpha = 0.55f)),
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x38FFFFFF), Color(0x59000000)),
+                                ),
+                            ),
                 )
             }
         }
@@ -915,7 +936,7 @@ private fun ShelfPlank(isDark: Boolean) {
                         .background(
                             Brush.verticalGradient(
                                 0f to Color(0xFF4F4236),
-                                0.52f to Color(0xFF372D25),
+                                0.38f to Color(0xFF372D25),
                                 1f to Color(0xFF261F1A),
                             ),
                         ),
