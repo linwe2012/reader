@@ -1573,8 +1573,8 @@ class MainActivity : AppCompatActivity() {
                                     isAppDark = isAppDark,
                                     isForegroundOnTop = isStageOnTop,
                                     isOpeningTransition = bookStageController.phase == BookStagePhase.OPENING,
-                                    applyImmersiveSystemBars =
-                                        isStageOnTop && bookStageController.phase == BookStagePhase.OPEN,
+                                    applyImmersiveSystemBars = isStageOnTop,
+                                    isStageSettled = bookStageController.phase == BookStagePhase.OPEN,
                                     navController = navController,
                                     onExitReader = closeBookWithStage,
                                 )
@@ -1595,6 +1595,7 @@ class MainActivity : AppCompatActivity() {
         onExitReader: () -> Unit,
         isOpeningTransition: Boolean = false,
         applyImmersiveSystemBars: Boolean = isForegroundOnTop,
+        isStageSettled: Boolean = true,
     ) {
         val scope = rememberCoroutineScope()
         val bookId = remember(rawBookId) { BookId(rawBookId) }
@@ -1703,10 +1704,11 @@ class MainActivity : AppCompatActivity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
-        // True immersive mode: defer hiding system bars until the opening animation settles
-        // (applyImmersiveSystemBars) so the receding library never jumps from an inset relayout.
+        // Keep immersive insets stable across opening, scrubbing and closing.
+        // Only reveal overlay status bars once the reader has settled.
         LaunchedEffect(
             applyImmersiveSystemBars,
+            isStageSettled,
             state.settings.fullScreenMode,
             state.focusModeEnabled,
             state.showOverlay,
@@ -1757,7 +1759,7 @@ class MainActivity : AppCompatActivity() {
                             .systemBars(),
                     )
                 }
-                state.showOverlay && !state.focusModeEnabled -> {
+                isStageSettled && state.showOverlay && !state.focusModeEnabled -> {
                     controller.show(
                         androidx.core.view.WindowInsetsCompat.Type
                             .statusBars(),

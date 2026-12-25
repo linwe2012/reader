@@ -241,6 +241,10 @@ class BookStageController {
     val rawProgress = Animatable(0f)
     private var activeJob: Job? = null
 
+    // Keep the chosen path while reversing an in-flight transition.
+    var useSpineClosePath by mutableStateOf(false)
+        private set
+
     val isTransitioning: Boolean
         get() =
             phase == BookStagePhase.OPENING ||
@@ -262,7 +266,11 @@ class BookStageController {
             BookStagePhase.OPENING, BookStagePhase.SCRUBBING, BookStagePhase.CLOSING -> {
                 val raw = rawProgress.value.coerceIn(0f, 1f)
                 if (activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
-                    EaseSpineUnfold.segment(raw, SPINE_EXPAND_START_U, 1f)
+                    if (useSpineClosePath) {
+                        SpineMotionTiming.close(raw).expand
+                    } else {
+                        EaseSpineUnfold.segment(raw, SPINE_EXPAND_START_U, 1f)
+                    }
                 } else {
                     raw
                 }
@@ -294,7 +302,7 @@ class BookStageController {
                     BookStagePhase.CLOSING -> {
                         if (activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
                             val closeRaw = (1f - rawProgress.value).coerceIn(0f, 1f)
-                            closeRaw < SPINE_CLOSE_HANDOFF_T
+                            closeRaw < if (useSpineClosePath) SpineMotionTiming.HANDOFF else SPINE_CLOSE_HANDOFF_T
                         } else {
                             true
                         }
@@ -308,8 +316,12 @@ class BookStageController {
                     BookStagePhase.OPENING, BookStagePhase.SCRUBBING, BookStagePhase.CLOSING -> {
                         // Single continuous curve of spring progress so neighbors reverse smoothly
                         // with zero jump when a closing book is caught mid-air.
-                        val u = (rawProgress.value / SPINE_PART_COMPLETE_U).coerceIn(0f, 1f)
-                        EasePartOpen.transform(u)
+                        if (useSpineClosePath && activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
+                            SpineMotionTiming.close(rawProgress.value).neighbors
+                        } else {
+                            val u = (rawProgress.value / SPINE_PART_COMPLETE_U).coerceIn(0f, 1f)
+                            EasePartOpen.transform(u)
+                        }
                     }
                 }
             },
@@ -337,6 +349,7 @@ class BookStageController {
         if ((phase == BookStagePhase.OPEN || phase == BookStagePhase.OPENING) && activeBook?.id == book.id) return
         val catchingSameBookMidClose = phase == BookStagePhase.CLOSING && activeBook?.id == book.id
         activeJob?.cancel()
+        if (!catchingSameBookMidClose) useSpineClosePath = false
         activeBook = book
         activeOrigin = origin
         activeSpeed = speed
@@ -390,9 +403,12 @@ class BookStageController {
         latestOrigin: ResolvedLaunchOrigin?,
         reduceMotion: Boolean,
     ) {
-        if (phase != BookStagePhase.OPEN || reduceMotion) return
+        if ((phase != BookStagePhase.OPEN && phase != BookStagePhase.SCRUBBING) || reduceMotion) return
+        // A cancelled gesture restores while still SCRUBBING. A new gesture
+        // takes ownership of the animation before its first snapTo.
         activeJob?.cancel()
         activeOrigin = latestOrigin
+        useSpineClosePath = true
         useFallbackAnimation = latestOrigin == null
         phase = BookStagePhase.SCRUBBING
     }
@@ -431,6 +447,9 @@ class BookStageController {
     ) {
         if (phase == BookStagePhase.CLOSED || phase == BookStagePhase.CLOSING) return
         activeJob?.cancel()
+        if (phase == BookStagePhase.OPEN || phase == BookStagePhase.SCRUBBING) {
+            useSpineClosePath = true
+        }
         activeOrigin = latestOrigin
         activeSpeed = speed
         useFallbackAnimation = reduceMotion || latestOrigin == null
@@ -475,6 +494,7 @@ class BookStageController {
                 activeBook = null
                 activeOrigin = null
                 useFallbackAnimation = false
+                useSpineClosePath = false
             }
     }
 }
@@ -588,7 +608,7 @@ fun BookOpenStage(
             !controller.useFallbackAnimation
         ) {
             snapshotFlow { (1f - controller.rawProgress.value).coerceIn(0f, 1f) }
-                .first { it >= SPINE_CLOSE_HANDOFF_T }
+                .first { it >= if (controller.useSpineClosePath) SpineMotionTiming.HANDOFF else SPINE_CLOSE_HANDOFF_T }
             onSeatDownHaptic()
         }
     }
@@ -649,6 +669,7 @@ fun BookOpenStage(
                 origin = origin,
                 phase = phase,
                 isOpening = isOpening,
+                useClosePath = controller.useSpineClosePath,
                 atRest = phase == BookStagePhase.OPEN,
                 openProgress = openProgressProvider,
                 stageWidthPx = stageWidthPx,
@@ -976,6 +997,7 @@ private fun SpineBook3DOverlay(
     origin: ResolvedLaunchOrigin,
     phase: BookStagePhase,
     isOpening: Boolean,
+    useClosePath: Boolean,
     atRest: Boolean,
     openProgress: () -> Float,
     stageWidthPx: Float,
@@ -1017,15 +1039,18 @@ private fun SpineBook3DOverlay(
         // Beat 1 (0.00..0.34): Rotate 90° between spine and closed front cover inside the parted shelf pocket.
         // Beat 2 (0.30..1.00): Unfold the front cover and expand to full screen (or reverse cleanly on close).
         val u = raw.coerceIn(0f, 1f)
-        val turnU = EaseTurnSpine.segment(u, 0f, SPINE_TURN_END_U)
-        val expandU = EaseSpineUnfold.segment(u, SPINE_EXPAND_START_U, 1f)
-        val hingeU = EaseSpineUnfold.segment(u, SPINE_HINGE_START_U, 1f)
-        val pull = sin(u * PI).toFloat().coerceAtLeast(0f)
+        val close = if (useClosePath) SpineMotionTiming.close(u) else null
+        val turnU = close?.turn ?: EaseTurnSpine.segment(u, 0f, SPINE_TURN_END_U)
+        val expandU = close?.expand ?: EaseSpineUnfold.segment(u, SPINE_EXPAND_START_U, 1f)
+        val hingeU = close?.hinge ?: EaseSpineUnfold.segment(u, SPINE_HINGE_START_U, 1f)
+        val pullU = if (useClosePath) ((u - (1f - SpineMotionTiming.HANDOFF)) / SpineMotionTiming.HANDOFF).coerceIn(0f, 1f) else u
+        val pull = sin(pullU * PI).toFloat().coerceAtLeast(0f)
         val pocketU = turnU
         val sheenSweepAlpha = sin(expandU * PI).toFloat().coerceAtLeast(0f)
         val angle = 90f * (1f - turnU)
         val board = ((90f - angle) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
-        val landed = !isOpening && (1f - u) >= SPINE_CLOSE_HANDOFF_T
+        val handoff = if (useClosePath) SpineMotionTiming.HANDOFF else SPINE_CLOSE_HANDOFF_T
+        val landed = !isOpening && (1f - u) >= handoff
         return SpineFrame(
             hingeX = lerp(lerp(spineRightEdge, pocketLeft, pocketU), 0f, expandU),
             topY = lerp(spineTop, 0f, expandU) - pull * 4f * densityScale,
@@ -2111,6 +2136,41 @@ private fun BookFirstPagePlaceholder(
                         .background(readerInkColor.copy(alpha = 0.08f), RoundedCornerShape(3.dp)),
             )
         }
+    }
+}
+
+/**
+ * Close timing in elapsed wall time. The same curves are evaluated in reverse
+ * when an interrupted close is caught, or a predictive gesture is cancelled.
+ * Values describe the remaining open pose and shelf clearance.
+ */
+internal object SpineMotionTiming {
+    const val HANDOFF = .95f
+    private val hingeEase = CubicBezierEasing(.40f, 0f, .60f, 1f)
+    private val shrinkEase = CubicBezierEasing(.30f, 0f, .35f, 1f)
+    private val turnEase = CubicBezierEasing(.20f, .25f, .65f, 1f)
+
+    data class Pose(
+        val hinge: Float,
+        val expand: Float,
+        val turn: Float,
+        val neighbors: Float,
+    )
+
+    fun close(raw: Float): Pose {
+        val elapsed = (1f - raw).coerceIn(0f, 1f)
+
+        fun remaining(
+            ease: Easing,
+            start: Float,
+            end: Float,
+        ): Float = 1f - ease.segment(elapsed, start, end)
+        return Pose(
+            hinge = remaining(hingeEase, 0f, .65f),
+            expand = remaining(shrinkEase, 0f, HANDOFF),
+            turn = remaining(turnEase, .38f, HANDOFF),
+            neighbors = remaining(EasePartOpen, .65f, 1f),
+        )
     }
 }
 

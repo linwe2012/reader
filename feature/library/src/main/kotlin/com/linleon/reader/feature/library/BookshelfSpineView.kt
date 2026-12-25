@@ -3,7 +3,6 @@ package com.linleon.reader.feature.library
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -38,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,46 +109,46 @@ fun BookshelfSpineView(
                 packBooksIntoShelves(books, availableWidthDp, spineWidth)
             }
 
-        // Spine rows are packed dynamically, so lazy item placement cannot follow a book
-        // between rows. Keep the position animation by book ID while the shelf is mounted.
+        // Repacked books stay on their destination shelf. A book that wraps enters
+        // from that shelf's edge, so no spine travels diagonally across the planks.
         val density = LocalDensity.current
-        val rowStepPx = with(density) { (SHELF_ROW_HEIGHT_DP.dp + 22.dp + 22.dp).toPx() }
         val positions =
             remember(shelves, density) {
                 buildMap {
                     shelves.forEachIndexed { rowIndex, row ->
                         var x = with(density) { horizontalPaddingDp.toPx() }
                         row.forEach { slot ->
-                            val y =
-                                rowIndex * rowStepPx +
-                                    with(density) { (SHELF_ROW_HEIGHT_DP.dp - slot.heightDp.dp).toPx() }
-                            put(slot.book.id.value, Offset(x, y))
-                            x += with(density) { (slot.widthDp + SPINE_GAP_DP).dp.toPx() }
+                            val width = with(density) { slot.widthDp.dp.toPx() }
+                            put(slot.book.id.value, SpinePlacement(rowIndex, x, width))
+                            x += width + with(density) { SPINE_GAP_DP.dp.toPx() }
                         }
                     }
                 }
             }
-        val motionStore = remember { mutableMapOf<String, Animatable<Offset, *>>() }
-        val motion =
-            remember(positions) {
-                positions.forEach { (id, position) ->
-                    motionStore.getOrPut(id) { Animatable(position, Offset.VectorConverter) }
-                }
-                motionStore
+        val rowLeft = with(density) { horizontalPaddingDp.toPx() }
+        val rowRight = with(density) { (horizontalPaddingDp + availableWidthDp.dp).toPx() }
+        val previousPositions = remember { mutableMapOf<String, SpinePlacement>() }
+        val moves =
+            remember(positions, rowLeft, rowRight, animateReordering) {
+                val result =
+                    if (!animateReordering) {
+                        emptyMap()
+                    } else {
+                        positions
+                            .mapNotNull { (id, position) ->
+                                val move = planSpineMove(previousPositions[id], position, rowLeft, rowRight)
+                                if (move == null) null else id to SpineMoveAnimation(move)
+                            }.toMap()
+                    }
+                previousPositions.clear()
+                previousPositions.putAll(positions)
+                result
             }
-        LaunchedEffect(positions, animateReordering) {
-            motion.keys.retainAll(positions.keys)
-            coroutineScope {
-                positions.forEach { (id, position) ->
-                    val animation = motion.getValue(id)
-                    if (animation.value != position) {
-                        launch {
-                            if (animateReordering) {
-                                animation.animateTo(position, tween(420))
-                            } else {
-                                animation.snapTo(position)
-                            }
-                        }
+        LaunchedEffect(moves, animateReordering) {
+            if (animateReordering) {
+                coroutineScope {
+                    moves.values.forEach { move ->
+                        launch { move.progress.animateTo(1f, tween(420)) }
                     }
                 }
             }
@@ -180,52 +180,55 @@ fun BookshelfSpineView(
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         row.forEachIndexed { indexInRow, slot ->
-                            BookSpineItem(
-                                book = slot.book,
-                                width = slot.widthDp.dp,
-                                height = slot.heightDp.dp,
-                                progress = if (showProgress) (bookProgressMap[slot.book.id.value] ?: 0.0) else 0.0,
-                                bookmarkCount = bookmarkCounts[slot.book.id.value] ?: 0,
-                                showBookmarkRibbons = showRibbons,
-                                showFormat = showFormat,
-                                isDark = isDark,
-                                onClick = { onBookClick(slot.book) },
-                                onLongClick = { onBookLongPress(slot.book) },
-                                onSpineBoundsChanged = { coords ->
-                                    val rect = coords.boundsInRoot()
-                                    onRegisterLaunchAnchor(
-                                        BookLaunchAnchor(
-                                            bookId = slot.book.id.value,
-                                            mode = LibraryViewMode.SPINE_SHELF,
-                                            boundsInRoot = rect,
-                                            slot = WeakReference(coords),
-                                            rowIndex = rowIndex,
-                                            indexInRow = indexInRow,
-                                            spineWidthPx = rect.width,
-                                            spineHeightPx = rect.height,
-                                            cornerRadiusDp = SPINE_OPEN_CORNER_RADIUS_DP,
-                                        ),
-                                    )
-                                },
-                                modifier =
-                                    Modifier
-                                        .graphicsLayer {
-                                            if (animateReordering) {
-                                                val delta =
-                                                    (motion[slot.book.id.value]?.value ?: Offset.Zero) -
-                                                        (positions[slot.book.id.value] ?: Offset.Zero)
-                                                translationX = delta.x
-                                                translationY = delta.y
-                                            }
-                                        }.shelfNeighborParting(
-                                            isTargetBook = transitionHooks.activeBookId == slot.book.id.value,
-                                            indexInRow = indexInRow,
-                                            currentRowIndex = rowIndex,
-                                            activeTransition = transitionHooks.activeSpineTransition,
-                                            partingProgressProvider = transitionHooks.shelfPartingProgressProvider,
-                                            hideTappedProvider = transitionHooks.hideTappedItemProvider,
-                                        ),
-                            )
+                            key(slot.book.id.value) {
+                                BookSpineItem(
+                                    book = slot.book,
+                                    width = slot.widthDp.dp,
+                                    height = slot.heightDp.dp,
+                                    progress = if (showProgress) (bookProgressMap[slot.book.id.value] ?: 0.0) else 0.0,
+                                    bookmarkCount = bookmarkCounts[slot.book.id.value] ?: 0,
+                                    showBookmarkRibbons = showRibbons,
+                                    showFormat = showFormat,
+                                    isDark = isDark,
+                                    onClick = { onBookClick(slot.book) },
+                                    onLongClick = { onBookLongPress(slot.book) },
+                                    onSpineBoundsChanged = { coords ->
+                                        val rect = coords.boundsInRoot()
+                                        onRegisterLaunchAnchor(
+                                            BookLaunchAnchor(
+                                                bookId = slot.book.id.value,
+                                                mode = LibraryViewMode.SPINE_SHELF,
+                                                boundsInRoot = rect,
+                                                slot = WeakReference(coords),
+                                                rowIndex = rowIndex,
+                                                indexInRow = indexInRow,
+                                                spineWidthPx = rect.width,
+                                                spineHeightPx = rect.height,
+                                                cornerRadiusDp = SPINE_OPEN_CORNER_RADIUS_DP,
+                                            ),
+                                        )
+                                    },
+                                    modifier =
+                                        Modifier
+                                            .graphicsLayer {
+                                                if (animateReordering) {
+                                                    val move = moves[slot.book.id.value]
+                                                    if (move != null) {
+                                                        val progress = move.progress.value
+                                                        translationX = move.plan.startOffsetX * (1f - progress)
+                                                        if (move.plan.fadeIn) alpha = (progress / 0.55f).coerceIn(0f, 1f)
+                                                    }
+                                                }
+                                            }.shelfNeighborParting(
+                                                isTargetBook = transitionHooks.activeBookId == slot.book.id.value,
+                                                indexInRow = indexInRow,
+                                                currentRowIndex = rowIndex,
+                                                activeTransition = transitionHooks.activeSpineTransition,
+                                                partingProgressProvider = transitionHooks.shelfPartingProgressProvider,
+                                                hideTappedProvider = transitionHooks.hideTappedItemProvider,
+                                            ),
+                                )
+                            }
                         }
                     }
                     ShelfPlank(isDark = isDark)
@@ -317,6 +320,40 @@ internal fun BookshelfSpinePreviewRow(
             ShelfPlank(isDark = isDark)
         }
     }
+}
+
+/** Position in a packed shelf, in pixels relative to the shelf's left edge. */
+internal data class SpinePlacement(
+    val row: Int,
+    val x: Float,
+    val width: Float,
+)
+
+internal data class SpineMove(
+    val startOffsetX: Float,
+    val fadeIn: Boolean,
+)
+
+/** Wraps enter at the destination row edge without crossing the intervening shelf. */
+internal fun planSpineMove(
+    previous: SpinePlacement?,
+    next: SpinePlacement,
+    rowLeft: Float,
+    rowRight: Float,
+): SpineMove? {
+    if (previous == null || previous == next) return null
+    return when {
+        previous.row == next.row && previous.x == next.x -> null
+        previous.row == next.row -> SpineMove(previous.x - next.x, fadeIn = false)
+        previous.row < next.row -> SpineMove(rowLeft - next.width - next.x, fadeIn = true)
+        else -> SpineMove(rowRight - next.x, fadeIn = true)
+    }
+}
+
+private class SpineMoveAnimation(
+    val plan: SpineMove,
+) {
+    val progress = Animatable(0f)
 }
 
 private data class SpineSlot(

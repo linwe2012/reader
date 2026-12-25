@@ -75,6 +75,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -258,7 +259,9 @@ fun TextBookReaderView(
     val isImmersive = settings.fullScreenMode || focusModeEnabled
     val readerInsets =
         if (isImmersive) {
-            WindowInsets(0, 0, 0, 0)
+            // Keep the paper full-bleed, but keep text outside physical cutouts.
+            // Unlike status-bar visibility, the cutout inset stays stable during transitions.
+            WindowInsets.displayCutout
         } else {
             WindowInsets.statusBarsIgnoringVisibility
                 .union(WindowInsets.displayCutout)
@@ -276,7 +279,7 @@ fun TextBookReaderView(
                         intensity = settings.sanitizedTextureIntensity,
                         isDark = palette.isDark,
                         customTexture = settings.activeCustomTexture,
-                    ).windowInsetsPadding(readerInsets)
+                    )
                     // Non-blocking Initial-pass tap detector:
                     // - Normal mode: single tap fires immediately (no competing drag consumption).
                     // - Focus mode: single center tap is ignored; two-finger double-tap exits Focus mode.
@@ -403,8 +406,11 @@ fun TextBookReaderView(
                     val footerReservePx =
                         if (settings.showFooterBar && !focusModeEnabled) with(density) { footerReserveDp.dp.toPx() } else 0f
                     val gapPx = with(density) { paragraphGapDp.dp.toPx() }
-                    val contentWidthPx = (constraints.maxWidth - horizontalPadPx * 2f).coerceAtLeast(120f)
-                    val contentHeightPx = (constraints.maxHeight - verticalPadPx * 2f - footerReservePx).coerceAtLeast(120f)
+                    val safeWidthPx =
+                        readerInsets.getLeft(density, LayoutDirection.Ltr) + readerInsets.getRight(density, LayoutDirection.Ltr)
+                    val safeHeightPx = readerInsets.getTop(density) + readerInsets.getBottom(density)
+                    val contentWidthPx = (constraints.maxWidth - safeWidthPx - horizontalPadPx * 2f).coerceAtLeast(120f)
+                    val contentHeightPx = (constraints.maxHeight - safeHeightPx - verticalPadPx * 2f - footerReservePx).coerceAtLeast(120f)
 
                     val metrics =
                         remember(
@@ -729,6 +735,7 @@ fun TextBookReaderView(
                                     modifier =
                                         Modifier
                                             .fillMaxSize()
+                                            .windowInsetsPadding(readerInsets)
                                             .padding(
                                                 start = settings.sanitizedHorizontalMarginDp.dp,
                                                 end = settings.sanitizedHorizontalMarginDp.dp,
@@ -1016,7 +1023,7 @@ fun TextBookReaderView(
                         ) {
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().windowInsetsPadding(readerInsets),
                                 contentPadding =
                                     PaddingValues(
                                         horizontal = settings.sanitizedHorizontalMarginDp.dp,
