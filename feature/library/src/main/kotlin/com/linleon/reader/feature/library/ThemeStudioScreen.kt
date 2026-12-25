@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
@@ -105,6 +106,7 @@ fun ThemeStudioScreen(
     onUpdateAccentColor: (String?) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     modifier: Modifier = Modifier,
+    appIconPreview: (@Composable (aliasSuffix: String, modifier: Modifier) -> Unit)? = null,
 ) {
     val spacing = LocalReaderSpacing.current
     val context = LocalContext.current
@@ -178,6 +180,7 @@ fun ThemeStudioScreen(
             AppIconPickerCard(
                 activeIcon = activeAppIcon,
                 chrome = chrome,
+                appIconPreview = appIconPreview,
                 onSelectIcon = { variant ->
                     applyAppIconVariant(context, variant)
                     activeAppIcon = variant
@@ -194,7 +197,9 @@ private enum class AppIconVariant(
     val bgColor: Color,
     val fgColor: Color,
 ) {
-    CLASSIC(".LauncherClassic", "Classic", Color(0xFFF3EFE8), Color(0xFF2B2723)),
+    AUTO(".LauncherClassic", "Auto", Color(0xFFF3EFE8), Color(0xFF2B2723)),
+    LIGHT(".LauncherLight", "Light", Color(0xFFF3EFE8), Color(0xFF2B2723)),
+    DARK(".LauncherDark", "Dark", Color(0xFF1F272B), Color(0xFFECE9E2)),
     OAT_STUDY(".LauncherOatStudy", "Oat Study", Color(0xFFDCCFBE), Color(0xFF4E463E)),
     WARM_NIGHT(".LauncherWarmNight", "Warm Night", Color(0xFF231F1A), Color(0xFFC4B8A2)),
     SLATE(".LauncherSlate", "Slate", Color(0xFF4A5C6B), Color(0xFFF4F1EC)),
@@ -206,7 +211,7 @@ private fun currentAppIconVariant(context: Context): AppIconVariant {
     return AppIconVariant.entries.firstOrNull { variant ->
         val state = pm.getComponentEnabledSetting(ComponentName(pkg, "$pkg${variant.aliasSuffix}"))
         state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    } ?: AppIconVariant.CLASSIC
+    } ?: AppIconVariant.AUTO
 }
 
 private fun applyAppIconVariant(
@@ -236,6 +241,7 @@ private fun applyAppIconVariant(
 private fun AppIconPickerCard(
     activeIcon: AppIconVariant,
     chrome: QuietChromeTokens,
+    appIconPreview: (@Composable (aliasSuffix: String, modifier: Modifier) -> Unit)?,
     onSelectIcon: (AppIconVariant) -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
@@ -249,49 +255,82 @@ private fun AppIconPickerCard(
             style = MaterialTheme.typography.bodySmall,
             color = chrome.inkMuted,
         )
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AppIconVariant.entries.forEach { variant ->
-                val selected = variant == activeIcon
-                Column(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectIcon(variant) }
-                            .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+            AppIconVariant.entries.chunked(3).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(variant.bgColor)
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                                    shape = RoundedCornerShape(14.dp),
-                                ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Lucide.BookOpen,
-                            contentDescription = variant.label,
-                            tint = variant.fgColor,
-                            modifier = Modifier.size(24.dp),
-                        )
+                    rowItems.forEach { variant ->
+                        val selected = variant == activeIcon
+                        val tileShape = RoundedCornerShape(14.dp)
+                        Column(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .clip(tileShape)
+                                    .clickable { onSelectIcon(variant) }
+                                    .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(56.dp)
+                                            .clip(tileShape)
+                                            .background(variant.bgColor)
+                                            .border(
+                                                width = if (selected) 2.dp else 1.dp,
+                                                color = if (selected) chrome.accent else chrome.borderSubtle,
+                                                shape = tileShape,
+                                            ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (appIconPreview != null) {
+                                        appIconPreview(variant.aliasSuffix, Modifier.fillMaxSize())
+                                    } else {
+                                        Icon(
+                                            imageVector = Lucide.BookOpen,
+                                            contentDescription = variant.label,
+                                            tint = variant.fgColor,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .padding(3.dp)
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(chrome.accent),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Lucide.Check,
+                                            contentDescription = null,
+                                            tint = chrome.surface,
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = variant.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) chrome.accent else chrome.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Text(
-                        text = variant.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) chrome.accent else chrome.inkMuted,
-                        maxLines = 1,
-                    )
                 }
             }
         }

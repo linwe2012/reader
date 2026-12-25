@@ -369,8 +369,12 @@ class LibraryViewModel(
 
     fun onUpdateScanSettings(transform: (ReaderSettings) -> ReaderSettings) {
         viewModelScope.launch {
-            settingsRepository?.update(transform)
-            settingsFlow.update(transform)
+            val repo = settingsRepository
+            if (repo != null) {
+                repo.update(transform)
+            } else {
+                settingsFlow.update(transform)
+            }
         }
     }
 
