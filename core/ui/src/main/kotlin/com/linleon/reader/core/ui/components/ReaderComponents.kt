@@ -1,5 +1,7 @@
 package com.linleon.reader.core.ui.components
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -17,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,6 +34,29 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.DownloadState
 
+/** Generous, softly-highlighted back button for top app bars (56x52dp touch target). */
+@Composable
+fun ReaderBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlightColor: Color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier =
+            modifier
+                .size(width = 56.dp, height = 52.dp)
+                .quietPressHighlight(
+                    pressedColor = highlightColor,
+                    onClick = onClick,
+                    cornerRadius = 14.dp,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
 /** Flat, single-line top bar obeying AGENTS.md UI rules. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,17 +67,30 @@ fun ReaderTopBar(
     containerColor: Color = MaterialTheme.colorScheme.background,
     titleContentColor: Color = MaterialTheme.colorScheme.onBackground,
     navigationIcon: @Composable () -> Unit = {},
+    onTitleClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     TopAppBar(
         modifier = modifier,
         windowInsets = windowInsets,
         title = {
+            val titleModifier =
+                if (onTitleClick != null) {
+                    Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onTitleClick,
+                        ).padding(vertical = 10.dp)
+                } else {
+                    Modifier
+                }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = titleModifier,
             )
         },
         navigationIcon = navigationIcon,

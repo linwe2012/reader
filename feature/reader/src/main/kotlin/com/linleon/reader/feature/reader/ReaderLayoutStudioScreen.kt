@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -24,6 +23,7 @@ import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.ReaderSettings
@@ -54,8 +54,9 @@ fun ReaderLayoutStudioScreen(
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.settings_reader_layout),
+                onTitleClick = onBack,
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    ReaderBackButton(onClick = onBack) {
                         Icon(
                             Lucide.ArrowLeft,
                             contentDescription = stringResource(UiR.string.action_back),

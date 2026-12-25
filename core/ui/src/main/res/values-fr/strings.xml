@@ -135,6 +135,8 @@
     <string name="lookup_no_match">Aucune entrée trouvée dans le dictionnaire intégré.</string>
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="lookup_external_dictionary">Dictionnaire externe</string>
     <string name="lookup_define_offline">Définir hors ligne</string>
     <string name="lookup_translate_offline">Traduire hors ligne</string>
@@ -318,6 +320,13 @@
     <string name="theme_studio_quick_swatches">Nuancier rapide</string>
     <string name="theme_studio_hex_code">Code Hex</string>
     <string name="theme_studio_saved_presets">Thèmes enregistrés</string>
+    <string name="theme_studio_preset_name_placeholder">Nom du thème</string>
+    <string name="theme_studio_oklch_guide_paper_dark">Papier sombre : sous la ligne, dans le cadre</string>
+    <string name="theme_studio_oklch_guide_paper_light">Papier clair : au-dessus de la ligne, dans le cadre</string>
+    <string name="theme_studio_oklch_guide_ink_dark">Encre nuit : au-dessus de la ligne, dans le cadre</string>
+    <string name="theme_studio_oklch_guide_ink_light">Encre jour : sous la ligne, dans le cadre</string>
+    <string name="theme_studio_oklch_guide_accent">Accent : dans le cadre pour un équilibre doux</string>
+    <string name="theme_studio_recommended_for_paper">Recommandé pour ce papier</string>
 
     <!-- Full UI & popup localization -->
     <string name="action_add">Ajouter</string>
@@ -714,4 +723,33 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="backup_import_failed">Échec de l\'importation : %1$s</string>
     <string name="toolbox_open_source_failed">Impossible d\'ouvrir le fichier source</string>
     <string name="toolbox_open_txt_failed">Impossible d\'ouvrir le fichier TXT source</string>
+
+    <!-- Reorganized Settings & Layer 2 screens -->
+    <string name="settings_section_appearance_library">Apparence et bibliothèque</string>
+    <string name="settings_section_data_tools">Données et outils</string>
+    <string name="settings_section_general_about">Général et à propos</string>
+    <string name="settings_library_and_nav">Bibliothèque et navigation</string>
+    <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · Barre inférieure (%4$d)</string>
+    <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · Barre inférieure masquée</string>
+    <string name="settings_backup_restore">Sauvegarde et restauration</string>
+    <string name="settings_backup_restore_sub">Exporter ou importer réglages, progression, signets et règles (JSON)</string>
+    <string name="settings_language_picker_sub">Langue d\'affichage de l\'interface</string>
+    <string name="library_settings_live_preview">Aperçu en direct de la bibliothèque</string>
+    <string name="library_settings_display_section">Affichage de la bibliothèque</string>
+    <string name="library_settings_view_mode">Mode d\'affichage</string>
+    <string name="library_settings_home_nav_section">Navigation d\'accueil</string>
+    <string name="library_settings_bottom_bar_hint">Bibliothèque reste toujours épinglée en premier. Activez les raccourcis de la barre inférieure.</string>
+    <string name="library_preview_sample_1_title">Le Problème à trois corps</string>
+    <string name="library_preview_sample_1_author">Liu Cixin</string>
+    <string name="library_preview_sample_2_title">Vivre !</string>
+    <string name="library_preview_sample_2_author">Yu Hua</string>
+    <string name="library_preview_sample_3_title">Le Petit Prince</string>
+    <string name="library_preview_sample_3_author">Saint-Exupéry</string>
+    <string name="backup_local_overview_title">Aperçu des données locales</string>
+    <string name="backup_local_only_badge">Local uniquement</string>
+    <string name="backup_overview_desc">Les sauvegardes incluent les réglages, thèmes personnalisés, collections, progression, signets et règles de scan au format JSON.</string>
+    <string name="backup_stat_books">Livres</string>
+    <string name="backup_stat_folders">Dossiers</string>
+    <string name="backup_stat_themes">Thèmes enregistrés</string>
+    <string name="backup_actions_section">Actions de sauvegarde et restauration</string>
 </resources>

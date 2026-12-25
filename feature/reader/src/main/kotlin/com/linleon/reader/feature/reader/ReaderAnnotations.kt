@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -42,14 +43,20 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.core.ui.R as UiR
 
 /** Distinguishes page bookmarks from inline text highlights and underlines stored in the bookmarks table. */
 enum class AnnotationKind(
     val label: String,
+    val labelResId: Int,
 ) {
-    BOOKMARK("Bookmark"),
-    HIGHLIGHT("Highlight"),
-    UNDERLINE("Underline"),
+    BOOKMARK("Bookmark", UiR.string.annotation_bookmark),
+    HIGHLIGHT("Highlight", UiR.string.annotation_highlight),
+    UNDERLINE("Underline", UiR.string.annotation_underline),
+    ;
+
+    @Composable
+    fun localizedLabel(): String = stringResource(labelResId)
 }
 
 /** Deterministic metadata codec reusing the existing `bookmarks` table (zero DB migration required). */
@@ -206,7 +213,7 @@ internal fun TextSelectionActionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = chrome.surface,
-        title = { Text("Selection", color = chrome.ink) },
+        title = { Text(stringResource(UiR.string.annotation_selection), color = chrome.ink) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -226,7 +233,7 @@ internal fun TextSelectionActionDialog(
                                     ),
                             )
                     },
-                    label = { Text("Drag handles or pick a sentence", color = chrome.inkMuted) },
+                    label = { Text(stringResource(UiR.string.annotation_drag_hint), color = chrome.inkMuted) },
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -249,7 +256,7 @@ internal fun TextSelectionActionDialog(
                                         }.padding(horizontal = 10.dp, vertical = 5.dp),
                             ) {
                                 Text(
-                                    text = "Sentence ${idx + 1}",
+                                    text = stringResource(UiR.string.annotation_sentence_n, idx + 1),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (selected) chrome.accent else chrome.ink,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -266,7 +273,7 @@ internal fun TextSelectionActionDialog(
                                     }.padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
                             Text(
-                                text = "All",
+                                text = stringResource(UiR.string.label_all),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = chrome.ink,
                             )
@@ -303,13 +310,21 @@ internal fun TextSelectionActionDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceAround,
                 ) {
-                    Text("Define", style = MaterialTheme.typography.labelSmall, color = chrome.inkMuted)
-                    Text("Highlight", style = MaterialTheme.typography.labelSmall, color = chrome.inkMuted)
-                    Text("Underline", style = MaterialTheme.typography.labelSmall, color = chrome.inkMuted)
+                    Text(stringResource(UiR.string.annotation_define), style = MaterialTheme.typography.labelSmall, color = chrome.inkMuted)
+                    Text(
+                        stringResource(UiR.string.annotation_highlight),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                    )
+                    Text(
+                        stringResource(UiR.string.annotation_underline),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                    )
                 }
                 if (existingAnnotations.isNotEmpty()) {
                     Text(
-                        text = "Saved on this paragraph",
+                        text = stringResource(UiR.string.annotation_saved_paragraph),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.inkMuted,
@@ -325,7 +340,7 @@ internal fun TextSelectionActionDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${ann.kind.label}: ${ann.text}",
+                                text = "${ann.kind.localizedLabel()}: ${ann.text}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = chrome.ink,
                                 maxLines = 1,
@@ -338,7 +353,7 @@ internal fun TextSelectionActionDialog(
                             ) {
                                 Icon(
                                     Lucide.Trash2,
-                                    contentDescription = "Remove annotation",
+                                    contentDescription = stringResource(UiR.string.annotation_remove),
                                     tint = chrome.inkMuted,
                                     modifier = Modifier.size(14.dp),
                                 )
@@ -350,7 +365,7 @@ internal fun TextSelectionActionDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = chrome.accent)
+                Text(stringResource(UiR.string.action_close), color = chrome.accent)
             }
         },
     )

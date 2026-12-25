@@ -143,6 +143,8 @@
     <string name="lookup_define_chooser">选择词典应用…</string>
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="dictionary_previous_step">上一步</string>
     <string name="dictionary_pause_animation">暂停动画</string>
     <string name="dictionary_play_animation">播放动画</string>
@@ -318,6 +320,13 @@
     <string name="theme_studio_quick_swatches">常用色板</string>
     <string name="theme_studio_hex_code">色值 (Hex)</string>
     <string name="theme_studio_saved_presets">已保存的主题</string>
+    <string name="theme_studio_preset_name_placeholder">预设名称</string>
+    <string name="theme_studio_oklch_guide_paper_dark">深色纸张：虚线以下、方框内更舒适</string>
+    <string name="theme_studio_oklch_guide_paper_light">浅色纸张：虚线以上、方框内更柔和</string>
+    <string name="theme_studio_oklch_guide_ink_dark">深色文字：虚线以上、方框内更清晰</string>
+    <string name="theme_studio_oklch_guide_ink_light">浅色文字：虚线以下、方框内更清晰</string>
+    <string name="theme_studio_oklch_guide_accent">强调色：方框内明暗与饱和度更均衡</string>
+    <string name="theme_studio_recommended_for_paper">适合当前纸色的推荐</string>
 
     <!-- Full UI & popup localization -->
     <string name="action_add">添加</string>
@@ -714,4 +723,33 @@
     <string name="backup_import_failed">导入失败：%1$s</string>
     <string name="toolbox_open_source_failed">无法打开源文件进行读取</string>
     <string name="toolbox_open_txt_failed">无法打开源 TXT 文件</string>
+
+    <!-- Reorganized Settings & Layer 2 screens -->
+    <string name="settings_section_appearance_library">外观与书库</string>
+    <string name="settings_section_data_tools">数据与工具</string>
+    <string name="settings_section_general_about">通用与关于</string>
+    <string name="settings_library_and_nav">书库与导航</string>
+    <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · 底栏 %4$d 项</string>
+    <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · 底栏已隐藏</string>
+    <string name="settings_backup_restore">备份与恢复</string>
+    <string name="settings_backup_restore_sub">导出或导入设置、进度、书签与规则（JSON）</string>
+    <string name="settings_language_picker_sub">选择应用界面显示语言</string>
+    <string name="library_settings_live_preview">实时书架预览</string>
+    <string name="library_settings_display_section">书库显示</string>
+    <string name="library_settings_view_mode">视图模式</string>
+    <string name="library_settings_home_nav_section">首页导航结构</string>
+    <string name="library_settings_bottom_bar_hint">「书库」始终固定在首位，勾选要在首页底栏显示的快捷入口。</string>
+    <string name="library_preview_sample_1_title">三体</string>
+    <string name="library_preview_sample_1_author">刘慈欣</string>
+    <string name="library_preview_sample_2_title">活着</string>
+    <string name="library_preview_sample_2_author">余华</string>
+    <string name="library_preview_sample_3_title">小王子</string>
+    <string name="library_preview_sample_3_author">圣埃克苏佩里</string>
+    <string name="backup_local_overview_title">本地数据概览</string>
+    <string name="backup_local_only_badge">仅存本机</string>
+    <string name="backup_overview_desc">备份包含阅读设置、自定义主题、书单分类、阅读进度、书签和文件夹扫描规则，采用可移植的 JSON 格式。</string>
+    <string name="backup_stat_books">已收录书籍</string>
+    <string name="backup_stat_folders">扫描目录</string>
+    <string name="backup_stat_themes">自定义主题</string>
+    <string name="backup_actions_section">备份与恢复操作</string>
 </resources>

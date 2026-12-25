@@ -318,6 +318,13 @@
     <string name="theme_studio_quick_swatches">クイックスウォッチ</string>
     <string name="theme_studio_hex_code">カラーコード (Hex)</string>
     <string name="theme_studio_saved_presets">保存したテーマ</string>
+    <string name="theme_studio_preset_name_placeholder">プリセット名</string>
+    <string name="theme_studio_oklch_guide_paper_dark">ダーク紙面：点線より下・枠内が快適</string>
+    <string name="theme_studio_oklch_guide_paper_light">ライト紙面：点線より上・枠内が快適</string>
+    <string name="theme_studio_oklch_guide_ink_dark">ダーク文字：点線より上・枠内が見やすい</string>
+    <string name="theme_studio_oklch_guide_ink_light">ライト文字：点線より下・枠内が見やすい</string>
+    <string name="theme_studio_oklch_guide_accent">アクセント：枠内で落ち着いたバランス</string>
+    <string name="theme_studio_recommended_for_paper">この紙色におすすめ</string>
 
     <!-- Full UI & popup localization -->
     <string name="action_add">追加</string>
@@ -714,4 +721,33 @@
     <string name="backup_import_failed">インポート失敗：%1$s</string>
     <string name="toolbox_open_source_failed">元のファイルを開けません</string>
     <string name="toolbox_open_txt_failed">元の TXT ファイルを開けません</string>
+
+    <!-- Reorganized Settings & Layer 2 screens -->
+    <string name="settings_section_appearance_library">外観とライブラリ</string>
+    <string name="settings_section_data_tools">データとツール</string>
+    <string name="settings_section_general_about">一般とこのアプリについて</string>
+    <string name="settings_library_and_nav">ライブラリとナビゲーション</string>
+    <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · 下部バー %4$d項目</string>
+    <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · 下部バー非表示</string>
+    <string name="settings_backup_restore">バックアップと復元</string>
+    <string name="settings_backup_restore_sub">設定・読書進捗・しおり・ルールを JSON で書き出し・読み込み</string>
+    <string name="settings_language_picker_sub">アプリの表示言語</string>
+    <string name="library_settings_live_preview">リアルタイム書棚プレビュー</string>
+    <string name="library_settings_display_section">ライブラリの表示</string>
+    <string name="library_settings_view_mode">表示モード</string>
+    <string name="library_settings_home_nav_section">ホームナビゲーション</string>
+    <string name="library_settings_bottom_bar_hint">「ライブラリ」は常に先頭に固定されます。下部バーに表示するショートカットを選択してください。</string>
+    <string name="library_preview_sample_1_title">三体</string>
+    <string name="library_preview_sample_1_author">劉慈欣</string>
+    <string name="library_preview_sample_2_title">活きる</string>
+    <string name="library_preview_sample_2_author">余華</string>
+    <string name="library_preview_sample_3_title">星の王子さま</string>
+    <string name="library_preview_sample_3_author">サン＝テグジュペリ</string>
+    <string name="backup_local_overview_title">ローカルデータ概要</string>
+    <string name="backup_local_only_badge">端末内のみ</string>
+    <string name="backup_overview_desc">バックアップには読書設定、カスタムテーマ、コレクション、読書進捗、しおり、フォルダスキャンルールが JSON 形式で含まれます。</string>
+    <string name="backup_stat_books">書籍</string>
+    <string name="backup_stat_folders">フォルダ</string>
+    <string name="backup_stat_themes">保存済みテーマ</string>
+    <string name="backup_actions_section">バックアップと復元操作</string>
 </resources>

@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.localizedLabel
+import com.linleon.reader.core.ui.localizedSubtitle
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.DetectedHeading
@@ -58,6 +61,7 @@ import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.TextBookAnalyzer
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Centered modal window for configuring automatic library title suggestions and 4-mode
@@ -124,13 +128,18 @@ fun HeadingRulesSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Titles & chapter headings",
+                        text = stringResource(UiR.string.headings_sheet_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = inkColor,
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Lucide.X, contentDescription = "Close", tint = mutedColor, modifier = Modifier.size(19.dp))
+                        Icon(
+                            Lucide.X,
+                            contentDescription = stringResource(UiR.string.action_close),
+                            tint = mutedColor,
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
                 }
                 HorizontalDivider(thickness = 1.dp, color = dividerColor)
@@ -181,7 +190,7 @@ fun HeadingRulesSheet(
                         if (preview.headings.isEmpty()) {
                             item(key = "empty_preview") {
                                 Text(
-                                    text = "No headings matched with the current rule.",
+                                    text = stringResource(UiR.string.headings_no_match),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = mutedColor,
                                     modifier = Modifier.padding(bottom = 12.dp),
@@ -211,10 +220,10 @@ fun HeadingRulesSheet(
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = onUndo, enabled = initialConfig.previousConfigJson != null) {
-                            Text("Undo")
+                            Text(stringResource(UiR.string.action_undo))
                         }
                         TextButton(onClick = onDismiss) {
-                            Text("Close", color = mutedColor)
+                            Text(stringResource(UiR.string.action_close), color = mutedColor)
                         }
                     }
                     Button(
@@ -227,7 +236,7 @@ fun HeadingRulesSheet(
                                 ButtonDefaults.buttonColors()
                             },
                     ) {
-                        Text("Apply & rescan")
+                        Text(stringResource(UiR.string.headings_apply_rescan))
                     }
                 }
             }
@@ -265,7 +274,7 @@ private fun HeadingRulesControls(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Suggest library title", style = MaterialTheme.typography.bodyMedium, color = inkColor)
+            Text(stringResource(UiR.string.headings_suggest_title), style = MaterialTheme.typography.bodyMedium, color = inkColor)
             Switch(
                 checked = draft.suggestTitleEnabled,
                 onCheckedChange = { onDraftChange(draft.copy(suggestTitleEnabled = it)) },
@@ -281,9 +290,9 @@ private fun HeadingRulesControls(
                 Text(
                     text =
                         if (hasManualTitleOverride) {
-                            "Manual title kept ($suggestedTitle)"
+                            stringResource(UiR.string.headings_manual_title_kept, suggestedTitle)
                         } else {
-                            "Suggested: $suggestedTitle"
+                            stringResource(UiR.string.headings_suggested_title, suggestedTitle)
                         },
                     style = MaterialTheme.typography.labelMedium,
                     color = mutedColor,
@@ -293,7 +302,7 @@ private fun HeadingRulesControls(
                 )
                 if (!hasManualTitleOverride) {
                     TextButton(onClick = { onApplySuggestedTitle(suggestedTitle) }) {
-                        Text("Use title", color = accentColor)
+                        Text(stringResource(UiR.string.headings_use_title), color = accentColor)
                     }
                 }
             }
@@ -301,7 +310,7 @@ private fun HeadingRulesControls(
 
         HorizontalDivider(thickness = 1.dp, color = dividerColor)
         Text(
-            text = "Chapter heading detection",
+            text = stringResource(UiR.string.headings_detection_title),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = inkColor,
@@ -344,7 +353,7 @@ private fun HeadingRulesControls(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = mode.label,
+                            text = mode.localizedLabel(),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = inkColor,
@@ -352,9 +361,9 @@ private fun HeadingRulesControls(
                         Text(
                             text =
                                 if (requiresAi && !aiReady) {
-                                    "No local AI model installed"
+                                    stringResource(UiR.string.headings_no_ai_installed)
                                 } else {
-                                    mode.subtitle
+                                    mode.localizedSubtitle()
                                 },
                             style = MaterialTheme.typography.bodySmall,
                             color = mutedColor,
@@ -379,13 +388,13 @@ private fun HeadingRulesControls(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = aiLabel ?: "Using heuristics until a local AI model is ready",
+                    text = aiLabel ?: stringResource(UiR.string.headings_heuristics_until_ready),
                     style = MaterialTheme.typography.bodySmall,
                     color = mutedColor,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = onOpenLocalAiSettings) {
-                    Text("Local AI settings", color = accentColor)
+                    Text(stringResource(UiR.string.headings_local_ai_settings), color = accentColor)
                 }
             }
         }
@@ -393,7 +402,7 @@ private fun HeadingRulesControls(
         when (draft.detectionMode) {
             HeadingDetectionMode.AI_PATTERN -> {
                 Text(
-                    text = "Sample size",
+                    text = stringResource(UiR.string.headings_sample_size),
                     style = MaterialTheme.typography.labelMedium,
                     color = mutedColor,
                 )
@@ -402,7 +411,7 @@ private fun HeadingRulesControls(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     for (chars in LocalAiCatalog.SAMPLE_CHAR_OPTIONS) {
-                        val label = "${chars / 1_000}k chars"
+                        val label = stringResource(UiR.string.headings_chars_k, chars / 1_000)
                         FilterChip(
                             selected = draft.aiSampleChars == chars,
                             onClick = { onDraftChange(draft.copy(aiSampleChars = chars)) },
@@ -416,7 +425,7 @@ private fun HeadingRulesControls(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(onClick = onRunAiPattern, enabled = aiReady) {
-                        Text("Find pattern")
+                        Text(stringResource(UiR.string.headings_find_pattern))
                     }
                     if (!aiPatternStatus.isNullOrBlank()) {
                         Text(
@@ -432,7 +441,7 @@ private fun HeadingRulesControls(
                 OutlinedTextField(
                     value = draft.customRegex,
                     onValueChange = { onDraftChange(draft.copy(customRegex = it, preset = HeadingPreset.CUSTOM)) },
-                    label = { Text("Detected / editable regex") },
+                    label = { Text(stringResource(UiR.string.headings_regex_label)) },
                     isError = !preview.isValid,
                     supportingText = {
                         val err = preview.errorMessage
@@ -465,7 +474,7 @@ private fun HeadingRulesControls(
                                     ),
                                 )
                             },
-                            label = { Text(preset.label) },
+                            label = { Text(preset.localizedLabel()) },
                         )
                     }
                 }
@@ -473,7 +482,7 @@ private fun HeadingRulesControls(
                     OutlinedTextField(
                         value = draft.customRegex,
                         onValueChange = { onDraftChange(draft.copy(customRegex = it)) },
-                        label = { Text("Custom regular expression") },
+                        label = { Text(stringResource(UiR.string.headings_custom_regex)) },
                         isError = !preview.isValid,
                         supportingText = {
                             val err = preview.errorMessage
@@ -494,10 +503,10 @@ private fun HeadingRulesControls(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(onClick = { onRunLocalLlm(draft) }, enabled = aiReady) {
-                        Text("Run AI scan")
+                        Text(stringResource(UiR.string.headings_run_ai_scan))
                     }
                     Text(
-                        text = llmResult?.statusMessage ?: "Runs offline in chunks on your device",
+                        text = llmResult?.statusMessage ?: stringResource(UiR.string.headings_runs_offline_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = mutedColor,
                         maxLines = 2,
@@ -514,7 +523,7 @@ private fun HeadingRulesControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "AI: ${candidate.text}",
+                            text = stringResource(UiR.string.headings_ai_prefix, candidate.text),
                             style = MaterialTheme.typography.labelMedium,
                             color = inkColor,
                             maxLines = 1,
@@ -538,7 +547,10 @@ private fun HeadingRulesControls(
                                 )
                             },
                         ) {
-                            Text(if (accepted) "Reject" else "Accept", color = accentColor)
+                            Text(
+                                stringResource(if (accepted) UiR.string.headings_reject else UiR.string.headings_accept),
+                                color = accentColor,
+                            )
                         }
                     }
                 }
@@ -546,7 +558,7 @@ private fun HeadingRulesControls(
 
             HeadingDetectionMode.OFF -> {
                 Text(
-                    text = "Chapter detection is turned off for this book.",
+                    text = stringResource(UiR.string.headings_turned_off),
                     style = MaterialTheme.typography.bodySmall,
                     color = mutedColor,
                 )
@@ -556,7 +568,7 @@ private fun HeadingRulesControls(
         if (draft.detectionMode != HeadingDetectionMode.OFF) {
             HorizontalDivider(thickness = 1.dp, color = dividerColor, modifier = Modifier.padding(top = 4.dp))
             Text(
-                text = "Preview (${preview.headings.size} heading${if (preview.headings.size == 1) "" else "s"})",
+                text = stringResource(UiR.string.headings_preview_count, preview.headings.size),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = inkColor,

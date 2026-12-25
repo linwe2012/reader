@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -52,7 +51,10 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.localizedLabel
+import com.linleon.reader.core.ui.localizedShortLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.EdgeDragAction
@@ -120,8 +122,9 @@ fun GestureStudioScreen(
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.settings_gestures),
+                onTitleClick = onBack,
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    ReaderBackButton(onClick = onBack) {
                         Icon(
                             Lucide.ArrowLeft,
                             contentDescription = stringResource(UiR.string.action_back),
@@ -147,14 +150,14 @@ fun GestureStudioScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             QuietSegmentedControl(
-                items = listOf("Horizontal", "Vertical scroll"),
+                items = listOf(stringResource(UiR.string.gesture_mode_horizontal), stringResource(UiR.string.gesture_mode_vertical)),
                 selectedIndex = if (editingVertical) 1 else 0,
                 onSelect = { idx -> editingVertical = idx == 1 },
                 chrome = chrome,
             )
             if (editingVertical && settings.verticalGestureConfig == null) {
                 Text(
-                    text = "Using Horizontal settings until you customize Vertical scroll.",
+                    text = stringResource(UiR.string.gesture_vertical_inherit_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = chrome.inkMuted,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -269,7 +272,7 @@ private fun PresetRow(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = preset.label,
+                    text = preset.localizedLabel(),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = fg,
@@ -352,10 +355,10 @@ private fun GesturePreviewCard(
                 }
 
                 if (config.leftEdgeDrag != EdgeDragAction.NONE) {
-                    EdgeStripIndicator(config.leftEdgeDrag.shortLabel, chrome, Modifier.align(Alignment.CenterStart))
+                    EdgeStripIndicator(config.leftEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterStart))
                 }
                 if (config.rightEdgeDrag != EdgeDragAction.NONE) {
-                    EdgeStripIndicator(config.rightEdgeDrag.shortLabel, chrome, Modifier.align(Alignment.CenterEnd))
+                    EdgeStripIndicator(config.rightEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterEnd))
                 }
                 if (config.topEdgeGuardDp > 0) {
                     TopEdgeGuardIndicator(
@@ -367,7 +370,7 @@ private fun GesturePreviewCard(
             }
         }
         Text(
-            text = "Cols $cL% · $cM% · $cR%    Rows $rT% · $rM% · $rB%",
+            text = stringResource(UiR.string.gesture_grid_ratios, cL, cM, cR, rT, rM, rB),
             style = MaterialTheme.typography.labelSmall,
             color = chrome.inkMuted,
             textAlign = TextAlign.Center,
@@ -401,7 +404,7 @@ private fun ZoneCellBox(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = action.shortLabel,
+            text = action.localizedShortLabel(),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (action == ReaderAction.TOGGLE_MENU) FontWeight.SemiBold else FontWeight.Normal,
             color = textColor,
@@ -528,7 +531,7 @@ private fun TopEdgeGuardIndicator(
                 .background(chrome.accent.copy(alpha = TOP_GUARD_ALPHA)),
     ) {
         Text(
-            text = "Status bar guard · $guardDp dp",
+            text = stringResource(UiR.string.gesture_status_bar_guard, guardDp),
             fontSize = 9.sp,
             fontWeight = FontWeight.SemiBold,
             color = chrome.accent,

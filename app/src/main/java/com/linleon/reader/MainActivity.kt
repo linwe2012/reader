@@ -13,6 +13,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
@@ -51,11 +60,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.linleon.reader.core.ui.theme.ReaderTheme
+import com.linleon.reader.feature.library.BackupRestoreScreen
 import com.linleon.reader.feature.library.FileScanScreen
 import com.linleon.reader.feature.library.FileScanScreenCallbacks
 import com.linleon.reader.feature.library.FileScanUiState
 import com.linleon.reader.feature.library.LibraryScreen
 import com.linleon.reader.feature.library.LibraryScreenCallbacks
+import com.linleon.reader.feature.library.LibrarySettingsScreen
 import com.linleon.reader.feature.library.LibraryViewModel
 import com.linleon.reader.feature.library.LocalAiSettingsScreen
 import com.linleon.reader.feature.library.SettingsScreen
@@ -103,6 +114,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
+import com.linleon.reader.core.ui.R as UiR
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -210,11 +222,11 @@ class MainActivity : AppCompatActivity() {
                                         withContext(Dispatchers.IO) {
                                             contentResolver.openOutputStream(uri)?.use { out ->
                                                 out.write(json.toByteArray(Charsets.UTF_8))
-                                            } ?: error("Unable to open destination file")
+                                            } ?: error(getString(UiR.string.backup_open_dest_failed))
                                         }
-                                        "Backup exported as JSON"
+                                        getString(UiR.string.backup_exported_json)
                                     }.getOrElse { err ->
-                                        "Export failed: ${err.message ?: "unknown error"}"
+                                        getString(UiR.string.backup_export_failed, err.message ?: "unknown error")
                                     }
                                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                             }
@@ -232,11 +244,11 @@ class MainActivity : AppCompatActivity() {
                                             withContext(Dispatchers.IO) {
                                                 contentResolver.openInputStream(uri)?.use { input ->
                                                     input.bufferedReader(Charsets.UTF_8).readText()
-                                                } ?: error("Unable to read backup file")
+                                                } ?: error(getString(UiR.string.backup_read_failed))
                                             }
                                         backupManager.importFromJson(json).toUserMessage()
                                     }.getOrElse { err ->
-                                        "Import failed: ${err.message ?: "invalid backup file"}"
+                                        getString(UiR.string.backup_import_failed, err.message ?: "invalid backup file")
                                     }
                                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                             }
@@ -254,10 +266,46 @@ class MainActivity : AppCompatActivity() {
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_LIBRARY,
-                    enterTransition = { androidx.compose.animation.EnterTransition.None },
-                    exitTransition = { androidx.compose.animation.ExitTransition.None },
-                    popEnterTransition = { androidx.compose.animation.EnterTransition.None },
-                    popExitTransition = { androidx.compose.animation.ExitTransition.None },
+                    enterTransition = {
+                        if (isPushAnimatedRoute(targetState.destination.route)) {
+                            slideInHorizontally(
+                                animationSpec = tween(PUSH_ANIM_MS, easing = PushAnimEasing),
+                                initialOffsetX = { it },
+                            )
+                        } else {
+                            EnterTransition.None
+                        }
+                    },
+                    exitTransition = {
+                        if (isPushAnimatedRoute(targetState.destination.route)) {
+                            slideOutHorizontally(
+                                animationSpec = tween(PUSH_ANIM_MS, easing = PushAnimEasing),
+                                targetOffsetX = { -(it * PUSH_PARALLAX_FRACTION).toInt() },
+                            ) + fadeOut(animationSpec = tween(PUSH_FADE_MS), targetAlpha = PUSH_UNDERLAY_ALPHA)
+                        } else {
+                            ExitTransition.None
+                        }
+                    },
+                    popEnterTransition = {
+                        if (isPushAnimatedRoute(initialState.destination.route)) {
+                            slideInHorizontally(
+                                animationSpec = tween(PUSH_ANIM_MS, easing = PushAnimEasing),
+                                initialOffsetX = { -(it * PUSH_PARALLAX_FRACTION).toInt() },
+                            ) + fadeIn(animationSpec = tween(PUSH_FADE_MS), initialAlpha = PUSH_UNDERLAY_ALPHA)
+                        } else {
+                            EnterTransition.None
+                        }
+                    },
+                    popExitTransition = {
+                        if (isPushAnimatedRoute(initialState.destination.route)) {
+                            slideOutHorizontally(
+                                animationSpec = tween(PUSH_ANIM_MS, easing = PushAnimEasing),
+                                targetOffsetX = { it },
+                            )
+                        } else {
+                            ExitTransition.None
+                        }
+                    },
                 ) {
                     composable(ROUTE_LIBRARY) {
                         activeNavigatorController = null
@@ -549,6 +597,12 @@ class MainActivity : AppCompatActivity() {
                                                 onOpenThemeStudio = {
                                                     navController.navigate(ROUTE_THEME_STUDIO)
                                                 },
+                                                onOpenLibrarySettings = {
+                                                    navController.navigate(ROUTE_LIBRARY_SETTINGS)
+                                                },
+                                                onOpenBackupRestore = {
+                                                    navController.navigate(ROUTE_BACKUP_RESTORE)
+                                                },
                                                 onOpenReaderLayoutStudio = {
                                                     navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
                                                 },
@@ -651,6 +705,12 @@ class MainActivity : AppCompatActivity() {
                             onOpenThemeStudio = {
                                 navController.navigate(ROUTE_THEME_STUDIO)
                             },
+                            onOpenLibrarySettings = {
+                                navController.navigate(ROUTE_LIBRARY_SETTINGS)
+                            },
+                            onOpenBackupRestore = {
+                                navController.navigate(ROUTE_BACKUP_RESTORE)
+                            },
                             onOpenReaderLayoutStudio = {
                                 navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
                             },
@@ -660,6 +720,75 @@ class MainActivity : AppCompatActivity() {
                             onOpenToolbox = {
                                 navController.navigate(ROUTE_TOOLBOX)
                             },
+                            onExportBackup = launchExportBackup,
+                            onImportBackup = launchImportBackup,
+                        )
+                    }
+
+                    composable(ROUTE_LIBRARY_SETTINGS) {
+                        val parentEntry =
+                            remember(it) {
+                                navController.getBackStackEntry(ROUTE_LIBRARY)
+                            }
+                        val libraryViewModel: LibraryViewModel =
+                            viewModel(
+                                viewModelStoreOwner = parentEntry,
+                                factory =
+                                    simpleFactory {
+                                        LibraryViewModel(
+                                            bookRepository = bookRepository,
+                                            collectionRepository = collectionRepository,
+                                            bookImporter = bookImporter,
+                                            downloadManager = downloadManager,
+                                            folderScanRepository = folderScanRepository,
+                                            settingsRepository = settingsRepository,
+                                            updateChecker = appUpdateChecker,
+                                            currentVersion = BuildConfig.VERSION_NAME,
+                                            progressRepository = progressRepository,
+                                        )
+                                    },
+                            )
+                        val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+
+                        LibrarySettingsScreen(
+                            settings = uiState.readerSettings,
+                            books = uiState.books,
+                            bookProgressMap = uiState.bookProgressMap,
+                            onBack = { navController.popBackStack() },
+                            onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                        )
+                    }
+
+                    composable(ROUTE_BACKUP_RESTORE) {
+                        val parentEntry =
+                            remember(it) {
+                                navController.getBackStackEntry(ROUTE_LIBRARY)
+                            }
+                        val libraryViewModel: LibraryViewModel =
+                            viewModel(
+                                viewModelStoreOwner = parentEntry,
+                                factory =
+                                    simpleFactory {
+                                        LibraryViewModel(
+                                            bookRepository = bookRepository,
+                                            collectionRepository = collectionRepository,
+                                            bookImporter = bookImporter,
+                                            downloadManager = downloadManager,
+                                            folderScanRepository = folderScanRepository,
+                                            settingsRepository = settingsRepository,
+                                            updateChecker = appUpdateChecker,
+                                            currentVersion = BuildConfig.VERSION_NAME,
+                                            progressRepository = progressRepository,
+                                        )
+                                    },
+                            )
+                        val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+
+                        BackupRestoreScreen(
+                            bookCount = uiState.books.size,
+                            folderCount = uiState.folderScanConfigs.size,
+                            savedThemeCount = uiState.readerSettings.savedThemePresets.size,
+                            onBack = { navController.popBackStack() },
                             onExportBackup = launchExportBackup,
                             onImportBackup = launchImportBackup,
                         )
@@ -794,11 +923,12 @@ class MainActivity : AppCompatActivity() {
                         )
                         val modelStates by localAiModelManager.modelStates.collectAsStateWithLifecycle(initialValue = emptyMap())
                         val importedModels by localAiModelManager.importedModels.collectAsStateWithLifecycle(initialValue = emptyList())
+                        val checkingLabel = stringResource(UiR.string.about_checking)
                         var availability by remember {
                             mutableStateOf(
                                 LocalAiAvailability(
                                     isAvailable = false,
-                                    activeLabel = "Checking…",
+                                    activeLabel = checkingLabel,
                                 ),
                             )
                         }
@@ -1555,6 +1685,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val ROUTE_LIBRARY = "library"
         private const val ROUTE_SETTINGS = "settings"
+        private const val ROUTE_LIBRARY_SETTINGS = "library_settings"
+        private const val ROUTE_BACKUP_RESTORE = "backup_restore"
         private const val ROUTE_THEME_STUDIO = "theme_studio"
         private const val ROUTE_READER_LAYOUT_STUDIO = "reader_layout_studio"
         private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
@@ -1563,11 +1695,33 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_TOOLBOX = "toolbox"
         private const val ROUTE_SOURCES = "sources"
+        private const val PUSH_ANIM_MS = 300
+        private const val PUSH_FADE_MS = 280
+        private const val PUSH_PARALLAX_FRACTION = 0.24f
+        private const val PUSH_UNDERLAY_ALPHA = 0.45f
+        private val PushAnimEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+        private val PUSH_ANIMATED_ROUTES =
+            setOf(
+                ROUTE_SETTINGS,
+                ROUTE_LIBRARY_SETTINGS,
+                ROUTE_BACKUP_RESTORE,
+                ROUTE_THEME_STUDIO,
+                ROUTE_READER_LAYOUT_STUDIO,
+                ROUTE_GESTURE_STUDIO,
+                ROUTE_TTS_SETTINGS,
+                ROUTE_LOCAL_AI_SETTINGS,
+                ROUTE_FILE_SCAN,
+                ROUTE_TOOLBOX,
+                ROUTE_SOURCES,
+            )
+
         private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_READER = "reader/{$ARG_BOOK_ID}"
         private const val VOLUME_BRIGHTNESS_STEP = 0.08f
         private const val DEFAULT_VOLUME_BRIGHTNESS = 0.5f
         private const val MIN_VOLUME_BRIGHTNESS = 0.01f
+
+        private fun isPushAnimatedRoute(route: String?): Boolean = route != null && route in PUSH_ANIMATED_ROUTES
     }
 }
 

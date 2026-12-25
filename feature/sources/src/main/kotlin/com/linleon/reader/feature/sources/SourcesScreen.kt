@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import com.composables.icons.lucide.ArrowLeft
@@ -60,6 +61,7 @@ import com.linleon.reader.model.RemoteEntryKind
 import com.linleon.reader.model.SourceProfile
 import com.linleon.reader.model.SourceType
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 /** Callbacks for SourcesScreen. */
 data class SourcesScreenCallbacks(
@@ -102,7 +104,7 @@ fun SourcesScreen(
         callbacks.onDismissStatus()
     }
 
-    val title = state.currentPage?.title ?: state.activeProfile?.name ?: "Remote Sources"
+    val title = state.currentPage?.title ?: state.activeProfile?.name ?: stringResource(UiR.string.remote_sources)
 
     Scaffold(
         modifier = modifier,
@@ -113,14 +115,14 @@ fun SourcesScreen(
                 navigationIcon = {
                     if (showBackButton || state.activeProfile != null) {
                         IconButton(onClick = callbacks.onBack) {
-                            Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                            Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
                         }
                     }
                 },
                 actions = {
                     if (state.activeProfile == null) {
                         IconButton(onClick = { showAddProfileDialog = true }) {
-                            Icon(Lucide.Plus, contentDescription = "Add source")
+                            Icon(Lucide.Plus, contentDescription = stringResource(UiR.string.sources_add))
                         }
                     }
                 },
@@ -136,8 +138,8 @@ fun SourcesScreen(
             if (state.activeProfile == null) {
                 if (state.profiles.isEmpty()) {
                     EmptyStateView(
-                        title = "No SMB or OPDS sources configured",
-                        actionLabel = "Add source",
+                        title = stringResource(UiR.string.sources_empty),
+                        actionLabel = stringResource(UiR.string.sources_add),
                         onAction = { showAddProfileDialog = true },
                     )
                 } else {
@@ -175,10 +177,10 @@ fun SourcesScreen(
                                         )
                                     }
                                     IconButton(onClick = { editingProfile = profile }) {
-                                        Icon(Lucide.Pencil, contentDescription = "Edit source")
+                                        Icon(Lucide.Pencil, contentDescription = stringResource(UiR.string.sources_edit))
                                     }
                                     IconButton(onClick = { callbacks.onDeleteProfile(profile.id) }) {
-                                        Icon(Lucide.Trash2, contentDescription = "Delete source")
+                                        Icon(Lucide.Trash2, contentDescription = stringResource(UiR.string.sources_delete))
                                     }
                                 }
                             }
@@ -197,25 +199,25 @@ fun SourcesScreen(
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = callbacks.onSearchQueryChanged,
-                        placeholder = { Text("Search catalog") },
+                        placeholder = { Text(stringResource(UiR.string.sources_search_catalog)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = callbacks.onSubmitSearch) {
-                        Icon(Lucide.Search, contentDescription = "Search catalog")
+                        Icon(Lucide.Search, contentDescription = stringResource(UiR.string.sources_search_catalog))
                     }
                 }
 
                 when {
-                    state.isLoading -> LoadingStateView("Loading catalog")
+                    state.isLoading -> LoadingStateView(stringResource(UiR.string.sources_loading_catalog))
                     state.errorMessage != null ->
                         ErrorStateView(
                             message = state.errorMessage,
-                            retryLabel = "Retry",
+                            retryLabel = stringResource(UiR.string.action_retry),
                             onRetry = callbacks.onSubmitSearch,
                         )
                     state.currentPage == null || state.currentPage.entries.isEmpty() -> {
-                        EmptyStateView(title = "No items in this folder or feed")
+                        EmptyStateView(title = stringResource(UiR.string.sources_no_items))
                     }
                     else -> {
                         val activeProfile = state.activeProfile
@@ -257,7 +259,7 @@ fun SourcesScreen(
                                         onClick = callbacks.onLoadNextPage,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text("Load next page")
+                                        Text(stringResource(UiR.string.sources_load_next_page))
                                     }
                                 }
                             }
@@ -341,18 +343,18 @@ private fun RemoteEntryRow(
                 if (entry.kind == RemoteEntryKind.BOOK) {
                     when (downloadStatus?.state) {
                         DownloadState.LOCAL -> {
-                            Icon(Lucide.CircleCheck, contentDescription = "Downloaded")
+                            Icon(Lucide.CircleCheck, contentDescription = stringResource(UiR.string.sources_downloaded))
                         }
                         DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
                             IconButton(onClick = onPause) {
-                                Icon(Lucide.Pause, contentDescription = "Pause download")
+                                Icon(Lucide.Pause, contentDescription = stringResource(UiR.string.sources_pause_download))
                             }
                             IconButton(onClick = onCancel) {
-                                Icon(Lucide.X, contentDescription = "Cancel download")
+                                Icon(Lucide.X, contentDescription = stringResource(UiR.string.sources_cancel_download))
                             }
                         }
                         else -> {
-                            Icon(Lucide.Download, contentDescription = "Download book")
+                            Icon(Lucide.Download, contentDescription = stringResource(UiR.string.sources_download_book))
                         }
                     }
                 }
@@ -368,9 +370,9 @@ private fun RemoteEntryRow(
                 Text(
                     text =
                         if (downloadStatus.state == DownloadState.QUEUED) {
-                            "Queued for download"
+                            stringResource(UiR.string.sources_queued_download)
                         } else {
-                            "Downloading $percent%"
+                            stringResource(UiR.string.sources_downloading_pct, percent)
                         },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -395,7 +397,7 @@ private fun SourceProfileDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing != null) "Edit remote source" else "Add remote source") },
+        title = { Text(stringResource(if (existing != null) UiR.string.sources_edit_remote else UiR.string.sources_add_remote)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(LocalReaderSpacing.current.xs)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LocalReaderSpacing.current.xxs)) {
@@ -407,25 +409,42 @@ private fun SourceProfileDialog(
                         )
                     }
                 }
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(UiR.string.label_name)) },
+                    singleLine = true,
+                )
                 OutlinedTextField(
                     value = hostOrUrl,
                     onValueChange = { hostOrUrl = it },
-                    label = { Text(if (type == SourceType.SMB) "SMB Host / IP" else "Catalog URL") },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (type ==
+                                    SourceType.SMB
+                                ) {
+                                    UiR.string.sources_smb_host
+                                } else {
+                                    UiR.string.sources_catalog_url
+                                },
+                            ),
+                        )
+                    },
                     singleLine = true,
                 )
                 if (type == SourceType.SMB) {
                     OutlinedTextField(
                         value = shareName,
                         onValueChange = { shareName = it },
-                        label = { Text("Share name") },
+                        label = { Text(stringResource(UiR.string.sources_share_name)) },
                         singleLine = true,
                     )
                 }
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Username (optional)") },
+                    label = { Text(stringResource(UiR.string.sources_username_opt)) },
                     singleLine = true,
                 )
                 OutlinedTextField(
@@ -433,11 +452,13 @@ private fun SourceProfileDialog(
                     onValueChange = { password = it },
                     label = {
                         Text(
-                            if (existing?.hasStoredPassword == true) {
-                                "Password (leave blank to keep)"
-                            } else {
-                                "Password (optional)"
-                            },
+                            stringResource(
+                                if (existing?.hasStoredPassword == true) {
+                                    UiR.string.sources_password_keep
+                                } else {
+                                    UiR.string.sources_password_opt
+                                },
+                            ),
                         )
                     },
                     visualTransformation = PasswordVisualTransformation(),
@@ -461,11 +482,11 @@ private fun SourceProfileDialog(
                 },
                 enabled = name.isNotBlank() && hostOrUrl.isNotBlank(),
             ) {
-                Text("Save")
+                Text(stringResource(UiR.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) }
         },
     )
 }

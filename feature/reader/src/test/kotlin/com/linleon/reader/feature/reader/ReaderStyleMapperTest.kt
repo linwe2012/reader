@@ -215,4 +215,53 @@ class ReaderStyleMapperTest {
                 .backgroundHex,
         )
     }
+
+    @Test
+    fun readerThemeModePreservesSeparateLightAndDarkPalettesWithoutFlash() {
+        val settings =
+            ReaderSettings(
+                themePreset = ReaderThemePreset.CUSTOM,
+                readerThemeMode = com.linleon.reader.model.AppThemeMode.SYSTEM,
+                followSystemTheme = true,
+                lightBackgroundHex = "#EDF1EA",
+                lightTextHex = "#243026",
+                darkBackgroundHex = "#1B221C",
+                darkTextHex = "#C2CDC2",
+            )
+        val lightResolved =
+            com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                .resolve(settings, systemIsDark = false)
+        assertFalse(lightResolved.isDark)
+        assertEquals("#EDF1EA", lightResolved.backgroundHex)
+
+        val darkResolved =
+            com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                .resolve(settings, systemIsDark = true)
+        assertTrue(darkResolved.isDark)
+        assertEquals("#1B221C", darkResolved.backgroundHex)
+
+        val forcedDark =
+            com.linleon.reader.core.ui.theme.ReaderThemeResolver.resolve(
+                settings.copy(readerThemeMode = com.linleon.reader.model.AppThemeMode.DARK),
+                systemIsDark = false,
+            )
+        assertTrue(forcedDark.isDark)
+        assertEquals("#1B221C", forcedDark.backgroundHex)
+    }
+
+    @Test
+    fun allReadingPresetsProvideValidLightAndDarkVariants() {
+        for (preset in com.linleon.reader.core.ui.theme.QuietReaderPalettes.readingPresets) {
+            assertFalse(
+                "Preset ${preset.id} light variant should be light",
+                com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                    .isHexDark(preset.backgroundHexFor(dark = false)),
+            )
+            assertTrue(
+                "Preset ${preset.id} dark variant should be dark",
+                com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                    .isHexDark(preset.backgroundHexFor(dark = true)),
+            )
+        }
+    }
 }

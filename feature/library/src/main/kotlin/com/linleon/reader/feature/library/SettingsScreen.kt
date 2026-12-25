@@ -23,7 +23,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -45,8 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.ChevronRight
-import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.DatabaseBackup
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.LayoutGrid
@@ -55,7 +55,6 @@ import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.ToolCase
-import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -64,7 +63,9 @@ import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThemeSwatchCapsules
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -80,8 +81,11 @@ import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 /**
- * Quiet Reader Settings page with grouped cards for Appearance (including secondary
- * Theme Customization Studio), Reading, Library & Scanning, Language, and About & Updates.
+ * Quiet Reader Settings page organized into 4 groups:
+ * 1. Appearance & Library (Theme studio, App theme, Extra dim + slider, Library & navigation)
+ * 2. Reading (Fullscreen, Open last book, Keep screen on, Reader layout, Gestures, TTS, Local AI)
+ * 3. Data & Tools (File scan, Backup & restore, Toolbox)
+ * 4. General & About (Interface language pills, About & updates)
  */
 @Composable
 fun SettingsScreen(
@@ -103,6 +107,8 @@ fun SettingsScreen(
     onOpenTtsSettings: () -> Unit = {},
     onOpenLocalAiSettings: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
+    onOpenLibrarySettings: () -> Unit = {},
+    onOpenBackupRestore: () -> Unit = {},
     onOpenReaderLayoutStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     onOpenToolbox: () -> Unit = {},
@@ -123,16 +129,54 @@ fun SettingsScreen(
             accent = MaterialTheme.colorScheme.primary,
         )
 
+    val gridDisplayMode = settings.effectiveLibraryDisplayMode(isList = false)
+    val gridFrameMode = settings.effectiveLibraryFrameMode(isList = false)
+    val gridViewLabel = stringResource(UiR.string.settings_library_grid)
+    val gridDisplayLabel =
+        when (gridDisplayMode) {
+            LibraryCardDisplayMode.CUSTOM -> stringResource(UiR.string.settings_library_display_custom)
+            LibraryCardDisplayMode.TITLE_ONLY -> stringResource(UiR.string.settings_library_display_title_only)
+            LibraryCardDisplayMode.COVER_ONLY -> stringResource(UiR.string.settings_library_display_cover_only)
+        }
+    val gridFrameLabel =
+        when (gridFrameMode) {
+            LibraryCardFrameMode.AUTO -> stringResource(UiR.string.settings_library_frame_auto)
+            LibraryCardFrameMode.FRAMELESS -> stringResource(UiR.string.settings_library_frame_frameless)
+            LibraryCardFrameMode.CARD -> stringResource(UiR.string.settings_library_frame_card)
+        }
+    val libraryNavSummary =
+        if (settings.showLibraryBottomBar) {
+            stringResource(
+                UiR.string.settings_library_and_nav_sub,
+                gridViewLabel,
+                gridDisplayLabel,
+                gridFrameLabel,
+                settings.libraryBarItems.size + 1,
+            )
+        } else {
+            stringResource(
+                UiR.string.settings_library_and_nav_sub_hidden,
+                gridViewLabel,
+                gridDisplayLabel,
+                gridFrameLabel,
+            )
+        }
+
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.settings_and_updates),
+                onTitleClick = if (showBackButton) onBack else null,
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack) {
-                            Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back), tint = chrome.ink)
+                        ReaderBackButton(onClick = onBack) {
+                            Icon(
+                                Lucide.ArrowLeft,
+                                contentDescription = stringResource(UiR.string.action_back),
+                                tint = chrome.ink,
+                            )
                         }
                     }
                 },
@@ -148,14 +192,19 @@ fun SettingsScreen(
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_appearance), chrome)
+            // 1. Appearance & Library
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_appearance_library), chrome)
             QuietGroupCard(chrome = chrome) {
                 Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clickable(onClick = onOpenThemeStudio)
-                            .padding(vertical = 2.dp),
+                            .quietPressHighlight(
+                                chrome = chrome,
+                                onClick = onOpenThemeStudio,
+                                bleedHorizontal = 8.dp,
+                                bleedVertical = 4.dp,
+                            ).padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsIconBadge(Lucide.Palette, chrome)
@@ -248,48 +297,16 @@ fun SettingsScreen(
                     )
                 }
                 QuietHairlineDivider(chrome)
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.settings_front_bottom_bar),
-                    subtitle = stringResource(UiR.string.settings_front_bottom_bar_sub),
-                    checked = settings.showLibraryBottomBar,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
+                QuietSettingsNavRow(
+                    icon = Lucide.BookOpen,
+                    title = stringResource(UiR.string.settings_library_and_nav),
+                    subtitle = libraryNavSummary,
                     chrome = chrome,
+                    onClick = onOpenLibrarySettings,
                 )
-                if (settings.showLibraryBottomBar) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val barOptions =
-                            listOf(
-                                "collections" to stringResource(UiR.string.nav_collections),
-                                "sources" to stringResource(UiR.string.nav_sources),
-                                "toolbox" to stringResource(UiR.string.nav_toolbox),
-                                "settings" to stringResource(UiR.string.nav_settings),
-                            )
-                        for ((key, label) in barOptions) {
-                            val active = key in settings.libraryBarItems
-                            QuietSettingsPill(
-                                label = label,
-                                selected = active,
-                                chrome = chrome,
-                                onClick = {
-                                    onUpdateSettings { current ->
-                                        val next =
-                                            if (key in current.libraryBarItems) {
-                                                current.libraryBarItems - key
-                                            } else {
-                                                current.libraryBarItems + key
-                                            }
-                                        current.copy(libraryBarItems = next)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
             }
 
+            // 2. Reading
             SettingsSectionLabel(stringResource(UiR.string.settings_section_reading), chrome)
             QuietGroupCard(chrome = chrome) {
                 QuietSwitchRow(
@@ -372,144 +389,9 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsSectionLabel(stringResource(UiR.string.nav_library), chrome)
+            // 3. Data & Tools
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_data_tools), chrome)
             QuietGroupCard(chrome = chrome) {
-                var editingList by remember { mutableStateOf(false) }
-                val activeDisplayMode = settings.effectiveLibraryDisplayMode(isList = editingList)
-                val activeItems = settings.effectiveLibraryItems(isList = editingList)
-                val activeFrameMode = settings.effectiveLibraryFrameMode(isList = editingList)
-
-                QuietSegmentedControl(
-                    items = listOf(stringResource(UiR.string.settings_library_grid), stringResource(UiR.string.settings_library_list)),
-                    selectedIndex = if (editingList) 1 else 0,
-                    onSelect = { idx -> editingList = idx == 1 },
-                    chrome = chrome,
-                )
-                if (editingList && settings.libraryListDisplayMode == null && settings.libraryListItems == null) {
-                    Text(
-                        text = stringResource(UiR.string.settings_library_list_matching_grid),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                }
-                QuietHairlineDivider(chrome)
-                Text(
-                    text = stringResource(UiR.string.settings_library_display),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
-                val displayModes =
-                    listOf(
-                        LibraryCardDisplayMode.CUSTOM,
-                        LibraryCardDisplayMode.TITLE_ONLY,
-                        LibraryCardDisplayMode.COVER_ONLY,
-                    )
-                QuietSegmentedControl(
-                    items =
-                        listOf(
-                            stringResource(UiR.string.settings_library_display_custom),
-                            stringResource(UiR.string.settings_library_display_title_only),
-                            stringResource(UiR.string.settings_library_display_cover_only),
-                        ),
-                    selectedIndex = displayModes.indexOf(activeDisplayMode).coerceAtLeast(0),
-                    onSelect = { idx ->
-                        val nextMode = displayModes[idx]
-                        onUpdateSettings { current ->
-                            if (editingList) {
-                                current.copy(libraryListDisplayMode = nextMode)
-                            } else {
-                                current.copy(
-                                    libraryCardDisplayMode = nextMode,
-                                    libraryTitleOnly = nextMode == LibraryCardDisplayMode.TITLE_ONLY,
-                                )
-                            }
-                        }
-                    },
-                    chrome = chrome,
-                )
-                if (activeDisplayMode == LibraryCardDisplayMode.CUSTOM) {
-                    QuietHairlineDivider(chrome)
-                    Text(
-                        text = stringResource(UiR.string.settings_library_show_on_cards),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val cardOptions =
-                            listOf(
-                                "title" to stringResource(UiR.string.settings_library_item_title),
-                                "author" to stringResource(UiR.string.settings_library_item_author),
-                                "format" to stringResource(UiR.string.settings_library_item_format),
-                                "status" to stringResource(UiR.string.settings_library_item_status),
-                                "progress" to stringResource(UiR.string.settings_library_item_progress),
-                                "read_time" to stringResource(UiR.string.settings_library_item_read_time),
-                            )
-                        for ((key, label) in cardOptions) {
-                            val selected = key in activeItems
-                            QuietSettingsPill(
-                                label = label,
-                                selected = selected,
-                                chrome = chrome,
-                                onClick = {
-                                    onUpdateSettings { current ->
-                                        val base = current.effectiveLibraryItems(isList = editingList)
-                                        val next = if (key in base) base - key else base + key
-                                        if (editingList) {
-                                            current.copy(libraryListItems = next)
-                                        } else {
-                                            current.copy(
-                                                libraryCardItems = next,
-                                                showLibraryReadProgress = "progress" in next,
-                                            )
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-                QuietHairlineDivider(chrome)
-                Text(
-                    text = stringResource(UiR.string.settings_library_card_frame),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
-                val frameModes = listOf(LibraryCardFrameMode.AUTO, LibraryCardFrameMode.FRAMELESS, LibraryCardFrameMode.CARD)
-                QuietSegmentedControl(
-                    items =
-                        listOf(
-                            stringResource(UiR.string.settings_library_frame_auto),
-                            stringResource(UiR.string.settings_library_frame_frameless),
-                            stringResource(UiR.string.settings_library_frame_card),
-                        ),
-                    selectedIndex = frameModes.indexOf(activeFrameMode).coerceAtLeast(0),
-                    onSelect = { idx ->
-                        val nextFrame = frameModes[idx]
-                        onUpdateSettings { current ->
-                            if (editingList) {
-                                current.copy(libraryListFrameMode = nextFrame)
-                            } else {
-                                current.copy(libraryCardFrameMode = nextFrame)
-                            }
-                        }
-                    },
-                    chrome = chrome,
-                )
-            }
-
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_backup), chrome)
-            QuietGroupCard(chrome = chrome) {
-                QuietSettingsNavRow(
-                    icon = Lucide.ToolCase,
-                    title = stringResource(UiR.string.nav_toolbox),
-                    subtitle = stringResource(UiR.string.settings_toolbox_sub),
-                    chrome = chrome,
-                    onClick = onOpenToolbox,
-                )
-                QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.FolderOpen,
                     title = stringResource(UiR.string.library_file_scan),
@@ -519,31 +401,39 @@ fun SettingsScreen(
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
-                    icon = Lucide.Download,
-                    title = stringResource(UiR.string.settings_export_backup),
-                    subtitle = stringResource(UiR.string.settings_export_backup_sub),
+                    icon = Lucide.DatabaseBackup,
+                    title = stringResource(UiR.string.settings_backup_restore),
+                    subtitle = stringResource(UiR.string.settings_backup_restore_sub),
                     chrome = chrome,
-                    onClick = onExportBackup,
+                    onClick = onOpenBackupRestore,
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
-                    icon = Lucide.Upload,
-                    title = stringResource(UiR.string.settings_import_backup),
-                    subtitle = stringResource(UiR.string.settings_import_backup_sub),
+                    icon = Lucide.ToolCase,
+                    title = stringResource(UiR.string.nav_toolbox),
+                    subtitle = stringResource(UiR.string.settings_toolbox_sub),
                     chrome = chrome,
-                    onClick = onImportBackup,
+                    onClick = onOpenToolbox,
                 )
             }
 
-            SettingsSectionLabel(stringResource(UiR.string.interface_language), chrome)
+            // 4. General & About
+            SettingsSectionLabel(stringResource(UiR.string.settings_section_general_about), chrome)
             QuietGroupCard(chrome = chrome) {
+                Text(
+                    text = stringResource(UiR.string.interface_language),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     for ((tag, label) in SUPPORTED_APP_LANGUAGES) {
+                        val displayLabel =
+                            if (tag.isEmpty()) stringResource(UiR.string.reader_theme_system) else label
                         QuietSettingsPill(
-                            label = if (tag.isEmpty()) stringResource(UiR.string.reader_theme_system) else label,
+                            label = displayLabel,
                             selected = selectedLanguageTag == tag,
                             chrome = chrome,
                             onClick = { onSelectLanguage(tag) },
@@ -555,16 +445,17 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = chrome.inkMuted,
                 )
-            }
-
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_about), chrome)
-            QuietGroupCard(chrome = chrome) {
+                QuietHairlineDivider(chrome)
                 Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clickable { showAboutDialog = true }
-                            .padding(vertical = 2.dp),
+                            .quietPressHighlight(
+                                chrome = chrome,
+                                onClick = { showAboutDialog = true },
+                                bleedHorizontal = 8.dp,
+                                bleedVertical = 4.dp,
+                            ).padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsIconBadge(Lucide.Info, chrome)
@@ -652,7 +543,7 @@ private fun UpdateReminderBadge(chrome: QuietChromeTokens) {
 }
 
 @Composable
-private fun QuietSettingsPill(
+internal fun QuietSettingsPill(
     label: String,
     selected: Boolean,
     chrome: QuietChromeTokens,
@@ -681,7 +572,7 @@ private fun QuietSettingsPill(
 }
 
 @Composable
-private fun SettingsIconBadge(
+internal fun SettingsIconBadge(
     icon: ImageVector,
     chrome: QuietChromeTokens,
 ) {
@@ -703,7 +594,7 @@ private fun SettingsIconBadge(
 }
 
 @Composable
-private fun QuietSettingsNavRow(
+internal fun QuietSettingsNavRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -714,8 +605,12 @@ private fun QuietSettingsNavRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(vertical = 2.dp),
+                .quietPressHighlight(
+                    chrome = chrome,
+                    onClick = onClick,
+                    bleedHorizontal = 8.dp,
+                    bleedVertical = 4.dp,
+                ).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsIconBadge(icon, chrome)
@@ -771,8 +666,12 @@ private fun AboutAndUpdatesDialog(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clickable { onToggleAutoCheckUpdates(!updateState.autoCheckEnabled) }
-                            .padding(vertical = 2.dp),
+                            .quietPressHighlight(
+                                chrome = chrome,
+                                onClick = { onToggleAutoCheckUpdates(!updateState.autoCheckEnabled) },
+                                bleedHorizontal = 8.dp,
+                                bleedVertical = 4.dp,
+                            ).padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -855,7 +754,7 @@ private fun AboutAndUpdatesDialog(
 }
 
 @Composable
-private fun SettingsSectionLabel(
+internal fun SettingsSectionLabel(
     text: String,
     chrome: QuietChromeTokens,
 ) {

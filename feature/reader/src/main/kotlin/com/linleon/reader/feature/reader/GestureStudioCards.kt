@@ -2,7 +2,6 @@ package com.linleon.reader.feature.reader
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
@@ -32,6 +32,8 @@ import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.ReaderAction
@@ -40,6 +42,7 @@ import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.VolumeKeyAction
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 internal sealed interface GesturePickerTarget {
     data class GridCell(
@@ -76,13 +79,13 @@ internal fun NoMenuEscapeReminder(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Keep at least one zone set to Menu so controls stay reachable.",
+                text = stringResource(UiR.string.gesture_menu_warning),
                 style = MaterialTheme.typography.bodySmall,
                 color = chrome.ink,
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
             TextButton(onClick = onRestoreCenterMenu) {
-                Text("Fix", color = chrome.accent)
+                Text(stringResource(UiR.string.action_fix), color = chrome.accent)
             }
         }
     }
@@ -98,16 +101,16 @@ internal fun EdgeDragCard(
     onTopGuardChange: (Int) -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
-        Text("Edge drags", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        GestureBindingRow("Left edge swipe", config.leftEdgeDrag.label, chrome, onPickLeft)
+        Text(stringResource(UiR.string.gesture_section_edge_drags), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+        GestureBindingRow(stringResource(UiR.string.gesture_left_edge_swipe), config.leftEdgeDrag.localizedLabel(), chrome, onPickLeft)
         QuietHairlineDivider(chrome)
-        GestureBindingRow("Right edge swipe", config.rightEdgeDrag.label, chrome, onPickRight)
+        GestureBindingRow(stringResource(UiR.string.gesture_right_edge_swipe), config.rightEdgeDrag.localizedLabel(), chrome, onPickRight)
         QuietHairlineDivider(chrome)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Edge strip width", style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
+            Text(stringResource(UiR.string.gesture_edge_strip_width), style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
             Text("${config.edgeStripWidthDp} dp", style = MaterialTheme.typography.bodySmall, color = chrome.inkMuted)
         }
         val range =
@@ -123,11 +126,11 @@ internal fun EdgeDragCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Top edge OS guard", style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
+            Text(stringResource(UiR.string.gesture_top_edge_guard), style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
             Text("${config.topEdgeGuardDp} dp", style = MaterialTheme.typography.bodySmall, color = chrome.inkMuted)
         }
         Text(
-            text = "Keeps a thin top strip untouchable so pulling down opens the system status bar.",
+            text = stringResource(UiR.string.gesture_top_edge_guard_sub),
             style = MaterialTheme.typography.bodySmall,
             color = chrome.inkMuted,
         )
@@ -151,19 +154,29 @@ internal fun MultiTouchCard(
     onPickTwoFingerDouble: () -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
-        Text("Taps & multi-touch", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        GestureBindingRow("Double-tap center", config.doubleTapCenter.label, chrome, onPickDoubleTap)
+        Text(stringResource(UiR.string.gesture_section_taps), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+        GestureBindingRow(
+            stringResource(UiR.string.gesture_double_tap_center),
+            config.doubleTapCenter.localizedLabel(),
+            chrome,
+            onPickDoubleTap,
+        )
         if (config.doubleTapCenter != ReaderAction.NONE) {
             Text(
-                text = "Adds a short delay before single center taps trigger.",
+                text = stringResource(UiR.string.gesture_double_tap_delay),
                 style = MaterialTheme.typography.bodySmall,
                 color = chrome.inkMuted,
             )
         }
         QuietHairlineDivider(chrome)
-        GestureBindingRow("Two-finger tap", config.twoFingerTap.label, chrome, onPickTwoFinger)
+        GestureBindingRow(stringResource(UiR.string.gesture_two_finger_tap), config.twoFingerTap.localizedLabel(), chrome, onPickTwoFinger)
         QuietHairlineDivider(chrome)
-        GestureBindingRow("Two-finger double-tap", config.twoFingerDoubleTap.label, chrome, onPickTwoFingerDouble)
+        GestureBindingRow(
+            stringResource(UiR.string.gesture_two_finger_double_tap),
+            config.twoFingerDoubleTap.localizedLabel(),
+            chrome,
+            onPickTwoFingerDouble,
+        )
     }
 }
 
@@ -176,13 +189,13 @@ internal fun VolumeAndOptionsCard(
     onToggleMirrorRtl: (Boolean) -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
-        Text("Hardware & options", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        GestureBindingRow("Volume keys", config.volumeKeyAction.label, chrome, onPickVolume)
+        Text(stringResource(UiR.string.gesture_section_hardware), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+        GestureBindingRow(stringResource(UiR.string.gesture_volume_keys), config.volumeKeyAction.localizedLabel(), chrome, onPickVolume)
         if (config.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME) {
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
-                title = "Invert Up / Down",
-                subtitle = "Swap the direction of the volume buttons",
+                title = stringResource(UiR.string.gesture_invert_volume),
+                subtitle = stringResource(UiR.string.gesture_invert_volume_sub),
                 checked = config.invertVolumeKeys,
                 onCheckedChange = onToggleInvertVolume,
                 chrome = chrome,
@@ -190,8 +203,8 @@ internal fun VolumeAndOptionsCard(
         }
         QuietHairlineDivider(chrome)
         QuietSwitchRow(
-            title = "Mirror zones in RTL books",
-            subtitle = "Flip left and right tap zones for right-to-left reading",
+            title = stringResource(UiR.string.gesture_mirror_rtl),
+            subtitle = stringResource(UiR.string.gesture_mirror_rtl_sub),
             checked = config.mirrorInRtl,
             onCheckedChange = onToggleMirrorRtl,
             chrome = chrome,
@@ -212,17 +225,19 @@ internal fun GesturePickerDialog(
     val title =
         when (target) {
             is GesturePickerTarget.GridCell ->
-                "Zone: " +
+                stringResource(
+                    UiR.string.gesture_zone_prefix,
                     target.cell.name
                         .replace('_', ' ')
                         .lowercase()
-                        .replaceFirstChar { it.uppercase() }
-            GesturePickerTarget.DoubleTapCenter -> "Double-tap center"
-            GesturePickerTarget.TwoFingerTap -> "Two-finger tap"
-            GesturePickerTarget.TwoFingerDoubleTap -> "Two-finger double-tap"
-            GesturePickerTarget.LeftEdge -> "Left edge swipe"
-            GesturePickerTarget.RightEdge -> "Right edge swipe"
-            GesturePickerTarget.VolumeKey -> "Volume keys"
+                        .replaceFirstChar { it.uppercase() },
+                )
+            GesturePickerTarget.DoubleTapCenter -> stringResource(UiR.string.gesture_double_tap_center)
+            GesturePickerTarget.TwoFingerTap -> stringResource(UiR.string.gesture_two_finger_tap)
+            GesturePickerTarget.TwoFingerDoubleTap -> stringResource(UiR.string.gesture_two_finger_double_tap)
+            GesturePickerTarget.LeftEdge -> stringResource(UiR.string.gesture_left_edge_swipe)
+            GesturePickerTarget.RightEdge -> stringResource(UiR.string.gesture_right_edge_swipe)
+            GesturePickerTarget.VolumeKey -> stringResource(UiR.string.gesture_volume_keys)
         }
 
     AlertDialog(
@@ -243,12 +258,12 @@ internal fun GesturePickerDialog(
                                 config.rightEdgeDrag
                             }
                         for (edge in EdgeDragAction.entries) {
-                            PickerOptionRow(edge.label, edge == current, chrome) { onSelectEdge(edge) }
+                            PickerOptionRow(edge.localizedLabel(), edge == current, chrome) { onSelectEdge(edge) }
                         }
                     }
                     GesturePickerTarget.VolumeKey -> {
                         for (vol in VolumeKeyAction.entries) {
-                            PickerOptionRow(vol.label, vol == config.volumeKeyAction, chrome) { onSelectVolume(vol) }
+                            PickerOptionRow(vol.localizedLabel(), vol == config.volumeKeyAction, chrome) { onSelectVolume(vol) }
                         }
                     }
                     else -> {
@@ -263,13 +278,13 @@ internal fun GesturePickerDialog(
                         for (category in ReaderActionCategory.entries) {
                             val items = ReaderAction.entries.filter { it.category == category }
                             Text(
-                                text = category.label,
+                                text = category.localizedLabel(),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = chrome.inkMuted,
                                 modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                             )
                             for (action in items) {
-                                PickerOptionRow(action.label, action == current, chrome) { onSelectAction(action) }
+                                PickerOptionRow(action.localizedLabel(), action == current, chrome) { onSelectAction(action) }
                             }
                         }
                     }
@@ -277,7 +292,7 @@ internal fun GesturePickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close", color = chrome.ink) }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_close), color = chrome.ink) }
         },
     )
 }
@@ -293,8 +308,12 @@ private fun GestureBindingRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(vertical = 8.dp),
+                .quietPressHighlight(
+                    chrome = chrome,
+                    onClick = onClick,
+                    bleedHorizontal = 8.dp,
+                    bleedVertical = 2.dp,
+                ).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -324,7 +343,7 @@ private fun PickerOptionRow(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (selected) chrome.accentSoft else Color.Transparent)
-                .clickable(onClick = onClick)
+                .quietPressHighlight(chrome = chrome, onClick = onClick, cornerRadius = 10.dp)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,

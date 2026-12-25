@@ -82,6 +82,21 @@ internal enum class ReaderControlItem(
     }
 }
 
+@Composable
+internal fun ReaderControlItem.localizedLabel(): String =
+    when (this) {
+        ReaderControlItem.CHAPTERS -> stringResource(UiR.string.reader_nav_contents)
+        ReaderControlItem.STYLE -> stringResource(UiR.string.reader_nav_appearance)
+        ReaderControlItem.VOICE -> stringResource(UiR.string.read_aloud)
+        ReaderControlItem.SEARCH -> stringResource(UiR.string.reader_control_search)
+        ReaderControlItem.LOOKUP -> stringResource(UiR.string.reader_lookup_dictionary)
+        ReaderControlItem.BOOKMARK -> stringResource(UiR.string.reader_control_bookmark)
+        ReaderControlItem.COLLECTIONS -> stringResource(UiR.string.reader_control_collections)
+        ReaderControlItem.FOCUS -> stringResource(UiR.string.reader_control_focus_mode)
+        ReaderControlItem.HEADINGS -> stringResource(UiR.string.reader_control_headings)
+        ReaderControlItem.LIGHTING -> label
+    }
+
 internal enum class ReaderControlPlacement { TOP, BOTTOM, MENU }
 
 internal fun resolveControlPlacement(
@@ -188,9 +203,10 @@ internal fun ReaderControlIcon(
     tint: Color,
     iconSize: Dp = 20.dp,
 ) {
+    val label = item.localizedLabel()
     when (item) {
         ReaderControlItem.CHAPTERS ->
-            Icon(Lucide.List, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.List, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.STYLE ->
             Text(
                 text = "Aa",
@@ -201,24 +217,24 @@ internal fun ReaderControlIcon(
         ReaderControlItem.LIGHTING ->
             Icon(Lucide.Sun, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.VOICE ->
-            Icon(Lucide.Volume2, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.Volume2, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.SEARCH ->
-            Icon(Lucide.Search, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.Search, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.LOOKUP ->
-            Icon(Lucide.Languages, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.Languages, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.BOOKMARK ->
             Icon(
                 imageVector = if (isBookmarked) FilledBookmarkCheckIcon else Lucide.Bookmark,
-                contentDescription = item.label,
+                contentDescription = label,
                 tint = tint,
                 modifier = Modifier.size(iconSize),
             )
         ReaderControlItem.COLLECTIONS ->
-            Icon(Lucide.FolderPlus, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.FolderPlus, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.FOCUS ->
-            Icon(Lucide.Focus, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.Focus, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.HEADINGS ->
-            Icon(Lucide.Heading, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.Heading, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
     }
 }
 
@@ -314,7 +330,12 @@ internal fun ReaderPopoverPanel(
                         color = chrome.ink,
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Lucide.X, contentDescription = "Close", tint = chrome.inkMuted, modifier = Modifier.size(19.dp))
+                        Icon(
+                            Lucide.X,
+                            contentDescription = stringResource(UiR.string.action_close),
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
                 }
                 HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
@@ -427,7 +448,7 @@ internal fun CustomizeReaderControlsDialog(
                             }
                         },
                     ) {
-                        Text("Reset defaults", color = chrome.inkMuted)
+                        Text(stringResource(UiR.string.reader_layout_reset_defaults), color = chrome.inkMuted)
                     }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDismiss) {

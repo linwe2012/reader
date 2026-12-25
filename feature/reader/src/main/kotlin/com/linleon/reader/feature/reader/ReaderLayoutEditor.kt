@@ -303,7 +303,7 @@ private fun MiniReaderPreviewFrame(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "Top",
+                    text = stringResource(UiR.string.reader_layout_top),
                     style = MaterialTheme.typography.labelSmall,
                     color = chrome.inkMuted,
                     modifier = Modifier.weight(1f),
@@ -334,7 +334,7 @@ private fun MiniReaderPreviewFrame(
                 ) {
                     Icon(
                         imageVector = Lucide.Ellipsis,
-                        contentDescription = "Menu",
+                        contentDescription = stringResource(UiR.string.reader_layout_menu),
                         tint = chrome.accent,
                         modifier = Modifier.size(15.dp),
                     )
@@ -393,7 +393,7 @@ private fun MiniReaderPreviewFrame(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "⋯ Menu",
+                            text = stringResource(UiR.string.reader_layout_menu_dots),
                             style = MaterialTheme.typography.labelSmall,
                             color = chrome.accent,
                             fontWeight = FontWeight.SemiBold,
@@ -401,7 +401,7 @@ private fun MiniReaderPreviewFrame(
                         )
                         if (overflowItems.isEmpty()) {
                             Text(
-                                text = "Drop items here",
+                                text = stringResource(UiR.string.reader_layout_drop_here),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = chrome.inkMuted,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
@@ -452,13 +452,13 @@ private fun MiniReaderPreviewFrame(
             ) {
                 if (!showBottomBar) {
                     Text(
-                        text = "Bottom bar hidden · items folded into ⋯",
+                        text = stringResource(UiR.string.settings_reader_layout_hidden_sub),
                         style = MaterialTheme.typography.labelSmall,
                         color = chrome.inkMuted,
                     )
                 } else if (bottomItems.isEmpty()) {
                     Text(
-                        text = "Drop items here for bottom bar",
+                        text = stringResource(UiR.string.reader_layout_drop_bottom),
                         style = MaterialTheme.typography.labelSmall,
                         color = chrome.inkMuted,
                     )
@@ -544,7 +544,7 @@ private fun DraggableBarChip(
     ) {
         ReaderControlIcon(item = item, isBookmarked = false, tint = chrome.ink, iconSize = 14.dp)
         Text(
-            text = item.label,
+            text = item.localizedLabel(),
             fontSize = 10.sp,
             color = chrome.ink,
             maxLines = 1,
@@ -593,7 +593,7 @@ private fun DraggableMenuRow(
     ) {
         ReaderControlIcon(item = item, isBookmarked = false, tint = chrome.ink, iconSize = 14.dp)
         Text(
-            text = item.label,
+            text = item.localizedLabel(),
             style = MaterialTheme.typography.bodySmall,
             color = chrome.ink,
             maxLines = 1,
@@ -602,7 +602,7 @@ private fun DraggableMenuRow(
         )
         if (isFoldedFromBottom) {
             Text(
-                text = "bot",
+                text = stringResource(UiR.string.reader_layout_bottom),
                 fontSize = 9.sp,
                 color = chrome.accent,
                 fontWeight = FontWeight.Medium,
@@ -639,7 +639,7 @@ private fun FloatingDragGhost(
         ) {
             ReaderControlIcon(item = item, isBookmarked = false, tint = chrome.accent, iconSize = 15.dp)
             Text(
-                text = item.label,
+                text = item.localizedLabel(),
                 style = MaterialTheme.typography.labelMedium,
                 color = chrome.accent,
                 fontWeight = FontWeight.SemiBold,
@@ -669,12 +669,21 @@ private fun ControlQuickMoveDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = chrome.surface,
-        title = { Text(item.label, color = chrome.ink) },
+        title = { Text(item.localizedLabel(), color = chrome.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Location", style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
+                Text(
+                    stringResource(UiR.string.reader_layout_location),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                )
                 QuietSegmentedControl(
-                    items = listOf("Top", "Bottom", "⋯ Menu"),
+                    items =
+                        listOf(
+                            stringResource(UiR.string.reader_layout_top),
+                            stringResource(UiR.string.reader_layout_bottom),
+                            stringResource(UiR.string.reader_layout_menu_dots),
+                        ),
                     selectedIndex =
                         when (placement) {
                             ReaderControlPlacement.TOP -> 0
@@ -709,7 +718,7 @@ private fun ControlQuickMoveDialog(
                         ) {
                             Icon(Lucide.ChevronLeft, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Earlier")
+                            Text(stringResource(UiR.string.reader_layout_earlier))
                         }
                         TextButton(
                             enabled = idx < zoneIds.lastIndex,
@@ -719,7 +728,7 @@ private fun ControlQuickMoveDialog(
                                 }
                             },
                         ) {
-                            Text("Later")
+                            Text(stringResource(UiR.string.reader_layout_later))
                             Spacer(Modifier.width(4.dp))
                             Icon(Lucide.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
@@ -728,7 +737,7 @@ private fun ControlQuickMoveDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done", color = chrome.accent) }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_done), color = chrome.accent) }
         },
     )
 }

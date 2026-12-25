@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,9 +49,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -313,6 +317,103 @@ fun QuietSegmentedControl(
             }
         }
     }
+}
+
+/**
+ * Soft rounded-corner press highlight for Quiet Reader rows inside cards or lists.
+ * Replaces the sharp unclipped rectangular ripple with a gentle rounded light fill on touch.
+ */
+@Composable
+fun Modifier.quietPressHighlight(
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    cornerRadius: Dp = 12.dp,
+    enabled: Boolean = true,
+    bleedHorizontal: Dp = 0.dp,
+    bleedVertical: Dp = 0.dp,
+): Modifier =
+    quietPressHighlight(
+        pressedColor =
+            if (chrome.isDark) {
+                Color.White.copy(alpha = 0.09f)
+            } else {
+                chrome.card.copy(alpha = 0.85f)
+            },
+        onClick = onClick,
+        cornerRadius = cornerRadius,
+        enabled = enabled,
+        bleedHorizontal = bleedHorizontal,
+        bleedVertical = bleedVertical,
+    )
+
+/**
+ * Soft rounded-corner press highlight using an explicit [pressedColor].
+ */
+@Composable
+fun Modifier.quietPressHighlight(
+    pressedColor: Color,
+    onClick: () -> Unit,
+    cornerRadius: Dp = 12.dp,
+    enabled: Boolean = true,
+    bleedHorizontal: Dp = 0.dp,
+    bleedVertical: Dp = 0.dp,
+): Modifier {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val highlightColor by animateColorAsState(
+        targetValue = if (isPressed) pressedColor else Color.Transparent,
+        animationSpec = tween(durationMillis = if (isPressed) 60 else 160),
+        label = "quiet press highlight",
+    )
+    val shape = RoundedCornerShape(cornerRadius)
+    val bleedModifier =
+        if (bleedHorizontal > 0.dp || bleedVertical > 0.dp) {
+            Modifier.layout { measurable, constraints ->
+                val bleedX = bleedHorizontal.roundToPx()
+                val bleedY = bleedVertical.roundToPx()
+                val maxW =
+                    if (constraints.hasBoundedWidth) {
+                        constraints.maxWidth + bleedX * 2
+                    } else {
+                        constraints.maxWidth
+                    }
+                val minW = (constraints.minWidth + bleedX * 2).coerceAtMost(maxW)
+                val maxH =
+                    if (constraints.hasBoundedHeight) {
+                        constraints.maxHeight + bleedY * 2
+                    } else {
+                        constraints.maxHeight
+                    }
+                val minH = (constraints.minHeight + bleedY * 2).coerceAtMost(maxH)
+                val placeable =
+                    measurable.measure(
+                        constraints.copy(
+                            minWidth = minW,
+                            maxWidth = maxW,
+                            minHeight = minH,
+                            maxHeight = maxH,
+                        ),
+                    )
+                layout(
+                    width = (placeable.width - bleedX * 2).coerceAtLeast(0),
+                    height = (placeable.height - bleedY * 2).coerceAtLeast(0),
+                ) {
+                    placeable.placeRelative(x = -bleedX, y = -bleedY)
+                }
+            }
+        } else {
+            Modifier
+        }
+    return this
+        .then(bleedModifier)
+        .clip(shape)
+        .background(highlightColor, shape)
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+        )
 }
 
 /**

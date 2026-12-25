@@ -135,6 +135,8 @@
     <string name="lookup_no_match">No entry found in built-in dictionary.</string>
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="lookup_external_dictionary">External dictionary</string>
     <string name="lookup_define_offline">Define offline</string>
     <string name="lookup_translate_offline">Translate offline</string>
@@ -318,6 +320,13 @@
     <string name="theme_studio_quick_swatches">Quick swatches</string>
     <string name="theme_studio_hex_code">Hex code</string>
     <string name="theme_studio_saved_presets">Saved themes</string>
+    <string name="theme_studio_preset_name_placeholder">Preset name</string>
+    <string name="theme_studio_oklch_guide_paper_dark">Dark paper: below the line, inside the box</string>
+    <string name="theme_studio_oklch_guide_paper_light">Light paper: above the line, inside the box</string>
+    <string name="theme_studio_oklch_guide_ink_dark">Dark ink: above the line, inside the box</string>
+    <string name="theme_studio_oklch_guide_ink_light">Light ink: below the line, inside the box</string>
+    <string name="theme_studio_oklch_guide_accent">Accent: inside the box for calm balance</string>
+    <string name="theme_studio_recommended_for_paper">Recommended for this paper</string>
 
     <!-- Full UI & popup localization -->
     <string name="action_add">Add</string>
@@ -714,4 +723,33 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="backup_import_failed">Import failed: %1$s</string>
     <string name="toolbox_open_source_failed">Could not open source file for reading</string>
     <string name="toolbox_open_txt_failed">Could not open source TXT file</string>
+
+    <!-- Reorganized Settings & Layer 2 screens -->
+    <string name="settings_section_appearance_library">Appearance &amp; library</string>
+    <string name="settings_section_data_tools">Data &amp; tools</string>
+    <string name="settings_section_general_about">General &amp; about</string>
+    <string name="settings_library_and_nav">Library &amp; navigation</string>
+    <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · Bottom bar %4$d items</string>
+    <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · Bottom bar hidden</string>
+    <string name="settings_backup_restore">Backup &amp; restore</string>
+    <string name="settings_backup_restore_sub">Export or import settings, progress, bookmarks &amp; rules (JSON)</string>
+    <string name="settings_language_picker_sub">App interface display language</string>
+    <string name="library_settings_live_preview">Live bookshelf preview</string>
+    <string name="library_settings_display_section">Library display</string>
+    <string name="library_settings_view_mode">View mode</string>
+    <string name="library_settings_home_nav_section">Home navigation</string>
+    <string name="library_settings_bottom_bar_hint">Library is always pinned first. Toggle shortcuts to show on the home bottom bar.</string>
+    <string name="library_preview_sample_1_title">The Three-Body Problem</string>
+    <string name="library_preview_sample_1_author">Liu Cixin</string>
+    <string name="library_preview_sample_2_title">To Live</string>
+    <string name="library_preview_sample_2_author">Yu Hua</string>
+    <string name="library_preview_sample_3_title">The Little Prince</string>
+    <string name="library_preview_sample_3_author">Saint-Exupéry</string>
+    <string name="backup_local_overview_title">Local data overview</string>
+    <string name="backup_local_only_badge">Local only</string>
+    <string name="backup_overview_desc">Backups include reading settings, custom themes, collections, reading progress, bookmarks, and folder scan rules in portable JSON format.</string>
+    <string name="backup_stat_books">Books</string>
+    <string name="backup_stat_folders">Folders</string>
+    <string name="backup_stat_themes">Saved themes</string>
+    <string name="backup_actions_section">Backup &amp; restore actions</string>
 </resources>

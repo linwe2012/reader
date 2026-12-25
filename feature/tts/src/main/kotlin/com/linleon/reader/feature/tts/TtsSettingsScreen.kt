@@ -2,7 +2,6 @@ package com.linleon.reader.feature.tts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,12 +55,15 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
+import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
 import java.util.Locale
 import kotlin.math.abs
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Dedicated Text-to-Speech settings screen backed by Android's system TextToSpeech engines.
@@ -119,15 +122,16 @@ fun TtsSettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             ReaderTopBar(
-                title = "Text-to-speech (TTS)",
+                title = stringResource(UiR.string.settings_tts),
+                onTitleClick = onBack,
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                    ReaderBackButton(onClick = onBack) {
+                        Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = onRefreshVoices) {
-                        Icon(Lucide.RefreshCw, contentDescription = "Refresh voices")
+                        Icon(Lucide.RefreshCw, contentDescription = stringResource(UiR.string.tts_refresh_voices))
                     }
                 },
             )
@@ -142,7 +146,7 @@ fun TtsSettingsScreen(
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            TtsSectionLabel("Voice preview")
+            TtsSectionLabel(stringResource(UiR.string.tts_voice_preview))
             TtsSettingsCard {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -175,13 +179,13 @@ fun TtsSettingsScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(if (isPlaying) "Stop preview" else "Test voice")
+                            Text(stringResource(if (isPlaying) UiR.string.tts_stop_preview else UiR.string.tts_test_voice))
                         }
                     }
                 }
             }
 
-            TtsSectionLabel("Speed & pitch")
+            TtsSectionLabel(stringResource(UiR.string.tts_speed_and_pitch))
             TtsSettingsCard {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -198,7 +202,7 @@ fun TtsSettingsScreen(
                         ) {
                             TtsIconBadge(Lucide.Gauge)
                             Text(
-                                text = "Speech rate",
+                                text = stringResource(UiR.string.tts_speech_rate),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -234,13 +238,13 @@ fun TtsSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Pitch: ${"%.2f".format(state.pitch)}",
+                            text = stringResource(UiR.string.tts_pitch_value, "%.2f".format(state.pitch)),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         if (abs(state.pitch - TtsUiState.DEFAULT_PITCH) > 0.02f) {
                             TextButton(onClick = { onSetPitch(TtsUiState.DEFAULT_PITCH) }) {
-                                Text("Reset")
+                                Text(stringResource(UiR.string.action_reset))
                             }
                         }
                     }
@@ -252,7 +256,7 @@ fun TtsSettingsScreen(
                 }
             }
 
-            TtsSectionLabel("Sleep timer")
+            TtsSectionLabel(stringResource(UiR.string.tts_sleep_timer))
             TtsSettingsCard {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -264,11 +268,12 @@ fun TtsSettingsScreen(
                     ) {
                         TtsIconBadge(Lucide.Clock)
                         Column {
-                            Text("Auto-pause timer", style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(UiR.string.tts_auto_pause_timer), style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text =
-                                    state.sleepTimerRemainingMinutes?.let { "Stops in $it min" }
-                                        ?: "Play until paused or chapter ends",
+                                    state.sleepTimerRemainingMinutes?.let {
+                                        stringResource(UiR.string.tts_stops_in_min, it)
+                                    } ?: stringResource(UiR.string.tts_play_until_paused),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -278,7 +283,14 @@ fun TtsSettingsScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        val timerOptions = listOf(null to "Off", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m")
+                        val timerOptions =
+                            listOf(
+                                null to stringResource(UiR.string.label_off),
+                                15 to "15m",
+                                30 to "30m",
+                                45 to "45m",
+                                60 to "60m",
+                            )
                         for ((minutes, label) in timerOptions) {
                             FilterChip(
                                 selected = state.sleepTimerRemainingMinutes == minutes,
@@ -290,21 +302,25 @@ fun TtsSettingsScreen(
                 }
             }
 
-            TtsSectionLabel("Language & voice")
+            TtsSectionLabel(stringResource(UiR.string.tts_language_and_voice))
             TtsSettingsCard {
                 Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clickable { onSetMultilingualMode(!state.multilingualMode) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .quietPressHighlight(
+                                pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                                onClick = { onSetMultilingualMode(!state.multilingualMode) },
+                                cornerRadius = 14.dp,
+                            ).padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TtsIconBadge(Lucide.Globe)
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("Multilingual mode", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(UiR.string.tts_multilingual_mode), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            text = "Auto-detect Chinese, English, Japanese, and Korean per sentence",
+                            text = stringResource(UiR.string.tts_multilingual_mode_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -323,20 +339,20 @@ fun TtsSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Preferred language",
+                        text = stringResource(UiR.string.tts_preferred_language),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (availableLanguages.isEmpty()) {
                         Text(
-                            text = "No voices loaded yet. Tap refresh or open system TTS settings below.",
+                            text = stringResource(UiR.string.tts_no_voices_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedButton(onClick = onRefreshVoices) {
                             Icon(Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Refresh voices")
+                            Text(stringResource(UiR.string.tts_refresh_voices))
                         }
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -344,7 +360,7 @@ fun TtsSettingsScreen(
                                 FilterChip(
                                     selected = state.selectedLanguageTag.isBlank(),
                                     onClick = { onSetLanguage("") },
-                                    label = { Text("Auto") },
+                                    label = { Text(stringResource(UiR.string.label_auto)) },
                                 )
                             }
                             items(availableLanguages, key = { it.first }) { (tag, label) ->
@@ -364,8 +380,8 @@ fun TtsSettingsScreen(
                     )
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         VoiceOptionRow(
-                            title = "System default voice",
-                            subtitle = "Use Android TTS engine default",
+                            title = stringResource(UiR.string.tts_system_default_voice),
+                            subtitle = stringResource(UiR.string.tts_system_default_voice_sub),
                             selected = state.selectedVoiceId == null,
                             onClick = { onSetVoice("") },
                         )
@@ -386,12 +402,12 @@ fun TtsSettingsScreen(
                 }
             }
 
-            TtsSectionLabel("Speech engine")
+            TtsSectionLabel(stringResource(UiR.string.tts_speech_engine))
             TtsSettingsCard {
                 if (state.availableAndroidEngines.isNotEmpty()) {
                     VoiceOptionRow(
-                        title = "System default",
-                        subtitle = "Use your device's preferred speech engine",
+                        title = stringResource(UiR.string.tts_system_default),
+                        subtitle = stringResource(UiR.string.tts_system_engine_sub),
                         selected = state.selectedAndroidEnginePackage == null,
                         onClick = { onSetAndroidEngine(null) },
                     )
@@ -412,15 +428,19 @@ fun TtsSettingsScreen(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clickable(onClick = onOpenSystemTtsSettings)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .quietPressHighlight(
+                                pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                                onClick = onOpenSystemTtsSettings,
+                                cornerRadius = 14.dp,
+                            ).padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TtsIconBadge(Lucide.Settings)
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("System TTS settings", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(UiR.string.tts_system_tts_settings), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            text = "${state.availableVoices.size} installed voices · Download offline voice data",
+                            text = stringResource(UiR.string.tts_installed_voices_sub, state.availableVoices.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -449,8 +469,12 @@ private fun VoiceOptionRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .quietPressHighlight(
+                    pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    onClick = onClick,
+                    cornerRadius = 12.dp,
+                ).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TtsIconBadge(Lucide.Volume2)
@@ -474,7 +498,7 @@ private fun VoiceOptionRow(
         if (selected) {
             Icon(
                 Lucide.Check,
-                contentDescription = "Selected",
+                contentDescription = stringResource(UiR.string.action_selected),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
