@@ -1262,8 +1262,8 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val annotated =
-                remember(displayText, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor, accentColor)
+                remember(displayText, annotations, highlightBgColor) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
                 }
             val bodyLineHeightDp =
                 with(LocalDensity.current) {
@@ -1304,7 +1304,7 @@ private fun SingleBlockView(
                 }
             val decorated =
                 remember(baseAnnotated, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor, accentColor)
+                    applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor)
                 }
             Text(
                 text = decorated,
@@ -1321,7 +1321,7 @@ private fun SingleBlockView(
             val parsed = remember(displayText) { parseInlineMarkdown(displayText, accentColor) }
             val decorated =
                 remember(parsed.annotated, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor, accentColor)
+                    applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor)
                 }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
@@ -1362,8 +1362,8 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val decorated =
-                remember(displayText, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor, accentColor)
+                remember(displayText, annotations, highlightBgColor) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
                 }
             Text(
                 text = decorated,
@@ -1415,7 +1415,6 @@ private fun applyInlineAnnotations(
     source: AnnotatedString,
     annotations: List<TextInlineAnnotation>,
     highlightBgColor: Color,
-    underlineColor: Color,
 ): AnnotatedString {
     if (annotations.isEmpty()) return source
     val raw = source.text
@@ -1433,7 +1432,7 @@ private fun applyInlineAnnotations(
                     AnnotationKind.HIGHLIGHT -> addStyle(SpanStyle(background = highlightBgColor), start, end)
                     AnnotationKind.UNDERLINE ->
                         addStyle(
-                            SpanStyle(textDecoration = TextDecoration.Underline, color = underlineColor),
+                            SpanStyle(textDecoration = TextDecoration.Underline),
                             start,
                             end,
                         )
@@ -1442,7 +1441,6 @@ private fun applyInlineAnnotations(
                             SpanStyle(
                                 background = highlightBgColor,
                                 textDecoration = TextDecoration.Underline,
-                                color = underlineColor,
                             ),
                             start,
                             end,

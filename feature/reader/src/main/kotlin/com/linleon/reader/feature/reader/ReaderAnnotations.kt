@@ -185,7 +185,7 @@ internal fun NoteEditorBottomSheet(
             if (draft.selectedText.isNotBlank()) {
                 val highlightBg = if (chrome.isDark) Color(0x4AD6A84A) else Color(0x55F2C94C)
                 val previewText =
-                    remember(draft.selectedText, isHighlighted, isUnderlined, highlightBg, chrome.accent) {
+                    remember(draft.selectedText, isHighlighted, isUnderlined, highlightBg) {
                         buildAnnotatedString {
                             append(draft.selectedText)
                             if (isHighlighted || isUnderlined) {
@@ -193,7 +193,6 @@ internal fun NoteEditorBottomSheet(
                                     SpanStyle(
                                         background = if (isHighlighted) highlightBg else Color.Unspecified,
                                         textDecoration = if (isUnderlined) TextDecoration.Underline else null,
-                                        color = if (isUnderlined) chrome.accent else Color.Unspecified,
                                     ),
                                     start = 0,
                                     end = draft.selectedText.length,

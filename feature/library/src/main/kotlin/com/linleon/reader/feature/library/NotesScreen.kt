@@ -525,7 +525,7 @@ private fun LibraryNoteEditSheet(
             if (bookmark.excerpt.isNotBlank()) {
                 val highlightBg = if (chrome.isDark) Color(0x4AD6A84A) else Color(0x55F2C94C)
                 val previewText =
-                    remember(bookmark.excerpt, isHighlighted, isUnderlined, highlightBg, chrome.accent) {
+                    remember(bookmark.excerpt, isHighlighted, isUnderlined, highlightBg) {
                         buildAnnotatedString {
                             append(bookmark.excerpt)
                             if (isHighlighted || isUnderlined) {
@@ -533,7 +533,6 @@ private fun LibraryNoteEditSheet(
                                     SpanStyle(
                                         background = if (isHighlighted) highlightBg else Color.Unspecified,
                                         textDecoration = if (isUnderlined) TextDecoration.Underline else null,
-                                        color = if (isUnderlined) chrome.accent else Color.Unspecified,
                                     ),
                                     start = 0,
                                     end = bookmark.excerpt.length,
