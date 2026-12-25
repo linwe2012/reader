@@ -220,11 +220,13 @@ class DataStoreReaderSettingsRepository(
             libraryListDisplayMode =
                 prefs[KEY_LIBRARY_LIST_DISPLAY_MODE]
                     ?.takeIf { it.isNotBlank() }
-                    ?.let { runCatching { LibraryCardDisplayMode.valueOf(it) }.getOrNull() },
+                    ?.let { runCatching { LibraryCardDisplayMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.libraryListDisplayMode,
             libraryListFrameMode =
                 prefs[KEY_LIBRARY_LIST_FRAME_MODE]
                     ?.takeIf { it.isNotBlank() }
-                    ?.let { runCatching { LibraryCardFrameMode.valueOf(it) }.getOrNull() },
+                    ?.let { runCatching { LibraryCardFrameMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.libraryListFrameMode,
             libraryListItems =
                 prefs[KEY_LIBRARY_LIST_ITEMS]
                     ?.takeIf { it != UNSET_LIST_ITEMS }
@@ -238,7 +240,7 @@ class DataStoreReaderSettingsRepository(
                                 .filter { it.isNotEmpty() }
                                 .toSet()
                         }
-                    },
+                    } ?: defaults.libraryListItems,
             libraryGridColumns = prefs[KEY_LIBRARY_GRID_COLUMNS] ?: defaults.libraryGridColumns,
             libraryCoverRatio =
                 prefs[KEY_LIBRARY_COVER_RATIO]

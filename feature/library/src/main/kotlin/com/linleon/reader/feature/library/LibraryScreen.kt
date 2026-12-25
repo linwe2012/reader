@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1227,7 +1228,7 @@ private object CoverBitmapCache {
     }
 }
 
-private fun Book.faceRadius(radius: Float): Float = if (format == BookFormat.PDF) radius.coerceAtMost(1.5f) else radius
+private fun Book.faceRadius(radius: Float): Float = radius
 
 @Composable
 fun BookCoverThumbnail(
@@ -1278,7 +1279,12 @@ fun BookCoverThumbnail(
                             onDrawWithContent {
                                 drawContent()
                                 drawRect(depth, size = Size(crease, size.height))
-                                drawRect(paint.scrim, alpha = 0.15f, style = Stroke(1.dp.toPx()))
+                                drawRoundRect(
+                                    color = paint.scrim,
+                                    alpha = 0.15f,
+                                    cornerRadius = CornerRadius(cornerRadius.toPx()),
+                                    style = Stroke(1.dp.toPx()),
+                                )
                             }
                         },
                 contentAlignment = Alignment.Center,

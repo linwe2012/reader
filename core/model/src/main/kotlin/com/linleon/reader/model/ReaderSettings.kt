@@ -219,12 +219,12 @@ data class ReaderSettings(
     val showLibraryBottomBar: Boolean = true,
     val libraryTitleOnly: Boolean = false,
     val showLibraryReadProgress: Boolean = false,
-    val libraryCardDisplayMode: LibraryCardDisplayMode = LibraryCardDisplayMode.CUSTOM,
-    val libraryCardFrameMode: LibraryCardFrameMode = LibraryCardFrameMode.AUTO,
+    val libraryCardDisplayMode: LibraryCardDisplayMode = LibraryCardDisplayMode.COVER_ONLY,
+    val libraryCardFrameMode: LibraryCardFrameMode = LibraryCardFrameMode.FRAMELESS,
     val libraryCardItems: Set<String> = DEFAULT_LIBRARY_CARD_ITEMS,
-    val libraryListDisplayMode: LibraryCardDisplayMode? = null,
-    val libraryListFrameMode: LibraryCardFrameMode? = null,
-    val libraryListItems: Set<String>? = null,
+    val libraryListDisplayMode: LibraryCardDisplayMode? = LibraryCardDisplayMode.CUSTOM,
+    val libraryListFrameMode: LibraryCardFrameMode? = LibraryCardFrameMode.FRAMELESS,
+    val libraryListItems: Set<String>? = ALL_LIBRARY_CARD_ITEMS,
     val libraryGridColumns: Int = 0,
     val libraryCoverRatio: LibraryCoverRatio = LibraryCoverRatio.STANDARD,
     val libraryCoverRadiusDp: Int = DEFAULT_LIBRARY_COVER_RADIUS_DP,
@@ -372,6 +372,8 @@ data class ReaderSettings(
 
         val DEFAULT_LIBRARY_CARD_ITEMS: Set<String> =
             setOf("title", "author", "format", "status")
+        val ALL_LIBRARY_CARD_ITEMS: Set<String> =
+            setOf("title", "author", "format", "status", "progress", "read_time")
         val DEFAULT_LIBRARY_BAR_ITEMS: Set<String> =
             setOf("collections", "sources", "settings")
         val DEFAULT_READER_BOTTOM_BAR_ITEMS: List<String> =

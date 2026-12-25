@@ -865,7 +865,7 @@ private fun SpineBook3DOverlay(
             shadowElevationDp = if (sheet) airborne * 5f * expand else 0f,
             spineAlpha = if (landed) 0f else FastOutSlowInEasing.segment(1f - turn, 0f, .25f),
             spineDarkenAlpha = turn * .42f,
-            cornerDp = (if (sheet) 1.5f else COVER_CORNER_RADIUS_DP) * (1f - expand),
+            cornerDp = COVER_CORNER_RADIUS_DP * (1f - expand),
             castShadowAlpha = if (sheet) 0f else 1f - hinge,
             sheenProgress = lerp(-.65f, .85f, hinge),
             sheenAlpha = sin(hinge * PI).toFloat() * if (sheet) .09f else .60f,

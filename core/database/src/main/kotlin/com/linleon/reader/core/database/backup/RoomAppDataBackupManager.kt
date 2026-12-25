@@ -637,15 +637,15 @@ class RoomAppDataBackupManager(
                         com.linleon.reader.model.LibraryCardDisplayMode
                             .valueOf(raw)
                     }.getOrNull()
-                },
+                } ?: base.libraryListDisplayMode,
             libraryListFrameMode =
                 o.optStringOrNull("libraryListFrameMode")?.let { raw ->
                     runCatching {
                         com.linleon.reader.model.LibraryCardFrameMode
                             .valueOf(raw)
                     }.getOrNull()
-                },
-            libraryListItems = o.optStringList("libraryListItems")?.toSet(),
+                } ?: base.libraryListFrameMode,
+            libraryListItems = o.optStringList("libraryListItems")?.toSet() ?: base.libraryListItems,
             libraryGridColumns = o.optInt("libraryGridColumns", base.libraryGridColumns),
             libraryCoverRatio = o.optEnum("libraryCoverRatio", base.libraryCoverRatio),
             libraryCoverRadiusDp = o.optInt("libraryCoverRadiusDp", base.libraryCoverRadiusDp),
