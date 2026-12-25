@@ -115,4 +115,10 @@
     <string name="reader_bottom_status_bar_sub">Mostrar capítulo, progreso y número de página</string>
     <string name="reader_layout_hint">Arrastra para mover o reordenar entre barra superior, menú ⋯ y barra inferior. Toca para opciones rápidas.</string>
     <string name="reader_gestures_hint">Toca una zona para cambiar su acción. Arrastra las líneas para redimensionar.</string>
+    <string name="source_state_access_lost">Sin acceso</string>
+    <string name="source_state_local">Local</string>
+    <string name="source_state_downloading">Descargando</string>
+    <string name="source_state_queued">En cola</string>
+    <string name="source_state_failed">Error</string>
+    <string name="source_state_remote">Remoto</string>
 </resources>

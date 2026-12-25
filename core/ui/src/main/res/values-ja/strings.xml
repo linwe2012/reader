@@ -115,4 +115,10 @@
     <string name="reader_bottom_status_bar_sub">読書中に章タイトル・進捗・ページ番号を表示</string>
     <string name="reader_layout_hint">項目をドラッグして上部バー・⋯ メニュー・下部バー間で移動・並べ替えできます。タップで簡単移動。</string>
     <string name="reader_gestures_hint">各領域をタップして動作を変更。境界線をドラッグしてサイズ調整。</string>
+    <string name="source_state_access_lost">アクセス不可</string>
+    <string name="source_state_local">ローカル</string>
+    <string name="source_state_downloading">ダウンロード中</string>
+    <string name="source_state_queued">待機中</string>
+    <string name="source_state_failed">失敗</string>
+    <string name="source_state_remote">リモート</string>
 </resources>

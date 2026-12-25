@@ -115,4 +115,10 @@
     <string name="reader_bottom_status_bar_sub">Afficher chapitre, progression et numéro de page</string>
     <string name="reader_layout_hint">Glissez un élément entre barre haute, menu ⋯ et barre basse. Touchez pour déplacer vite.</string>
     <string name="reader_gestures_hint">Touchez une zone pour changer son action. Glissez les lignes pour redimensionner.</string>
+    <string name="source_state_access_lost">Accès perdu</string>
+    <string name="source_state_local">Local</string>
+    <string name="source_state_downloading">Téléchargement</string>
+    <string name="source_state_queued">En file</string>
+    <string name="source_state_failed">Échec</string>
+    <string name="source_state_remote">Distant</string>
 </resources>

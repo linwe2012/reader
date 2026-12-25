@@ -115,4 +115,10 @@
     <string name="reader_bottom_status_bar_sub">阅读时显示章节标题、进度和页码</string>
     <string name="reader_layout_hint">拖动任意项目可在顶栏、⋯ 菜单和底栏间移动或排序，轻点可快捷操作。</string>
     <string name="reader_gestures_hint">轻点任意区域更改操作，拖动分隔线调整大小。</string>
+    <string name="source_state_access_lost">访问已失效</string>
+    <string name="source_state_local">本地</string>
+    <string name="source_state_downloading">下载中</string>
+    <string name="source_state_queued">排队中</string>
+    <string name="source_state_failed">失败</string>
+    <string name="source_state_remote">远程</string>
 </resources>

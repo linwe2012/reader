@@ -115,4 +115,10 @@
     <string name="reader_bottom_status_bar_sub">Show chapter title, progress, and page numbers while reading</string>
     <string name="reader_layout_hint">Drag any item to move or reorder across Top bar, ⋯ Menu, and Bottom tab bar. Tap an item for quick actions.</string>
     <string name="reader_gestures_hint">Tap any zone to change its action. Drag lines to resize.</string>
+    <string name="source_state_access_lost">Access lost</string>
+    <string name="source_state_local">Local</string>
+    <string name="source_state_downloading">Downloading</string>
+    <string name="source_state_queued">Queued</string>
+    <string name="source_state_failed">Failed</string>
+    <string name="source_state_remote">Remote</string>
 </resources>

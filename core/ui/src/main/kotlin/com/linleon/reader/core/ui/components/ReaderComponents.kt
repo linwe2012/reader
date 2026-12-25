@@ -93,7 +93,12 @@ fun SourceStateBadge(
     val semantic = LocalReaderSemanticColors.current
     val (label, bg, fg) =
         when {
-            accessRevoked -> Triple(stringResource(R.string.source_state_access_lost), semantic.warningBg, semantic.warningFg)
+            accessRevoked ->
+                Triple(
+                    stringResource(R.string.source_state_access_lost),
+                    semantic.warningBg,
+                    semantic.warningFg,
+                )
             downloadState == DownloadState.LOCAL ->
                 Triple(
                     stringResource(R.string.source_state_local),
