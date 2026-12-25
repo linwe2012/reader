@@ -128,10 +128,14 @@ fun BookshelfSpineView(
                     }
                 }
             }
-        val motion = remember { mutableMapOf<String, Animatable<Offset, *>>() }
-        positions.forEach { (id, position) ->
-            motion.getOrPut(id) { Animatable(position, Offset.VectorConverter) }
-        }
+        val motionStore = remember { mutableMapOf<String, Animatable<Offset, *>>() }
+        val motion =
+            remember(positions) {
+                positions.forEach { (id, position) ->
+                    motionStore.getOrPut(id) { Animatable(position, Offset.VectorConverter) }
+                }
+                motionStore
+            }
         LaunchedEffect(positions, animateReordering) {
             motion.keys.retainAll(positions.keys)
             coroutineScope {
