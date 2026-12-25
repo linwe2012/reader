@@ -147,6 +147,7 @@ data class LibraryScreenCallbacks(
     val onOpenUpdateUrl: (String) -> Unit = {},
     val onOpenSources: () -> Unit,
     val onOpenToolbox: () -> Unit = {},
+    val onOpenNotes: () -> Unit = {},
     val onSearchTextChanged: (String) -> Unit,
     val onSortOrderChanged: (LibrarySortOrder) -> Unit,
     val onCollectionSelected: (String?) -> Unit,
@@ -308,6 +309,14 @@ fun LibraryScreen(
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.notes_title)) },
+                                leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenNotes()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.new_collection)) },
                                 leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },

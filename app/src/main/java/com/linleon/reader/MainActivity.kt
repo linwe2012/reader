@@ -82,6 +82,7 @@ import com.linleon.reader.feature.library.LibraryScreenCallbacks
 import com.linleon.reader.feature.library.LibrarySettingsScreen
 import com.linleon.reader.feature.library.LibraryViewModel
 import com.linleon.reader.feature.library.LocalAiSettingsScreen
+import com.linleon.reader.feature.library.NotesScreen
 import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
@@ -91,6 +92,8 @@ import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
 import com.linleon.reader.feature.reader.ReaderViewModel
+import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
+import com.linleon.reader.feature.reader.lookup.custom.DictionarySettingsScreen
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
@@ -107,13 +110,16 @@ import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookRepository
+import com.linleon.reader.model.BookmarkNoteCodec
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.FolderScanRepository
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiModelManager
 import com.linleon.reader.model.LocalLlmAdvisor
+import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.ReaderSettingsRepository
+import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.RemoteCatalogRepository
 import com.linleon.reader.model.SourceProfileRepository
@@ -215,6 +221,9 @@ class MainActivity : AppCompatActivity() {
                 ttsController.setVoice(initial.ttsVoiceId.orEmpty())
                 ttsController.setSpeechRate(initial.ttsSpeechRate)
                 ttsController.setPitch(initial.ttsPitch)
+            }
+            LaunchedEffect(appSettings.disabledDictionaryPackIds) {
+                CustomDictionaryStore.setDisabledPackIds(appSettings.disabledDictionaryPackIds)
             }
             ReaderTheme(
                 darkTheme = isAppDark,
@@ -566,6 +575,9 @@ class MainActivity : AppCompatActivity() {
                                             navController.navigate(ROUTE_TOOLBOX)
                                         }
                                     },
+                                    onOpenNotes = {
+                                        navController.navigate(ROUTE_NOTES)
+                                    },
                                     onSearchTextChanged = { text ->
                                         if (!bookStageController.isTransitioning) {
                                             libraryViewModel.onSearchTextChanged(text)
@@ -747,6 +759,12 @@ class MainActivity : AppCompatActivity() {
                                                     onOpenGestureStudio = {
                                                         navController.navigate(ROUTE_GESTURE_STUDIO)
                                                     },
+                                                    onOpenDictionarySettings = {
+                                                        navController.navigate(ROUTE_DICTIONARY_SETTINGS)
+                                                    },
+                                                    onOpenNotes = {
+                                                        navController.navigate(ROUTE_NOTES)
+                                                    },
                                                     onOpenToolbox = {
                                                         if (tabMode && "toolbox" in uiState.readerSettings.libraryBarItems) {
                                                             activeTab = "toolbox"
@@ -857,11 +875,89 @@ class MainActivity : AppCompatActivity() {
                                 onOpenGestureStudio = {
                                     navController.navigate(ROUTE_GESTURE_STUDIO)
                                 },
+                                onOpenDictionarySettings = {
+                                    navController.navigate(ROUTE_DICTIONARY_SETTINGS)
+                                },
+                                onOpenNotes = {
+                                    navController.navigate(ROUTE_NOTES)
+                                },
                                 onOpenToolbox = {
                                     navController.navigate(ROUTE_TOOLBOX)
                                 },
                                 onExportBackup = launchExportBackup,
                                 onImportBackup = launchImportBackup,
+                            )
+                        }
+
+                        composable(ROUTE_NOTES) {
+                            val allBookmarks by bookmarkRepository.observeAllBookmarks().collectAsStateWithLifecycle(
+                                initialValue = emptyList(),
+                            )
+                            val allBooks by bookRepository.observeBooks().collectAsStateWithLifecycle(
+                                initialValue = emptyList(),
+                            )
+                            val booksById = remember(allBooks) { allBooks.associateBy { it.id.value } }
+                            NotesScreen(
+                                bookmarks = allBookmarks,
+                                booksById = booksById,
+                                onBack = { navController.popBackStack() },
+                                onOpenBookmark = { bm ->
+                                    scope.launch {
+                                        val prog = LocatorCodec.decode(bm.locatorJson)?.totalProgression ?: bm.progression
+                                        progressRepository.saveProgress(
+                                            ReadingProgress(
+                                                bookId = bm.bookId,
+                                                locatorJson = bm.locatorJson,
+                                                progression = prog,
+                                                updatedAtEpochMs = System.currentTimeMillis(),
+                                            ),
+                                        )
+                                        bookRepository.getBook(bm.bookId)?.let { targetBook ->
+                                            navController.popBackStack(ROUTE_LIBRARY, inclusive = false)
+                                            openBookWithStage(targetBook)
+                                        }
+                                    }
+                                },
+                                onUpdateBookmark = { bm, kind, noteText ->
+                                    scope.launch {
+                                        bookmarkRepository.addBookmark(
+                                            bm.copy(
+                                                chapterTitle =
+                                                    BookmarkNoteCodec.encodeChapterTitle(
+                                                        kind = kind,
+                                                        chapterTitle = BookmarkNoteCodec.displayChapter(bm),
+                                                        noteText = noteText,
+                                                    ),
+                                            ),
+                                        )
+                                    }
+                                },
+                                onDeleteBookmark = { id ->
+                                    scope.launch {
+                                        bookmarkRepository.deleteBookmark(id)
+                                    }
+                                },
+                            )
+                        }
+
+                        composable(ROUTE_DICTIONARY_SETTINGS) {
+                            DictionarySettingsScreen(
+                                languageTag = appSettings.appLanguageTag,
+                                disabledPackIds = appSettings.disabledDictionaryPackIds,
+                                onTogglePackEnabled = { packId, enabled ->
+                                    scope.launch {
+                                        settingsRepository.update { cur ->
+                                            val next =
+                                                if (enabled) {
+                                                    cur.disabledDictionaryPackIds - packId
+                                                } else {
+                                                    cur.disabledDictionaryPackIds + packId
+                                                }
+                                            cur.copy(disabledDictionaryPackIds = next)
+                                        }
+                                    }
+                                },
+                                onBack = { navController.popBackStack() },
                             )
                         }
 
@@ -1711,6 +1807,7 @@ class MainActivity : AppCompatActivity() {
                         onLocatorChanged = readerViewModel::onLocatorChanged,
                         onVisibleLineRangeChanged = readerViewModel::onVisibleLineRangeChanged,
                         onAddTextAnnotation = readerViewModel::addTextAnnotation,
+                        onUpdateAnnotation = readerViewModel::updateAnnotation,
                         onToggleOverlay = readerViewModel::toggleOverlay,
                         onToggleBookmark = readerViewModel::toggleBookmarkAtCurrentPosition,
                         onDeleteBookmark = readerViewModel::deleteBookmark,
@@ -1741,6 +1838,7 @@ class MainActivity : AppCompatActivity() {
                         onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                         onOpenThemeStudio = { navController.navigate(ROUTE_THEME_STUDIO) },
                         onOpenGestureStudio = { navController.navigate(ROUTE_GESTURE_STUDIO) },
+                        onOpenNotes = { navController.navigate(ROUTE_NOTES) },
                         onConvertToUtf8 = readerViewModel::convertCurrentBookToUtf8,
                         onSetFocusMode = readerViewModel::setFocusMode,
                     ),
@@ -1906,6 +2004,8 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
         private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
+        private const val ROUTE_DICTIONARY_SETTINGS = "dictionary_settings"
+        private const val ROUTE_NOTES = "notes"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_TOOLBOX = "toolbox"
         private const val ROUTE_SOURCES = "sources"
@@ -1924,6 +2024,8 @@ class MainActivity : AppCompatActivity() {
                 ROUTE_GESTURE_STUDIO,
                 ROUTE_TTS_SETTINGS,
                 ROUTE_LOCAL_AI_SETTINGS,
+                ROUTE_DICTIONARY_SETTINGS,
+                ROUTE_NOTES,
                 ROUTE_FILE_SCAN,
                 ROUTE_TOOLBOX,
                 ROUTE_SOURCES,

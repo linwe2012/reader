@@ -155,6 +155,9 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE book_id = :bookId ORDER BY created_at DESC")
     fun observeBookmarksForBook(bookId: String): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT * FROM bookmarks ORDER BY created_at DESC")
+    fun observeAllBookmarks(): Flow<List<BookmarkEntity>>
+
     @Query("SELECT book_id, COUNT(*) AS count FROM bookmarks GROUP BY book_id")
     fun observeBookmarkCounts(): Flow<List<BookBookmarkCount>>
 

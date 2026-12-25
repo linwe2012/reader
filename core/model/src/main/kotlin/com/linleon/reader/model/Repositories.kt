@@ -73,6 +73,8 @@ interface CollectionRepository {
 interface BookmarkRepository {
     fun observeBookmarks(bookId: BookId): Flow<List<Bookmark>>
 
+    fun observeAllBookmarks(): Flow<List<Bookmark>> = emptyFlow()
+
     fun observeBookmarkCounts(): Flow<Map<BookId, Int>> = emptyFlow()
 
     suspend fun addBookmark(bookmark: Bookmark)

@@ -180,6 +180,7 @@ fun TextBookReaderView(
     annotations: List<TextInlineAnnotation> = emptyList(),
     onVisibleLineRangeChanged: ((Int, Int) -> Unit)? = null,
     onAddAnnotation: ((AnnotationKind, Int, String) -> Unit)? = null,
+    onOpenNoteForSelection: ((Int, String) -> Unit)? = null,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
 ) {
@@ -236,6 +237,7 @@ fun TextBookReaderView(
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnVisibleRange by rememberUpdatedState(onVisibleLineRangeChanged)
     val latestOnAddAnnotation by rememberUpdatedState(onAddAnnotation)
+    val latestOnOpenNote by rememberUpdatedState(onOpenNoteForSelection)
     val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
     var isSelectionToolbarVisible by remember { mutableStateOf(false) }
     val annotationsByLine = remember(annotations) { annotations.groupBy { it.lineIndex } }
@@ -750,6 +752,10 @@ fun TextBookReaderView(
                                             val line = resolveLineForSelection(selected, page.blocks)
                                             latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
                                         },
+                                        onNote = { selected ->
+                                            val line = resolveLineForSelection(selected, page.blocks)
+                                            latestOnOpenNote?.invoke(line, selected)
+                                        },
                                     ) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1000,6 +1006,12 @@ fun TextBookReaderView(
                                     listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index) }
                                 val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
                                 latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
+                            },
+                            onNote = { selected ->
+                                val visibleBlocks =
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index) }
+                                val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
+                                latestOnOpenNote?.invoke(line, selected)
                             },
                         ) {
                             LazyColumn(
@@ -1422,6 +1434,15 @@ private fun applyInlineAnnotations(
                     AnnotationKind.UNDERLINE ->
                         addStyle(
                             SpanStyle(textDecoration = TextDecoration.Underline, color = underlineColor),
+                            start,
+                            end,
+                        )
+                    AnnotationKind.NOTE ->
+                        addStyle(
+                            SpanStyle(
+                                background = highlightBgColor.copy(alpha = 0.55f),
+                                textDecoration = TextDecoration.Underline,
+                            ),
                             start,
                             end,
                         )

@@ -49,9 +49,11 @@ import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.DatabaseBackup
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.ToolCase
@@ -106,6 +108,8 @@ fun SettingsScreen(
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = {},
     onOpenTtsSettings: () -> Unit = {},
     onOpenLocalAiSettings: () -> Unit = {},
+    onOpenDictionarySettings: () -> Unit = {},
+    onOpenNotes: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
     onOpenLibrarySettings: () -> Unit = {},
     onOpenBackupRestore: () -> Unit = {},
@@ -386,6 +390,22 @@ fun SettingsScreen(
                     subtitle = stringResource(UiR.string.settings_local_ai_sub, settings.localAiBackend.localizedLabel()),
                     chrome = chrome,
                     onClick = onOpenLocalAiSettings,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.Languages,
+                    title = stringResource(UiR.string.dict_manage_title),
+                    subtitle = stringResource(UiR.string.dict_manage_sub),
+                    chrome = chrome,
+                    onClick = onOpenDictionarySettings,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.Pencil,
+                    title = stringResource(UiR.string.notes_title),
+                    subtitle = stringResource(UiR.string.notes_settings_sub),
+                    chrome = chrome,
+                    onClick = onOpenNotes,
                 )
             }
 

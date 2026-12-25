@@ -1117,6 +1117,7 @@ class ReaderViewModel(
         kind: AnnotationKind,
         lineIndex: Int,
         selectedText: String,
+        noteText: String = "",
     ) {
         val clean = selectedText.trim()
         if (clean.isEmpty()) return
@@ -1150,13 +1151,37 @@ class ReaderViewModel(
                 id = UUID.randomUUID().toString(),
                 bookId = bookId,
                 locatorJson = locator.toJson(),
-                chapterTitle = BookmarkAnnotationCodec.encodeChapterTitle(kind, chapterTitle.ifBlank { "Line ${lineIndex + 1}" }),
+                chapterTitle =
+                    BookmarkAnnotationCodec.encodeChapterTitle(
+                        kind = kind,
+                        chapterTitle = chapterTitle.ifBlank { "Line ${lineIndex + 1}" },
+                        noteText = noteText,
+                    ),
                 excerpt = clean,
                 progression = progression,
                 createdAtEpochMs = System.currentTimeMillis(),
             )
         viewModelScope.launch {
             bookmarkRepository.addBookmark(bookmark)
+        }
+    }
+
+    fun updateAnnotation(
+        bookmark: Bookmark,
+        kind: AnnotationKind,
+        noteText: String,
+    ) {
+        val updated =
+            bookmark.copy(
+                chapterTitle =
+                    BookmarkAnnotationCodec.encodeChapterTitle(
+                        kind = kind,
+                        chapterTitle = BookmarkAnnotationCodec.displayChapter(bookmark),
+                        noteText = noteText,
+                    ),
+            )
+        viewModelScope.launch {
+            bookmarkRepository.addBookmark(updated)
         }
     }
 

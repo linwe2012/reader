@@ -513,6 +513,7 @@ class RoomAppDataBackupManager(
             .put("showFooterSeparator", s.showFooterSeparator)
             .put("localAiBackend", s.localAiBackend.name)
             .put("selectedLocalAiModelId", s.selectedLocalAiModelId ?: JSONObject.NULL)
+            .put("disabledDictionaryPackIds", JSONArray(s.disabledDictionaryPackIds.toList()))
             .put("customFonts", encodeCustomFonts(s.customFonts))
             .put("appLanguageTag", s.appLanguageTag)
             .put("appThemeMode", s.appThemeMode.name)
@@ -683,6 +684,8 @@ class RoomAppDataBackupManager(
             showFooterSeparator = o.optBoolean("showFooterSeparator", base.showFooterSeparator),
             localAiBackend = o.optEnum("localAiBackend", base.localAiBackend),
             selectedLocalAiModelId = o.optStringOrNull("selectedLocalAiModelId"),
+            disabledDictionaryPackIds =
+                o.optStringList("disabledDictionaryPackIds")?.toSet() ?: base.disabledDictionaryPackIds,
             customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
             appLanguageTag = o.optString("appLanguageTag", base.appLanguageTag),
             appThemeMode = o.optEnum("appThemeMode", base.appThemeMode),

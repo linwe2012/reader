@@ -127,11 +127,23 @@ data class DictionaryMatch(
     val isExactMatch: Boolean,
 )
 
+/** Summary metadata for a loaded dictionary pack shown in Dictionary Management settings. */
+data class DictionaryPackSummary(
+    val packId: String,
+    val name: LocalizedDictText,
+    val domain: String,
+    val entryCount: Int,
+    val priority: Int,
+    val isBundled: Boolean = true,
+)
+
 /** Read-only snapshot of the registry's background loading and cache status. */
 data class DictionaryRegistryState(
     val isLoaded: Boolean = false,
     val isLoading: Boolean = false,
     val packIds: List<String> = emptyList(),
+    val packs: List<DictionaryPackSummary> = emptyList(),
+    val disabledPackIds: Set<String> = emptySet(),
     val entryCount: Int = 0,
     val aliasCount: Int = 0,
     val lastError: String? = null,
@@ -154,6 +166,15 @@ class CustomDictionaryRegistry(
     @Volatile
     private var snapshotIndex: DictionaryIndex = DictionaryIndex.EMPTY
 
+    @Volatile
+    private var allRegisteredPacks: List<DictionaryPack> = emptyList()
+
+    @Volatile
+    private var bundledPackIds: Set<String> = emptySet()
+
+    @Volatile
+    private var disabledPackIds: Set<String> = emptySet()
+
     private val simulationCacheLock = Any()
     private val simulationCache =
         object : LinkedHashMap<String, List<GoBoardSnapshot>>(INITIAL_CACHE_CAPACITY, CACHE_LOAD_FACTOR, true) {
@@ -162,22 +183,34 @@ class CustomDictionaryRegistry(
         }
 
     /** Registers or replaces [pack] and atomically swaps in a rebuilt lookup index. */
-    suspend fun registerPack(pack: DictionaryPack) {
+    suspend fun registerPack(
+        pack: DictionaryPack,
+        isBundled: Boolean = false,
+    ) {
         loadMutex.withLock {
-            val currentPacks = snapshotIndex.packs.filterNot { it.packId == pack.packId }
+            val currentPacks = allRegisteredPacks.filterNot { it.packId == pack.packId }
             val nextPacks = (currentPacks + pack).sortedByDescending { it.priority }
+            if (isBundled) {
+                bundledPackIds = bundledPackIds + pack.packId
+            } else {
+                bundledPackIds = bundledPackIds - pack.packId
+            }
             swapPacks(nextPacks, error = null)
         }
     }
 
     /** Runs [loader] once off the caller's thread if the registry has not yet been populated. */
-    suspend fun ensureLoaded(loader: suspend () -> List<DictionaryPack>) {
+    suspend fun ensureLoaded(
+        bundledIds: Set<String> = emptySet(),
+        loader: suspend () -> List<DictionaryPack>,
+    ) {
         if (stateFlow.value.isLoaded) return
         loadMutex.withLock {
             if (stateFlow.value.isLoaded) return
             stateFlow.value = stateFlow.value.copy(isLoading = true, lastError = null)
             try {
                 val packs = loader().sortedByDescending { it.priority }
+                bundledPackIds = if (bundledIds.isNotEmpty()) bundledIds else packs.mapTo(mutableSetOf()) { it.packId }
                 swapPacks(packs, error = null)
             } catch (err: Exception) {
                 stateFlow.value =
@@ -191,12 +224,20 @@ class CustomDictionaryRegistry(
         }
     }
 
+    /** Updates the set of disabled pack IDs and immediately rebuilds the active lookup index. */
+    fun setDisabledPackIds(ids: Set<String>) {
+        if (disabledPackIds == ids) return
+        disabledPackIds = ids
+        swapPacks(allRegisteredPacks, error = null)
+    }
+
     /**
      * Removes a registered pack by [packId] and invalidates any cached simulations belonging to it.
      */
     suspend fun unregisterPack(packId: String) {
         loadMutex.withLock {
-            val nextPacks = snapshotIndex.packs.filterNot { it.packId == packId }
+            bundledPackIds = bundledPackIds - packId
+            val nextPacks = allRegisteredPacks.filterNot { it.packId == packId }
             swapPacks(nextPacks, error = null)
         }
     }
@@ -311,7 +352,9 @@ class CustomDictionaryRegistry(
         packs: List<DictionaryPack>,
         error: String?,
     ) {
-        val nextIndex = buildIndex(packs)
+        allRegisteredPacks = packs
+        val activePacks = packs.filterNot { it.packId in disabledPackIds }
+        val nextIndex = buildIndex(activePacks)
         snapshotIndex = nextIndex
         synchronized(simulationCacheLock) {
             simulationCache.clear()
@@ -320,7 +363,19 @@ class CustomDictionaryRegistry(
             DictionaryRegistryState(
                 isLoaded = true,
                 isLoading = false,
-                packIds = packs.map { it.packId },
+                packIds = activePacks.map { it.packId },
+                packs =
+                    packs.map { pack ->
+                        DictionaryPackSummary(
+                            packId = pack.packId,
+                            name = pack.name,
+                            domain = pack.domain,
+                            entryCount = pack.entries.size,
+                            priority = pack.priority,
+                            isBundled = pack.packId in bundledPackIds,
+                        )
+                    },
+                disabledPackIds = disabledPackIds,
                 entryCount = nextIndex.entryCount,
                 aliasCount = nextIndex.exactAliases.size,
                 lastError = error,

@@ -2,6 +2,7 @@ package com.linleon.reader.feature.library
 
 import android.app.ActivityManager
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderOpen
@@ -56,6 +60,7 @@ import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.localizedDescription
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -96,8 +101,9 @@ fun LocalAiSettingsScreen(
             accent = MaterialTheme.colorScheme.primary,
         )
     val backends = listOf(LocalAiBackend.AUTO, LocalAiBackend.AICORE, LocalAiBackend.LITERT_LM, LocalAiBackend.OFF)
-    val systemAiAvailable = availability.aicoreStatus == "Available"
+    val showSystemAiError = selectedBackend == LocalAiBackend.AICORE && availability.isSystemRestricted
     var showSystemAiWarningDialog by remember { mutableStateOf(false) }
+    var showEngineInfo by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier,
@@ -151,7 +157,7 @@ fun LocalAiSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = chrome.ink,
                         )
-                        if (availability.detail.isNotBlank()) {
+                        if (availability.detail.isNotBlank() && !showSystemAiError) {
                             Text(
                                 text = availability.detail,
                                 style = MaterialTheme.typography.bodySmall,
@@ -167,7 +173,7 @@ fun LocalAiSettingsScreen(
                     selectedIndex = backends.indexOf(selectedBackend).coerceAtLeast(0),
                     onSelect = { idx ->
                         val picked = backends[idx]
-                        if (picked == LocalAiBackend.AICORE && !systemAiAvailable) {
+                        if (picked == LocalAiBackend.AICORE && availability.isSystemRestricted) {
                             showSystemAiWarningDialog = true
                         } else {
                             onSelectBackend(picked)
@@ -175,42 +181,7 @@ fun LocalAiSettingsScreen(
                     },
                     chrome = chrome,
                 )
-                if (selectedBackend == LocalAiBackend.AUTO) {
-                    val autoChoice =
-                        when (availability.activeBackend) {
-                            LocalAiBackend.AICORE -> stringResource(UiR.string.ai_system_ai)
-                            LocalAiBackend.LITERT_LM ->
-                                "LiteRT-LM (${availability.activeLabel.removePrefix(
-                                    "Auto → LiteRT-LM (",
-                                ).removeSuffix(")")})"
-                            else -> stringResource(UiR.string.ai_heuristics_fallback)
-                        }
-                    Text(
-                        text = stringResource(UiR.string.ai_selected_by_auto, autoChoice),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (availability.isAvailable) chrome.accent else chrome.inkMuted,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (!systemAiAvailable) {
-                        Icon(
-                            Lucide.CircleAlert,
-                            contentDescription = stringResource(UiR.string.ai_system_unavailable),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                    Text(
-                        text = stringResource(UiR.string.ai_system_status, availability.aicoreStatus),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (systemAiAvailable) chrome.inkMuted else MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (selectedBackend == LocalAiBackend.AICORE && !systemAiAvailable) {
+                if (showSystemAiError) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
@@ -235,45 +206,12 @@ fun LocalAiSettingsScreen(
                         }
                     }
                 }
-            }
-
-            SectionHeader(stringResource(UiR.string.ai_how_engines_work), chrome)
-            QuietGroupCard(chrome = chrome) {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        Lucide.Info,
-                        contentDescription = null,
-                        tint = chrome.accent,
-                        modifier = Modifier.size(16.dp).padding(top = 2.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(UiR.string.ai_system_ai),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = chrome.ink,
-                        )
-                        Text(
-                            text = stringResource(UiR.string.ai_system_ai_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
-                        Text(
-                            text = stringResource(UiR.string.ai_backend_litert),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = chrome.ink,
-                        )
-                        Text(
-                            text = stringResource(UiR.string.ai_litert_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
-                    }
-                }
+                QuietHairlineDivider(chrome)
+                EngineInfoAccordion(
+                    expanded = showEngineInfo,
+                    onToggle = { showEngineInfo = !showEngineInfo },
+                    chrome = chrome,
+                )
             }
 
             SectionHeader(stringResource(UiR.string.ai_downloadable_models), chrome)
@@ -407,6 +345,80 @@ fun LocalAiSettingsScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun EngineInfoAccordion(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    chrome: QuietChromeTokens,
+) {
+    Column {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .quietPressHighlight(
+                        chrome = chrome,
+                        onClick = onToggle,
+                        cornerRadius = 10.dp,
+                        bleedHorizontal = 6.dp,
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                Lucide.Info,
+                contentDescription = null,
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(UiR.string.ai_how_engines_work),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                if (expanded) Lucide.ChevronUp else Lucide.ChevronDown,
+                contentDescription = null,
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.padding(start = 24.dp, top = 2.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.ai_system_ai),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(UiR.string.ai_system_ai_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(UiR.string.ai_backend_litert),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(UiR.string.ai_litert_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+            }
+        }
     }
 }
 

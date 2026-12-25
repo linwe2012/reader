@@ -304,6 +304,19 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { LocalAiBackend.valueOf(it) }.getOrNull() }
                     ?: defaults.localAiBackend,
             selectedLocalAiModelId = prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID]?.takeIf { it.isNotBlank() },
+            disabledDictionaryPackIds =
+                prefs[KEY_DISABLED_DICTIONARY_PACK_IDS]
+                    ?.let { raw ->
+                        if (raw.isBlank()) {
+                            emptySet()
+                        } else {
+                            raw
+                                .split(',')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .toSet()
+                        }
+                    } ?: defaults.disabledDictionaryPackIds,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             appThemeMode =
@@ -467,6 +480,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_SEPARATOR] = settings.showFooterSeparator
         prefs[KEY_LOCAL_AI_BACKEND] = settings.localAiBackend.name
         prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID] = settings.selectedLocalAiModelId.orEmpty()
+        prefs[KEY_DISABLED_DICTIONARY_PACK_IDS] = settings.disabledDictionaryPackIds.joinToString(",")
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_APP_THEME_MODE] = settings.appThemeMode.name
@@ -583,6 +597,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_SEPARATOR = booleanPreferencesKey("show_footer_separator")
         private val KEY_LOCAL_AI_BACKEND = stringPreferencesKey("local_ai_backend")
         private val KEY_SELECTED_LOCAL_AI_MODEL_ID = stringPreferencesKey("selected_local_ai_model_id")
+        private val KEY_DISABLED_DICTIONARY_PACK_IDS = stringPreferencesKey("disabled_dictionary_pack_ids")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")

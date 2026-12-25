@@ -59,8 +59,7 @@ class LocalAiModelStore(
         selectedModelId: String?,
     ): LocalAiAvailability =
         withContext(Dispatchers.IO) {
-            val aicoreStatus = probeAiCoreStatus()
-            val aicoreReady = aicoreStatus == AICORE_AVAILABLE_LABEL
+            val aicore = probeAiCore()
             val allSpecs = LocalAiCatalog.models + _importedModels.value
             val installedSpecs =
                 allSpecs.filter { spec ->
@@ -79,29 +78,60 @@ class LocalAiModelStore(
                         activeBackend = LocalAiBackend.OFF,
                         activeLabel = "Turned off",
                         detail = "Enable a local AI backend in Settings to use AI heading detection.",
-                        aicoreStatus = aicoreStatus,
+                        aicoreStatus = aicore.status,
                         installedModelCount = installedSpecs.size,
+                        isSystemRestricted = aicore.isSystemRestricted,
                     )
 
                 LocalAiBackend.AICORE ->
-                    if (aicoreReady) {
-                        LocalAiAvailability(
-                            isAvailable = true,
-                            activeBackend = LocalAiBackend.AICORE,
-                            activeLabel = "System AI (AICore)",
-                            detail = "Using Android's built-in on-device model.",
-                            aicoreStatus = aicoreStatus,
-                            installedModelCount = installedSpecs.size,
-                        )
-                    } else {
-                        LocalAiAvailability(
-                            isAvailable = false,
-                            activeBackend = LocalAiBackend.OFF,
-                            activeLabel = "System AI unavailable",
-                            detail = "This device reported: $aicoreStatus. Switch to Auto or LiteRT-LM to use a downloaded model.",
-                            aicoreStatus = aicoreStatus,
-                            installedModelCount = installedSpecs.size,
-                        )
+                    when {
+                        aicore.isAvailable ->
+                            LocalAiAvailability(
+                                isAvailable = true,
+                                activeBackend = LocalAiBackend.AICORE,
+                                activeLabel = "System AI (AICore)",
+                                detail = "Using Android's built-in on-device model.",
+                                aicoreStatus = aicore.status,
+                                installedModelCount = installedSpecs.size,
+                                isSystemRestricted = false,
+                            )
+
+                        aicore.isSystemRestricted ->
+                            LocalAiAvailability(
+                                isAvailable = false,
+                                activeBackend = LocalAiBackend.OFF,
+                                activeLabel = "System AI unavailable",
+                                detail =
+                                    "Android reported: ${aicore.status}. Switch to Auto or LiteRT-LM " +
+                                        "to use a downloaded model.",
+                                aicoreStatus = aicore.status,
+                                installedModelCount = installedSpecs.size,
+                                isSystemRestricted = true,
+                            )
+
+                        aicore.status == AICORE_NOT_BUNDLED_LABEL ->
+                            LocalAiAvailability(
+                                isAvailable = false,
+                                activeBackend = LocalAiBackend.OFF,
+                                activeLabel = "System AI not included",
+                                detail =
+                                    "This build does not include the System AI client. Switch to Auto or " +
+                                        "LiteRT-LM to use a downloaded model.",
+                                aicoreStatus = aicore.status,
+                                installedModelCount = installedSpecs.size,
+                                isSystemRestricted = false,
+                            )
+
+                        else ->
+                            LocalAiAvailability(
+                                isAvailable = false,
+                                activeBackend = LocalAiBackend.OFF,
+                                activeLabel = aicore.status,
+                                detail = "Switch to Auto or LiteRT-LM to use a downloaded model meanwhile.",
+                                aicoreStatus = aicore.status,
+                                installedModelCount = installedSpecs.size,
+                                isSystemRestricted = false,
+                            )
                     }
 
                 LocalAiBackend.LITERT_LM ->
@@ -111,8 +141,9 @@ class LocalAiModelStore(
                             activeBackend = LocalAiBackend.LITERT_LM,
                             activeLabel = selectedInstalled.displayName,
                             detail = "Using local LiteRT-LM model stored on this device.",
-                            aicoreStatus = aicoreStatus,
+                            aicoreStatus = aicore.status,
                             installedModelCount = installedSpecs.size,
+                            isSystemRestricted = aicore.isSystemRestricted,
                         )
                     } else {
                         LocalAiAvailability(
@@ -120,21 +151,23 @@ class LocalAiModelStore(
                             activeBackend = LocalAiBackend.OFF,
                             activeLabel = "No local model installed",
                             detail = "Download a model below or import a .litertlm file from storage.",
-                            aicoreStatus = aicoreStatus,
+                            aicoreStatus = aicore.status,
                             installedModelCount = 0,
+                            isSystemRestricted = aicore.isSystemRestricted,
                         )
                     }
 
                 LocalAiBackend.AUTO ->
                     when {
-                        aicoreReady ->
+                        aicore.isAvailable ->
                             LocalAiAvailability(
                                 isAvailable = true,
                                 activeBackend = LocalAiBackend.AICORE,
                                 activeLabel = "Auto → System AI (AICore)",
-                                detail = "Auto chose Android's built-in System AI (AICore) on this device.",
-                                aicoreStatus = aicoreStatus,
+                                detail = "Using Android's built-in on-device model.",
+                                aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
+                                isSystemRestricted = false,
                             )
 
                         selectedInstalled != null ->
@@ -142,23 +175,21 @@ class LocalAiModelStore(
                                 isAvailable = true,
                                 activeBackend = LocalAiBackend.LITERT_LM,
                                 activeLabel = "Auto → LiteRT-LM (${selectedInstalled.displayName})",
-                                detail =
-                                    "System AI is unavailable ($aicoreStatus). Auto chose your local " +
-                                        "LiteRT-LM model: ${selectedInstalled.displayName}.",
-                                aicoreStatus = aicoreStatus,
+                                detail = "Using local LiteRT-LM model stored on this device.",
+                                aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
+                                isSystemRestricted = aicore.isSystemRestricted,
                             )
 
                         else ->
                             LocalAiAvailability(
                                 isAvailable = false,
                                 activeBackend = LocalAiBackend.OFF,
-                                activeLabel = "Auto → Heuristics (no AI ready)",
-                                detail =
-                                    "System AI is unavailable ($aicoreStatus) and no LiteRT-LM model is installed. " +
-                                        "Download or import a .litertlm model below to enable AI.",
-                                aicoreStatus = aicoreStatus,
+                                activeLabel = "Auto → Heuristics",
+                                detail = "Download or import a .litertlm model below to enable AI.",
+                                aicoreStatus = aicore.status,
                                 installedModelCount = 0,
+                                isSystemRestricted = aicore.isSystemRestricted,
                             )
                     }
             }
@@ -400,11 +431,17 @@ class LocalAiModelStore(
                 }
         }.getOrNull()
 
-    private fun probeAiCoreStatus(): String =
+    private data class AiCoreProbeResult(
+        val status: String,
+        val isAvailable: Boolean = false,
+        val isSystemRestricted: Boolean = false,
+    )
+
+    private fun probeAiCore(): AiCoreProbeResult =
         runCatching {
             val clazz = Class.forName("com.google.mlkit.genai.prompt.Generation")
             val getClient = clazz.getMethod("getClient")
-            val client = getClient.invoke(null) ?: return@runCatching "Unavailable"
+            val client = getClient.invoke(null) ?: return@runCatching AiCoreProbeResult(AICORE_NOT_BUNDLED_LABEL)
             val checkStatus = client.javaClass.getMethod("checkStatus")
             val future = checkStatus.invoke(client)
             val result =
@@ -413,12 +450,42 @@ class LocalAiModelStore(
                     ?.getMethod("get")
                     ?.invoke(future)
             when (result?.toString()) {
-                "AVAILABLE", "0" -> AICORE_AVAILABLE_LABEL
-                "DOWNLOADABLE", "1" -> "Downloadable via system"
-                "DOWNLOADING", "2" -> "Downloading via system"
-                else -> "Unavailable on this device"
+                "AVAILABLE", "0" -> AiCoreProbeResult(status = AICORE_AVAILABLE_LABEL, isAvailable = true)
+                "DOWNLOADABLE", "1" -> AiCoreProbeResult(status = AICORE_DOWNLOADABLE_LABEL)
+                "DOWNLOADING", "2" -> AiCoreProbeResult(status = AICORE_DOWNLOADING_LABEL)
+                "UNAVAILABLE", "3" ->
+                    AiCoreProbeResult(
+                        status = AICORE_UNAVAILABLE_LABEL,
+                        isSystemRestricted = true,
+                    )
+                else -> AiCoreProbeResult(status = AICORE_UNKNOWN_LABEL)
             }
-        }.getOrElse { "Unavailable on this device" }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            classifyProbeFailure(error)
+        }
+
+    private fun classifyProbeFailure(error: Throwable): AiCoreProbeResult {
+        var current: Throwable? = error
+        var depth = 0
+        var resolved: AiCoreProbeResult? = null
+        while (current != null && depth < MAX_CAUSE_DEPTH && resolved == null) {
+            resolved =
+                when (current) {
+                    is SecurityException ->
+                        AiCoreProbeResult(
+                            status = AICORE_RESTRICTED_LABEL,
+                            isSystemRestricted = true,
+                        )
+                    is ClassNotFoundException, is NoClassDefFoundError, is NoSuchMethodException ->
+                        AiCoreProbeResult(status = AICORE_NOT_BUNDLED_LABEL)
+                    else -> null
+                }
+            current = current.cause
+            depth++
+        }
+        return resolved ?: AiCoreProbeResult(status = AICORE_UNKNOWN_LABEL)
+    }
 
     private fun modelFileFor(spec: LocalAiModelSpec): File = File(modelsDir, spec.fileName)
 
@@ -496,6 +563,13 @@ class LocalAiModelStore(
         private const val INDEX_SEP = "\t"
         private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
         private const val AICORE_AVAILABLE_LABEL = "Available"
+        private const val AICORE_DOWNLOADABLE_LABEL = "Downloadable via system"
+        private const val AICORE_DOWNLOADING_LABEL = "Downloading via system"
+        private const val AICORE_UNAVAILABLE_LABEL = "Unavailable on this device"
+        private const val AICORE_RESTRICTED_LABEL = "Blocked by system"
+        private const val AICORE_NOT_BUNDLED_LABEL = "Not included in this build"
+        private const val AICORE_UNKNOWN_LABEL = "Unavailable"
+        private const val MAX_CAUSE_DEPTH = 4
 
         fun formatStorageSize(bytes: Long): String {
             if (bytes <= 0L) return "0 MB"

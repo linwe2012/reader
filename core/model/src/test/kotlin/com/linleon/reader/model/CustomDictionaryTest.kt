@@ -70,6 +70,28 @@ class CustomDictionaryTest {
             assertEquals(1, registry.state.value.entryCount)
         }
 
+    @Test
+    fun disablingAndReenablingPackUpdatesLookupAndActiveCounts() =
+        runTest {
+            val registry = CustomDictionaryRegistry()
+            val pack = samplePack()
+            registry.registerPack(pack, isBundled = false)
+            assertNotNull(registry.lookup("snapback"))
+            assertEquals(1, registry.state.value.entryCount)
+            assertEquals(1, registry.state.value.packs.size)
+            assertTrue(!registry.state.value.packs.first().isBundled)
+
+            registry.setDisabledPackIds(setOf(pack.packId))
+            assertNull(registry.lookup("snapback"))
+            assertEquals(0, registry.state.value.entryCount)
+            assertEquals(1, registry.state.value.packs.size)
+            assertTrue(pack.packId in registry.state.value.disabledPackIds)
+
+            registry.setDisabledPackIds(emptySet())
+            assertNotNull(registry.lookup("snapback"))
+            assertEquals(1, registry.state.value.entryCount)
+        }
+
     private fun samplePack(): DictionaryPack =
         DictionaryPack(
             schemaVersion = 1,

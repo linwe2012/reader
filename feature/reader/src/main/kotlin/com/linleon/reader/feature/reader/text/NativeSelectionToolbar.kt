@@ -56,6 +56,7 @@ import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Highlighter
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Underline
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -82,6 +83,7 @@ internal fun ReaderSelectionHost(
     onDefine: (String) -> Unit,
     onHighlight: (String) -> Unit,
     onUnderline: (String) -> Unit,
+    onNote: (String) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     if (!enabled) {
@@ -94,6 +96,7 @@ internal fun ReaderSelectionHost(
     val latestOnDefine by rememberUpdatedState(onDefine)
     val latestOnHighlight by rememberUpdatedState(onHighlight)
     val latestOnUnderline by rememberUpdatedState(onUnderline)
+    val latestOnNote by rememberUpdatedState(onNote)
     val captureHolder = remember { CaptureCallbackHolder() }
     var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var activeMenu by remember { mutableStateOf<ActiveSelectionMenu?>(null) }
@@ -237,6 +240,12 @@ internal fun ReaderSelectionHost(
                                 label = stringResource(UiR.string.annotation_underline),
                                 tint = inkColor,
                                 onClick = { captureAndRun(latestOnUnderline) },
+                            )
+                            SelectionActionPill(
+                                icon = Lucide.Pencil,
+                                label = stringResource(UiR.string.annotation_note),
+                                tint = accentColor,
+                                onClick = { captureAndRun(latestOnNote) },
                             )
                             if (copyItem != null) {
                                 VerticalDivider(

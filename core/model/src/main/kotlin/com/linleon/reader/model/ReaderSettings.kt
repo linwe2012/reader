@@ -255,6 +255,7 @@ data class ReaderSettings(
     val showFooterSeparator: Boolean = false,
     val localAiBackend: LocalAiBackend = LocalAiBackend.AUTO,
     val selectedLocalAiModelId: String? = null,
+    val disabledDictionaryPackIds: Set<String> = emptySet(),
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,

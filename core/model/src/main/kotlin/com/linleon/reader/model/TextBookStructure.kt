@@ -175,6 +175,7 @@ data class LocalAiAvailability(
     val detail: String = "",
     val aicoreStatus: String = "Unavailable",
     val installedModelCount: Int = 0,
+    val isSystemRestricted: Boolean = false,
 )
 
 /** Result of asking a local AI model to infer a chapter heading regex from a book sample. */

@@ -115,6 +115,7 @@ import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SlidersHorizontal
@@ -172,7 +173,8 @@ data class ReaderScreenCallbacks(
     val onCancelDownload: () -> Unit,
     val onLocatorChanged: (LocatorData) -> Unit,
     val onVisibleLineRangeChanged: (Int, Int) -> Unit = { _, _ -> },
-    val onAddTextAnnotation: (AnnotationKind, Int, String) -> Unit = { _, _, _ -> },
+    val onAddTextAnnotation: (AnnotationKind, Int, String, String) -> Unit = { _, _, _, _ -> },
+    val onUpdateAnnotation: (Bookmark, AnnotationKind, String) -> Unit = { _, _, _ -> },
     val onToggleOverlay: () -> Unit,
     val onToggleBookmark: () -> Unit,
     val onDeleteBookmark: (String) -> Unit,
@@ -200,6 +202,7 @@ data class ReaderScreenCallbacks(
     val onOpenSettings: () -> Unit = {},
     val onOpenThemeStudio: () -> Unit = {},
     val onOpenGestureStudio: () -> Unit = {},
+    val onOpenNotes: () -> Unit = {},
     val onConvertToUtf8: () -> Unit = {},
     val onSetFocusMode: (Boolean) -> Unit = {},
 )
@@ -234,6 +237,7 @@ fun ReaderScreen(
     var showCustomizeControls by remember { mutableStateOf(false) }
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
+    var noteDraft by remember { mutableStateOf<NoteEditorDraft?>(null) }
     var searchExpanded by remember { mutableStateOf(false) }
     var extraDimExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -261,6 +265,7 @@ fun ReaderScreen(
                     kind = kind,
                     lineIndex = line,
                     text = bm.excerpt,
+                    note = BookmarkAnnotationCodec.noteOf(bm),
                 )
             }
         }
@@ -604,7 +609,17 @@ fun ReaderScreen(
                             (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
                     annotations = inlineAnnotations,
                     onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
-                    onAddAnnotation = callbacks.onAddTextAnnotation,
+                    onAddAnnotation = { kind, line, text ->
+                        callbacks.onAddTextAnnotation(kind, line, text, "")
+                    },
+                    onOpenNoteForSelection = { line, text ->
+                        noteDraft =
+                            NoteEditorDraft(
+                                selectedText = text,
+                                lineIndex = line,
+                                initialKind = AnnotationKind.HIGHLIGHT,
+                            )
+                    },
                     onReaderAction = ::executeReaderAction,
                     onEdgeDragDelta = ::handleEdgeDragDelta,
                     modifier = Modifier.fillMaxSize(),
@@ -818,6 +833,7 @@ fun ReaderScreen(
                 onOpenCustomizeControls = { showCustomizeControls = true },
                 onRedownload = callbacks.onDownloadBook,
                 onOpenSettings = callbacks.onOpenSettings,
+                onOpenNotes = callbacks.onOpenNotes,
                 needsUtf8Conversion = state.needsUtf8Conversion,
                 detectedTextCharset = state.detectedTextCharset,
                 onRequestConvertUtf8 = { showConvertUtf8Dialog = true },
@@ -913,6 +929,24 @@ fun ReaderScreen(
                 },
                 onSelectToc = ::selectTocItem,
                 onSelectBookmark = ::selectBookmarkItem,
+                onEditBookmark = { bm ->
+                    val line =
+                        LocatorCodec
+                            .decode(bm.locatorJson)
+                            ?.href
+                            ?.takeIf { it.startsWith("line:") }
+                            ?.removePrefix("line:")
+                            ?.toIntOrNull()
+                            ?: 0
+                    noteDraft =
+                        NoteEditorDraft(
+                            selectedText = bm.excerpt,
+                            lineIndex = line,
+                            initialKind = BookmarkAnnotationCodec.kindOf(bm),
+                            initialNote = BookmarkAnnotationCodec.noteOf(bm),
+                            editingBookmark = bm,
+                        )
+                },
                 onDeleteBookmark = callbacks.onDeleteBookmark,
                 onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
                 onCancelKeepScreenOn = callbacks.onCancelKeepScreenOn,
@@ -954,6 +988,24 @@ fun ReaderScreen(
                             chrome = chrome,
                             onSelectToc = ::selectTocItem,
                             onSelectBookmark = ::selectBookmarkItem,
+                            onEditBookmark = { bm ->
+                                val line =
+                                    LocatorCodec
+                                        .decode(bm.locatorJson)
+                                        ?.href
+                                        ?.takeIf { it.startsWith("line:") }
+                                        ?.removePrefix("line:")
+                                        ?.toIntOrNull()
+                                        ?: 0
+                                noteDraft =
+                                    NoteEditorDraft(
+                                        selectedText = bm.excerpt,
+                                        lineIndex = line,
+                                        initialKind = BookmarkAnnotationCodec.kindOf(bm),
+                                        initialNote = BookmarkAnnotationCodec.noteOf(bm),
+                                        editingBookmark = bm,
+                                    )
+                            },
                             onDeleteBookmark = callbacks.onDeleteBookmark,
                             modifier = Modifier.fillMaxWidth().height((screenHeight * 0.52f).coerceIn(260.dp, 460.dp)),
                         )
@@ -1060,6 +1112,36 @@ fun ReaderScreen(
             )
         }
 
+        val activeNoteDraft = noteDraft
+        if (activeNoteDraft != null) {
+            NoteEditorBottomSheet(
+                draft = activeNoteDraft,
+                chrome = chrome,
+                onDismiss = { noteDraft = null },
+                onSave = { kind, noteText ->
+                    val existing = activeNoteDraft.editingBookmark
+                    if (existing != null) {
+                        callbacks.onUpdateAnnotation(existing, kind, noteText)
+                    } else {
+                        callbacks.onAddTextAnnotation(
+                            kind,
+                            activeNoteDraft.lineIndex,
+                            activeNoteDraft.selectedText,
+                            noteText,
+                        )
+                    }
+                    noteDraft = null
+                },
+                onDelete =
+                    activeNoteDraft.editingBookmark?.let { existing ->
+                        {
+                            callbacks.onDeleteBookmark(existing.id)
+                            noteDraft = null
+                        }
+                    },
+            )
+        }
+
         state.lookupText?.let { initial ->
             TextLookupDialog(
                 initialText = initial,
@@ -1136,6 +1218,7 @@ private fun QuietReaderTopOverlayBar(
     onOpenCustomizeControls: () -> Unit,
     onRedownload: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenNotes: () -> Unit = {},
     needsUtf8Conversion: Boolean = false,
     detectedTextCharset: String? = null,
     onRequestConvertUtf8: () -> Unit = {},
@@ -1486,6 +1569,14 @@ private fun QuietReaderTopOverlayBar(
                                 )
                             }
                             DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.notes_title), color = chrome.ink) },
+                                leadingIcon = { Icon(Lucide.Pencil, contentDescription = null, tint = chrome.inkMuted) },
+                                onClick = {
+                                    onShowOverflowChange(false)
+                                    onOpenNotes()
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.reader_global_settings), color = chrome.ink) },
                                 leadingIcon = { Icon(Lucide.Settings, contentDescription = null, tint = chrome.inkMuted) },
                                 onClick = {
@@ -1518,6 +1609,7 @@ private fun QuietReaderBottomDrawer(
     onSeekProgression: (Float) -> Unit,
     onSelectToc: (TocItem) -> Unit,
     onSelectBookmark: (Bookmark) -> Unit,
+    onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
     onExtendKeepScreenOn: () -> Unit,
     onCancelKeepScreenOn: () -> Unit,
@@ -1723,6 +1815,7 @@ private fun QuietReaderBottomDrawer(
                                         chrome = chrome,
                                         onSelectToc = onSelectToc,
                                         onSelectBookmark = onSelectBookmark,
+                                        onEditBookmark = onEditBookmark,
                                         onDeleteBookmark = onDeleteBookmark,
                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                     )
@@ -1984,6 +2077,7 @@ private fun QuietChaptersDrawerPanel(
     chrome: QuietChromeTokens,
     onSelectToc: (TocItem) -> Unit,
     onSelectBookmark: (Bookmark) -> Unit,
+    onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2125,6 +2219,24 @@ private fun QuietChaptersDrawerPanel(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            val noteBody = BookmarkAnnotationCodec.noteOf(bookmark)
+                            if (noteBody.isNotBlank()) {
+                                Text(
+                                    text = noteBody,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.ink,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        IconButton(onClick = { onEditBookmark(bookmark) }) {
+                            Icon(
+                                Lucide.Pencil,
+                                contentDescription = stringResource(UiR.string.notes_edit_title),
+                                tint = chrome.inkMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                         IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
                             Icon(
