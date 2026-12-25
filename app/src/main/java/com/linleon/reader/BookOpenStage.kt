@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.core.graphics.get
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.feature.library.ActiveSpineTransition
 import com.linleon.reader.feature.library.BookCoverThumbnail
@@ -1356,7 +1357,7 @@ private fun sampleCoverEdgeColor(coverPath: String): Color? =
                 val isEdgeRow = y < marginY || y >= h - marginY
                 for (x in 0 until w step stepX) {
                     if (isEdgeRow || x < marginX || x >= w - marginX) {
-                        val pixel = bitmap.getPixel(x, y)
+                        val pixel = bitmap[x, y]
                         rSum += android.graphics.Color.red(pixel)
                         gSum += android.graphics.Color.green(pixel)
                         bSum += android.graphics.Color.blue(pixel)
