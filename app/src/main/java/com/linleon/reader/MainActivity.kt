@@ -480,6 +480,7 @@ class MainActivity : AppCompatActivity() {
                                             com.linleon.reader.feature.library.ToolboxScreen(
                                                 books = uiState.books,
                                                 showBackButton = false,
+                                                bookProgressMap = uiState.bookProgressMap,
                                                 onBack = { activeTab = "library" },
                                                 onBookConverted = { bookId, path, size ->
                                                     bookRepository.updateDownloadState(
@@ -489,6 +490,12 @@ class MainActivity : AppCompatActivity() {
                                                         localFilePath = path,
                                                         fileSizeBytes = size,
                                                     )
+                                                },
+                                                onImportConvertedEpub = { book ->
+                                                    bookRepository.upsertBookPreservingOverrides(book)
+                                                },
+                                                onRemoveDuplicateBook = { bookId ->
+                                                    bookRepository.removeFromLibrary(bookId)
                                                 },
                                             )
                                         }
@@ -675,6 +682,7 @@ class MainActivity : AppCompatActivity() {
                         com.linleon.reader.feature.library.ToolboxScreen(
                             books = uiState.books,
                             showBackButton = true,
+                            bookProgressMap = uiState.bookProgressMap,
                             onBack = { navController.popBackStack() },
                             onBookConverted = { bookId, path, size ->
                                 bookRepository.updateDownloadState(
@@ -684,6 +692,12 @@ class MainActivity : AppCompatActivity() {
                                     localFilePath = path,
                                     fileSizeBytes = size,
                                 )
+                            },
+                            onImportConvertedEpub = { book ->
+                                bookRepository.upsertBookPreservingOverrides(book)
+                            },
+                            onRemoveDuplicateBook = { bookId ->
+                                bookRepository.removeFromLibrary(bookId)
                             },
                         )
                     }

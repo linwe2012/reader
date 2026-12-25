@@ -1,6 +1,7 @@
 [versions]
 agp = "9.3.1"
-kotlin = "2.4.10"
+kotlin = "2.4.20"
+sokkuri = "0.2.2"
 compose-bom = "2026.09.00"
 readium = "3.1.2"
 room = "2.8.4"
@@ -41,6 +42,7 @@ androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4
 androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 icons-lucide = { module = "com.composables:icons-lucide-cmp", version.ref = "icons-lucide" }
+sokkuri-runtime = { module = "com.generalk1ng.sokkuri:sokkuri-runtime", version.ref = "sokkuri" }
 androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }

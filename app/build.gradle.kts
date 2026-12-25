@@ -14,8 +14,8 @@ android {
         applicationId = "com.linleon.reader"
         minSdk = 26
         targetSdk = 37
-        versionCode = 43
-        versionName = "0.2.41"
+        versionCode = 44
+        versionName = "0.2.42"
     }
 
     buildTypes {
@@ -76,7 +76,7 @@ android {
 }
 
 configurations.configureEach {
-    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.10")
+    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.20")
 }
 
 dependencies {
