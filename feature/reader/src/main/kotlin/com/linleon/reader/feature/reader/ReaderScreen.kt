@@ -1680,7 +1680,7 @@ private fun QuietReaderBottomDrawer(
                                 QuietLightingPanel(
                                     settings = state.settings,
                                     chrome = chrome,
-                                    onUpdateSettings = callbacks.onUpdateSettings,
+                                    onUpdateSettings = onUpdateSettings,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
