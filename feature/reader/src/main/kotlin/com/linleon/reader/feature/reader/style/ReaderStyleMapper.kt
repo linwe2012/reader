@@ -136,6 +136,14 @@ object ReaderStyleMapper {
             if (!settings.publisherStyles) {
                 appendLine("p { margin-bottom: ${settings.sanitizedParagraphSpacingEm}em !important; }")
             }
+            val topMarginEm = settings.sanitizedChapterTitleTopMarginLines * settings.sanitizedLineHeight
+            val bottomMarginEm = settings.sanitizedChapterTitleBottomMarginLines * settings.sanitizedLineHeight
+            appendLine(
+                "h1, h2, h3 { " +
+                    "margin-top: ${topMarginEm}em !important; " +
+                    "margin-bottom: ${bottomMarginEm}em !important; " +
+                    "}",
+            )
         }
     }
 

@@ -127,6 +127,8 @@ private data class PageMetrics(
     val lineHeightPx: Float,
     val paragraphGapPx: Float,
     val headingSizeScale: Float,
+    val chapterTitleTopMarginLines: Float,
+    val chapterTitleBottomMarginLines: Float,
 )
 
 private data class RenderedPage(
@@ -400,6 +402,8 @@ fun TextBookReaderView(
                             fontFamily,
                             settings.sanitizedLetterSpacingEm,
                             settings.sanitizedHeadingSizeScale,
+                            settings.sanitizedChapterTitleTopMarginLines,
+                            settings.sanitizedChapterTitleBottomMarginLines,
                         ) {
                             val cjkWidth =
                                 textMeasurer
@@ -418,6 +422,8 @@ fun TextBookReaderView(
                                 lineHeightPx = measuredLineHeight,
                                 paragraphGapPx = gapPx,
                                 headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
+                                chapterTitleBottomMarginLines = settings.sanitizedChapterTitleBottomMarginLines,
                             )
                         }
 
@@ -660,6 +666,9 @@ fun TextBookReaderView(
                                             baseFontSizeSp = baseFontSizeSp,
                                             headingBold = settings.headingBold,
                                             headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                            chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
+                                            chapterTitleBottomMarginLines =
+                                                settings.sanitizedChapterTitleBottomMarginLines,
                                             annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                             highlightBgColor = highlightBgColor,
                                             chineseScriptMode = settings.chineseScriptMode,
@@ -849,6 +858,8 @@ fun TextBookReaderView(
                                         baseFontSizeSp = baseFontSizeSp,
                                         headingBold = settings.headingBold,
                                         headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                        chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
+                                        chapterTitleBottomMarginLines = settings.sanitizedChapterTitleBottomMarginLines,
                                         annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                         highlightBgColor = highlightBgColor,
                                         chineseScriptMode = settings.chineseScriptMode,
@@ -1060,6 +1071,8 @@ private fun SingleBlockView(
     baseFontSizeSp: Float,
     headingBold: Boolean,
     headingSizeScale: Float,
+    chapterTitleTopMarginLines: Float = ReaderSettings.DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES,
+    chapterTitleBottomMarginLines: Float = ReaderSettings.DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
     annotations: List<TextInlineAnnotation> = emptyList(),
     highlightBgColor: Color = Color(0x55F2C94C),
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode = com.linleon.reader.model.ChineseScriptMode.ORIGINAL,
@@ -1075,6 +1088,11 @@ private fun SingleBlockView(
                 remember(displayText, annotations, highlightBgColor, accentColor) {
                     applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor, accentColor)
                 }
+            val bodyLineHeightDp =
+                with(LocalDensity.current) {
+                    val lh = bodyStyle.lineHeight
+                    if (lh.isSp) lh.toDp() else (baseFontSizeSp * 1.5f).sp.toDp()
+                }
             Text(
                 text = annotated,
                 color = textColor,
@@ -1085,7 +1103,13 @@ private fun SingleBlockView(
                         fontWeight = if (headingBold) FontWeight.Bold else bodyStyle.fontWeight,
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
                     ),
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            top = bodyLineHeightDp * chapterTitleTopMarginLines,
+                            bottom = bodyLineHeightDp * chapterTitleBottomMarginLines,
+                        ),
             )
         }
         is TextBlock.Paragraph -> {
@@ -1421,7 +1445,8 @@ private fun estimateOtherBlockHeight(
         is TextBlock.Heading -> {
             val scale = headingScaleForLevel(block.level, metrics.headingSizeScale)
             val lines = estimateWrappedLines(block.text, (metrics.widthUnitsPerLine / scale).coerceAtLeast(4.0))
-            lines * metrics.lineHeightPx * scale + metrics.lineHeightPx * 0.4f
+            lines * metrics.lineHeightPx * scale +
+                metrics.lineHeightPx * (metrics.chapterTitleTopMarginLines + metrics.chapterTitleBottomMarginLines)
         }
         is TextBlock.ListItem ->
             estimateWrappedLines(block.text, (metrics.widthUnitsPerLine - 2.0).coerceAtLeast(6.0)) *

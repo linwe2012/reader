@@ -109,6 +109,10 @@ class DataStoreReaderSettingsRepository(
             fontWeight = prefs[KEY_FONT_WEIGHT] ?: defaults.fontWeight,
             headingBold = prefs[KEY_HEADING_BOLD] ?: defaults.headingBold,
             headingSizeScale = prefs[KEY_HEADING_SIZE_SCALE] ?: defaults.headingSizeScale,
+            chapterTitleTopMarginLines =
+                prefs[KEY_CHAPTER_TITLE_TOP_MARGIN_LINES] ?: defaults.chapterTitleTopMarginLines,
+            chapterTitleBottomMarginLines =
+                prefs[KEY_CHAPTER_TITLE_BOTTOM_MARGIN_LINES] ?: defaults.chapterTitleBottomMarginLines,
             lineHeight = prefs[KEY_LINE_HEIGHT] ?: defaults.lineHeight,
             paragraphSpacingEm = prefs[KEY_PARAGRAPH_SPACING] ?: defaults.paragraphSpacingEm,
             letterSpacingEm = prefs[KEY_LETTER_SPACING] ?: defaults.letterSpacingEm,
@@ -322,6 +326,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_FONT_WEIGHT] = settings.sanitizedFontWeight
         prefs[KEY_HEADING_BOLD] = settings.headingBold
         prefs[KEY_HEADING_SIZE_SCALE] = settings.sanitizedHeadingSizeScale
+        prefs[KEY_CHAPTER_TITLE_TOP_MARGIN_LINES] = settings.sanitizedChapterTitleTopMarginLines
+        prefs[KEY_CHAPTER_TITLE_BOTTOM_MARGIN_LINES] = settings.sanitizedChapterTitleBottomMarginLines
         prefs[KEY_LINE_HEIGHT] = settings.sanitizedLineHeight
         prefs[KEY_PARAGRAPH_SPACING] = settings.sanitizedParagraphSpacingEm
         prefs[KEY_LETTER_SPACING] = settings.sanitizedLetterSpacingEm
@@ -416,6 +422,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_FONT_WEIGHT = intPreferencesKey("font_weight")
         private val KEY_HEADING_BOLD = booleanPreferencesKey("heading_bold")
         private val KEY_HEADING_SIZE_SCALE = floatPreferencesKey("heading_size_scale")
+        private val KEY_CHAPTER_TITLE_TOP_MARGIN_LINES = floatPreferencesKey("chapter_title_top_margin_lines")
+        private val KEY_CHAPTER_TITLE_BOTTOM_MARGIN_LINES = floatPreferencesKey("chapter_title_bottom_margin_lines")
         private val KEY_LINE_HEIGHT = floatPreferencesKey("line_height")
         private val KEY_PARAGRAPH_SPACING = floatPreferencesKey("paragraph_spacing")
         private val KEY_LETTER_SPACING = floatPreferencesKey("letter_spacing")

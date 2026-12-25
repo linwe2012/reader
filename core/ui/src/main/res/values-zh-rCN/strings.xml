@@ -137,8 +137,8 @@
     <string name="lookup_define_offline">离线释义</string>
     <string name="lookup_translate_offline">离线翻译</string>
     <string name="lookup_target_language">目标语言</string>
-    <string name="lookup_match_interface_language">跟随界面语言</string>
+    <string name="lookup_match_interface_language">跟随界面</string>
     <string name="lookup_online_consent">仅允许将当前选中文本发送至在线翻译</string>
-    <string name="lookup_translate_online">在线翻译为 %1$s</string>
+    <string name="lookup_translate_online">在线翻译 (%1$s)</string>
     <string name="lookup_define_chooser">选择词典应用…</string>
 </resources>

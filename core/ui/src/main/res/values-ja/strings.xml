@@ -139,6 +139,6 @@
     <string name="lookup_target_language">翻訳先の言語</string>
     <string name="lookup_match_interface_language">UI言語に合わせる</string>
     <string name="lookup_online_consent">選択したテキストのみオンライン翻訳に送信することを許可</string>
-    <string name="lookup_translate_online">%1$s にオンライン翻訳</string>
+    <string name="lookup_translate_online">オンライン翻訳 (%1$s)</string>
     <string name="lookup_define_chooser">定義に使うアプリ…</string>
 </resources>

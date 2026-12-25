@@ -115,6 +115,8 @@ data class ReaderSettings(
     val fontWeight: Int = DEFAULT_FONT_WEIGHT,
     val headingBold: Boolean = true,
     val headingSizeScale: Float = DEFAULT_HEADING_SIZE_SCALE,
+    val chapterTitleTopMarginLines: Float = DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES,
+    val chapterTitleBottomMarginLines: Float = DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
     val lineHeight: Float = DEFAULT_LINE_HEIGHT,
     val paragraphSpacingEm: Float = DEFAULT_PARAGRAPH_SPACING,
     val letterSpacingEm: Float = 0f,
@@ -186,6 +188,12 @@ data class ReaderSettings(
 
     val sanitizedHeadingSizeScale: Float
         get() = headingSizeScale.coerceIn(MIN_HEADING_SIZE_SCALE, MAX_HEADING_SIZE_SCALE)
+
+    val sanitizedChapterTitleTopMarginLines: Float
+        get() = chapterTitleTopMarginLines.coerceIn(0f, MAX_CHAPTER_TITLE_TOP_MARGIN_LINES)
+
+    val sanitizedChapterTitleBottomMarginLines: Float
+        get() = chapterTitleBottomMarginLines.coerceIn(0f, MAX_CHAPTER_TITLE_BOTTOM_MARGIN_LINES)
 
     val sanitizedLineHeight: Float
         get() = lineHeight.coerceIn(MIN_LINE_HEIGHT, MAX_LINE_HEIGHT)
@@ -274,6 +282,11 @@ data class ReaderSettings(
         const val MIN_HEADING_SIZE_SCALE = 1.0f
         const val MAX_HEADING_SIZE_SCALE = 2.0f
         const val DEFAULT_HEADING_SIZE_SCALE = 1.28f
+
+        const val MAX_CHAPTER_TITLE_TOP_MARGIN_LINES = 6.0f
+        const val DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES = 2.0f
+        const val MAX_CHAPTER_TITLE_BOTTOM_MARGIN_LINES = 4.0f
+        const val DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES = 0.5f
 
         const val MIN_LINE_HEIGHT = 1.0f
         const val MAX_LINE_HEIGHT = 2.5f

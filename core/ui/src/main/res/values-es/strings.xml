@@ -139,6 +139,6 @@
     <string name="lookup_target_language">Idioma de destino</string>
     <string name="lookup_match_interface_language">Igualar interfaz</string>
     <string name="lookup_online_consent">Permitir enviar solo este texto seleccionado a un traductor en línea</string>
-    <string name="lookup_translate_online">Traducir en línea a %1$s</string>
+    <string name="lookup_translate_online">Traducir en línea (%1$s)</string>
     <string name="lookup_define_chooser">Definir con…</string>
 </resources>

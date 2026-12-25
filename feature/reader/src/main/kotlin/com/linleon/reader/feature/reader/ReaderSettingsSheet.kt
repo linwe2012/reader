@@ -597,6 +597,12 @@ private fun FontTabContent(
     var draftHeadingScale by remember(settings.sanitizedHeadingSizeScale) {
         mutableFloatStateOf(settings.sanitizedHeadingSizeScale)
     }
+    var draftHeadingTopLines by remember(settings.sanitizedChapterTitleTopMarginLines) {
+        mutableFloatStateOf(settings.sanitizedChapterTitleTopMarginLines)
+    }
+    var draftHeadingBottomLines by remember(settings.sanitizedChapterTitleBottomMarginLines) {
+        mutableFloatStateOf(settings.sanitizedChapterTitleBottomMarginLines)
+    }
     QuietGroupCard(chrome = chrome) {
         Text("Chapter headings", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
         QuietSwitchRow(
@@ -617,7 +623,36 @@ private fun FontTabContent(
             chrome = chrome,
             valueRange = ReaderSettings.MIN_HEADING_SIZE_SCALE..ReaderSettings.MAX_HEADING_SIZE_SCALE,
         )
+        QuietHairlineDivider(chrome)
+        QuietSliderLabelRow("Title top margin", "${formatMarginLines(draftHeadingTopLines)} lines", chrome)
+        QuietThinSlider(
+            value = draftHeadingTopLines,
+            onValueChange = { draftHeadingTopLines = (it * 2f).roundToInt() / 2f },
+            onValueChangeFinished = {
+                val committed = draftHeadingTopLines
+                onUpdateSettings { it.copy(chapterTitleTopMarginLines = committed) }
+            },
+            chrome = chrome,
+            valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_TOP_MARGIN_LINES,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSliderLabelRow("Title bottom margin", "${formatMarginLines(draftHeadingBottomLines)} lines", chrome)
+        QuietThinSlider(
+            value = draftHeadingBottomLines,
+            onValueChange = { draftHeadingBottomLines = (it * 2f).roundToInt() / 2f },
+            onValueChangeFinished = {
+                val committed = draftHeadingBottomLines
+                onUpdateSettings { it.copy(chapterTitleBottomMarginLines = committed) }
+            },
+            chrome = chrome,
+            valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
+        )
     }
+}
+
+private fun formatMarginLines(lines: Float): String {
+    val snapped = (lines * 2f).roundToInt() / 2f
+    return if (snapped % 1f == 0f) "${snapped.toInt()}" else "%.1f".format(java.util.Locale.US, snapped)
 }
 
 @Composable

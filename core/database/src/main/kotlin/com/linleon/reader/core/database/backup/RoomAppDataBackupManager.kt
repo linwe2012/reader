@@ -427,6 +427,8 @@ class RoomAppDataBackupManager(
             .put("fontWeight", s.fontWeight)
             .put("headingBold", s.headingBold)
             .put("headingSizeScale", s.headingSizeScale.toDouble())
+            .put("chapterTitleTopMarginLines", s.chapterTitleTopMarginLines.toDouble())
+            .put("chapterTitleBottomMarginLines", s.chapterTitleBottomMarginLines.toDouble())
             .put("lineHeight", s.lineHeight.toDouble())
             .put("paragraphSpacingEm", s.paragraphSpacingEm.toDouble())
             .put("letterSpacingEm", s.letterSpacingEm.toDouble())
@@ -526,6 +528,10 @@ class RoomAppDataBackupManager(
             fontWeight = o.optInt("fontWeight", base.fontWeight),
             headingBold = o.optBoolean("headingBold", base.headingBold),
             headingSizeScale = o.optFloat("headingSizeScale", base.headingSizeScale),
+            chapterTitleTopMarginLines =
+                o.optFloat("chapterTitleTopMarginLines", base.chapterTitleTopMarginLines),
+            chapterTitleBottomMarginLines =
+                o.optFloat("chapterTitleBottomMarginLines", base.chapterTitleBottomMarginLines),
             lineHeight = o.optFloat("lineHeight", base.lineHeight),
             paragraphSpacingEm = o.optFloat("paragraphSpacingEm", base.paragraphSpacingEm),
             letterSpacingEm = o.optFloat("letterSpacingEm", base.letterSpacingEm),

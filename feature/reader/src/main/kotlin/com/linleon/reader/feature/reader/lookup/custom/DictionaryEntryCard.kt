@@ -114,7 +114,7 @@ fun DictionaryEntryCard(
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
-                            text = entry.category,
+                            text = localizedCategory(entry.category, languageTag),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -652,6 +652,30 @@ private const val CAPTURE_FADE_MS = 550
 private const val MIN_FRAME_MS = 300L
 private const val GRID_PADDING_FRACTION = 0.11f
 private const val GRID_LINE_FRACTION = 0.032f
+private val ZH_CATEGORIES =
+    mapOf(
+        "Basics" to "基础",
+        "Endgame" to "官子",
+        "Life & Death" to "死活",
+        "Opening & Strategy" to "布局与战略",
+        "Opening (Fuseki)" to "布局",
+        "Rules & Scoring" to "规则与胜负",
+        "Rules & Tactics" to "规则与战术",
+        "Shapes & Moves" to "棋形与手筋",
+        "Strategy & Commentary" to "战略与解说",
+        "Tactics" to "战术",
+    )
+
+private fun localizedCategory(
+    category: String,
+    languageTag: String,
+): String =
+    if (languageTag.startsWith("zh", ignoreCase = true)) {
+        ZH_CATEGORIES[category] ?: category
+    } else {
+        category
+    }
+
 private const val STAR_RADIUS_FRACTION = 0.075f
 private const val STONE_RADIUS_FRACTION = 0.44f
 private const val STONE_SHADOW_SCALE = 1.02f
