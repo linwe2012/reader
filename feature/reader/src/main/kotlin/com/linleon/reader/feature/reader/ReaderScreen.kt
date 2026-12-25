@@ -948,7 +948,7 @@ fun ReaderScreen(
         }
 
         // Floating iPhone-style vertical lighting capsule on the left edge when enabled.
-        if (state.settings.showFloatingLightingControl && hasReadableContent && !focusModeEnabled) {
+        if (state.settings.showFloatingLightingControl && hasReadableContent && !state.focusModeEnabled) {
             FloatingLightingControl(
                 settings = state.settings,
                 chrome = chrome,
