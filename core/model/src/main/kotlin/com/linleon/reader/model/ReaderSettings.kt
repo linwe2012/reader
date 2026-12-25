@@ -108,8 +108,13 @@ data class CustomBackgroundTexture(
 data class ReaderSettings(
     val themePreset: ReaderThemePreset = ReaderThemePreset.LIGHT,
     val followSystemTheme: Boolean = true,
+    val readerThemeMode: AppThemeMode? = null,
     val customBackgroundHex: String = "#FFFFFF",
     val customTextHex: String = "#1A1A1A",
+    val lightBackgroundHex: String? = null,
+    val lightTextHex: String? = null,
+    val darkBackgroundHex: String? = null,
+    val darkTextHex: String? = null,
     val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
     val backgroundTextureIntensity: Float = DEFAULT_TEXTURE_INTENSITY,
     val customBackgroundTextures: List<CustomBackgroundTexture> = emptyList(),

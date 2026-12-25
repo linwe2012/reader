@@ -1,9 +1,20 @@
 package com.linleon.reader.feature.reader
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -27,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -1342,22 +1355,21 @@ private fun QuietReaderBottomDrawer(
     val percent = (state.currentProgression * PERCENT_SCALE).roundToInt()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val baseHalfHeight = (screenHeight * HALF_DRAWER_RATIO).coerceIn(280.dp, 460.dp)
-    val baseFullHeight = (screenHeight * FULL_DRAWER_RATIO).coerceAtMost((screenHeight - 138.dp).coerceAtLeast(380.dp))
-    val halfBodyHeight =
-        if (activeTab == ReaderDrawerTab.CHAPTERS) (baseHalfHeight - 40.dp).coerceAtLeast(240.dp) else baseHalfHeight
-    val fullBodyHeight =
-        if (activeTab == ReaderDrawerTab.CHAPTERS) (baseFullHeight - 74.dp).coerceAtLeast(340.dp) else baseFullHeight
+    val showTabRow = showBottomTabBar && bottomControls.isNotEmpty()
+    val collapsedBodyHeight = if (showTabRow) COLLAPSED_SCRUBBER_HEIGHT_DP.dp else COLLAPSED_SCRUBBER_MINIMAL_HEIGHT_DP.dp
+    val halfBodyHeight = (screenHeight * HALF_DRAWER_RATIO).coerceIn(300.dp, 460.dp)
+    val fullBodyHeight = (screenHeight * FULL_DRAWER_RATIO).coerceAtMost((screenHeight - 138.dp).coerceAtLeast(380.dp))
+    val collapsedBodyHeightPx = with(density) { collapsedBodyHeight.toPx() }
     val halfBodyHeightPx = with(density) { halfBodyHeight.toPx() }
     val fullBodyHeightPx = with(density) { fullBodyHeight.toPx() }
     val targetBodyHeightPx =
         when (detent) {
-            DrawerDetent.COLLAPSED -> 0f
+            DrawerDetent.COLLAPSED -> collapsedBodyHeightPx
             DrawerDetent.HALF -> halfBodyHeightPx
             DrawerDetent.FULL -> fullBodyHeightPx
         }
 
-    // Single Animatable source of truth prevents any release snap-back or flicker.
+    // Single Animatable source of truth with unified height across all tabs prevents drop-down/bump-up jumps.
     val bodyHeightPx = remember { Animatable(targetBodyHeightPx) }
     var isDragging by remember { mutableStateOf(false) }
 
@@ -1372,7 +1384,7 @@ private fun QuietReaderBottomDrawer(
 
     val dragThresholdPx = with(density) { DRAG_SNAP_THRESHOLD_DP.dp.toPx() }
     val handleDragModifier =
-        Modifier.pointerInput(activeTab, detent, halfBodyHeightPx, fullBodyHeightPx) {
+        Modifier.pointerInput(activeTab, detent, collapsedBodyHeightPx, halfBodyHeightPx, fullBodyHeightPx) {
             var totalDragPx = 0f
             detectVerticalDragGestures(
                 onDragStart = {
@@ -1383,7 +1395,7 @@ private fun QuietReaderBottomDrawer(
                 onVerticalDrag = { change, dragAmount ->
                     change.consume()
                     totalDragPx += dragAmount
-                    val nextPx = (bodyHeightPx.value - dragAmount).coerceIn(0f, fullBodyHeightPx)
+                    val nextPx = (bodyHeightPx.value - dragAmount).coerceIn(collapsedBodyHeightPx, fullBodyHeightPx)
                     scope.launch { bodyHeightPx.snapTo(nextPx) }
                 },
                 onDragCancel = {
@@ -1398,12 +1410,13 @@ private fun QuietReaderBottomDrawer(
                             dragOffsetPx = totalDragPx,
                             thresholdPx = dragThresholdPx,
                             finalHeight = finalHeight,
+                            collapsedHeight = collapsedBodyHeight,
                             halfHeight = halfBodyHeight,
                             fullHeight = fullBodyHeight,
                         )
                     val nextTargetPx =
                         when (nextDetent) {
-                            DrawerDetent.COLLAPSED -> 0f
+                            DrawerDetent.COLLAPSED -> collapsedBodyHeightPx
                             DrawerDetent.HALF -> halfBodyHeightPx
                             DrawerDetent.FULL -> fullBodyHeightPx
                         }
@@ -1420,8 +1433,20 @@ private fun QuietReaderBottomDrawer(
             )
         }
 
-    val currentBodyHeightDp = with(density) { bodyHeightPx.value.coerceAtLeast(0f).toDp() }
-    val showTabRow = showBottomTabBar && bottomControls.isNotEmpty()
+    val currentBodyHeightDp = with(density) { bodyHeightPx.value.coerceAtLeast(collapsedBodyHeightPx).toDp() }
+    val drawerTabOrder =
+        remember(bottomControls) {
+            val fromBar =
+                bottomControls.mapNotNull { item ->
+                    when (item) {
+                        ReaderControlItem.CHAPTERS -> ReaderDrawerTab.CHAPTERS
+                        ReaderControlItem.STYLE -> ReaderDrawerTab.STYLE
+                        ReaderControlItem.VOICE -> ReaderDrawerTab.VOICE
+                        else -> null
+                    }
+                }
+            (fromBar + ReaderDrawerTab.entries).distinct()
+        }
 
     Surface(
         modifier =
@@ -1476,30 +1501,102 @@ private fun QuietReaderBottomDrawer(
                 )
             }
 
-            // Opaque, clipped expandable drawer body (never flickers or reveals novel behind it)
-            if (currentBodyHeightDp > 1.dp) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(currentBodyHeightDp)
-                            .background(chrome.surface)
-                            .clipToBounds(),
-                ) {
-                    when (activeTab) {
+            // Opaque, clipped drawer body with unified height and directional horizontal transitions
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(currentBodyHeightDp)
+                        .background(chrome.surface)
+                        .clipToBounds(),
+            ) {
+                AnimatedContent(
+                    targetState = activeTab,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        val fromIdx = drawerTabOrder.indexOf(initialState).takeIf { it >= 0 } ?: initialState.ordinal
+                        val toIdx = drawerTabOrder.indexOf(targetState).takeIf { it >= 0 } ?: targetState.ordinal
+                        val direction = if (toIdx >= fromIdx) 1 else -1
+                        val slideSpec = tween<IntOffset>(durationMillis = 280, easing = FastOutSlowInEasing)
+                        (
+                            slideInHorizontally(animationSpec = slideSpec) { fullWidth ->
+                                direction * (fullWidth * 0.65f).roundToInt()
+                            } + fadeIn(animationSpec = tween(durationMillis = 220))
+                        ) togetherWith
+                            (
+                                slideOutHorizontally(animationSpec = slideSpec) { fullWidth ->
+                                    -direction * (fullWidth * 0.45f).roundToInt()
+                                } + fadeOut(animationSpec = tween(durationMillis = 170))
+                            ) using SizeTransform(clip = true)
+                    },
+                    label = "reader drawer tab content",
+                ) { tab ->
+                    when (tab) {
                         ReaderDrawerTab.CHAPTERS -> {
-                            QuietChaptersDrawerPanel(
-                                tocItems = state.tocItems,
-                                bookmarks = state.bookmarks,
-                                currentLocator = state.currentLocator,
-                                activeChapterTitle = chapterLabel,
-                                isExpanded = detent != DrawerDetent.COLLAPSED,
-                                chrome = chrome,
-                                onSelectToc = onSelectToc,
-                                onSelectBookmark = onSelectBookmark,
-                                onDeleteBookmark = onDeleteBookmark,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                if (currentBodyHeightDp > collapsedBodyHeight + 4.dp) {
+                                    QuietChaptersDrawerPanel(
+                                        tocItems = state.tocItems,
+                                        bookmarks = state.bookmarks,
+                                        currentLocator = state.currentLocator,
+                                        activeChapterTitle = chapterLabel,
+                                        isExpanded = detent != DrawerDetent.COLLAPSED,
+                                        chrome = chrome,
+                                        onSelectToc = onSelectToc,
+                                        onSelectBookmark = onSelectBookmark,
+                                        onDeleteBookmark = onDeleteBookmark,
+                                        modifier = Modifier.fillMaxWidth().weight(1f),
+                                    )
+                                }
+                                // Progress scrubber anchored at the bottom of the Chapters panel (also the collapsed view)
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(collapsedBodyHeight)
+                                            .padding(
+                                                start = 18.dp,
+                                                end = 18.dp,
+                                                top = 4.dp,
+                                                bottom = if (showTabRow) 6.dp else 14.dp,
+                                            ),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().then(handleDragModifier),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = chapterLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = chrome.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        )
+                                        if (state.keepScreenOnRemainingSeconds > 0) {
+                                            Text(
+                                                text = "Awake ${formatCountdown(state.keepScreenOnRemainingSeconds)} · ",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = chrome.accent,
+                                            )
+                                        }
+                                        Text(
+                                            text = "$percent%",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = chrome.inkMuted,
+                                        )
+                                    }
+                                    QuietThinSlider(
+                                        value = state.currentProgression.toFloat().coerceIn(0f, 1f),
+                                        onValueChange = onSeekProgression,
+                                        chrome = chrome,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
                         }
                         ReaderDrawerTab.STYLE -> {
                             ReaderStyleDrawerContent(
@@ -1527,86 +1624,70 @@ private fun QuietReaderBottomDrawer(
                 }
             }
 
-            // Progress scrubber (clean full-width slider without < / > buttons)
-            if (activeTab == ReaderDrawerTab.CHAPTERS) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = 18.dp,
-                                end = 18.dp,
-                                top = 4.dp,
-                                bottom = if (showTabRow) 6.dp else 14.dp,
-                            ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().then(handleDragModifier),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = chapterLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = chrome.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        )
-                        if (state.keepScreenOnRemainingSeconds > 0) {
-                            Text(
-                                text = "Awake ${formatCountdown(state.keepScreenOnRemainingSeconds)} · ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = chrome.accent,
-                            )
-                        }
-                        Text(
-                            text = "$percent%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = chrome.inkMuted,
-                        )
-                    }
-                    QuietThinSlider(
-                        value = state.currentProgression.toFloat().coerceIn(0f, 1f),
-                        onValueChange = onSeekProgression,
-                        chrome = chrome,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            // Customizable Bottom Tab Bar (omitted completely in minimal drawer mode)
+            // Customizable Bottom Tab Bar with smooth horizontally sliding active indicator
             if (showTabRow) {
                 HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    bottomControls.forEach { item ->
-                        val isActive =
-                            when (item) {
-                                ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
-                                ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
-                                ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
-                                ReaderControlItem.BOOKMARK -> isBookmarked
-                                else -> false
-                            }
-                        DrawerTabButton(
-                            active = isActive,
-                            chrome = chrome,
-                            onClick = { onTriggerBottomControl(item) },
-                            modifier = Modifier.weight(1f),
-                        ) { tint ->
-                            ReaderControlIcon(
-                                item = item,
-                                isBookmarked = isBookmarked,
-                                tint = tint,
-                                iconSize = 21.dp,
-                            )
+                val activeControlIndex =
+                    bottomControls.indexOfFirst { item ->
+                        when (item) {
+                            ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
+                            ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                            ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
+                            else -> false
                         }
+                    }
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                    val slotWidth = maxWidth / bottomControls.size.coerceAtLeast(1)
+                    val indicatorWidth = 24.dp
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        bottomControls.forEach { item ->
+                            val isActive =
+                                when (item) {
+                                    ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
+                                    ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                                    ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
+                                    ReaderControlItem.BOOKMARK -> isBookmarked
+                                    else -> false
+                                }
+                            DrawerTabButton(
+                                active = isActive,
+                                chrome = chrome,
+                                onClick = { onTriggerBottomControl(item) },
+                                modifier = Modifier.weight(1f),
+                            ) { tint ->
+                                ReaderControlIcon(
+                                    item = item,
+                                    isBookmarked = isBookmarked,
+                                    tint = tint,
+                                    iconSize = 21.dp,
+                                )
+                            }
+                        }
+                    }
+                    if (activeControlIndex >= 0) {
+                        val indicatorOffsetX by animateDpAsState(
+                            targetValue = slotWidth * activeControlIndex + (slotWidth - indicatorWidth) / 2,
+                            animationSpec =
+                                spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                ),
+                            label = "reader bottom bar indicator",
+                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .offset(x = indicatorOffsetX, y = (-7).dp)
+                                    .width(indicatorWidth)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(chrome.accent),
+                        )
                     }
                 }
             }
@@ -1619,11 +1700,12 @@ private fun resolveNextDetent(
     dragOffsetPx: Float,
     thresholdPx: Float,
     finalHeight: Dp,
+    collapsedHeight: Dp,
     halfHeight: Dp,
     fullHeight: Dp,
 ): DrawerDetent {
     val upperMid = (halfHeight + fullHeight) / 2f
-    val lowerMid = halfHeight * 0.45f
+    val lowerMid = collapsedHeight + (halfHeight - collapsedHeight) * 0.45f
     return when {
         dragOffsetPx < -thresholdPx -> {
             if (finalHeight >= upperMid || current == DrawerDetent.HALF) DrawerDetent.FULL else DrawerDetent.HALF
@@ -1649,7 +1731,11 @@ private fun DrawerTabButton(
     modifier: Modifier = Modifier,
     iconContent: @Composable (Color) -> Unit,
 ) {
-    Column(
+    val iconTint by animateColorAsState(
+        targetValue = if (active) chrome.accent else chrome.ink,
+        label = "reader drawer tab tint",
+    )
+    Box(
         modifier =
             modifier
                 .height(54.dp)
@@ -1657,19 +1743,10 @@ private fun DrawerTabButton(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onClick,
-                ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+                ).padding(bottom = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        iconContent(if (active) chrome.accent else chrome.ink)
-        Spacer(Modifier.height(4.dp))
-        Box(
-            modifier =
-                Modifier
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(if (active) chrome.accent else Color.Transparent),
-        )
+        iconContent(iconTint)
     }
 }
 
@@ -2063,6 +2140,8 @@ private const val MIN_BRIGHTNESS = 0.01f
 private const val PERCENT_SCALE = 100.0
 private const val TOC_INDENT_DP = 14
 private const val MAX_IMAGE_ZOOM = 5f
+private const val COLLAPSED_SCRUBBER_HEIGHT_DP = 68
+private const val COLLAPSED_SCRUBBER_MINIMAL_HEIGHT_DP = 76
 private const val HALF_DRAWER_RATIO = 0.48f
 private const val FULL_DRAWER_RATIO = 0.80f
 private const val POPOVER_MAX_HEIGHT_RATIO = 0.72f

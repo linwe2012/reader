@@ -424,8 +424,13 @@ class RoomAppDataBackupManager(
         return JSONObject()
             .put("themePreset", s.themePreset.name)
             .put("followSystemTheme", s.followSystemTheme)
+            .put("readerThemeMode", s.readerThemeMode?.name ?: JSONObject.NULL)
             .put("customBackgroundHex", s.customBackgroundHex)
             .put("customTextHex", s.customTextHex)
+            .put("lightBackgroundHex", s.lightBackgroundHex ?: JSONObject.NULL)
+            .put("lightTextHex", s.lightTextHex ?: JSONObject.NULL)
+            .put("darkBackgroundHex", s.darkBackgroundHex ?: JSONObject.NULL)
+            .put("darkTextHex", s.darkTextHex ?: JSONObject.NULL)
             .put("backgroundTexture", s.backgroundTexture.name)
             .put("backgroundTextureIntensity", s.backgroundTextureIntensity.toDouble())
             .put("activeCustomTextureId", s.activeCustomTextureId ?: JSONObject.NULL)
@@ -517,8 +522,18 @@ class RoomAppDataBackupManager(
         base.copy(
             themePreset = o.optEnum("themePreset", base.themePreset),
             followSystemTheme = o.optBoolean("followSystemTheme", base.followSystemTheme),
+            readerThemeMode =
+                o.optStringOrNull("readerThemeMode")?.let { raw ->
+                    runCatching { AppThemeMode.valueOf(raw) }.getOrNull()
+                } ?: base.readerThemeMode,
             customBackgroundHex = o.optString("customBackgroundHex", base.customBackgroundHex),
             customTextHex = o.optString("customTextHex", base.customTextHex),
+            lightBackgroundHex =
+                o.optStringOrNull("lightBackgroundHex")?.takeIf { ReaderSettings.isValidHexColor(it) } ?: base.lightBackgroundHex,
+            lightTextHex = o.optStringOrNull("lightTextHex")?.takeIf { ReaderSettings.isValidHexColor(it) } ?: base.lightTextHex,
+            darkBackgroundHex =
+                o.optStringOrNull("darkBackgroundHex")?.takeIf { ReaderSettings.isValidHexColor(it) } ?: base.darkBackgroundHex,
+            darkTextHex = o.optStringOrNull("darkTextHex")?.takeIf { ReaderSettings.isValidHexColor(it) } ?: base.darkTextHex,
             backgroundTexture = o.optEnum("backgroundTexture", base.backgroundTexture),
             backgroundTextureIntensity = o.optFloat("backgroundTextureIntensity", base.backgroundTextureIntensity),
             activeCustomTextureId = o.optStringOrNull("activeCustomTextureId") ?: base.activeCustomTextureId,

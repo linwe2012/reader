@@ -65,11 +65,13 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThemeSwatchCapsules
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.core.ui.theme.localizedLabel
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
@@ -130,7 +132,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(onClick = onBack) {
-                            Icon(Lucide.ArrowLeft, contentDescription = "Back", tint = chrome.ink)
+                            Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back), tint = chrome.ink)
                         }
                     }
                 },
@@ -165,7 +167,7 @@ fun SettingsScreen(
                             color = chrome.ink,
                         )
                         Text(
-                            text = "${resolvedPaper.backgroundHex} · ${settings.backgroundTexture.label}",
+                            text = "${resolvedPaper.backgroundHex} · ${settings.backgroundTexture.localizedLabel()}",
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
@@ -337,8 +339,8 @@ fun SettingsScreen(
                     subtitle =
                         stringResource(
                             UiR.string.settings_gestures_sub,
-                            settings.gestureConfig.preset.label,
-                            settings.gestureConfig.leftEdgeDrag.label,
+                            settings.gestureConfig.preset.localizedLabel(),
+                            settings.gestureConfig.leftEdgeDrag.localizedLabel(),
                         ),
                     chrome = chrome,
                     onClick = onOpenGestureStudio,
@@ -364,13 +366,13 @@ fun SettingsScreen(
                 QuietSettingsNavRow(
                     icon = Lucide.Sparkles,
                     title = stringResource(UiR.string.settings_local_ai),
-                    subtitle = stringResource(UiR.string.settings_local_ai_sub, settings.localAiBackend.label),
+                    subtitle = stringResource(UiR.string.settings_local_ai_sub, settings.localAiBackend.localizedLabel()),
                     chrome = chrome,
                     onClick = onOpenLocalAiSettings,
                 )
             }
 
-            SettingsSectionLabel("Library", chrome)
+            SettingsSectionLabel(stringResource(UiR.string.nav_library), chrome)
             QuietGroupCard(chrome = chrome) {
                 var editingList by remember { mutableStateOf(false) }
                 val activeDisplayMode = settings.effectiveLibraryDisplayMode(isList = editingList)
@@ -378,21 +380,21 @@ fun SettingsScreen(
                 val activeFrameMode = settings.effectiveLibraryFrameMode(isList = editingList)
 
                 QuietSegmentedControl(
-                    items = listOf("Grid", "List"),
+                    items = listOf(stringResource(UiR.string.settings_library_grid), stringResource(UiR.string.settings_library_list)),
                     selectedIndex = if (editingList) 1 else 0,
                     onSelect = { idx -> editingList = idx == 1 },
                     chrome = chrome,
                 )
                 if (editingList && settings.libraryListDisplayMode == null && settings.libraryListItems == null) {
                     Text(
-                        text = "Matching Grid settings until you customize List view.",
+                        text = stringResource(UiR.string.settings_library_list_matching_grid),
                         style = MaterialTheme.typography.bodySmall,
                         color = chrome.inkMuted,
                     )
                 }
                 QuietHairlineDivider(chrome)
                 Text(
-                    text = "Display",
+                    text = stringResource(UiR.string.settings_library_display),
                     style = MaterialTheme.typography.titleSmall,
                     color = chrome.ink,
                 )
@@ -403,7 +405,12 @@ fun SettingsScreen(
                         LibraryCardDisplayMode.COVER_ONLY,
                     )
                 QuietSegmentedControl(
-                    items = listOf("Custom", "Title only", "Cover only"),
+                    items =
+                        listOf(
+                            stringResource(UiR.string.settings_library_display_custom),
+                            stringResource(UiR.string.settings_library_display_title_only),
+                            stringResource(UiR.string.settings_library_display_cover_only),
+                        ),
                     selectedIndex = displayModes.indexOf(activeDisplayMode).coerceAtLeast(0),
                     onSelect = { idx ->
                         val nextMode = displayModes[idx]
@@ -423,7 +430,7 @@ fun SettingsScreen(
                 if (activeDisplayMode == LibraryCardDisplayMode.CUSTOM) {
                     QuietHairlineDivider(chrome)
                     Text(
-                        text = "Show on book cards",
+                        text = stringResource(UiR.string.settings_library_show_on_cards),
                         style = MaterialTheme.typography.titleSmall,
                         color = chrome.ink,
                     )
@@ -433,12 +440,12 @@ fun SettingsScreen(
                     ) {
                         val cardOptions =
                             listOf(
-                                "title" to "Title",
-                                "author" to "Author",
-                                "format" to "Format",
-                                "status" to "Status",
-                                "progress" to "Progress %",
-                                "read_time" to "Read time",
+                                "title" to stringResource(UiR.string.settings_library_item_title),
+                                "author" to stringResource(UiR.string.settings_library_item_author),
+                                "format" to stringResource(UiR.string.settings_library_item_format),
+                                "status" to stringResource(UiR.string.settings_library_item_status),
+                                "progress" to stringResource(UiR.string.settings_library_item_progress),
+                                "read_time" to stringResource(UiR.string.settings_library_item_read_time),
                             )
                         for ((key, label) in cardOptions) {
                             val selected = key in activeItems
@@ -466,13 +473,18 @@ fun SettingsScreen(
                 }
                 QuietHairlineDivider(chrome)
                 Text(
-                    text = "Card frame",
+                    text = stringResource(UiR.string.settings_library_card_frame),
                     style = MaterialTheme.typography.titleSmall,
                     color = chrome.ink,
                 )
                 val frameModes = listOf(LibraryCardFrameMode.AUTO, LibraryCardFrameMode.FRAMELESS, LibraryCardFrameMode.CARD)
                 QuietSegmentedControl(
-                    items = listOf("Auto", "Frameless", "Card"),
+                    items =
+                        listOf(
+                            stringResource(UiR.string.settings_library_frame_auto),
+                            stringResource(UiR.string.settings_library_frame_frameless),
+                            stringResource(UiR.string.settings_library_frame_card),
+                        ),
                     selectedIndex = frameModes.indexOf(activeFrameMode).coerceAtLeast(0),
                     onSelect = { idx ->
                         val nextFrame = frameModes[idx]
@@ -493,7 +505,7 @@ fun SettingsScreen(
                 QuietSettingsNavRow(
                     icon = Lucide.ToolCase,
                     title = stringResource(UiR.string.nav_toolbox),
-                    subtitle = "Text encoding checker & UTF-8 converter",
+                    subtitle = stringResource(UiR.string.settings_toolbox_sub),
                     chrome = chrome,
                     onClick = onOpenToolbox,
                 )
@@ -531,7 +543,7 @@ fun SettingsScreen(
                 ) {
                     for ((tag, label) in SUPPORTED_APP_LANGUAGES) {
                         QuietSettingsPill(
-                            label = label,
+                            label = if (tag.isEmpty()) stringResource(UiR.string.reader_theme_system) else label,
                             selected = selectedLanguageTag == tag,
                             chrome = chrome,
                             onClick = { onSelectLanguage(tag) },
@@ -822,7 +834,7 @@ private fun AboutAndUpdatesDialog(
                             onClick = { onOpenUpdateUrl(asset.downloadUrl) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Install latest update (v${update.version})")
+                            Text(stringResource(UiR.string.about_install_latest_update, update.version))
                         }
                     }
                     if (update.htmlUrl.isNotBlank()) {
@@ -830,14 +842,14 @@ private fun AboutAndUpdatesDialog(
                             onClick = { onOpenUpdateUrl(update.htmlUrl) },
                             modifier = Modifier.align(Alignment.End),
                         ) {
-                            Text("Release page")
+                            Text(stringResource(UiR.string.about_release_page))
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_close)) }
         },
     )
 }

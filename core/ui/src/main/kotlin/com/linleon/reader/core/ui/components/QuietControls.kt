@@ -1,7 +1,9 @@
 package com.linleon.reader.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +13,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -390,7 +394,7 @@ fun QuietSwitchRow(
     }
 }
 
-/** Equal-width underline tab bar (`Theme | Font | Layout | Nav`) with 2dp mineral indicator. */
+/** Equal-width underline tab bar (`Theme | Font | Layout | Nav`) with sliding 2dp mineral indicator. */
 @Composable
 fun QuietUnderlineTabs(
     labels: List<String>,
@@ -399,37 +403,60 @@ fun QuietUnderlineTabs(
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
 ) {
+    val count = labels.size.coerceAtLeast(1)
+    val clampedIndex = selectedIndex.coerceIn(0, count - 1)
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            labels.forEachIndexed { index, label ->
-                val active = index == selectedIndex
-                Column(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onSelect(index) }
-                            .padding(top = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val tabWidth = maxWidth / count
+            val indicatorOffset by animateDpAsState(
+                targetValue = tabWidth * clampedIndex,
+                animationSpec =
+                    spring(
+                        stiffness = Spring.StiffnessMediumLow,
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                    ),
+                label = "quiet underline tab indicator",
+            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) chrome.ink else chrome.inkMuted,
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    labels.forEachIndexed { index, label ->
+                        val active = index == clampedIndex
+                        val textColor by animateColorAsState(
+                            targetValue = if (active) chrome.ink else chrome.inkMuted,
+                            label = "quiet underline tab text",
+                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { onSelect(index) }
+                                    .padding(top = 6.dp, bottom = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                            )
+                        }
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(2.dp)) {
                     Box(
                         modifier =
                             Modifier
-                                .fillMaxWidth()
+                                .offset(x = indicatorOffset)
+                                .width(tabWidth)
                                 .height(2.dp)
-                                .background(if (active) chrome.accent else Color.Transparent),
+                                .clip(CircleShape)
+                                .background(chrome.accent),
                     )
                 }
             }

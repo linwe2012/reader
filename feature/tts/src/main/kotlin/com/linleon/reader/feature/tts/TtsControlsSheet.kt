@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
 import java.util.Locale
 import kotlin.math.abs
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Embeddable Voice (`🔊`) panel for the unified 3-tab bottom drawer in the Reader.
@@ -138,14 +140,24 @@ fun TtsDrawerContent(
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
-                        contentDescription = if (isPlaying) "Pause speech" else "Play speech",
+                        contentDescription =
+                            if (isPlaying) {
+                                stringResource(UiR.string.tts_pause_speech)
+                            } else {
+                                stringResource(UiR.string.tts_play_speech)
+                            },
                         tint = Color.White,
                         modifier = Modifier.size(20.dp),
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (isPlaying) "Reading aloud" else "Voice read aloud",
+                        text =
+                            if (isPlaying) {
+                                stringResource(UiR.string.tts_reading_aloud)
+                            } else {
+                                stringResource(UiR.string.tts_voice_read_aloud)
+                            },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.ink,
@@ -157,7 +169,7 @@ fun TtsDrawerContent(
                             state.currentSentence
                                 ?.text
                                 ?.takeIf { it.isNotBlank() }
-                                ?: chapterTitle.ifBlank { "Tap play to start reading" },
+                                ?: chapterTitle.ifBlank { stringResource(UiR.string.tts_tap_play_hint) },
                         style = MaterialTheme.typography.bodySmall,
                         color = chrome.inkMuted,
                         maxLines = 1,
@@ -174,9 +186,9 @@ fun TtsDrawerContent(
                     Text(
                         text =
                             when (state.playbackState) {
-                                TtsPlaybackState.PLAYING -> "Playing"
-                                TtsPlaybackState.PAUSED -> "Paused"
-                                else -> "Ready"
+                                TtsPlaybackState.PLAYING -> stringResource(UiR.string.tts_state_playing)
+                                TtsPlaybackState.PAUSED -> stringResource(UiR.string.tts_state_paused)
+                                else -> stringResource(UiR.string.tts_state_ready)
                             },
                         style = MaterialTheme.typography.labelSmall,
                         color = chrome.inkMuted,
@@ -198,13 +210,13 @@ fun TtsDrawerContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onSkipPrevious) {
-                    Icon(Lucide.SkipBack, contentDescription = "Previous sentence", tint = chrome.ink)
+                    Icon(Lucide.SkipBack, contentDescription = stringResource(UiR.string.tts_prev_sentence), tint = chrome.ink)
                 }
                 IconButton(onClick = onStop) {
-                    Icon(Lucide.Square, contentDescription = "Stop speech", tint = chrome.inkMuted)
+                    Icon(Lucide.Square, contentDescription = stringResource(UiR.string.tts_stop_speech), tint = chrome.inkMuted)
                 }
                 IconButton(onClick = onSkipNext) {
-                    Icon(Lucide.SkipForward, contentDescription = "Next sentence", tint = chrome.ink)
+                    Icon(Lucide.SkipForward, contentDescription = stringResource(UiR.string.tts_next_sentence), tint = chrome.ink)
                 }
             }
         }
@@ -217,14 +229,14 @@ fun TtsDrawerContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Voice & language", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                    Text(stringResource(UiR.string.tts_voice_and_language), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
                     val activeVoiceLabel =
                         filteredVoices
                             .firstOrNull { it.id == state.selectedVoiceId }
                             ?.name
                             ?.substringAfterLast('-')
                             ?.substringAfterLast('_')
-                            ?: "System default"
+                            ?: stringResource(UiR.string.tts_system_default)
                     Text(
                         text = activeVoiceLabel,
                         style = MaterialTheme.typography.labelMedium,
@@ -237,7 +249,7 @@ fun TtsDrawerContent(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             VoiceSelectPill(
-                                label = "Auto",
+                                label = stringResource(UiR.string.label_auto),
                                 selected = state.selectedLanguageTag.isBlank(),
                                 chrome = chrome,
                                 onClick = { onSetLanguage("") },
@@ -257,8 +269,8 @@ fun TtsDrawerContent(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             VoiceOptionCard(
-                                title = "System default",
-                                subtitle = "Active device voice",
+                                title = stringResource(UiR.string.tts_system_default),
+                                subtitle = stringResource(UiR.string.tts_active_device_voice),
                                 selected = state.selectedVoiceId == null,
                                 chrome = chrome,
                                 onClick = { onSetVoice("") },
@@ -290,7 +302,7 @@ fun TtsDrawerContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Reading speed", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                Text(stringResource(UiR.string.tts_reading_speed), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
                 Text("${"%.2f".format(state.speechRate)}×", style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
             }
             val speeds = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -309,7 +321,7 @@ fun TtsDrawerContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Pitch", style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
+                Text(stringResource(UiR.string.tts_pitch), style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
                 Text("${"%.2f".format(state.pitch)}", style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
             }
             QuietThinSlider(
@@ -322,9 +334,9 @@ fun TtsDrawerContent(
 
         // Sleep Timer + Multilingual Auto-Detect + Engine Settings
         QuietGroupCard(chrome = chrome) {
-            Text("Sleep timer", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+            Text(stringResource(UiR.string.tts_sleep_timer), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
             val timerValues = listOf(null, 15, 30, 60)
-            val timerLabels = listOf("Off", "15m", "30m", "60m")
+            val timerLabels = listOf(stringResource(UiR.string.label_off), "15m", "30m", "60m")
             val selectedTimerIdx = timerValues.indexOf(state.sleepTimerRemainingMinutes).coerceAtLeast(0)
             QuietSegmentedControl(
                 items = timerLabels,
@@ -334,8 +346,8 @@ fun TtsDrawerContent(
             )
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
-                title = "Multilingual auto-detect",
-                subtitle = "Switch voice automatically per sentence",
+                title = stringResource(UiR.string.tts_multilingual_auto),
+                subtitle = stringResource(UiR.string.tts_multilingual_auto_sub),
                 checked = state.multilingualMode,
                 onCheckedChange = onSetMultilingualMode,
                 chrome = chrome,
@@ -346,7 +358,7 @@ fun TtsDrawerContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Speech engine", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                Text(stringResource(UiR.string.tts_speech_engine), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
                 OutlinedButton(
                     onClick = {
                         runCatching {
@@ -360,14 +372,14 @@ fun TtsDrawerContent(
                 ) {
                     Icon(Lucide.Settings, contentDescription = null, modifier = Modifier.size(15.dp), tint = chrome.ink)
                     Spacer(Modifier.width(6.dp))
-                    Text("System settings", color = chrome.ink, style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(UiR.string.tts_system_settings), color = chrome.ink, style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (state.availableAndroidEngines.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         VoiceSelectPill(
-                            label = "System default",
+                            label = stringResource(UiR.string.tts_system_default),
                             selected = state.selectedAndroidEnginePackage == null,
                             chrome = chrome,
                             onClick = { onSetAndroidEngine(null) },

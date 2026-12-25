@@ -106,7 +106,14 @@ data class DictionaryPack(
     val domain: String,
     val entries: List<DictionaryEntry>,
     val priority: Int = 0,
+    val categories: Map<String, LocalizedDictText> = emptyMap(),
 ) {
+    /** Resolves a category label using the pack's own localized category table, falling back to [category]. */
+    fun resolveCategory(
+        category: String,
+        languageTag: String,
+    ): String = categories[category]?.resolve(languageTag) ?: category
+
     companion object {
         const val SUPPORTED_SCHEMA_VERSION = 1
     }

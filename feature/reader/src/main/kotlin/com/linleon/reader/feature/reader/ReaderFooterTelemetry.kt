@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,7 @@ import com.linleon.reader.model.FooterTimeFormat
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import com.linleon.reader.core.ui.R as UiR
 
 /** Observes current device battery percentage via `ACTION_BATTERY_CHANGED` without polling. */
 @Composable
@@ -115,11 +117,12 @@ fun BatteryLevelIcon(
 ) {
     val clamped = percent.coerceIn(0, 100)
     val effectiveTint = if (clamped <= LOW_BATTERY_THRESHOLD) LOW_BATTERY_COLOR else tint
+    val batteryCd = stringResource(UiR.string.reader_battery_cd, clamped)
     Canvas(
         modifier =
             modifier
                 .size(width = 20.dp, height = 10.dp)
-                .semantics { contentDescription = "Battery $clamped%" },
+                .semantics { contentDescription = batteryCd },
     ) {
         val strokePx = 1.1.dp.toPx()
         val nubWidth = 1.8.dp.toPx()

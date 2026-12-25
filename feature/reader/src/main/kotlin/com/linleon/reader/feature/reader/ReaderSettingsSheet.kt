@@ -3,7 +3,16 @@ package com.linleon.reader.feature.reader
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +70,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsControllerCompat
@@ -131,30 +141,49 @@ fun ReaderStyleDrawerContent(
             chrome = chrome,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when (selectedTab) {
-                0 -> ReaderThemeTabContent(settings, chrome, onUpdateSettings, onOpenThemeStudio)
-                1 -> FontTabContent(settings, chrome, isFixedLayout, sampleText, onUpdateSettings, onPickCustomFont)
-                2 -> LayoutTabContent(settings, chrome, isFixedLayout, onUpdateSettings)
-                else ->
-                    NavigationTabContent(
-                        settings = settings,
-                        chrome = chrome,
-                        keepScreenOnRemainingSeconds = keepScreenOnRemainingSeconds,
-                        onExtendKeepScreenOn = onExtendKeepScreenOn,
-                        onCancelKeepScreenOn = onCancelKeepScreenOn,
-                        onUpdateSettings = onUpdateSettings,
-                        onOpenGestureStudio = onOpenGestureStudio,
-                        onOpenCustomizeControls = onOpenCustomizeControls,
-                    )
+        AnimatedContent(
+            targetState = selectedTab,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            transitionSpec = {
+                val direction = if (targetState >= initialState) 1 else -1
+                val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
+                (
+                    slideInHorizontally(animationSpec = slideSpec) { fullWidth ->
+                        direction * (fullWidth * 0.45f).roundToInt()
+                    } + fadeIn(animationSpec = tween(durationMillis = 200))
+                ) togetherWith
+                    (
+                        slideOutHorizontally(animationSpec = slideSpec) { fullWidth ->
+                            -direction * (fullWidth * 0.35f).roundToInt()
+                        } + fadeOut(animationSpec = tween(durationMillis = 150))
+                    ) using SizeTransform(clip = true)
+            },
+            label = "reader style sub-tab",
+        ) { tab ->
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (tab) {
+                    0 -> ReaderThemeTabContent(settings, chrome, onUpdateSettings, onOpenThemeStudio)
+                    1 -> FontTabContent(settings, chrome, isFixedLayout, sampleText, onUpdateSettings, onPickCustomFont)
+                    2 -> LayoutTabContent(settings, chrome, isFixedLayout, onUpdateSettings)
+                    else ->
+                        NavigationTabContent(
+                            settings = settings,
+                            chrome = chrome,
+                            keepScreenOnRemainingSeconds = keepScreenOnRemainingSeconds,
+                            onExtendKeepScreenOn = onExtendKeepScreenOn,
+                            onCancelKeepScreenOn = onCancelKeepScreenOn,
+                            onUpdateSettings = onUpdateSettings,
+                            onOpenGestureStudio = onOpenGestureStudio,
+                            onOpenCustomizeControls = onOpenCustomizeControls,
+                        )
+                }
             }
         }
     }

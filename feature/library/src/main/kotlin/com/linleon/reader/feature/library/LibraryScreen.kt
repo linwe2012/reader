@@ -186,7 +186,10 @@ fun LibraryScreen(
                     IconButton(onClick = { showSearch = !showSearch }) {
                         Icon(
                             imageVector = if (showSearch) Lucide.X else Lucide.Search,
-                            contentDescription = if (showSearch) "Close search" else "Search library",
+                            contentDescription =
+                                stringResource(
+                                    if (showSearch) UiR.string.library_close_search else UiR.string.library_search_cd,
+                                ),
                         )
                     }
                     IconButton(onClick = callbacks.onToggleViewMode) {
@@ -197,12 +200,12 @@ fun LibraryScreen(
                                     LibraryViewMode.LIST -> Lucide.Library
                                     LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
                                 },
-                            contentDescription = "Switch library layout",
+                            contentDescription = stringResource(UiR.string.library_switch_layout_cd),
                         )
                     }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Lucide.ArrowUpDown, contentDescription = "Sort books")
+                            Icon(Lucide.ArrowUpDown, contentDescription = stringResource(UiR.string.library_sort_books_cd))
                         }
                         SortDropdownMenu(
                             expanded = showSortMenu,
@@ -225,7 +228,10 @@ fun LibraryScreen(
                         IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(
                                 imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
-                                contentDescription = if (showPlusIcon) "Add book or folder" else "More actions",
+                                contentDescription =
+                                    stringResource(
+                                        if (showPlusIcon) UiR.string.library_add_book_or_folder_cd else UiR.string.library_more_actions_cd,
+                                    ),
                             )
                         }
                         DropdownMenu(
@@ -362,13 +368,17 @@ fun LibraryScreen(
                     TextField(
                         value = state.query.searchText,
                         onValueChange = callbacks.onSearchTextChanged,
-                        placeholder = { Text("Search title or author") },
+                        placeholder = { Text(stringResource(UiR.string.library_search_placeholder)) },
                         leadingIcon = { Icon(Lucide.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         trailingIcon =
                             if (state.query.searchText.isNotEmpty()) {
                                 {
                                     IconButton(onClick = { callbacks.onSearchTextChanged("") }) {
-                                        Icon(Lucide.X, contentDescription = "Clear search", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Lucide.X,
+                                            contentDescription = stringResource(UiR.string.library_clear_search_cd),
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                     }
                                 }
                             } else {
@@ -423,7 +433,7 @@ fun LibraryScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ActionDialogRow(
                         icon = Lucide.Library,
-                        label = "All books",
+                        label = stringResource(UiR.string.library_all_books),
                         onClick = {
                             callbacks.onCollectionSelected(null)
                             showCollectionsPickerDialog = false
@@ -526,8 +536,8 @@ fun LibraryScreen(
     confirmRemoveBook?.let { book ->
         AlertDialog(
             onDismissRequest = { confirmRemoveBook = null },
-            title = { Text("Remove from library?") },
-            text = { Text("\"${book.effectiveTitle}\" will be removed from Reader. The original file will not be deleted.") },
+            title = { Text(stringResource(UiR.string.library_remove_confirm_title)) },
+            text = { Text(stringResource(UiR.string.library_remove_confirm_body, book.effectiveTitle)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -535,12 +545,12 @@ fun LibraryScreen(
                         callbacks.onRemoveBook(book.id)
                     },
                 ) {
-                    Text("Remove")
+                    Text(stringResource(UiR.string.action_remove))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRemoveBook = null }) {
-                    Text("Cancel")
+                    Text(stringResource(UiR.string.action_cancel))
                 }
             },
         )
@@ -594,11 +604,11 @@ private fun LibraryContentBody(
 ) {
     val spacing = LocalReaderSpacing.current
     when {
-        state.isLoading -> LoadingStateView("Loading library")
+        state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
         state.errorMessage != null && state.books.isEmpty() ->
             ErrorStateView(
                 message = state.errorMessage,
-                retryLabel = "Dismiss",
+                retryLabel = stringResource(UiR.string.action_dismiss),
                 onRetry = onRetry,
             )
         state.books.isEmpty() -> {
@@ -1167,7 +1177,7 @@ fun CollectionsTabScreen(
             item {
                 CollectionRowCard(
                     icon = Lucide.Library,
-                    name = "All books",
+                    name = stringResource(UiR.string.library_all_books),
                     count = books.size,
                     onClick = { onSelectCollection(null) },
                 )
@@ -1272,10 +1282,10 @@ private fun SortDropdownMenu(
     ) {
         val options =
             listOf(
-                LibrarySortOrder.LAST_OPENED to "Last opened",
-                LibrarySortOrder.TITLE_ASC to "Title (A-Z)",
-                LibrarySortOrder.AUTHOR_ASC to "Author (A-Z)",
-                LibrarySortOrder.RECENTLY_ADDED to "Recently added",
+                LibrarySortOrder.LAST_OPENED to stringResource(UiR.string.library_sort_last_opened),
+                LibrarySortOrder.TITLE_ASC to stringResource(UiR.string.library_sort_title_az),
+                LibrarySortOrder.AUTHOR_ASC to stringResource(UiR.string.library_sort_author_az),
+                LibrarySortOrder.RECENTLY_ADDED to stringResource(UiR.string.library_sort_recently_added),
             )
         for ((order, label) in options) {
             DropdownMenuItem(
@@ -1345,7 +1355,7 @@ private fun BookActionsDialog(
                         BookFormatBadge(book.format)
                         book.formattedReadingTime?.let { duration ->
                             Text(
-                                text = "$duration read",
+                                text = stringResource(UiR.string.library_duration_read, duration),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1358,7 +1368,7 @@ private fun BookActionsDialog(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (collections.isNotEmpty()) {
                     Text(
-                        text = "Collections",
+                        text = stringResource(UiR.string.nav_collections),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1384,38 +1394,45 @@ private fun BookActionsDialog(
                             selected = false,
                             onClick = onCreateCollection,
                             leadingIcon = { Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("New") },
+                            label = { Text(stringResource(UiR.string.action_new)) },
                         )
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 ActionDialogRow(
                     icon = Lucide.Pencil,
-                    label = "Edit metadata",
+                    label = stringResource(UiR.string.library_edit_metadata),
                     onClick = onEdit,
                 )
                 ActionDialogRow(
                     icon = Lucide.FolderPlus,
-                    label = if (collections.isEmpty()) "Create / assign collections" else "Manage collections",
+                    label =
+                        stringResource(
+                            if (collections.isEmpty()) {
+                                UiR.string.library_create_assign_collections
+                            } else {
+                                UiR.string.library_manage_collections
+                            },
+                        ),
                     onClick = onAssignCollections,
                 )
                 if (book.isRemote && !book.isLocallyReadable) {
                     ActionDialogRow(
                         icon = Lucide.Download,
-                        label = "Download local copy",
+                        label = stringResource(UiR.string.library_download_local_copy),
                         onClick = onDownload,
                     )
                 } else {
                     ActionDialogRow(
                         icon = Lucide.RefreshCw,
-                        label = "Refresh metadata",
+                        label = stringResource(UiR.string.library_refresh_metadata),
                         onClick = onRefresh,
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ActionDialogRow(
                     icon = Lucide.Trash2,
-                    label = "Remove from library",
+                    label = stringResource(UiR.string.library_remove_from_library),
                     isDestructive = true,
                     onClick = onRemove,
                 )
@@ -1465,28 +1482,28 @@ private fun EditMetadataDialog(
     var author by remember(book) { mutableStateOf(book.effectiveAuthor) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit metadata") },
+        title = { Text(stringResource(UiR.string.library_edit_metadata)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Title") },
+                    label = { Text(stringResource(UiR.string.settings_library_item_title)) },
                     singleLine = true,
                 )
                 OutlinedTextField(
                     value = author,
                     onValueChange = { author = it },
-                    label = { Text("Author") },
+                    label = { Text(stringResource(UiR.string.settings_library_item_author)) },
                     singleLine = true,
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title, author) }) { Text("Save") }
+            TextButton(onClick = { onSave(title, author) }) { Text(stringResource(UiR.string.action_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) }
         },
     )
 }
@@ -1501,10 +1518,10 @@ private fun AssignCollectionsDialog(
     var selected by remember(book) { mutableStateOf(book.collectionIds) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Collections") },
+        title = { Text(stringResource(UiR.string.nav_collections)) },
         text = {
             if (collections.isEmpty()) {
-                Text("Create a collection first from the library bar.")
+                Text(stringResource(UiR.string.library_assign_collections_empty))
             } else {
                 Column {
                     for (collection in collections) {
@@ -1526,10 +1543,10 @@ private fun AssignCollectionsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(selected) }) { Text("Save") }
+            TextButton(onClick = { onSave(selected) }) { Text(stringResource(UiR.string.action_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) }
         },
     )
 }
@@ -1547,7 +1564,7 @@ private fun CreateCollectionDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Collection name") },
+                label = { Text(stringResource(UiR.string.library_collection_name)) },
                 singleLine = true,
             )
         },
@@ -1556,11 +1573,11 @@ private fun CreateCollectionDialog(
                 onClick = { if (name.isNotBlank()) onCreate(name) },
                 enabled = name.isNotBlank(),
             ) {
-                Text("Create")
+                Text(stringResource(UiR.string.action_create))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) }
         },
     )
 }

@@ -21,12 +21,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.linleon.reader.core.ui.R
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 
 /**
@@ -74,8 +76,9 @@ fun ConvertToUtf8Dialog(
                             .fillMaxWidth()
                             .padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
                 ) {
+                    val whyLabel = stringResource(R.string.utf8_why_title)
                     Text(
-                        text = "Convert to UTF-8?",
+                        text = stringResource(R.string.utf8_convert_dialog_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.ink,
@@ -86,7 +89,7 @@ fun ConvertToUtf8Dialog(
                         modifier =
                             Modifier
                                 .size(36.dp)
-                                .semantics { contentDescription = "Why convert to UTF-8?" },
+                                .semantics { contentDescription = whyLabel },
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -112,7 +115,7 @@ fun ConvertToUtf8Dialog(
                 ) {
                     QuietGroupCard(chrome = chrome) {
                         Text(
-                            text = "\"$bookTitle\" is currently encoded in $sourceCharsetName.",
+                            text = stringResource(R.string.utf8_current_encoding, bookTitle, sourceCharsetName),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = chrome.ink,
@@ -120,18 +123,15 @@ fun ConvertToUtf8Dialog(
                         Text(
                             text =
                                 if (isConverting) {
-                                    "Converting to UTF-8 and verifying text…"
+                                    stringResource(R.string.utf8_converting_verifying)
                                 } else {
-                                    "Converting to UTF-8 makes opening, chapter indexing, and search faster " +
-                                        "and prevents garbled characters. Your reading position will stay intact."
+                                    stringResource(R.string.utf8_convert_benefit_body)
                                 },
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
                         Text(
-                            text =
-                                "For external files, Reader saves a safe UTF-8 copy inside app storage " +
-                                    "without overwriting your original.",
+                            text = stringResource(R.string.utf8_external_copy_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
@@ -145,7 +145,7 @@ fun ConvertToUtf8Dialog(
                             onClick = onDismiss,
                             enabled = !isConverting,
                         ) {
-                            Text("Not now", color = chrome.inkMuted)
+                            Text(stringResource(R.string.utf8_not_now), color = chrome.inkMuted)
                         }
                         Button(
                             onClick = onConfirmConvert,
@@ -157,7 +157,11 @@ fun ConvertToUtf8Dialog(
                                     contentColor = chrome.surface,
                                 ),
                         ) {
-                            Text(if (isConverting) "Converting…" else "Convert")
+                            Text(
+                                stringResource(
+                                    if (isConverting) R.string.utf8_converting else R.string.utf8_convert_action,
+                                ),
+                            )
                         }
                     }
                 }
@@ -204,7 +208,7 @@ fun WhyConvertUtf8Dialog(
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                 ) {
                     Text(
-                        text = "Why convert to UTF-8?",
+                        text = stringResource(R.string.utf8_why_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.ink,
@@ -217,23 +221,17 @@ fun WhyConvertUtf8Dialog(
                 ) {
                     QuietGroupCard(chrome = chrome) {
                         Text(
-                            text =
-                                "• No garbled text: Legacy encodings like GB18030, GBK, Big5, or Shift_JIS " +
-                                    "can mis-render on other devices or apps.",
+                            text = stringResource(R.string.utf8_why_bullet_no_garbled),
                             style = MaterialTheme.typography.bodyMedium,
                             color = chrome.ink,
                         )
                         Text(
-                            text =
-                                "• Faster opening & search: Reader can skip encoding detection and jump " +
-                                    "directly to UTF-8 byte offsets.",
+                            text = stringResource(R.string.utf8_why_bullet_faster),
                             style = MaterialTheme.typography.bodyMedium,
                             color = chrome.ink,
                         )
                         Text(
-                            text =
-                                "• Safe & reversible: Reader verifies zero replacement characters before saving " +
-                                    "a UTF-8 copy, leaving external originals untouched.",
+                            text = stringResource(R.string.utf8_why_bullet_safe),
                             style = MaterialTheme.typography.bodyMedium,
                             color = chrome.ink,
                         )
@@ -245,7 +243,7 @@ fun WhyConvertUtf8Dialog(
                     ) {
                         if (onConvertNow != null) {
                             TextButton(onClick = onDismiss) {
-                                Text("Close", color = chrome.inkMuted)
+                                Text(stringResource(R.string.action_close), color = chrome.inkMuted)
                             }
                             Button(
                                 onClick = onConvertNow,
@@ -256,7 +254,7 @@ fun WhyConvertUtf8Dialog(
                                         contentColor = chrome.surface,
                                     ),
                             ) {
-                                Text("Convert now")
+                                Text(stringResource(R.string.utf8_convert_now))
                             }
                         } else {
                             Button(
@@ -268,7 +266,7 @@ fun WhyConvertUtf8Dialog(
                                         contentColor = chrome.surface,
                                     ),
                             ) {
-                                Text("Got it")
+                                Text(stringResource(R.string.utf8_got_it))
                             }
                         }
                     }

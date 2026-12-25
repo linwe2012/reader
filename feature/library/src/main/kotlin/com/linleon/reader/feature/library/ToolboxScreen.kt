@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +94,7 @@ fun ToolboxScreen(
     onRemoveDuplicateBook: suspend (BookId) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val spacing = LocalReaderSpacing.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -160,13 +162,15 @@ fun ToolboxScreen(
                     scanTrigger += 1
                     val suffix =
                         if (conv.replacementCount > 0) {
-                            " (${conv.replacementCount} invalid byte(s) replaced)"
+                            resources.getString(UiR.string.toolbox_invalid_bytes_replaced, conv.replacementCount)
                         } else {
                             ""
                         }
-                    snackbarHostState.showSnackbar("Converted \"${info.book.effectiveTitle}\" to UTF-8$suffix")
+                    snackbarHostState.showSnackbar(
+                        resources.getString(UiR.string.toolbox_converted_snackbar, info.book.effectiveTitle, suffix),
+                    )
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.message ?: "Failed to convert file to UTF-8")
+                    snackbarHostState.showSnackbar(err.message ?: resources.getString(UiR.string.toolbox_convert_failed))
                 }
             convertingIds = convertingIds - idKey
         }
@@ -201,10 +205,10 @@ fun ToolboxScreen(
                     onImportConvertedEpub(newBook)
                     scanTrigger += 1
                     snackbarHostState.showSnackbar(
-                        "Created EPUB \"${result.title}\" (${result.chapterCount} chapters)",
+                        resources.getString(UiR.string.toolbox_epub_created_snackbar, result.title, result.chapterCount),
                     )
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.message ?: "TXT to EPUB conversion failed")
+                    snackbarHostState.showSnackbar(err.message ?: resources.getString(UiR.string.toolbox_epub_convert_failed))
                 }
             epubConvertingIds = epubConvertingIds - idKey
         }
@@ -226,13 +230,13 @@ fun ToolboxScreen(
                 },
                 actions = {
                     IconButton(onClick = { showWhyDialog = true }) {
-                        Icon(Lucide.Info, contentDescription = "Why convert to UTF-8?")
+                        Icon(Lucide.Info, contentDescription = stringResource(UiR.string.utf8_why_title))
                     }
                     IconButton(
                         onClick = { scanTrigger += 1 },
                         enabled = !isScanning,
                     ) {
-                        Icon(Lucide.RefreshCw, contentDescription = "Re-scan library")
+                        Icon(Lucide.RefreshCw, contentDescription = stringResource(UiR.string.toolbox_rescan_library))
                     }
                 },
             )
@@ -267,11 +271,11 @@ fun ToolboxScreen(
             }
 
             item(key = "txt_to_epub_header") {
-                ToolboxSectionTitle("TXT → EPUB converter")
+                ToolboxSectionTitle(stringResource(UiR.string.toolbox_epub_converter_title))
             }
             if (txtBooks.isEmpty()) {
                 item(key = "txt_to_epub_empty") {
-                    QuietInfoCard("No local TXT books found in your library.")
+                    QuietInfoCard(stringResource(UiR.string.toolbox_epub_no_txt_books))
                 }
             } else {
                 items(txtBooks, key = { "epub_${it.id.value}" }) { book ->
@@ -284,15 +288,15 @@ fun ToolboxScreen(
             }
 
             item(key = "duplicates_header") {
-                ToolboxSectionTitle("Duplicate book finder")
+                ToolboxSectionTitle(stringResource(UiR.string.toolbox_duplicates_title))
             }
             if (duplicateGroups.isEmpty()) {
                 item(key = "duplicates_empty") {
                     QuietInfoCard(
                         if (isScanning) {
-                            "Checking library for duplicate books…"
+                            stringResource(UiR.string.toolbox_duplicates_checking)
                         } else {
-                            "No duplicate books detected."
+                            stringResource(UiR.string.toolbox_duplicates_none)
                         },
                     )
                 }
@@ -304,7 +308,7 @@ fun ToolboxScreen(
                             scope.launch {
                                 onRemoveDuplicateBook(bookId)
                                 scanTrigger += 1
-                                snackbarHostState.showSnackbar("Removed duplicate from library")
+                                snackbarHostState.showSnackbar(resources.getString(UiR.string.toolbox_duplicates_removed_snackbar))
                             }
                         },
                     )
@@ -391,8 +395,7 @@ private fun TxtToEpubRow(
             )
             Text(
                 text =
-                    "Builds a UTF-8 EPUB 3 with chapter TOC and generated cover " +
-                        "(${formatByteSize(book.fileSizeBytes)}). Original TXT stays untouched.",
+                    stringResource(UiR.string.toolbox_epub_desc, formatByteSize(book.fileSizeBytes)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -404,9 +407,9 @@ private fun TxtToEpubRow(
                 if (isConverting) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text("Converting to EPUB…")
+                    Text(stringResource(UiR.string.toolbox_epub_converting))
                 } else {
-                    Text("Convert to EPUB")
+                    Text(stringResource(UiR.string.toolbox_epub_convert_action))
                 }
             }
         }
@@ -445,9 +448,9 @@ private fun DuplicateGroupCard(
                 Text(
                     text =
                         if (group.reason == DuplicateMatchReason.IDENTICAL_CONTENT) {
-                            "Exact match"
+                            stringResource(UiR.string.toolbox_duplicates_exact_match)
                         } else {
-                            "Same title"
+                            stringResource(UiR.string.toolbox_duplicates_same_title)
                         },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -464,7 +467,9 @@ private fun DuplicateGroupCard(
                         Text(
                             text =
                                 "${candidate.book.format.name} · " +
-                                    "${formatByteSize(candidate.fileSizeBytes)} · $pct read",
+                                    "${formatByteSize(
+                                        candidate.fileSizeBytes,
+                                    )} · ${stringResource(UiR.string.toolbox_duplicates_progress_read, pct)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                         )
@@ -478,7 +483,7 @@ private fun DuplicateGroupCard(
                     }
                     if (idx == 0) {
                         Text(
-                            text = "Keep",
+                            text = stringResource(UiR.string.toolbox_duplicates_keep),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 8.dp),
@@ -487,12 +492,12 @@ private fun DuplicateGroupCard(
                         TextButton(onClick = { onRemoveCopy(candidate.book.id) }) {
                             Icon(
                                 Lucide.Trash2,
-                                contentDescription = "Remove duplicate",
+                                contentDescription = stringResource(UiR.string.toolbox_duplicates_remove_cd),
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Remove", color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(UiR.string.action_remove), color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -527,7 +532,7 @@ private fun EncodingSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Text encoding checker",
+                    text = stringResource(UiR.string.toolbox_encoding_checker_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -537,7 +542,7 @@ private fun EncodingSummaryCard(
                 ) {
                     Icon(
                         imageVector = Lucide.Info,
-                        contentDescription = "Why convert to UTF-8?",
+                        contentDescription = stringResource(UiR.string.utf8_why_title),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp),
                     )
@@ -551,7 +556,7 @@ private fun EncodingSummaryCard(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Text(
-                            text = "Scanning TXT and Markdown files…",
+                            text = stringResource(UiR.string.toolbox_scanning_files),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -559,7 +564,7 @@ private fun EncodingSummaryCard(
                 }
                 totalTextBooks == 0 -> {
                     Text(
-                        text = "No local TXT or Markdown books found in your library yet.",
+                        text = stringResource(UiR.string.toolbox_no_text_books),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -576,7 +581,7 @@ private fun EncodingSummaryCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "All $utf8Count text book(s) are already UTF-8.",
+                            text = stringResource(UiR.string.toolbox_all_utf8, utf8Count),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -584,7 +589,7 @@ private fun EncodingSummaryCard(
                 }
                 else -> {
                     Text(
-                        text = "$nonUtf8Count of $totalTextBooks text book(s) are not encoded in UTF-8.",
+                        text = stringResource(UiR.string.toolbox_non_utf8_summary, nonUtf8Count, totalTextBooks),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -594,7 +599,7 @@ private fun EncodingSummaryCard(
                             enabled = !isConvertingAny,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(if (isConvertingAny) "Converting…" else "Convert all to UTF-8")
+                            Text(stringResource(if (isConvertingAny) UiR.string.utf8_converting else UiR.string.toolbox_convert_all))
                         }
                     }
                 }
@@ -645,7 +650,7 @@ private fun NonUtf8BookRow(
                 ) {
                     Icon(
                         imageVector = Lucide.Info,
-                        contentDescription = "Why convert to UTF-8?",
+                        contentDescription = stringResource(UiR.string.utf8_why_title),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -657,7 +662,7 @@ private fun NonUtf8BookRow(
                 enabled = !isConverting,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (isConverting) "Converting…" else "Convert to UTF-8")
+                Text(stringResource(if (isConverting) UiR.string.utf8_converting else UiR.string.toolbox_convert_to_utf8))
             }
         }
     }

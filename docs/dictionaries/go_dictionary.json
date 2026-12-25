@@ -8,6 +8,78 @@
   },
   "domain": "go",
   "priority": 100,
+  "categories": {
+    "Basics": {
+      "en": "Basics",
+      "zh": "基础",
+      "ja": "基本",
+      "es": "Conceptos básicos",
+      "fr": "Bases"
+    },
+    "Rules & Scoring": {
+      "en": "Rules & Scoring",
+      "zh": "规则与计目",
+      "ja": "ルールと計算",
+      "es": "Reglas y puntuación",
+      "fr": "Règles et score"
+    },
+    "Rules & Tactics": {
+      "en": "Rules & Tactics",
+      "zh": "规则与战术",
+      "ja": "ルールと手筋",
+      "es": "Reglas y táctica",
+      "fr": "Règles et tactique"
+    },
+    "Life & Death": {
+      "en": "Life & Death",
+      "zh": "死活",
+      "ja": "死活",
+      "es": "Vida y muerte",
+      "fr": "Vie et mort"
+    },
+    "Tactics": {
+      "en": "Tactics",
+      "zh": "战术",
+      "ja": "手筋",
+      "es": "Táctica",
+      "fr": "Tactique"
+    },
+    "Shapes & Moves": {
+      "en": "Shapes & Moves",
+      "zh": "棋形与着法",
+      "ja": "形と打ち方",
+      "es": "Formas y jugadas",
+      "fr": "Formes et coups"
+    },
+    "Opening & Strategy": {
+      "en": "Opening & Strategy",
+      "zh": "布局与策略",
+      "ja": "布石と戦略",
+      "es": "Apertura y estrategia",
+      "fr": "Ouverture et stratégie"
+    },
+    "Opening (Fuseki)": {
+      "en": "Opening (Fuseki)",
+      "zh": "布局",
+      "ja": "布石",
+      "es": "Apertura (Fuseki)",
+      "fr": "Ouverture (Fuseki)"
+    },
+    "Endgame": {
+      "en": "Endgame",
+      "zh": "官子",
+      "ja": "ヨセ",
+      "es": "Final de partida",
+      "fr": "Fin de partie"
+    },
+    "Strategy & Commentary": {
+      "en": "Strategy & Commentary",
+      "zh": "策略与解说",
+      "ja": "戦略と解説",
+      "es": "Estrategia y comentarios",
+      "fr": "Stratégie et commentaires"
+    }
+  },
   "entries": [
     {
       "id": "atari",

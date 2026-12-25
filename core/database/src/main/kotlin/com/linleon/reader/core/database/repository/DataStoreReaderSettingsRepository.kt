@@ -83,8 +83,16 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { ReaderThemePreset.valueOf(it) }.getOrNull() }
                     ?: defaults.themePreset,
             followSystemTheme = prefs[KEY_FOLLOW_SYSTEM_THEME] ?: defaults.followSystemTheme,
+            readerThemeMode =
+                prefs[KEY_READER_THEME_MODE]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() },
             customBackgroundHex = prefs[KEY_CUSTOM_BG] ?: defaults.customBackgroundHex,
             customTextHex = prefs[KEY_CUSTOM_TEXT] ?: defaults.customTextHex,
+            lightBackgroundHex = prefs[KEY_LIGHT_BG]?.takeIf { ReaderSettings.isValidHexColor(it) },
+            lightTextHex = prefs[KEY_LIGHT_TEXT]?.takeIf { ReaderSettings.isValidHexColor(it) },
+            darkBackgroundHex = prefs[KEY_DARK_BG]?.takeIf { ReaderSettings.isValidHexColor(it) },
+            darkTextHex = prefs[KEY_DARK_TEXT]?.takeIf { ReaderSettings.isValidHexColor(it) },
             backgroundTexture =
                 prefs[KEY_BG_TEXTURE]
                     ?.let { runCatching { BackgroundTexture.valueOf(it) }.getOrNull() }
@@ -298,6 +306,7 @@ class DataStoreReaderSettingsRepository(
     ) {
         prefs[KEY_THEME_PRESET] = settings.themePreset.name
         prefs[KEY_FOLLOW_SYSTEM_THEME] = settings.followSystemTheme
+        prefs[KEY_READER_THEME_MODE] = settings.readerThemeMode?.name.orEmpty()
         prefs[KEY_CUSTOM_BG] =
             ReaderSettings.normalizeHexColor(
                 settings.customBackgroundHex,
@@ -308,6 +317,26 @@ class DataStoreReaderSettingsRepository(
                 settings.customTextHex,
                 "#1A1A1A",
             )
+        prefs[KEY_LIGHT_BG] =
+            settings.lightBackgroundHex
+                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                ?.uppercase()
+                .orEmpty()
+        prefs[KEY_LIGHT_TEXT] =
+            settings.lightTextHex
+                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                ?.uppercase()
+                .orEmpty()
+        prefs[KEY_DARK_BG] =
+            settings.darkBackgroundHex
+                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                ?.uppercase()
+                .orEmpty()
+        prefs[KEY_DARK_TEXT] =
+            settings.darkTextHex
+                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                ?.uppercase()
+                .orEmpty()
         prefs[KEY_BG_TEXTURE] = settings.backgroundTexture.name
         prefs[KEY_BG_TEXTURE_INTENSITY] = settings.sanitizedTextureIntensity
         prefs[KEY_CUSTOM_BG_TEXTURES] = encodeCustomTextures(settings.customBackgroundTextures)
@@ -410,8 +439,13 @@ class DataStoreReaderSettingsRepository(
 
         private val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
         private val KEY_FOLLOW_SYSTEM_THEME = booleanPreferencesKey("follow_system_theme")
+        private val KEY_READER_THEME_MODE = stringPreferencesKey("reader_theme_mode")
         private val KEY_CUSTOM_BG = stringPreferencesKey("custom_bg")
         private val KEY_CUSTOM_TEXT = stringPreferencesKey("custom_text")
+        private val KEY_LIGHT_BG = stringPreferencesKey("reader_light_bg")
+        private val KEY_LIGHT_TEXT = stringPreferencesKey("reader_light_text")
+        private val KEY_DARK_BG = stringPreferencesKey("reader_dark_bg")
+        private val KEY_DARK_TEXT = stringPreferencesKey("reader_dark_text")
         private val KEY_BG_TEXTURE = stringPreferencesKey("bg_texture")
         private val KEY_BG_TEXTURE_INTENSITY = floatPreferencesKey("bg_texture_intensity")
         private val KEY_SAVED_THEME_PRESETS = stringPreferencesKey("saved_theme_presets")

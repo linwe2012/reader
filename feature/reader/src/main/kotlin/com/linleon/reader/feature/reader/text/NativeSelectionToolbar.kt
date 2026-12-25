@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -59,6 +60,7 @@ import com.composables.icons.lucide.Underline
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Wraps selectable reader prose with Android/Compose's native in-place selection handles
@@ -216,7 +218,7 @@ internal fun ReaderSelectionHost(
                         ) {
                             SelectionActionPill(
                                 icon = Lucide.Languages,
-                                label = "Define",
+                                label = stringResource(UiR.string.annotation_define),
                                 tint = accentColor,
                                 onClick = { captureAndRun(latestOnDefine) },
                             )
@@ -226,13 +228,13 @@ internal fun ReaderSelectionHost(
                             )
                             SelectionActionPill(
                                 icon = Lucide.Highlighter,
-                                label = "Highlight",
+                                label = stringResource(UiR.string.annotation_highlight),
                                 tint = inkColor,
                                 onClick = { captureAndRun(latestOnHighlight) },
                             )
                             SelectionActionPill(
                                 icon = Lucide.Underline,
-                                label = "Underline",
+                                label = stringResource(UiR.string.annotation_underline),
                                 tint = inkColor,
                                 onClick = { captureAndRun(latestOnUnderline) },
                             )
@@ -243,7 +245,7 @@ internal fun ReaderSelectionHost(
                                 )
                                 SelectionActionPill(
                                     icon = Lucide.Copy,
-                                    label = "Copy",
+                                    label = stringResource(UiR.string.action_copy),
                                     tint = inkColor,
                                     onClick = {
                                         captureHolder.pending = null

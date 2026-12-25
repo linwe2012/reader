@@ -11,6 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,12 +59,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +79,7 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -82,6 +94,9 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.QuietThemePreset
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.core.ui.theme.localizedLabel
+import com.linleon.reader.core.ui.theme.localizedName
+import com.linleon.reader.core.ui.theme.localizedSubtitle
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomThemePreset
@@ -92,6 +107,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Dedicated secondary Theme Customization Studio screen reachable from Settings
@@ -129,12 +145,12 @@ fun ThemeStudioScreen(
         containerColor = chrome.surface,
         topBar = {
             ReaderTopBar(
-                title = "Theme customization",
+                title = stringResource(UiR.string.settings_theme_customization),
                 containerColor = chrome.surface,
                 titleContentColor = chrome.ink,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Lucide.ChevronLeft, contentDescription = "Back", tint = chrome.ink)
+                        Icon(Lucide.ChevronLeft, contentDescription = stringResource(UiR.string.action_back), tint = chrome.ink)
                     }
                 },
             )
@@ -150,7 +166,7 @@ fun ThemeStudioScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             QuietSegmentedControl(
-                items = listOf("Presets", "Custom"),
+                items = listOf(stringResource(UiR.string.theme_studio_tab_presets), stringResource(UiR.string.theme_studio_tab_custom)),
                 selectedIndex = studioTab,
                 onSelect = { studioTab = it },
                 chrome = chrome,
@@ -193,16 +209,16 @@ fun ThemeStudioScreen(
 
 private enum class AppIconVariant(
     val aliasSuffix: String,
-    val label: String,
+    val labelRes: Int,
     val bgColor: Color,
     val fgColor: Color,
 ) {
-    AUTO(".LauncherClassic", "Auto", Color(0xFFF3EFE8), Color(0xFF2B2723)),
-    LIGHT(".LauncherLight", "Light", Color(0xFFF3EFE8), Color(0xFF2B2723)),
-    DARK(".LauncherDark", "Dark", Color(0xFF1F272B), Color(0xFFECE9E2)),
-    OAT_STUDY(".LauncherOatStudy", "Oat Study", Color(0xFFDCCFBE), Color(0xFF4E463E)),
-    WARM_NIGHT(".LauncherWarmNight", "Warm Night", Color(0xFF231F1A), Color(0xFFC4B8A2)),
-    SLATE(".LauncherSlate", "Slate", Color(0xFF4A5C6B), Color(0xFFF4F1EC)),
+    AUTO(".LauncherClassic", UiR.string.settings_library_frame_auto, Color(0xFFF3EFE8), Color(0xFF2B2723)),
+    LIGHT(".LauncherLight", UiR.string.reader_theme_light, Color(0xFFF3EFE8), Color(0xFF2B2723)),
+    DARK(".LauncherDark", UiR.string.settings_dark, Color(0xFF1F272B), Color(0xFFECE9E2)),
+    OAT_STUDY(".LauncherOatStudy", UiR.string.theme_preset_oat_ebony_name, Color(0xFFDCCFBE), Color(0xFF4E463E)),
+    WARM_NIGHT(".LauncherWarmNight", UiR.string.theme_preset_warm_night_name, Color(0xFF231F1A), Color(0xFFC4B8A2)),
+    SLATE(".LauncherSlate", UiR.string.theme_studio_app_icon_slate, Color(0xFF4A5C6B), Color(0xFFF4F1EC)),
 }
 
 private fun currentAppIconVariant(context: Context): AppIconVariant {
@@ -246,12 +262,12 @@ private fun AppIconPickerCard(
 ) {
     QuietGroupCard(chrome = chrome) {
         Text(
-            text = "App icon",
+            text = stringResource(UiR.string.theme_studio_app_icon),
             style = MaterialTheme.typography.titleSmall,
             color = chrome.ink,
         )
         Text(
-            text = "Choose how Reader looks on your home screen.",
+            text = stringResource(UiR.string.theme_studio_app_icon_desc),
             style = MaterialTheme.typography.bodySmall,
             color = chrome.inkMuted,
         )
@@ -296,7 +312,7 @@ private fun AppIconPickerCard(
                                     } else {
                                         Icon(
                                             imageVector = Lucide.BookOpen,
-                                            contentDescription = variant.label,
+                                            contentDescription = stringResource(variant.labelRes),
                                             tint = variant.fgColor,
                                             modifier = Modifier.size(26.dp),
                                         )
@@ -322,7 +338,7 @@ private fun AppIconPickerCard(
                                 }
                             }
                             Text(
-                                text = variant.label,
+                                text = stringResource(variant.labelRes),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (selected) chrome.accent else chrome.inkMuted,
@@ -362,7 +378,7 @@ private fun PresetsStudioTab(
         mutableFloatStateOf(QuietReaderPalettes.estimateSliderPosition(QuietReaderPalettes.accentStops, activeAccentHex))
     }
 
-    StudioSectionLabel("Ambient reading themes", chrome)
+    StudioSectionLabel(stringResource(UiR.string.theme_studio_ambient_themes), chrome)
     featuredPresets.chunked(2).forEach { rowPresets ->
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -410,7 +426,7 @@ private fun PresetsStudioTab(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Custom palette", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+            Text(stringResource(UiR.string.theme_studio_custom_palette), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
             Text(
                 text = "$resolvedBgHex · $resolvedInkHex",
                 style = MaterialTheme.typography.labelSmall,
@@ -418,7 +434,7 @@ private fun PresetsStudioTab(
             )
         }
 
-        SliderHeaderRow("Paper base", resolvedBgHex, chrome)
+        SliderHeaderRow(stringResource(UiR.string.theme_studio_paper_base), resolvedBgHex, chrome)
         QuietPaletteSlider(
             position = basePos,
             stops = QuietReaderPalettes.paperBaseStops,
@@ -445,11 +461,16 @@ private fun PresetsStudioTab(
                 }
             },
         )
-        SliderCaptionRow("Warm white", "Oat linen", "Warm night", chrome)
+        SliderCaptionRow(
+            stringResource(UiR.string.theme_studio_caption_warm_white),
+            stringResource(UiR.string.theme_studio_caption_oat_linen),
+            stringResource(UiR.string.theme_studio_caption_warm_night),
+            chrome,
+        )
 
         QuietHairlineDivider(chrome)
 
-        SliderHeaderRow("Ink density", resolvedInkHex, chrome)
+        SliderHeaderRow(stringResource(UiR.string.theme_studio_ink_density), resolvedInkHex, chrome)
         QuietPaletteSlider(
             position = inkPos,
             stops = inkStops,
@@ -470,15 +491,27 @@ private fun PresetsStudioTab(
             },
         )
         SliderCaptionRow(
-            if (isPaperDark) "Warm paper" else "Deep umber",
+            if (isPaperDark) {
+                stringResource(
+                    UiR.string.theme_studio_caption_warm_paper,
+                )
+            } else {
+                stringResource(UiR.string.theme_studio_caption_deep_umber)
+            },
             "",
-            if (isPaperDark) "Muted ash" else "Soft slate",
+            if (isPaperDark) {
+                stringResource(
+                    UiR.string.theme_studio_caption_muted_ash,
+                )
+            } else {
+                stringResource(UiR.string.theme_studio_caption_soft_slate)
+            },
             chrome,
         )
 
         QuietHairlineDivider(chrome)
 
-        SliderHeaderRow("Accent color", activeAccentHex, chrome)
+        SliderHeaderRow(stringResource(UiR.string.theme_studio_accent_color), activeAccentHex, chrome)
         QuietPaletteSlider(
             position = accentPos,
             stops = QuietReaderPalettes.accentStops,
@@ -490,7 +523,12 @@ private fun PresetsStudioTab(
                 onUpdateAccentColor(nextAccent)
             },
         )
-        SliderCaptionRow("Mist blue", "Sage gray", "Clay brown", chrome)
+        SliderCaptionRow(
+            stringResource(UiR.string.theme_studio_caption_mist_blue),
+            stringResource(UiR.string.theme_studio_caption_sage_gray),
+            stringResource(UiR.string.theme_studio_caption_clay_brown),
+            chrome,
+        )
     }
 
     val texContext = LocalContext.current
@@ -522,13 +560,13 @@ private fun PresetsStudioTab(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Paper texture", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+            Text(stringResource(UiR.string.theme_studio_paper_texture), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
             Text(
                 text =
                     if (settings.backgroundTexture == BackgroundTexture.CUSTOM && activeCustomTex != null) {
                         activeCustomTex.name
                     } else {
-                        settings.backgroundTexture.label
+                        settings.backgroundTexture.localizedLabel()
                     },
                 style = MaterialTheme.typography.labelMedium,
                 color = chrome.inkMuted,
@@ -562,7 +600,7 @@ private fun PresetsStudioTab(
                             borderColor = chrome.border,
                         )
                         Text(
-                            text = texture.label,
+                            text = texture.localizedLabel(),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selected) chrome.ink else chrome.inkMuted,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -673,7 +711,7 @@ private fun PresetsStudioTab(
         }
         var intensity by remember(settings.sanitizedTextureIntensity) { mutableFloatStateOf(settings.sanitizedTextureIntensity) }
         if (settings.backgroundTexture != BackgroundTexture.NONE) {
-            SliderHeaderRow("Texture strength", "${(intensity * 100f).roundToInt()}%", chrome)
+            SliderHeaderRow(stringResource(UiR.string.theme_studio_texture_strength), "${(intensity * 100f).roundToInt()}%", chrome)
             QuietThinSlider(
                 value = intensity,
                 onValueChange = { intensity = it },
@@ -688,6 +726,8 @@ private fun PresetsStudioTab(
     }
 }
 
+private enum class CustomColorChannel { PAPER, INK, ACCENT }
+
 @Composable
 private fun CustomPaletteStudioTab(
     settings: ReaderSettings,
@@ -698,19 +738,78 @@ private fun CustomPaletteStudioTab(
     onUpdateAccentColor: (String?) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
 ) {
-    var paperInput by remember(resolvedBgHex) { mutableStateOf(resolvedBgHex) }
-    var inkInput by remember(resolvedInkHex) { mutableStateOf(resolvedInkHex) }
-    var accentInput by remember(accentColorHex) { mutableStateOf(accentColorHex.orEmpty()) }
-    var presetName by remember { mutableStateOf("My paper") }
+    val activeAccentHex = accentColorHex?.takeIf { ReaderSettings.isValidHexColor(it) } ?: "#8C98A0"
+    var selectedChannel by remember { mutableStateOf(CustomColorChannel.PAPER) }
+    val activeHex =
+        when (selectedChannel) {
+            CustomColorChannel.PAPER -> resolvedBgHex
+            CustomColorChannel.INK -> resolvedInkHex
+            CustomColorChannel.ACCENT -> activeAccentHex
+        }
+
+    // Preserve HSV state while dragging so hue never jumps when saturation or value approaches 0.
+    val initialHsv = remember(selectedChannel) { hexToHsv(activeHex) }
+    var hue by remember(selectedChannel) { mutableFloatStateOf(initialHsv[0]) }
+    var sat by remember(selectedChannel) { mutableFloatStateOf(initialHsv[1]) }
+    var value by remember(selectedChannel) { mutableFloatStateOf(initialHsv[2]) }
+    var hexInput by remember(selectedChannel, activeHex) { mutableStateOf(activeHex) }
+
+    LaunchedEffect(activeHex, selectedChannel) {
+        val currentPickerHex = hsvToHex(hue, sat, value)
+        if (!currentPickerHex.equals(activeHex, ignoreCase = true)) {
+            val next = hexToHsv(activeHex)
+            if (next[1] > 0.01f && next[2] > 0.01f) {
+                hue = next[0]
+            }
+            sat = next[1]
+            value = next[2]
+        }
+        hexInput = activeHex
+    }
+
+    fun applyHexToActiveChannel(hex: String) {
+        val normalized = hex.trim().uppercase()
+        if (!ReaderSettings.isValidHexColor(normalized)) return
+        when (selectedChannel) {
+            CustomColorChannel.PAPER ->
+                onUpdateSettings {
+                    it.copy(
+                        themePreset = ReaderThemePreset.CUSTOM,
+                        followSystemTheme = false,
+                        customBackgroundHex = normalized,
+                        customTextHex = resolvedInkHex,
+                        activeCustomPresetId = null,
+                    )
+                }
+            CustomColorChannel.INK ->
+                onUpdateSettings {
+                    it.copy(
+                        themePreset = ReaderThemePreset.CUSTOM,
+                        followSystemTheme = false,
+                        customBackgroundHex = resolvedBgHex,
+                        customTextHex = normalized,
+                        activeCustomPresetId = null,
+                    )
+                }
+            CustomColorChannel.ACCENT -> onUpdateAccentColor(normalized)
+        }
+    }
+
+    val defaultPresetName = stringResource(UiR.string.theme_studio_default_preset_name)
+    var presetName by remember(defaultPresetName) { mutableStateOf(defaultPresetName) }
 
     val ratio = QuietReaderPalettes.contrastRatio(resolvedBgHex, resolvedInkHex)
     val badgeLabel =
         when {
-            ratio >= 7.0 -> "AAA Comfort"
-            ratio >= 4.5 -> "AA Readable"
-            else -> "Low Contrast"
+            ratio >= 7.0 -> stringResource(UiR.string.theme_studio_contrast_aaa)
+            ratio >= 4.5 -> stringResource(UiR.string.theme_studio_contrast_aa)
+            else -> stringResource(UiR.string.theme_studio_contrast_low)
         }
+    val paperColor = QuietReaderPalettes.parseHexColor(resolvedBgHex)
+    val inkColor = QuietReaderPalettes.parseHexColor(resolvedInkHex)
+    val accentColor = QuietReaderPalettes.parseHexColor(activeAccentHex)
 
+    // 1. Live reading preview + contrast check card
     QuietGroupCard(chrome = chrome) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -718,7 +817,11 @@ private fun CustomPaletteStudioTab(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Contrast check", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                Text(
+                    text = stringResource(UiR.string.theme_studio_live_preview_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                )
                 Text(
                     text = "${"%.1f".format(ratio)}:1 · $badgeLabel",
                     style = MaterialTheme.typography.bodySmall,
@@ -726,12 +829,11 @@ private fun CustomPaletteStudioTab(
                 )
             }
             StudioPill(
-                label = "Soft fix",
+                label = stringResource(UiR.string.theme_studio_soft_fix),
                 selected = ratio < 4.5,
                 chrome = chrome,
                 onClick = {
                     val optimized = QuietReaderPalettes.autoOptimizeInkHex(resolvedBgHex, resolvedInkHex)
-                    inkInput = optimized
                     onUpdateSettings {
                         it.copy(
                             themePreset = ReaderThemePreset.CUSTOM,
@@ -744,85 +846,213 @@ private fun CustomPaletteStudioTab(
                 },
             )
         }
-    }
-
-    QuietGroupCard(chrome = chrome) {
-        Text("Direct hex channels", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = paperInput,
-                onValueChange = { raw ->
-                    paperInput = raw
-                    if (ReaderSettings.isValidHexColor(raw)) {
-                        onUpdateSettings {
-                            it.copy(
-                                themePreset = ReaderThemePreset.CUSTOM,
-                                followSystemTheme = false,
-                                customBackgroundHex = raw.trim().uppercase(),
-                                customTextHex = resolvedInkHex,
-                                activeCustomPresetId = null,
-                            )
-                        }
-                    }
-                },
-                label = { Text("Paper") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = inkInput,
-                onValueChange = { raw ->
-                    inkInput = raw
-                    if (ReaderSettings.isValidHexColor(raw)) {
-                        onUpdateSettings {
-                            it.copy(
-                                themePreset = ReaderThemePreset.CUSTOM,
-                                followSystemTheme = false,
-                                customBackgroundHex = resolvedBgHex,
-                                customTextHex = raw.trim().uppercase(),
-                                activeCustomPresetId = null,
-                            )
-                        }
-                    }
-                },
-                label = { Text("Ink") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = paperColor,
+            border = BorderStroke(1.dp, chrome.border),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            OutlinedTextField(
-                value = accentInput,
-                onValueChange = { raw ->
-                    accentInput = raw
-                    if (ReaderSettings.isValidHexColor(raw)) {
-                        onUpdateAccentColor(raw.trim().uppercase())
-                    }
-                },
-                label = { Text("Accent color") },
-                placeholder = { Text("#8C98A0") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            if (!accentColorHex.isNullOrBlank()) {
-                TextButton(
-                    onClick = {
-                        accentInput = ""
-                        onUpdateAccentColor(null)
-                    },
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.theme_studio_live_preview_sample),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = inkColor,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Reset", color = chrome.inkMuted)
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(28.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(accentColor),
+                    )
+                    Text(
+                        text = "$resolvedBgHex · $resolvedInkHex",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                    )
                 }
             }
         }
+    }
+
+    // 2. Visual HSV color picker card (Paper / Ink / Accent selector + 2D plane + Hue slider + Quick swatches + optional Hex)
+    QuietGroupCard(chrome = chrome) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(UiR.string.theme_studio_color_picker_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = chrome.ink,
+            )
+            if (selectedChannel == CustomColorChannel.ACCENT && !accentColorHex.isNullOrBlank()) {
+                TextButton(
+                    onClick = { onUpdateAccentColor(null) },
+                    modifier = Modifier.height(32.dp),
+                ) {
+                    Text(stringResource(UiR.string.action_reset), color = chrome.inkMuted)
+                }
+            }
+        }
+
+        // Channel selector pills with live color dots
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChannelSelectorChip(
+                label = stringResource(UiR.string.theme_studio_paper),
+                color = paperColor,
+                selected = selectedChannel == CustomColorChannel.PAPER,
+                chrome = chrome,
+                onClick = { selectedChannel = CustomColorChannel.PAPER },
+                modifier = Modifier.weight(1f),
+            )
+            ChannelSelectorChip(
+                label = stringResource(UiR.string.theme_studio_ink),
+                color = inkColor,
+                selected = selectedChannel == CustomColorChannel.INK,
+                chrome = chrome,
+                onClick = { selectedChannel = CustomColorChannel.INK },
+                modifier = Modifier.weight(1f),
+            )
+            ChannelSelectorChip(
+                label = stringResource(UiR.string.theme_studio_accent_color),
+                color = accentColor,
+                selected = selectedChannel == CustomColorChannel.ACCENT,
+                chrome = chrome,
+                onClick = { selectedChannel = CustomColorChannel.ACCENT },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // 2D Saturation × Brightness color plane
+        SaturationValueColorPlane(
+            hue = hue,
+            saturation = sat,
+            value = value,
+            borderColor = chrome.border,
+            onChange = { nextSat, nextVal ->
+                sat = nextSat
+                value = nextVal
+                val nextHex = hsvToHex(hue, nextSat, nextVal)
+                hexInput = nextHex
+                applyHexToActiveChannel(nextHex)
+            },
+        )
+
+        // Full-spectrum Hue slider
+        SliderHeaderRow(stringResource(UiR.string.theme_studio_hue), "${hue.roundToInt()}°", chrome)
+        HueSpectrumSlider(
+            hue = hue,
+            borderColor = chrome.border,
+            onHueChange = { nextHue ->
+                hue = nextHue
+                val nextHex = hsvToHex(nextHue, sat, value)
+                hexInput = nextHex
+                applyHexToActiveChannel(nextHex)
+            },
+        )
+
+        // Curated quick swatches for the active channel
+        Text(
+            text = stringResource(UiR.string.theme_studio_quick_swatches),
+            style = MaterialTheme.typography.labelMedium,
+            color = chrome.inkMuted,
+        )
+        val swatches =
+            remember(selectedChannel) {
+                when (selectedChannel) {
+                    CustomColorChannel.PAPER -> PAPER_QUICK_SWATCHES
+                    CustomColorChannel.INK -> INK_QUICK_SWATCHES
+                    CustomColorChannel.ACCENT -> ACCENT_QUICK_SWATCHES
+                }
+            }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(swatches) { swatchHex ->
+                val isSelected = activeHex.equals(swatchHex, ignoreCase = true)
+                Box(
+                    modifier =
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(QuietReaderPalettes.parseHexColor(swatchHex))
+                            .border(
+                                width = if (isSelected) 2.5.dp else 1.dp,
+                                color = if (isSelected) chrome.accent else chrome.border,
+                                shape = CircleShape,
+                            ).clickable {
+                                val nextHsv = hexToHsv(swatchHex)
+                                if (nextHsv[1] > 0.01f && nextHsv[2] > 0.01f) {
+                                    hue = nextHsv[0]
+                                }
+                                sat = nextHsv[1]
+                                value = nextHsv[2]
+                                hexInput = swatchHex
+                                applyHexToActiveChannel(swatchHex)
+                            },
+                )
+            }
+        }
+
+        QuietHairlineDivider(chrome)
+
+        // Compact optional hex input for power users (bidirectional with picker)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(QuietReaderPalettes.parseHexColor(activeHex))
+                        .border(1.dp, chrome.border, RoundedCornerShape(10.dp)),
+            )
+            OutlinedTextField(
+                value = hexInput,
+                onValueChange = { raw ->
+                    hexInput = raw
+                    if (ReaderSettings.isValidHexColor(raw)) {
+                        val normalized = raw.trim().uppercase()
+                        val nextHsv = hexToHsv(normalized)
+                        if (nextHsv[1] > 0.01f && nextHsv[2] > 0.01f) {
+                            hue = nextHsv[0]
+                        }
+                        sat = nextHsv[1]
+                        value = nextHsv[2]
+                        applyHexToActiveChannel(normalized)
+                    }
+                },
+                label = { Text(stringResource(UiR.string.theme_studio_hex_code)) },
+                placeholder = { Text("#DCCFBE") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    // 3. Save preset + Flip day/night card
+    QuietGroupCard(chrome = chrome) {
         OutlinedTextField(
             value = presetName,
             onValueChange = { presetName = it },
-            label = { Text("Save as preset") },
+            label = { Text(stringResource(UiR.string.theme_studio_save_as_preset)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -832,8 +1062,6 @@ private fun CustomPaletteStudioTab(
                     val isDark = QuietReaderPalettes.relativeLuminance(QuietReaderPalettes.parseHexColor(resolvedBgHex)) < 0.24
                     val nextBg = if (isDark) "#DCCFBE" else "#231F1A"
                     val nextInk = if (isDark) "#4E463E" else "#C4B8A2"
-                    paperInput = nextBg
-                    inkInput = nextInk
                     onUpdateSettings {
                         it.copy(
                             themePreset = ReaderThemePreset.CUSTOM,
@@ -848,14 +1076,14 @@ private fun CustomPaletteStudioTab(
                 border = BorderStroke(1.dp, chrome.border),
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Flip day / night", color = chrome.ink)
+                Text(stringResource(UiR.string.theme_studio_flip_day_night), color = chrome.ink)
             }
             Button(
                 onClick = {
                     val item =
                         CustomThemePreset(
                             UUID.randomUUID().toString(),
-                            presetName.trim().ifBlank { "My paper" },
+                            presetName.trim().ifBlank { defaultPresetName },
                             resolvedBgHex,
                             resolvedInkHex,
                         )
@@ -873,11 +1101,340 @@ private fun CustomPaletteStudioTab(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Save theme")
+                Text(stringResource(UiR.string.theme_studio_save_theme))
+            }
+        }
+
+        if (settings.savedThemePresets.isNotEmpty()) {
+            QuietHairlineDivider(chrome)
+            Text(
+                text = stringResource(UiR.string.theme_studio_saved_presets),
+                style = MaterialTheme.typography.labelMedium,
+                color = chrome.inkMuted,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                settings.savedThemePresets.forEach { saved ->
+                    val isActive = settings.activeCustomPresetId == saved.id
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isActive) chrome.card else Color.Transparent)
+                                .border(
+                                    width = if (isActive) 1.5.dp else 1.dp,
+                                    color = if (isActive) chrome.accent else chrome.borderSubtle,
+                                    shape = RoundedCornerShape(12.dp),
+                                ).clickable {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            themePreset = ReaderThemePreset.CUSTOM,
+                                            followSystemTheme = false,
+                                            customBackgroundHex = saved.backgroundHex,
+                                            customTextHex = saved.textHex,
+                                            activeCustomPresetId = saved.id,
+                                        )
+                                    }
+                                }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(QuietReaderPalettes.parseHexColor(saved.backgroundHex))
+                                        .border(0.75.dp, chrome.border, CircleShape),
+                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(QuietReaderPalettes.parseHexColor(saved.textHex))
+                                        .border(0.75.dp, chrome.border, CircleShape),
+                            )
+                        }
+                        Text(
+                            text = saved.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                            color = chrome.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = {
+                                onUpdateSettings {
+                                    it.copy(
+                                        savedThemePresets = it.savedThemePresets.filterNot { p -> p.id == saved.id },
+                                        activeCustomPresetId = if (it.activeCustomPresetId == saved.id) null else it.activeCustomPresetId,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Trash2,
+                                contentDescription = stringResource(UiR.string.action_remove),
+                                tint = chrome.inkMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun ChannelSelectorChip(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) chrome.card else Color.Transparent,
+        border =
+            BorderStroke(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) chrome.accent else chrome.borderSubtle,
+            ),
+        modifier = modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(0.75.dp, chrome.border, CircleShape),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) chrome.ink else chrome.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SaturationValueColorPlane(
+    hue: Float,
+    saturation: Float,
+    value: Float,
+    borderColor: Color,
+    onChange: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnChange by rememberUpdatedState(onChange)
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    var heightPx by remember { mutableFloatStateOf(1f) }
+    val pureHueColor = remember(hue) { Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))) }
+    val selectedColor = remember(hue, saturation, value) { Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value))) }
+
+    Canvas(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(176.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+                .onSizeChanged {
+                    widthPx = it.width.toFloat().coerceAtLeast(1f)
+                    heightPx = it.height.toFloat().coerceAtLeast(1f)
+                }.pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val nextSat = (offset.x / widthPx).coerceIn(0f, 1f)
+                        val nextVal = (1f - offset.y / heightPx).coerceIn(0f, 1f)
+                        currentOnChange(nextSat, nextVal)
+                    }
+                }.pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val nextSat = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        val nextVal = (1f - change.position.y / heightPx).coerceIn(0f, 1f)
+                        currentOnChange(nextSat, nextVal)
+                    }
+                },
+    ) {
+        drawRect(brush = Brush.horizontalGradient(listOf(Color.White, pureHueColor)))
+        drawRect(brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+
+        val thumbX = saturation.coerceIn(0f, 1f) * size.width
+        val thumbY = (1f - value.coerceIn(0f, 1f)) * size.height
+        val radius = 11.dp.toPx()
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.28f),
+            radius = radius + 1.5.dp.toPx(),
+            center = Offset(thumbX, thumbY + 1.dp.toPx()),
+        )
+        drawCircle(
+            color = selectedColor,
+            radius = radius,
+            center = Offset(thumbX, thumbY),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = radius,
+            center = Offset(thumbX, thumbY),
+            style = Stroke(width = 2.5.dp.toPx()),
+        )
+    }
+}
+
+@Composable
+private fun HueSpectrumSlider(
+    hue: Float,
+    borderColor: Color,
+    onHueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnHueChange by rememberUpdatedState(onHueChange)
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val clampedHue = hue.coerceIn(0f, 360f)
+    val selectedHueColor = remember(clampedHue) { Color(android.graphics.Color.HSVToColor(floatArrayOf(clampedHue, 1f, 1f))) }
+    val spectrumColors =
+        remember {
+            listOf(
+                Color(0xFFFF0000),
+                Color(0xFFFFFF00),
+                Color(0xFF00FF00),
+                Color(0xFF00FFFF),
+                Color(0xFF0000FF),
+                Color(0xFFFF00FF),
+                Color(0xFFFF0000),
+            )
+        }
+
+    Canvas(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        currentOnHueChange(((offset.x / widthPx).coerceIn(0f, 1f)) * 360f)
+                    }
+                }.pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        currentOnHueChange(((change.position.x / widthPx).coerceIn(0f, 1f)) * 360f)
+                    }
+                },
+    ) {
+        val barHeight = 14.dp.toPx()
+        val thumbRadius = 11.dp.toPx()
+        val startX = thumbRadius
+        val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+        val centerY = size.height / 2f
+        val thumbX = startX + (endX - startX) * (clampedHue / 360f)
+        val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+
+        drawRoundRect(
+            brush = Brush.horizontalGradient(colors = spectrumColors, startX = startX, endX = endX),
+            topLeft = Offset(startX, centerY - barHeight / 2f),
+            size = Size(endX - startX, barHeight),
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = borderColor,
+            topLeft = Offset(startX, centerY - barHeight / 2f),
+            size = Size(endX - startX, barHeight),
+            cornerRadius = corner,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.22f),
+            radius = thumbRadius + 1.dp.toPx(),
+            center = Offset(thumbX, centerY + 1.5.dp.toPx()),
+        )
+        drawCircle(
+            color = selectedHueColor,
+            radius = thumbRadius,
+            center = Offset(thumbX, centerY),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbRadius,
+            center = Offset(thumbX, centerY),
+            style = Stroke(width = 2.5.dp.toPx()),
+        )
+    }
+}
+
+private fun hexToHsv(hex: String): FloatArray {
+    val color = QuietReaderPalettes.parseHexColor(hex)
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+    return hsv
+}
+
+private fun hsvToHex(
+    hue: Float,
+    saturation: Float,
+    value: Float,
+): String {
+    val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue.coerceIn(0f, 360f), saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f)))
+    return String.format("#%06X", argb and 0xFFFFFF)
+}
+
+private val PAPER_QUICK_SWATCHES =
+    listOf(
+        "#FFFFFF",
+        "#FBF8F1",
+        "#F4EFE6",
+        "#DCCFBE",
+        "#EDE3D0",
+        "#E6EFE8",
+        "#EBF0F4",
+        "#231F1A",
+        "#1B2026",
+        "#000000",
+    )
+
+private val INK_QUICK_SWATCHES =
+    listOf(
+        "#1A1A1A",
+        "#2B2723",
+        "#4E463E",
+        "#3D4954",
+        "#5A534C",
+        "#C4B8A2",
+        "#D8D2C5",
+        "#E6E0D6",
+        "#F4F1EC",
+    )
+
+private val ACCENT_QUICK_SWATCHES =
+    listOf(
+        "#5E7D96",
+        "#8C98A0",
+        "#5D8A78",
+        "#7E8F7B",
+        "#B29A78",
+        "#B5765B",
+        "#A86B78",
+        "#7E7499",
+    )
 
 @Composable
 private fun AmbientThemeCard(
@@ -944,7 +1501,7 @@ private fun AmbientThemeCard(
             }
             Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
                 Text(
-                    text = preset.name,
+                    text = preset.localizedName(),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = chrome.ink,
@@ -952,7 +1509,7 @@ private fun AmbientThemeCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = preset.subtitle,
+                    text = preset.localizedSubtitle(),
                     style = MaterialTheme.typography.labelSmall,
                     color = chrome.inkMuted,
                     maxLines = 1,

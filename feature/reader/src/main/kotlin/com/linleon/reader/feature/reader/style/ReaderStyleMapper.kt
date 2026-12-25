@@ -28,8 +28,9 @@ object ReaderStyleMapper {
     fun toEpubPreferences(
         settings: ReaderSettings,
         isLandscape: Boolean = false,
+        systemIsDark: Boolean = false,
     ): EpubPreferences {
-        val palette = ReaderThemeResolver.resolve(settings)
+        val palette = ReaderThemeResolver.resolve(settings, systemIsDark = systemIsDark)
         val selectedCustomFont = settings.customFonts.firstOrNull { it.id == settings.customFontId }
         val fontFamily =
             if (settings.publisherStyles) {
@@ -80,9 +81,10 @@ object ReaderStyleMapper {
         settings: ReaderSettings,
         isFixedLayout: Boolean = false,
         isLandscape: Boolean = false,
+        systemIsDark: Boolean = false,
         inlineFontDataUriProvider: (CustomFont) -> String? = { null },
     ): String {
-        val palette = ReaderThemeResolver.resolve(settings)
+        val palette = ReaderThemeResolver.resolve(settings, systemIsDark = systemIsDark)
         if (isFixedLayout) {
             return buildFixedLayoutCss(palette)
         }

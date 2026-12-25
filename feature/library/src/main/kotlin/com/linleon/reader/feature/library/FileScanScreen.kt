@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.core.ui.R as UiR
 
 /** UI state rendered by the full-screen File Scan management screen. */
 data class FileScanUiState(
@@ -104,11 +106,11 @@ fun FileScanScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             ReaderTopBar(
-                title = "File scan",
+                title = stringResource(UiR.string.library_file_scan),
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(onClick = callbacks.onBack) {
-                            Icon(Lucide.ArrowLeft, contentDescription = "Back")
+                            Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
                         }
                     }
                 },
@@ -128,32 +130,38 @@ fun FileScanScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            SectionHeader("Scan starting")
+            SectionHeader(stringResource(UiR.string.scan_starting))
             SwitchSettingRow(
-                title = "Autostart",
-                subtitle = "Run a fast delta scan automatically on app launch",
+                title = stringResource(UiR.string.scan_autostart),
+                subtitle = stringResource(UiR.string.scan_autostart_sub),
                 checked = state.settings.scanAutostart,
                 onCheckedChange = { enabled ->
                     callbacks.onUpdateSettings { it.copy(scanAutostart = enabled) }
                 },
             )
-            StatRow("Total documents:", state.totalDocuments.toString())
-            StatRow("Total authors:", state.totalAuthors.toString())
-            StatRow("Added folders:", state.folders.size.toString())
-            StatRow("Background tasks:", state.activeScanTasks.toString())
+            StatRow(stringResource(UiR.string.scan_total_documents), state.totalDocuments.toString())
+            StatRow(stringResource(UiR.string.scan_total_authors), state.totalAuthors.toString())
+            StatRow(stringResource(UiR.string.scan_added_folders), state.folders.size.toString())
+            StatRow(stringResource(UiR.string.scan_background_tasks), state.activeScanTasks.toString())
 
             Button(
                 onClick = callbacks.onStartScan,
                 enabled = state.activeScanTasks == 0,
                 modifier = Modifier.fillMaxWidth().padding(top = spacing.xs),
             ) {
-                Text(if (state.activeScanTasks > 0) "SCANNING…" else "START SCAN")
+                Text(
+                    if (state.activeScanTasks > 0) {
+                        stringResource(UiR.string.scan_scanning_cta)
+                    } else {
+                        stringResource(UiR.string.scan_start_cta)
+                    },
+                )
             }
 
             Spacer(Modifier.height(spacing.xs))
             HorizontalDivider()
 
-            SectionHeader("Folders")
+            SectionHeader(stringResource(UiR.string.scan_folders))
             // 1. Default Downloads folder
             Row(
                 modifier =
@@ -171,13 +179,13 @@ fun FileScanScreen(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text("Downloads", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(UiR.string.scan_downloads), style = MaterialTheme.typography.bodyLarge)
                     Text(
                         text =
                             if (state.hasAllFilesAccess) {
-                                "Default · fast system scan"
+                                stringResource(UiR.string.scan_default_fast)
                             } else {
-                                "Default · needs All Files Access for full discovery"
+                                stringResource(UiR.string.scan_default_needs_access)
                             },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -215,16 +223,21 @@ fun FileScanScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (folder.lastScannedAtEpochMs != null) "Delta scan enabled" else "Ready to scan",
+                            text =
+                                if (folder.lastScannedAtEpochMs != null) {
+                                    stringResource(UiR.string.scan_delta_enabled)
+                                } else {
+                                    stringResource(UiR.string.scan_ready)
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = { callbacks.onRescanFolder(folder) }) {
-                        Icon(Lucide.RefreshCw, contentDescription = "Rescan folder")
+                        Icon(Lucide.RefreshCw, contentDescription = stringResource(UiR.string.scan_rescan_folder))
                     }
                     IconButton(onClick = { callbacks.onRemoveFolder(folder.treeUri) }) {
-                        Icon(Lucide.Trash2, contentDescription = "Remove folder")
+                        Icon(Lucide.Trash2, contentDescription = stringResource(UiR.string.scan_remove_folder))
                     }
                 }
             }
@@ -233,18 +246,18 @@ fun FileScanScreen(
                 onClick = callbacks.onAddFolder,
                 modifier = Modifier.padding(top = 4.dp),
             ) {
-                Text("+ Add folder")
+                Text(stringResource(UiR.string.scan_add_folder))
             }
 
             Spacer(Modifier.height(4.dp))
             // 3. Optional full-device scan (prompts for permission only when toggled ON)
             SwitchSettingRow(
-                title = "Full-device scan",
+                title = stringResource(UiR.string.scan_full_device),
                 subtitle =
                     if (state.hasAllFilesAccess) {
-                        "Fast system index across all device storage"
+                        stringResource(UiR.string.scan_full_device_fast_sub)
                     } else {
-                        "Scan everywhere on device (prompts for All Files Access)"
+                        stringResource(UiR.string.scan_full_device_prompt_sub)
                     },
                 checked = state.settings.scanEverywhereOnDevice,
                 onCheckedChange = { enabled ->
@@ -258,27 +271,27 @@ fun FileScanScreen(
             Spacer(Modifier.height(spacing.xs))
             HorizontalDivider()
 
-            SectionHeader("Other settings")
+            SectionHeader(stringResource(UiR.string.scan_other_settings))
             val exclCount = state.settings.scanExcludedPaths.size + state.settings.scanExcludedPatterns.size
             ClickableSettingRow(
-                title = "Scan exclusions",
-                subtitle = "Excluded ($exclCount)",
+                title = stringResource(UiR.string.scan_exclusions),
+                subtitle = stringResource(UiR.string.scan_excluded_count, exclCount),
                 onClick = { showExclusionsDialog = true },
             )
             val txtMinKb = state.settings.scanMinTxtSizeBytes / BYTES_PER_KB
             val txtStatus =
                 when {
-                    !state.settings.scanDiscoverTxt -> "Disabled"
-                    txtMinKb > 0L -> "Enabled (min $txtMinKb KB)"
-                    else -> "Enabled"
+                    !state.settings.scanDiscoverTxt -> stringResource(UiR.string.label_disabled)
+                    txtMinKb > 0L -> stringResource(UiR.string.scan_txt_enabled_min, txtMinKb)
+                    else -> stringResource(UiR.string.label_enabled)
                 }
             ClickableSettingRow(
-                title = "TXT files discovery",
+                title = stringResource(UiR.string.scan_txt_discovery),
                 subtitle = txtStatus,
                 onClick = { showTxtDialog = true },
             )
             ClickableSettingRow(
-                title = "Formats",
+                title = stringResource(UiR.string.label_formats),
                 subtitle =
                     state.settings.scanEnabledFormats.joinToString(", ") {
                         if (it == BookFormat.MARKDOWN) "MD" else it.name
@@ -286,8 +299,8 @@ fun FileScanScreen(
                 onClick = { showFormatsDialog = true },
             )
             SwitchSettingRow(
-                title = "Hidden files",
-                subtitle = "Show files and folders with names which start with a dot",
+                title = stringResource(UiR.string.scan_hidden_files),
+                subtitle = stringResource(UiR.string.scan_hidden_files_sub),
                 checked = state.settings.scanIncludeHidden,
                 onCheckedChange = { enabled ->
                     callbacks.onUpdateSettings { it.copy(scanIncludeHidden = enabled) }
@@ -415,13 +428,13 @@ private fun ExclusionsEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Scan exclusions") },
+        title = { Text(stringResource(UiR.string.scan_exclusions)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = pathInput,
                     onValueChange = { pathInput = it },
-                    label = { Text("Exclude folder or file path") },
+                    label = { Text(stringResource(UiR.string.scan_exclude_path_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -431,7 +444,7 @@ private fun ExclusionsEditorDialog(
                         draftPaths = draftPaths + clean
                         pathInput = ""
                     }
-                }) { Text("Add path") }
+                }) { Text(stringResource(UiR.string.scan_add_path)) }
                 if (draftPaths.isNotEmpty()) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (p in draftPaths) {
@@ -442,7 +455,7 @@ private fun ExclusionsEditorDialog(
                 OutlinedTextField(
                     value = patternInput,
                     onValueChange = { patternInput = it },
-                    label = { Text("Exclude pattern (e.g. *.draft.txt)") },
+                    label = { Text(stringResource(UiR.string.scan_exclude_pattern_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -452,7 +465,7 @@ private fun ExclusionsEditorDialog(
                         draftPatterns = draftPatterns + clean
                         patternInput = ""
                     }
-                }) { Text("Add pattern") }
+                }) { Text(stringResource(UiR.string.scan_add_pattern)) }
                 if (draftPatterns.isNotEmpty()) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (pat in draftPatterns) {
@@ -462,8 +475,8 @@ private fun ExclusionsEditorDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(draftPaths, draftPatterns) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onSave(draftPaths, draftPatterns) }) { Text(stringResource(UiR.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) } },
     )
 }
 
@@ -479,12 +492,12 @@ private fun TxtDiscoveryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("TXT files discovery") },
+        title = { Text(stringResource(UiR.string.scan_txt_discovery)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SwitchSettingRow(
-                    title = "Discover .txt files",
-                    subtitle = "Manual file import still works when disabled",
+                    title = stringResource(UiR.string.scan_discover_txt),
+                    subtitle = stringResource(UiR.string.scan_discover_txt_sub),
                     checked = draftEnabled,
                     onCheckedChange = { draftEnabled = it },
                 )
@@ -492,7 +505,7 @@ private fun TxtDiscoveryDialog(
                     OutlinedTextField(
                         value = kbInput,
                         onValueChange = { kbInput = it.filter(Char::isDigit) },
-                        label = { Text("Minimum TXT size (KB, optional)") },
+                        label = { Text(stringResource(UiR.string.scan_min_txt_kb)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -501,10 +514,10 @@ private fun TxtDiscoveryDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(draftEnabled, (kbInput.toLongOrNull() ?: 0L) * BYTES_PER_KB) }) {
-                Text("Save")
+                Text(stringResource(UiR.string.action_save))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) } },
     )
 }
 
@@ -517,7 +530,7 @@ private fun FormatsDialog(
     var draft by remember(selected) { mutableStateOf(selected) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Formats") },
+        title = { Text(stringResource(UiR.string.label_formats)) },
         text = {
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (fmt in BookFormat.entries) {
@@ -530,8 +543,8 @@ private fun FormatsDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(draft) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onSave(draft) }) { Text(stringResource(UiR.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) } },
     )
 }
 

@@ -31,6 +31,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.commitNow
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
@@ -131,9 +132,10 @@ fun ReaderNavigatorHost(
     val pendingTapJob = remember { mutableStateOf<Job?>(null) }
     val lastCenterTapMs = remember { mutableStateOf(0L) }
 
+    val isSystemDark = LocalReaderIsDark.current
     val epubPreferences =
-        remember(settings, isLandscape) {
-            ReaderStyleMapper.toEpubPreferences(settings, isLandscape = isLandscape)
+        remember(settings, isLandscape, isSystemDark) {
+            ReaderStyleMapper.toEpubPreferences(settings, isLandscape = isLandscape, systemIsDark = isSystemDark)
         }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -271,7 +273,7 @@ fun ReaderNavigatorHost(
 
             // Apply scoped CSS (including base64-inlined custom @font-face rules, font weight, margins, and columns)
             // into the active EPUB WebView(s) whenever settings, orientation, or chapter href change.
-            LaunchedEffect(settings, isLandscape, activeHref, controller.navigator) {
+            LaunchedEffect(settings, isLandscape, isSystemDark, activeHref, controller.navigator) {
                 val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
                 val css =
                     withContext(Dispatchers.IO) {
@@ -279,6 +281,7 @@ fun ReaderNavigatorHost(
                             settings = settings,
                             isFixedLayout = openedPublication.isFixedLayout,
                             isLandscape = isLandscape,
+                            systemIsDark = isSystemDark,
                             inlineFontDataUriProvider = ::encodeCustomFontAsDataUri,
                         )
                     }

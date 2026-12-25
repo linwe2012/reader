@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
@@ -55,6 +56,8 @@ import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.localizedDescription
+import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -63,6 +66,7 @@ import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.LocalAiModelSpec
 import com.linleon.reader.model.LocalAiModelState
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Quiet Reader settings screen for managing on-device AI backends (System AI / AICore
@@ -100,10 +104,10 @@ fun LocalAiSettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             ReaderTopBar(
-                title = "Local AI model",
+                title = stringResource(UiR.string.settings_local_ai),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Lucide.ArrowLeft, contentDescription = "Back", tint = chrome.ink)
+                        Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back), tint = chrome.ink)
                     }
                 },
             )
@@ -118,7 +122,7 @@ fun LocalAiSettingsScreen(
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SectionHeader("Status", chrome)
+            SectionHeader(stringResource(UiR.string.label_status), chrome)
             QuietGroupCard(chrome = chrome) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -157,9 +161,9 @@ fun LocalAiSettingsScreen(
                     }
                 }
                 QuietHairlineDivider(chrome)
-                Text("Preferred backend", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                Text(stringResource(UiR.string.ai_preferred_backend), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
                 QuietSegmentedControl(
-                    items = backends.map { it.label },
+                    items = backends.map { it.localizedLabel() },
                     selectedIndex = backends.indexOf(selectedBackend).coerceAtLeast(0),
                     onSelect = { idx ->
                         val picked = backends[idx]
@@ -174,14 +178,15 @@ fun LocalAiSettingsScreen(
                 if (selectedBackend == LocalAiBackend.AUTO) {
                     val autoChoice =
                         when (availability.activeBackend) {
-                            LocalAiBackend.AICORE -> "System AI (AICore)"
-                            LocalAiBackend.LITERT_LM -> "LiteRT-LM (${availability.activeLabel.removePrefix(
-                                "Auto → LiteRT-LM (",
-                            ).removeSuffix(")")})"
-                            else -> "Built-in heuristics (no AI engine ready)"
+                            LocalAiBackend.AICORE -> stringResource(UiR.string.ai_system_ai)
+                            LocalAiBackend.LITERT_LM ->
+                                "LiteRT-LM (${availability.activeLabel.removePrefix(
+                                    "Auto → LiteRT-LM (",
+                                ).removeSuffix(")")})"
+                            else -> stringResource(UiR.string.ai_heuristics_fallback)
                         }
                     Text(
-                        text = "Selected by Auto: $autoChoice",
+                        text = stringResource(UiR.string.ai_selected_by_auto, autoChoice),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (availability.isAvailable) chrome.accent else chrome.inkMuted,
                         fontWeight = FontWeight.Medium,
@@ -194,13 +199,13 @@ fun LocalAiSettingsScreen(
                     if (!systemAiAvailable) {
                         Icon(
                             Lucide.CircleAlert,
-                            contentDescription = "System AI unavailable",
+                            contentDescription = stringResource(UiR.string.ai_system_unavailable),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(15.dp),
                         )
                     }
                     Text(
-                        text = "System AI status: ${availability.aicoreStatus}",
+                        text = stringResource(UiR.string.ai_system_status, availability.aicoreStatus),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (systemAiAvailable) chrome.inkMuted else MaterialTheme.colorScheme.error,
                     )
@@ -223,9 +228,7 @@ fun LocalAiSettingsScreen(
                                 modifier = Modifier.size(16.dp).padding(top = 1.dp),
                             )
                             Text(
-                                text =
-                                    "System AI is disabled or unsupported on this device (${availability.aicoreStatus}). " +
-                                        "Selecting it won't work — switch to Auto or LiteRT-LM instead.",
+                                text = stringResource(UiR.string.ai_system_unavailable_warn, availability.aicoreStatus),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = chrome.ink,
                             )
@@ -234,7 +237,7 @@ fun LocalAiSettingsScreen(
                 }
             }
 
-            SectionHeader("How engines work", chrome)
+            SectionHeader(stringResource(UiR.string.ai_how_engines_work), chrome)
             QuietGroupCard(chrome = chrome) {
                 Row(
                     verticalAlignment = Alignment.Top,
@@ -248,29 +251,24 @@ fun LocalAiSettingsScreen(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "System AI (AICore)",
+                            text = stringResource(UiR.string.ai_system_ai),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = chrome.ink,
                         )
                         Text(
-                            text =
-                                "Built-in AI service provided by Android on supported devices (no model download in this app). " +
-                                    "It is unavailable when disabled or unsupported by the OS.",
+                            text = stringResource(UiR.string.ai_system_ai_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
                         Text(
-                            text = "LiteRT-LM",
+                            text = stringResource(UiR.string.ai_backend_litert),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = chrome.ink,
                         )
                         Text(
-                            text =
-                                "Not a system-provided AI service. LiteRT-LM is Google's open-source on-device LLM runtime " +
-                                    "bundled inside Reader. It runs .litertlm model files that you download or import locally " +
-                                    "into app storage, so it works offline even when System AI is disabled.",
+                            text = stringResource(UiR.string.ai_litert_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
@@ -278,7 +276,7 @@ fun LocalAiSettingsScreen(
                 }
             }
 
-            SectionHeader("Downloadable models", chrome)
+            SectionHeader(stringResource(UiR.string.ai_downloadable_models), chrome)
             val context = LocalContext.current
             val totalRamGb =
                 remember(context) {
@@ -296,7 +294,7 @@ fun LocalAiSettingsScreen(
                         .orEmpty()
                 }
             Text(
-                text = "Device RAM: ~$totalRamGb GB · Recommended: $recommendedName",
+                text = stringResource(UiR.string.ai_device_ram_recommended, totalRamGb, recommendedName),
                 style = MaterialTheme.typography.bodySmall,
                 color = chrome.inkMuted,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -319,11 +317,11 @@ fun LocalAiSettingsScreen(
                 }
             }
 
-            SectionHeader("Imported models", chrome)
+            SectionHeader(stringResource(UiR.string.ai_imported_models), chrome)
             QuietGroupCard(chrome = chrome) {
                 if (importedModels.isEmpty()) {
                     Text(
-                        text = "Import a .litertlm model file stored on your device to use it offline.",
+                        text = stringResource(UiR.string.ai_imported_models_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = chrome.inkMuted,
                     )
@@ -355,12 +353,12 @@ fun LocalAiSettingsScreen(
                 ) {
                     Icon(Lucide.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(8.dp))
-                    Text("Import .litertlm file")
+                    Text(stringResource(UiR.string.ai_import_file))
                 }
             }
 
             Text(
-                text = "Models stay locally on your device and are only used when you choose AI heading detection.",
+                text = stringResource(UiR.string.ai_privacy_footer),
                 style = MaterialTheme.typography.bodySmall,
                 color = chrome.inkMuted,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -380,13 +378,10 @@ fun LocalAiSettingsScreen(
                     tint = MaterialTheme.colorScheme.error,
                 )
             },
-            title = { Text("System AI isn't usable here", color = chrome.ink) },
+            title = { Text(stringResource(UiR.string.ai_unusable_dialog_title), color = chrome.ink) },
             text = {
                 Text(
-                    text =
-                        "This device reported: ${availability.aicoreStatus}.\n\n" +
-                            "System AI (AICore) is disabled or unsupported by the OS, so AI heading detection " +
-                            "will not run with it. Choose Auto or LiteRT-LM with a downloaded .litertlm model instead.",
+                    text = stringResource(UiR.string.ai_unusable_dialog_body, availability.aicoreStatus),
                     style = MaterialTheme.typography.bodyMedium,
                     color = chrome.inkMuted,
                 )
@@ -398,7 +393,7 @@ fun LocalAiSettingsScreen(
                         onSelectBackend(LocalAiBackend.AICORE)
                     },
                 ) {
-                    Text("Select anyway", color = chrome.inkMuted)
+                    Text(stringResource(UiR.string.ai_select_anyway), color = chrome.inkMuted)
                 }
             },
             confirmButton = {
@@ -408,7 +403,7 @@ fun LocalAiSettingsScreen(
                         onSelectBackend(LocalAiBackend.AUTO)
                     },
                 ) {
-                    Text("Use Auto", color = chrome.accent)
+                    Text(stringResource(UiR.string.ai_use_auto), color = chrome.accent)
                 }
             },
         )
@@ -465,20 +460,20 @@ private fun ModelRow(
                 }
                 if (isRecommended) {
                     Text(
-                        text = "Recommended for your device",
+                        text = stringResource(UiR.string.ai_recommended_device),
                         style = MaterialTheme.typography.labelSmall,
                         color = chrome.accent,
                         fontWeight = FontWeight.Medium,
                     )
                 } else if (exceedsDeviceRam) {
                     Text(
-                        text = "Best on ${spec.minRamGb} GB+ RAM devices",
+                        text = stringResource(UiR.string.ai_best_on_ram, spec.minRamGb),
                         style = MaterialTheme.typography.labelSmall,
                         color = chrome.inkMuted,
                     )
                 }
                 Text(
-                    text = spec.description,
+                    text = spec.localizedDescription(),
                     style = MaterialTheme.typography.bodySmall,
                     color = chrome.inkMuted,
                 )
@@ -486,7 +481,7 @@ private fun ModelRow(
             when {
                 state.isDownloading -> {
                     TextButton(onClick = onCancel) {
-                        Text("Cancel", color = chrome.inkMuted)
+                        Text(stringResource(UiR.string.action_cancel), color = chrome.inkMuted)
                     }
                 }
                 state.isInstalled -> {
@@ -514,7 +509,12 @@ private fun ModelRow(
                                     )
                                 }
                                 Text(
-                                    text = if (isSelected) "Active" else "Use",
+                                    text =
+                                        if (isSelected) {
+                                            stringResource(UiR.string.label_active)
+                                        } else {
+                                            stringResource(UiR.string.action_use)
+                                        },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (isSelected) chrome.surface else chrome.inkMuted,
@@ -524,7 +524,7 @@ private fun ModelRow(
                         IconButton(onClick = onDelete) {
                             Icon(
                                 Lucide.Trash2,
-                                contentDescription = "Delete model",
+                                contentDescription = stringResource(UiR.string.ai_delete_model),
                                 tint = chrome.inkMuted,
                                 modifier = Modifier.size(17.dp),
                             )
@@ -538,7 +538,7 @@ private fun ModelRow(
                     ) {
                         Icon(Lucide.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text("Get")
+                        Text(stringResource(UiR.string.action_get))
                     }
                 }
             }
@@ -552,7 +552,13 @@ private fun ModelRow(
             )
             val pct = (state.progress * 100f).toInt().coerceIn(0, 100)
             Text(
-                text = "Downloading… $pct% (${formatBytes(state.downloadedBytes)} / ${formatBytes(state.totalBytes)})",
+                text =
+                    stringResource(
+                        UiR.string.ai_downloading_progress,
+                        pct,
+                        formatBytes(state.downloadedBytes),
+                        formatBytes(state.totalBytes),
+                    ),
                 style = MaterialTheme.typography.labelSmall,
                 color = chrome.inkMuted,
             )
@@ -565,7 +571,7 @@ private fun ModelRow(
             )
         } else if (state.isInstalled) {
             Text(
-                text = "Installed · ${formatBytes(state.downloadedBytes)}",
+                text = stringResource(UiR.string.ai_installed_size, formatBytes(state.downloadedBytes)),
                 style = MaterialTheme.typography.labelSmall,
                 color = chrome.inkMuted,
             )

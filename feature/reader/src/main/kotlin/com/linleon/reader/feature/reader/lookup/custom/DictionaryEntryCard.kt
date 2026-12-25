@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +63,7 @@ import com.linleon.reader.model.GoMarkerType
 import com.linleon.reader.model.GoPoint
 import com.linleon.reader.model.StoneColor
 import kotlinx.coroutines.delay
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Self-contained custom dictionary card that renders any matched [DictionaryMatch]
@@ -114,7 +116,7 @@ fun DictionaryEntryCard(
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
-                            text = localizedCategory(entry.category, languageTag),
+                            text = match.pack.resolveCategory(entry.category, languageTag),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -246,7 +248,11 @@ private fun GoPlaybackControls(
                 enabled = currentStep > 0,
                 modifier = Modifier.size(36.dp),
             ) {
-                Icon(Lucide.SkipBack, contentDescription = "Previous step", modifier = Modifier.size(16.dp))
+                Icon(
+                    Lucide.SkipBack,
+                    contentDescription = stringResource(UiR.string.dictionary_previous_step),
+                    modifier = Modifier.size(16.dp),
+                )
             }
             IconButton(
                 onClick = onTogglePlay,
@@ -258,7 +264,12 @@ private fun GoPlaybackControls(
             ) {
                 Icon(
                     imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
-                    contentDescription = if (isPlaying) "Pause animation" else "Play animation",
+                    contentDescription =
+                        if (isPlaying) {
+                            stringResource(UiR.string.dictionary_pause_animation)
+                        } else {
+                            stringResource(UiR.string.dictionary_play_animation)
+                        },
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(16.dp),
                 )
@@ -268,13 +279,21 @@ private fun GoPlaybackControls(
                 enabled = currentStep < totalSteps,
                 modifier = Modifier.size(36.dp),
             ) {
-                Icon(Lucide.SkipForward, contentDescription = "Next step", modifier = Modifier.size(16.dp))
+                Icon(
+                    Lucide.SkipForward,
+                    contentDescription = stringResource(UiR.string.dictionary_next_step),
+                    modifier = Modifier.size(16.dp),
+                )
             }
             IconButton(
                 onClick = onReplay,
                 modifier = Modifier.size(36.dp),
             ) {
-                Icon(Lucide.RefreshCw, contentDescription = "Replay animation", modifier = Modifier.size(15.dp))
+                Icon(
+                    Lucide.RefreshCw,
+                    contentDescription = stringResource(UiR.string.dictionary_replay_animation),
+                    modifier = Modifier.size(15.dp),
+                )
             }
         }
         Row(
@@ -699,4 +718,5 @@ private const val CAPTURE_RING_SCALE = 1.1f
 private const val STONE_DROP_START_SCALE = 0.62f
 private const val MIN_VISIBLE_ALPHA = 0.02f
 private const val BOARD_CORNER_PX = 18f
+
 private const val BOARD_MAX_WIDTH_DP = 260

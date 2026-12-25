@@ -28,11 +28,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.FolderScanPreview
+import com.linleon.reader.core.ui.R as UiR
 
 /** Dialog to configure Phase 10 saved folder scan rules, exclusions, hidden entries, and preview. */
 @Composable
@@ -58,7 +60,7 @@ fun FolderScanDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Folder scan rules") },
+        title = { Text(stringResource(UiR.string.folder_scan_rules)) },
         text = {
             Column(
                 modifier =
@@ -93,10 +95,10 @@ fun FolderScanDialog(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                ToggleRow("Include subfolders", draft.includeSubfolders) {
+                ToggleRow(stringResource(UiR.string.scan_include_subfolders), draft.includeSubfolders) {
                     draft = draft.copy(includeSubfolders = it)
                 }
-                ToggleRow("Discover TXT files", draft.discoverTxt) {
+                ToggleRow(stringResource(UiR.string.scan_discover_txt), draft.discoverTxt) {
                     draft = draft.copy(discoverTxt = it)
                 }
                 if (draft.discoverTxt) {
@@ -108,12 +110,12 @@ fun FolderScanDialog(
                             val kb = digits.toLongOrNull() ?: 0L
                             draft = draft.copy(minTxtSizeBytes = kb * BYTES_PER_KB)
                         },
-                        label = { Text("Minimum TXT size (KB, optional)") },
+                        label = { Text(stringResource(UiR.string.scan_min_txt_kb)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Text("Formats", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(UiR.string.label_formats), style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -136,15 +138,15 @@ fun FolderScanDialog(
                     }
                 }
 
-                ToggleRow("Include hidden files (dot-files)", draft.includeHiddenFiles) {
+                ToggleRow(stringResource(UiR.string.scan_include_hidden_files), draft.includeHiddenFiles) {
                     draft = draft.copy(includeHiddenFiles = it)
                 }
-                ToggleRow("Include hidden folders", draft.includeHiddenFolders) {
+                ToggleRow(stringResource(UiR.string.scan_include_hidden_folders), draft.includeHiddenFolders) {
                     draft = draft.copy(includeHiddenFolders = it)
                 }
                 if (preview?.providerMayHideDotEntries != false) {
                     Text(
-                        text = "Note: Some Android file providers hide dot-prefixed entries even when enabled.",
+                        text = stringResource(UiR.string.scan_hidden_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -153,7 +155,7 @@ fun FolderScanDialog(
                 OutlinedTextField(
                     value = exclusionPathInput,
                     onValueChange = { exclusionPathInput = it },
-                    label = { Text("Exclude file or folder path") },
+                    label = { Text(stringResource(UiR.string.scan_exclude_path_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -166,7 +168,7 @@ fun FolderScanDialog(
                         }
                     },
                 ) {
-                    Text("Add path exclusion")
+                    Text(stringResource(UiR.string.scan_add_path_exclusion))
                 }
                 if (draft.excludedPaths.isNotEmpty()) {
                     Row(
@@ -186,7 +188,7 @@ fun FolderScanDialog(
                 OutlinedTextField(
                     value = exclusionPatternInput,
                     onValueChange = { exclusionPatternInput = it },
-                    label = { Text("Exclude filename pattern (e.g. *.draft.txt)") },
+                    label = { Text(stringResource(UiR.string.scan_exclude_pattern_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -199,7 +201,7 @@ fun FolderScanDialog(
                         }
                     },
                 ) {
-                    Text("Add pattern exclusion")
+                    Text(stringResource(UiR.string.scan_add_pattern_exclusion))
                 }
                 if (draft.excludedPatterns.isNotEmpty()) {
                     Row(
@@ -217,15 +219,15 @@ fun FolderScanDialog(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onPreview(draft) }) { Text("Preview") }
-                    TextButton(onClick = onAddFolder) { Text("Pick folder") }
-                    TextButton(onClick = { onDeleteConfig(draft.treeUri) }) { Text("Forget") }
+                    OutlinedButton(onClick = { onPreview(draft) }) { Text(stringResource(UiR.string.action_preview)) }
+                    TextButton(onClick = onAddFolder) { Text(stringResource(UiR.string.scan_pick_folder)) }
+                    TextButton(onClick = { onDeleteConfig(draft.treeUri) }) { Text(stringResource(UiR.string.scan_forget)) }
                 }
 
                 if (preview != null) {
                     HorizontalDivider()
                     Text(
-                        text = "Matched: ${preview.includedCount} · Skipped: ${preview.skippedCount}",
+                        text = stringResource(UiR.string.scan_preview_summary, preview.includedCount, preview.skippedCount),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     LazyColumn(
@@ -256,10 +258,10 @@ fun FolderScanDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSaveAndScan(draft) }) { Text("Save & scan") }
+            Button(onClick = { onSaveAndScan(draft) }) { Text(stringResource(UiR.string.scan_save_and_scan)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_close)) }
         },
     )
 }

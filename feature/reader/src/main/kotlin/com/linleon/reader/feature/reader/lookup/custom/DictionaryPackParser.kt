@@ -87,6 +87,7 @@ object DictionaryPackParser {
         val name = parseLocalizedText(root.getJSONObject("name"))
         val domain = root.optString("domain", "general").trim()
         val priority = root.optInt("priority", 0)
+        val categories = parseCategories(root.optJSONObject("categories"))
         val entriesArray = root.optJSONArray("entries") ?: JSONArray()
         val entries =
             List(entriesArray.length()) { idx ->
@@ -99,7 +100,22 @@ object DictionaryPackParser {
             domain = domain,
             entries = entries,
             priority = priority,
+            categories = categories,
         )
+    }
+
+    private fun parseCategories(obj: JSONObject?): Map<String, LocalizedDictText> {
+        if (obj == null) return emptyMap()
+        val result = LinkedHashMap<String, LocalizedDictText>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = obj.optJSONObject(key)
+            if (value != null) {
+                result[key] = parseLocalizedText(value)
+            }
+        }
+        return result
     }
 
     private fun parseEntry(

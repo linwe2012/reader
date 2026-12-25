@@ -1,7 +1,10 @@
 package com.linleon.reader.core.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import com.linleon.reader.core.ui.R
 import com.linleon.reader.model.BackgroundTexture
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -18,7 +21,19 @@ data class QuietThemePreset(
     val baseSliderPos: Float,
     val inkSliderPos: Float,
     val recommendedTexture: BackgroundTexture? = null,
-)
+    val lightBackgroundHex: String = backgroundHex,
+    val lightAccentHex: String = accentHex,
+    val lightTextHex: String = textHex,
+    val darkBackgroundHex: String = backgroundHex,
+    val darkAccentHex: String = accentHex,
+    val darkTextHex: String = textHex,
+) {
+    fun backgroundHexFor(dark: Boolean): String = if (dark) darkBackgroundHex else lightBackgroundHex
+
+    fun textHexFor(dark: Boolean): String = if (dark) darkTextHex else lightTextHex
+
+    fun accentHexFor(dark: Boolean): String = if (dark) darkAccentHex else lightAccentHex
+}
 
 /** A restrained mineral or botanical accent swatch for app chrome. */
 @Immutable
@@ -67,7 +82,7 @@ object QuietReaderPalettes {
     private const val LIGHT_INK_BLEND = 0.72f
     private const val DEFAULT_ACCENT_HEX = "#8C98A0"
 
-    /** Curated restrained reading presets (Paper Base · Mineral Accent · Soft Ink). */
+    /** Curated restrained reading presets (Paper Base · Mineral Accent · Soft Ink) with paired Light & Dark variants. */
     val readingPresets: List<QuietThemePreset> =
         listOf(
             QuietThemePreset(
@@ -79,6 +94,9 @@ object QuietReaderPalettes {
                 textHex = "#4E463E",
                 baseSliderPos = 0.36f,
                 inkSliderPos = 0.56f,
+                darkBackgroundHex = "#241F1A",
+                darkAccentHex = "#B29A78",
+                darkTextHex = "#D2C6B4",
             ),
             QuietThemePreset(
                 id = "mist-blue",
@@ -89,6 +107,9 @@ object QuietReaderPalettes {
                 textHex = "#484B52",
                 baseSliderPos = 0.18f,
                 inkSliderPos = 0.52f,
+                darkBackgroundHex = "#1E2429",
+                darkAccentHex = "#8FA3B2",
+                darkTextHex = "#D6DCE2",
             ),
             QuietThemePreset(
                 id = "old-paper",
@@ -99,6 +120,9 @@ object QuietReaderPalettes {
                 textHex = "#342F2B",
                 baseSliderPos = 0.04f,
                 inkSliderPos = 0.28f,
+                darkBackgroundHex = "#201E1B",
+                darkAccentHex = "#939C9E",
+                darkTextHex = "#DDD7CC",
             ),
             QuietThemePreset(
                 id = "warm-night",
@@ -110,6 +134,9 @@ object QuietReaderPalettes {
                 baseSliderPos = 0.98f,
                 inkSliderPos = 0.62f,
                 recommendedTexture = BackgroundTexture.PAPER_GRAIN,
+                lightBackgroundHex = "#EFE7DA",
+                lightAccentHex = "#9E8665",
+                lightTextHex = "#473D33",
             ),
             QuietThemePreset(
                 id = "ink-night",
@@ -120,6 +147,9 @@ object QuietReaderPalettes {
                 textHex = "#E6E0D6",
                 baseSliderPos = 0.86f,
                 inkSliderPos = 0.32f,
+                lightBackgroundHex = "#E9ECEF",
+                lightAccentHex = "#6F7E88",
+                lightTextHex = "#333C42",
             ),
             QuietThemePreset(
                 id = "mist-pink",
@@ -130,6 +160,9 @@ object QuietReaderPalettes {
                 textHex = "#574E4A",
                 baseSliderPos = 0.44f,
                 inkSliderPos = 0.64f,
+                darkBackgroundHex = "#251E1E",
+                darkAccentHex = "#BFA6A0",
+                darkTextHex = "#DFD3CF",
             ),
             QuietThemePreset(
                 id = "sage-slate",
@@ -140,6 +173,9 @@ object QuietReaderPalettes {
                 textHex = "#363B34",
                 baseSliderPos = 0.08f,
                 inkSliderPos = 0.30f,
+                darkBackgroundHex = "#1D231E",
+                darkAccentHex = "#8EA392",
+                darkTextHex = "#D4DDD5",
             ),
         )
 
@@ -356,3 +392,45 @@ object QuietReaderPalettes {
         }
     }
 }
+
+/** Localized display name for a curated [QuietThemePreset]. */
+@Composable
+fun QuietThemePreset.localizedName(): String =
+    when (id) {
+        "oat-ebony" -> stringResource(R.string.theme_preset_oat_ebony_name)
+        "mist-blue" -> stringResource(R.string.theme_preset_mist_blue_name)
+        "old-paper" -> stringResource(R.string.theme_preset_old_paper_name)
+        "warm-night" -> stringResource(R.string.theme_preset_warm_night_name)
+        "ink-night" -> stringResource(R.string.theme_preset_ink_night_name)
+        "mist-pink" -> stringResource(R.string.theme_preset_mist_pink_name)
+        "sage-slate" -> stringResource(R.string.theme_preset_sage_slate_name)
+        else -> name
+    }
+
+/** Localized subtitle for a curated [QuietThemePreset]. */
+@Composable
+fun QuietThemePreset.localizedSubtitle(): String =
+    when (id) {
+        "oat-ebony" -> stringResource(R.string.theme_preset_oat_ebony_sub)
+        "mist-blue" -> stringResource(R.string.theme_preset_mist_blue_sub)
+        "old-paper" -> stringResource(R.string.theme_preset_old_paper_sub)
+        "warm-night" -> stringResource(R.string.theme_preset_warm_night_sub)
+        "ink-night" -> stringResource(R.string.theme_preset_ink_night_sub)
+        "mist-pink" -> stringResource(R.string.theme_preset_mist_pink_sub)
+        "sage-slate" -> stringResource(R.string.theme_preset_sage_slate_sub)
+        else -> subtitle
+    }
+
+/** Localized label for a [BackgroundTexture] option. */
+@Composable
+fun BackgroundTexture.localizedLabel(): String =
+    when (this) {
+        BackgroundTexture.NONE -> stringResource(R.string.texture_none)
+        BackgroundTexture.PAPER_GRAIN -> stringResource(R.string.texture_paper_grain)
+        BackgroundTexture.LINEN -> stringResource(R.string.texture_linen)
+        BackgroundTexture.NEWSPRINT -> stringResource(R.string.texture_newsprint)
+        BackgroundTexture.RULED -> stringResource(R.string.texture_ruled)
+        BackgroundTexture.DOT_GRID -> stringResource(R.string.texture_dot_grid)
+        BackgroundTexture.PARCHMENT_VIGNETTE -> stringResource(R.string.texture_parchment_vignette)
+        BackgroundTexture.CUSTOM -> stringResource(R.string.theme_studio_tab_custom)
+    }

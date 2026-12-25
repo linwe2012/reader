@@ -69,12 +69,14 @@ fun AppSettingsDialog(
                         FilterChip(
                             selected = selectedLanguageTag == tag,
                             onClick = { onSelectLanguage(tag) },
-                            label = { Text(label) },
+                            label = {
+                                Text(if (tag.isEmpty()) stringResource(UiR.string.reader_theme_system) else label)
+                            },
                         )
                     }
                 }
                 Text(
-                    text = "Book text, reading position, and speech voice stay unchanged.",
+                    text = stringResource(UiR.string.settings_language_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -82,7 +84,7 @@ fun AppSettingsDialog(
                 HorizontalDivider()
 
                 Text(
-                    text = "Updates (installed v${updateState.currentVersion})",
+                    text = stringResource(UiR.string.updates_section_installed, updateState.currentVersion),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Row(
@@ -90,7 +92,7 @@ fun AppSettingsDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Check automatically on startup", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(UiR.string.updates_auto_check), style = MaterialTheme.typography.bodyMedium)
                     Switch(
                         checked = updateState.autoCheckEnabled,
                         onCheckedChange = onToggleAutoCheckUpdates,
@@ -100,7 +102,13 @@ fun AppSettingsDialog(
                     onClick = onCheckForUpdates,
                     enabled = !updateState.isChecking,
                 ) {
-                    Text(if (updateState.isChecking) "Checking…" else stringResource(UiR.string.check_for_updates))
+                    Text(
+                        if (updateState.isChecking) {
+                            stringResource(UiR.string.about_checking)
+                        } else {
+                            stringResource(UiR.string.check_for_updates)
+                        },
+                    )
                 }
                 updateState.statusMessage?.let { message ->
                     Text(
@@ -125,12 +133,12 @@ fun AppSettingsDialog(
                         val asset = updateState.recommendedAsset
                         if (asset != null) {
                             Button(onClick = { onOpenUpdateUrl(asset.downloadUrl) }) {
-                                Text("Download APK")
+                                Text(stringResource(UiR.string.updates_download_apk))
                             }
                         }
                         if (update.htmlUrl.isNotBlank()) {
                             TextButton(onClick = { onOpenUpdateUrl(update.htmlUrl) }) {
-                                Text("Release page")
+                                Text(stringResource(UiR.string.about_release_page))
                             }
                         }
                     }
@@ -138,7 +146,7 @@ fun AppSettingsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_close)) }
         },
     )
 }
