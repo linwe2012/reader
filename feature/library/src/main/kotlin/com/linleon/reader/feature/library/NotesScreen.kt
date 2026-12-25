@@ -7,9 +7,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,7 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
@@ -518,14 +523,46 @@ private fun LibraryNoteEditSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (bookmark.excerpt.isNotBlank()) {
-                Text(
-                    text = bookmark.excerpt,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = chrome.inkMuted.copy(alpha = 0.72f),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                val highlightBg = if (chrome.isDark) Color(0x4AD6A84A) else Color(0x55F2C94C)
+                val previewText =
+                    remember(bookmark.excerpt, isHighlighted, isUnderlined, highlightBg, chrome.accent) {
+                        buildAnnotatedString {
+                            append(bookmark.excerpt)
+                            if (isHighlighted || isUnderlined) {
+                                addStyle(
+                                    SpanStyle(
+                                        background = if (isHighlighted) highlightBg else Color.Unspecified,
+                                        textDecoration = if (isUnderlined) TextDecoration.Underline else null,
+                                        color = if (isUnderlined) chrome.accent else Color.Unspecified,
+                                    ),
+                                    start = 0,
+                                    end = bookmark.excerpt.length,
+                                )
+                            }
+                        }
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(chrome.accent),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = previewText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted.copy(alpha = 0.72f),
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
