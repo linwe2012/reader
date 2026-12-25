@@ -1559,6 +1559,7 @@ class MainActivity : AppCompatActivity() {
                             onSeatDownHaptic = {
                                 hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             },
+                            onCatchClosingBook = openBookWithStage,
                             modifier =
                                 if (isStageOnTop) {
                                     Modifier.fillMaxSize().zIndex(2f)
@@ -1650,7 +1651,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // System Back closes any active reader sheet, dialog, overlay, or Focus mode before exiting the book.
+        // System Back closes any active reader modal sheet, dialog, or Focus mode before exiting the book.
+        // The main control overlay (state.showOverlay) does not block Back so pressing/swiping Back
+        // while the reader HUD is open closes the book directly.
         val hasOpenPopupOrOverlay =
             showTtsSheet ||
                 state.zoomedImageUrl != null ||
@@ -1659,7 +1662,6 @@ class MainActivity : AppCompatActivity() {
                 state.showSettingsSheet ||
                 state.showHeadingRulesSheet ||
                 state.showTocSheet ||
-                state.showOverlay ||
                 state.focusModeEnabled
         androidx.activity.compose.BackHandler(enabled = isForegroundOnTop && hasOpenPopupOrOverlay) {
             when {
@@ -1670,7 +1672,6 @@ class MainActivity : AppCompatActivity() {
                 state.showSettingsSheet -> readerViewModel.setSettingsSheetVisible(false)
                 state.showHeadingRulesSheet -> readerViewModel.setHeadingRulesSheetVisible(false)
                 state.showTocSheet -> readerViewModel.setTocSheetVisible(false)
-                state.showOverlay -> readerViewModel.toggleOverlay()
                 state.focusModeEnabled -> readerViewModel.setFocusMode(false)
             }
         }

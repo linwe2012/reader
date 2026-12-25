@@ -79,9 +79,9 @@ enum class BookAnimationSpeed(
         get() = minOf(MAX_PAGE_FLIP_MS, (baseDurationMs * PAGE_FLIP_MULTIPLIER).toInt())
 
     companion object {
-        private const val SPINE_OPEN_MULTIPLIER = 1.38f
-        private const val SPINE_CLOSE_MULTIPLIER = 1.26f
-        private const val GRID_LIST_CLOSE_MULTIPLIER = 0.92f
+        private const val SPINE_OPEN_MULTIPLIER = 1.25f
+        private const val SPINE_CLOSE_MULTIPLIER = 0.88f
+        private const val GRID_LIST_CLOSE_MULTIPLIER = 0.65f
         private const val PAGE_FLIP_MULTIPLIER = 0.65f
         private const val MAX_PAGE_FLIP_MS = 540
 
