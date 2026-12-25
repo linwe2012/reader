@@ -63,8 +63,8 @@ class CustomDictionaryTest {
                 loadCalls++
                 listOf(samplePack())
             }
-            registry.ensureLoaded(loader)
-            registry.ensureLoaded(loader)
+            registry.ensureLoaded(loader = loader)
+            registry.ensureLoaded(loader = loader)
             assertEquals(1, loadCalls)
             assertTrue(registry.state.value.isLoaded)
             assertEquals(1, registry.state.value.entryCount)
