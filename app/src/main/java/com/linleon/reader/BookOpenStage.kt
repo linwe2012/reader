@@ -283,11 +283,13 @@ class BookStageController {
                     BookStagePhase.OPEN -> 1f
                     BookStagePhase.OPENING -> {
                         val u = (rawProgress.value / SPINE_OPEN_PART_END).coerceIn(0f, 1f)
-                        EaseTurnOpen.transform(u)
+                        EasePartOpen.transform(u)
                     }
                     BookStagePhase.CLOSING -> {
-                        val closeU = ((1f - rawProgress.value) / SPINE_OPEN_PART_END).coerceIn(0f, 1f)
-                        1f - EaseTurnOpen.transform(closeU)
+                        // Start closing together with the book, but with a slow-start -> fast-mid -> slow-end
+                        // curve across the full duration so the gap breathes slightly wider before narrowing.
+                        val closeT = (1f - rawProgress.value).coerceIn(0f, 1f)
+                        1f - EasePartClose.transform(closeT)
                     }
                 }
             },
@@ -300,8 +302,8 @@ class BookStageController {
                         FastOutSlowInEasing.transform(u)
                     }
                     BookStagePhase.CLOSING -> {
-                        val closeU = ((1f - rawProgress.value) / LIST_TITLE_OPEN_FRACTION).coerceIn(0f, 1f)
-                        1f - FastOutSlowInEasing.transform(closeU)
+                        val closeT = (1f - rawProgress.value).coerceIn(0f, 1f)
+                        1f - EasePartClose.transform(closeT)
                     }
                 }
             },
@@ -1601,4 +1603,5 @@ private const val FALLBACK_SCALE_MIN = 0.88f
 
 private val EaseDepth = CubicBezierEasing(0.24f, 0.90f, 0.25f, 1.0f)
 private val EaseToPage = CubicBezierEasing(0.33f, 1.0f, 0.68f, 1.0f)
-private val EaseTurnOpen = CubicBezierEasing(0.32f, 0f, 0.42f, 1f)
+private val EasePartOpen = CubicBezierEasing(0.18f, 0.90f, 0.28f, 1.0f)
+private val EasePartClose = CubicBezierEasing(0.72f, 0.0f, 0.22f, 1.0f)
