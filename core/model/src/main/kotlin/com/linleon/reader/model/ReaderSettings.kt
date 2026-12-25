@@ -53,6 +53,40 @@ enum class LibrarySpineWidth(
     WIDE(1.22f),
 }
 
+/** Global motion speed preset driving all 3D book-open/close and page-flip durations. */
+enum class BookAnimationSpeed(
+    val baseDurationMs: Int,
+    val label: String,
+) {
+    BRISK(520, "Brisk"),
+    STANDARD(760, "Standard"),
+    SLOW_MO(1650, "Slow-Mo"),
+    ;
+
+    val spineOpenDurationMs: Int
+        get() = (baseDurationMs * SPINE_OPEN_MULTIPLIER).toInt()
+
+    val spineCloseDurationMs: Int
+        get() = (baseDurationMs * SPINE_CLOSE_MULTIPLIER).toInt()
+
+    val gridListOpenDurationMs: Int
+        get() = baseDurationMs
+
+    val gridListCloseDurationMs: Int
+        get() = (baseDurationMs * GRID_LIST_CLOSE_MULTIPLIER).toInt()
+
+    val pageFlipDurationMs: Int
+        get() = minOf(MAX_PAGE_FLIP_MS, (baseDurationMs * PAGE_FLIP_MULTIPLIER).toInt())
+
+    companion object {
+        private const val SPINE_OPEN_MULTIPLIER = 1.38f
+        private const val SPINE_CLOSE_MULTIPLIER = 1.26f
+        private const val GRID_LIST_CLOSE_MULTIPLIER = 0.92f
+        private const val PAGE_FLIP_MULTIPLIER = 0.65f
+        private const val MAX_PAGE_FLIP_MS = 540
+    }
+}
+
 /** Procedural tactile background textures for distraction-free reading surfaces. */
 enum class BackgroundTexture(
     val label: String,
@@ -175,6 +209,8 @@ data class ReaderSettings(
     val animatePageTurns: Boolean = true,
     val pageTurnStyle: PageTurnStyle = PageTurnStyle.FLIP_3D,
     val animateBookOpenTransition: Boolean = true,
+    val bookAnimationSpeed: BookAnimationSpeed = BookAnimationSpeed.STANDARD,
+    val bookDepthEffectEnabled: Boolean = true,
     val fullScreenMode: Boolean = true,
     val hideReaderStatusBar: Boolean = false,
     val hideReaderNavigationBar: Boolean = true,

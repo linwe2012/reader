@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -540,7 +540,7 @@ fun TextBookReaderView(
                                             page = target,
                                             animationSpec =
                                                 tween(
-                                                    durationMillis = PAGE_TURN_3D_DURATION_MS,
+                                                    durationMillis = settings.bookAnimationSpeed.pageFlipDurationMs,
                                                     easing = if (delta >= 0) PageTurn3dForwardEasing else PageTurn3dBackwardEasing,
                                                 ),
                                         )
@@ -619,12 +619,8 @@ fun TextBookReaderView(
                         }
                     val use3dFlip = settings.animatePageTurns && !reduceMotion && settings.pageTurnStyle == PageTurnStyle.FLIP_3D
                     val pageBacksideColor =
-                        remember(palette.backgroundColor, palette.isDark) {
-                            lerp(
-                                start = palette.backgroundColor,
-                                stop = Color.Black,
-                                fraction = if (palette.isDark) 0.24f else 0.08f,
-                            )
+                        remember(palette.isDark) {
+                            if (palette.isDark) Color(0xFF171614) else Color(0xFFECE7DC)
                         }
 
                     HorizontalPager(
@@ -633,21 +629,19 @@ fun TextBookReaderView(
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIdx ->
                         val page = pages.getOrNull(pageIdx) ?: return@HorizontalPager
-                        val pageOffset =
+                        val offsetProvider: () -> Float = {
                             if (use3dFlip) {
                                 (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
                             } else {
                                 0f
                             }
-                        val isTurningLeaf = use3dFlip && pageOffset > 0f && pageOffset <= 1f
-                        val isUnderneathNext = use3dFlip && pageOffset < 0f && pageOffset >= -1f
-                        val showBackface = isTurningLeaf && pageOffset > 0.5f
-                        val underlyingShadowAlpha =
-                            if (isUnderneathNext) {
-                                ((1f - (1f + pageOffset) * 1.45f).coerceIn(0f, 1f)) * 0.35f
-                            } else {
-                                0f
+                        }
+                        val showBackface by remember(use3dFlip, pageIdx) {
+                            derivedStateOf {
+                                val off = offsetProvider()
+                                use3dFlip && off > 0.5f && off <= 1f
                             }
+                        }
                         val chapterTitle =
                             remember(page.firstLineIndex, analyzedBook.headings) {
                                 analyzedBook.headings
@@ -700,21 +694,19 @@ fun TextBookReaderView(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .zIndex(if (isTurningLeaf) 1f else 0f)
+                                    .zIndex(if (use3dFlip && pageIdx == pagerState.currentPage) 1f else 0f)
                                     .graphicsLayer {
                                         if (use3dFlip) {
+                                            val pageOffset = offsetProvider()
                                             clip = false
                                             cameraDistance = PAGE_TURN_CAMERA_DISTANCE_MULT * density.density
                                             transformOrigin = TransformOrigin(0f, 0.5f)
-                                            when {
-                                                pageOffset in -1f..1f -> {
-                                                    translationX = size.width * pageOffset
-                                                    rotationY = if (pageOffset > 0f) -180f * pageOffset else 0f
-                                                    alpha = 1f
-                                                }
-                                                else -> {
-                                                    alpha = 0f
-                                                }
+                                            if (pageOffset in -1f..1f) {
+                                                translationX = size.width * pageOffset
+                                                rotationY = if (pageOffset > 0f) -180f * pageOffset else 0f
+                                                alpha = 1f
+                                            } else {
+                                                alpha = 0f
                                             }
                                         }
                                     },
@@ -797,6 +789,23 @@ fun TextBookReaderView(
                                     }
                                 }
                             }
+                            // Trailing edge shadow on front face as it lifts forward (transparent 60% -> 0.22 at 100%).
+                            if (use3dFlip && !showBackface) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val off = offsetProvider()
+                                                alpha = if (off in 0f..0.5f) (off * 2f).coerceIn(0f, 1f) else 0f
+                                            }.background(
+                                                Brush.horizontalGradient(
+                                                    0.60f to Color.Transparent,
+                                                    1.00f to Color.Black.copy(alpha = 0.22f),
+                                                ),
+                                            ),
+                                )
+                            }
                             // Manual backface culling at -90 degrees: solid tinted paper back with subtle spine shadow.
                             if (showBackface) {
                                 Box(
@@ -815,20 +824,24 @@ fun TextBookReaderView(
                                             ),
                                 )
                             }
-                            // Dynamic cast shadow on the underlying page as the turning leaf sweeps past -90 degrees.
-                            if (underlyingShadowAlpha > 0.005f) {
+                            // Leading gutter shadow on incoming page (0.20 at 0% -> transparent at 35%).
+                            if (use3dFlip) {
                                 Box(
                                     modifier =
                                         Modifier
                                             .fillMaxSize()
-                                            .background(
+                                            .graphicsLayer {
+                                                val off = offsetProvider()
+                                                alpha =
+                                                    if (off < 0f && off >= -1f) {
+                                                        (1f - (1f + off) * 1.45f).coerceIn(0f, 1f)
+                                                    } else {
+                                                        0f
+                                                    }
+                                            }.background(
                                                 Brush.horizontalGradient(
-                                                    colors =
-                                                        listOf(
-                                                            Color.Black.copy(alpha = underlyingShadowAlpha),
-                                                            Color.Black.copy(alpha = underlyingShadowAlpha * 0.35f),
-                                                            Color.Transparent,
-                                                        ),
+                                                    0.00f to Color.Black.copy(alpha = 0.20f),
+                                                    0.35f to Color.Transparent,
                                                 ),
                                             ),
                                 )
@@ -1749,7 +1762,6 @@ private const val BOOKMARK_RIBBON_HIT_H_DP = 56f
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val WINDOW_PREFETCH_PAGES = 12
 private const val WINDOW_PREFETCH_BLOCKS = 40
-private const val PAGE_TURN_3D_DURATION_MS = 480
-private const val PAGE_TURN_CAMERA_DISTANCE_MULT = 15f
+private const val PAGE_TURN_CAMERA_DISTANCE_MULT = 18f
 private val PageTurn3dForwardEasing = CubicBezierEasing(0.32f, 0.10f, 0.25f, 1.0f)
 private val PageTurn3dBackwardEasing = CubicBezierEasing(0.25f, 0.80f, 0.25f, 1.0f)

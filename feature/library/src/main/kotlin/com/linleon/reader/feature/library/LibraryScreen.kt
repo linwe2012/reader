@@ -1,6 +1,9 @@
 package com.linleon.reader.feature.library
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -10,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -706,24 +710,63 @@ private fun CollectionChipsBar(
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         item(key = "all") {
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.95f else 1f,
+                animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
+                label = "chipScaleAll",
+            )
             FilterChip(
                 selected = selectedId == null,
                 onClick = { onSelect(null) },
                 label = { Text(stringResource(UiR.string.library_all)) },
+                interactionSource = interaction,
+                modifier =
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
             )
         }
         items(collections, key = { it.id }) { collection ->
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.95f else 1f,
+                animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
+                label = "chipScaleCol",
+            )
             FilterChip(
                 selected = selectedId == collection.id,
                 onClick = { onSelect(if (selectedId == collection.id) null else collection.id) },
                 label = { Text("${collection.name} (${collection.bookCount})") },
+                interactionSource = interaction,
+                modifier =
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
             )
         }
         item(key = "add_collection") {
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.95f else 1f,
+                animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
+                label = "chipScaleAdd",
+            )
             FilterChip(
                 selected = false,
                 onClick = onCreateClick,
                 label = { Text(stringResource(UiR.string.library_add_collection)) },
+                interactionSource = interaction,
+                modifier =
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
             )
         }
     }
@@ -808,6 +851,13 @@ internal fun BookGridCard(
     val coverRadius = visuals.coverRadiusDp.dp
     val cardRadius = (visuals.coverRadiusDp + 4).coerceAtLeast(4).dp
     val cardShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(cardRadius)
+    val cardInteraction = remember { MutableInteractionSource() }
+    val isCardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isCardPressed) 0.965f else 1f,
+        animationSpec = tween(durationMillis = 180, easing = CardPressEasing),
+        label = "cardScale",
+    )
     Surface(
         shape = cardShape,
         color = if (visuals.frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
@@ -816,8 +866,15 @@ internal fun BookGridCard(
             modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .semantics { contentDescription = book.effectiveTitle },
+                .combinedClickable(
+                    interactionSource = cardInteraction,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ).graphicsLayer {
+                    scaleX = cardScale
+                    scaleY = cardScale
+                }.semantics { contentDescription = book.effectiveTitle },
     ) {
         val contentPadding =
             when {
@@ -913,6 +970,13 @@ internal fun BookListRow(
     val rowShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(rowRadius)
     val thumbHeight = 74.dp
     val thumbWidth = (74f * visuals.coverAspectRatio).coerceIn(44f, 64f).dp
+    val rowInteraction = remember { MutableInteractionSource() }
+    val isRowPressed by rowInteraction.collectIsPressedAsState()
+    val rowScale by animateFloatAsState(
+        targetValue = if (isRowPressed) 0.965f else 1f,
+        animationSpec = tween(durationMillis = 180, easing = CardPressEasing),
+        label = "rowScale",
+    )
     Surface(
         shape = rowShape,
         color = if (visuals.frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
@@ -921,7 +985,15 @@ internal fun BookListRow(
             modifier
                 .fillMaxWidth()
                 .clip(rowShape)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .combinedClickable(
+                    interactionSource = rowInteraction,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ).graphicsLayer {
+                    scaleX = rowScale
+                    scaleY = rowScale
+                },
     ) {
         Row(
             modifier =
@@ -1672,3 +1744,4 @@ private fun CreateCollectionDialog(
 }
 
 private const val COVER_ASPECT_RATIO = 0.68f
+private val CardPressEasing = CubicBezierEasing(0.20f, 0.80f, 0.20f, 1.0f)

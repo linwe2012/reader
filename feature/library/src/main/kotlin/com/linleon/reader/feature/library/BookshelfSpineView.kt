@@ -1,9 +1,16 @@
 package com.linleon.reader.feature.library
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -303,6 +312,29 @@ private fun BookSpineItem(
     modifier: Modifier = Modifier,
     onSpineBoundsChanged: (Rect) -> Unit = {},
 ) {
+    // Tactile hover lift (-4dp, +7% brightness) and press micro-bounce (-1dp, 0.985f scale).
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val liftY by animateDpAsState(
+        targetValue =
+            when {
+                isPressed -> (-1).dp
+                isHovered -> (-4).dp
+                else -> 0.dp
+            },
+        animationSpec =
+            tween(
+                durationMillis = if (isPressed) 120 else 200,
+                easing = SpineMicroBounceEasing,
+            ),
+        label = "spineLift",
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = SpineMicroBounceEasing),
+        label = "spineScale",
+    )
     // Upright curved spine body (measured directly for pixel-accurate 3D stage alignment).
     val spineShape =
         RoundedCornerShape(
@@ -317,9 +349,16 @@ private fun BookSpineItem(
                 .width(width)
                 .height(height)
                 .onGloballyPositioned { coords -> onSpineBoundsChanged(coords.boundsInRoot()) }
-                .shadow(elevation = 4.dp, shape = spineShape)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    translationY = liftY.toPx()
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }.shadow(elevation = 4.dp, shape = spineShape)
                 .clip(spineShape)
                 .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
                     onClick = onClick,
                     onLongClick = onLongClick,
                 ),
@@ -335,6 +374,14 @@ private fun BookSpineItem(
             spineWidth = width,
             modifier = Modifier.fillMaxSize(),
         )
+        if (isHovered && !isPressed) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = 0.07f)),
+            )
+        }
     }
 }
 
@@ -359,7 +406,7 @@ fun BookSpineFace(
     val isCjk = remember(title) { title.any { it.code in 0x2E80..0x9FFF || it.code in 0x3040..0x30FF } }
 
     Box(modifier = modifier.background(palette.base)) {
-        // Cylindrical lighting sheen & edge shadow so the spine feels rounded.
+        // Cylindrical lighting sheen & edge shadow + inset left specular rim / right depth shadow.
         Box(
             modifier =
                 Modifier
@@ -370,9 +417,17 @@ fun BookSpineFace(
                             0.26f to Color.White.copy(alpha = 0.12f),
                             0.50f to Color.Transparent,
                             0.85f to Color.Black.copy(alpha = 0.12f),
-                            1f to Color.Black.copy(alpha = 0.30f),
+                            1f to Color.Black.copy(alpha = 0.38f),
                         ),
                     ),
+        )
+        Box(
+            modifier =
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(Color.White.copy(alpha = 0.07f)),
         )
 
         Column(
@@ -946,3 +1001,4 @@ private const val SPINE_GAP_DP = 4f
 private const val SPINE_OPEN_CORNER_RADIUS_DP = 10f
 private const val NEIGHBOR_LEAN_MAX_DEG = 2.4f
 private const val NEIGHBOR_DIM_DELTA = 0.28f
+private val SpineMicroBounceEasing = CubicBezierEasing(0.20f, 0.85f, 0.25f, 1.0f)

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ColumnMode
@@ -177,6 +178,12 @@ class DataStoreReaderSettingsRepository(
                     },
             animateBookOpenTransition =
                 prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] ?: defaults.animateBookOpenTransition,
+            bookAnimationSpeed =
+                prefs[KEY_BOOK_ANIMATION_SPEED]
+                    ?.let { runCatching { BookAnimationSpeed.valueOf(it) }.getOrNull() }
+                    ?: defaults.bookAnimationSpeed,
+            bookDepthEffectEnabled =
+                prefs[KEY_BOOK_DEPTH_EFFECT_ENABLED] ?: defaults.bookDepthEffectEnabled,
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
             hideReaderStatusBar = prefs[KEY_HIDE_READER_STATUS_BAR] ?: defaults.hideReaderStatusBar,
             hideReaderNavigationBar = prefs[KEY_HIDE_READER_NAV_BAR] ?: defaults.hideReaderNavigationBar,
@@ -414,6 +421,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
         prefs[KEY_PAGE_TURN_STYLE] = settings.pageTurnStyle.name
         prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] = settings.animateBookOpenTransition
+        prefs[KEY_BOOK_ANIMATION_SPEED] = settings.bookAnimationSpeed.name
+        prefs[KEY_BOOK_DEPTH_EFFECT_ENABLED] = settings.bookDepthEffectEnabled
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
         prefs[KEY_HIDE_READER_STATUS_BAR] = settings.hideReaderStatusBar
         prefs[KEY_HIDE_READER_NAV_BAR] = settings.hideReaderNavigationBar
@@ -527,6 +536,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
         private val KEY_PAGE_TURN_STYLE = stringPreferencesKey("page_turn_style")
         private val KEY_ANIMATE_BOOK_OPEN_TRANSITION = booleanPreferencesKey("animate_book_open_transition")
+        private val KEY_BOOK_ANIMATION_SPEED = stringPreferencesKey("book_animation_speed")
+        private val KEY_BOOK_DEPTH_EFFECT_ENABLED = booleanPreferencesKey("book_depth_effect_enabled")
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
         private val KEY_HIDE_READER_STATUS_BAR = booleanPreferencesKey("hide_reader_status_bar")
         private val KEY_HIDE_READER_NAV_BAR = booleanPreferencesKey("hide_reader_nav_bar")

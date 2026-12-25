@@ -467,6 +467,8 @@ class RoomAppDataBackupManager(
             ).put("animatePageTurns", s.animatePageTurns)
             .put("pageTurnStyle", s.pageTurnStyle.name)
             .put("animateBookOpenTransition", s.animateBookOpenTransition)
+            .put("bookAnimationSpeed", s.bookAnimationSpeed.name)
+            .put("bookDepthEffectEnabled", s.bookDepthEffectEnabled)
             .put("fullScreenMode", s.fullScreenMode)
             .put("hideReaderStatusBar", s.hideReaderStatusBar)
             .put("hideReaderNavigationBar", s.hideReaderNavigationBar)
@@ -615,6 +617,8 @@ class RoomAppDataBackupManager(
             animatePageTurns = o.optBoolean("animatePageTurns", base.animatePageTurns),
             pageTurnStyle = o.optEnum("pageTurnStyle", base.pageTurnStyle),
             animateBookOpenTransition = o.optBoolean("animateBookOpenTransition", base.animateBookOpenTransition),
+            bookAnimationSpeed = o.optEnum("bookAnimationSpeed", base.bookAnimationSpeed),
+            bookDepthEffectEnabled = o.optBoolean("bookDepthEffectEnabled", base.bookDepthEffectEnabled),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
             hideReaderStatusBar = o.optBoolean("hideReaderStatusBar", base.hideReaderStatusBar),
             hideReaderNavigationBar = o.optBoolean("hideReaderNavigationBar", base.hideReaderNavigationBar),

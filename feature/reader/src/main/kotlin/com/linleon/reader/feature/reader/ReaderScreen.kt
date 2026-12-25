@@ -2,9 +2,11 @@ package com.linleon.reader.feature.reader
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -13,7 +15,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -439,6 +443,7 @@ fun ReaderScreen(
         when (action) {
             ReaderAction.NONE -> Unit
             ReaderAction.PREVIOUS_PAGE -> {
+                if (state.showOverlay) callbacks.onToggleOverlay()
                 if (isTextBook) {
                     textNavigatorController.goBackward()
                 } else {
@@ -446,6 +451,7 @@ fun ReaderScreen(
                 }
             }
             ReaderAction.NEXT_PAGE -> {
+                if (state.showOverlay) callbacks.onToggleOverlay()
                 if (isTextBook) {
                     textNavigatorController.goForward()
                 } else {
@@ -743,8 +749,21 @@ fun ReaderScreen(
             )
         }
 
-        // Harmonized Quiet Reader Top Overlay Bar (visibility-independent insets to prevent page jump)
-        if (state.showOverlay) {
+        // Harmonized Quiet Reader Top Overlay Bar (smooth slide + fade, visibility-independent insets)
+        AnimatedVisibility(
+            visible = state.showOverlay,
+            enter =
+                slideInVertically(
+                    animationSpec = tween(240, easing = HudSlideEasing),
+                    initialOffsetY = { -it },
+                ) + fadeIn(animationSpec = tween(220)),
+            exit =
+                slideOutVertically(
+                    animationSpec = tween(240, easing = HudSlideEasing),
+                    targetOffsetY = { -it },
+                ) + fadeOut(animationSpec = tween(220)),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
             QuietReaderTopOverlayBar(
                 title = state.book?.effectiveTitle ?: stringResource(UiR.string.reader_title_default),
                 chrome = chrome,
@@ -843,12 +862,24 @@ fun ReaderScreen(
                     searchExpanded = false
                     callbacks.onOpenLookup(q)
                 },
-                modifier = Modifier.align(Alignment.TopCenter),
             )
         }
 
-        // Bottom Drawer (full customizable tab bar OR minimal progress-only drawer when tab bar is hidden)
-        if (state.showOverlay && hasReadableContent) {
+        // Bottom Drawer (smooth slide + fade; full customizable tab bar OR minimal progress-only drawer)
+        AnimatedVisibility(
+            visible = state.showOverlay && hasReadableContent,
+            enter =
+                slideInVertically(
+                    animationSpec = tween(240, easing = HudSlideEasing),
+                    initialOffsetY = { it },
+                ) + fadeIn(animationSpec = tween(220)),
+            exit =
+                slideOutVertically(
+                    animationSpec = tween(240, easing = HudSlideEasing),
+                    targetOffsetY = { it },
+                ) + fadeOut(animationSpec = tween(220)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             QuietReaderBottomDrawer(
                 state = state,
                 chrome = chrome,
@@ -891,7 +922,6 @@ fun ReaderScreen(
                 onOpenGestureStudio = callbacks.onOpenGestureStudio,
                 onOpenCustomizeControls = { showCustomizeControls = true },
                 voiceDrawerContent = voiceDrawerContent,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 
@@ -2495,3 +2525,4 @@ private const val POPOVER_MAX_HEIGHT_RATIO = 0.72f
 private const val DRAG_SNAP_THRESHOLD_DP = 36f
 private const val BOOKMARK_RIBBON_END_DP = 36f
 private const val EXTRA_DIM_OFF_TAIL_START = 0.86f
+private val HudSlideEasing = CubicBezierEasing(0.22f, 0.85f, 0.30f, 1.0f)

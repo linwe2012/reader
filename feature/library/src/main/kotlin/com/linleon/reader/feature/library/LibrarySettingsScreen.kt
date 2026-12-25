@@ -42,6 +42,7 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookSourceType
@@ -640,6 +641,33 @@ fun LibrarySettingsScreen(
                     },
                     chrome = chrome,
                 )
+                if (settings.animateBookOpenTransition) {
+                    QuietHairlineDivider(chrome)
+                    val speeds = BookAnimationSpeed.entries
+                    Text(
+                        text = "Animation speed",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = chrome.ink,
+                    )
+                    QuietSegmentedControl(
+                        items = speeds.map { it.label },
+                        selectedIndex = speeds.indexOf(settings.bookAnimationSpeed).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            onUpdateSettings { it.copy(bookAnimationSpeed = speeds[idx]) }
+                        },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = "Background depth & blur",
+                        subtitle = "Scale, dim, and softly blur the library behind the opening book",
+                        checked = settings.bookDepthEffectEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(bookDepthEffectEnabled = enabled) }
+                        },
+                        chrome = chrome,
+                    )
+                }
             }
             Spacer(Modifier.height(spacing.lg))
         }

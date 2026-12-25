@@ -284,6 +284,9 @@ class MainActivity : AppCompatActivity() {
                 val haptic = LocalHapticFeedback.current
                 val stageDensity = androidx.compose.ui.platform.LocalDensity.current.density
                 var latestBookProgressMap by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+                var latestBookmarkCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+                // Freeze resting anchor updates while the library layer is scaled/receded so Close never drifts.
+                coverBoundsRegistry.freezeUpdates = bookStageController.isBookMounted && isStageOnTop
                 val shouldReduceMotion: () -> Boolean = {
                     !appSettings.animateBookOpenTransition ||
                         runCatching {
@@ -304,6 +307,7 @@ class MainActivity : AppCompatActivity() {
                         bookStageController.open(
                             book = book,
                             origin = origin,
+                            speed = appSettings.bookAnimationSpeed,
                             reduceMotion = shouldReduceMotion(),
                             scope = scope,
                         )
@@ -322,6 +326,7 @@ class MainActivity : AppCompatActivity() {
                             )
                         bookStageController.close(
                             latestOrigin = latestOrigin,
+                            speed = appSettings.bookAnimationSpeed,
                             reduceMotion = shouldReduceMotion(),
                             scope = scope,
                         )
@@ -343,7 +348,13 @@ class MainActivity : AppCompatActivity() {
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .bookshelfRecedeEffect(if (isStageOnTop) bookStageController.shelfRecedeProgress else 0f),
+                                .bookshelfRecedeEffect(
+                                    recedeProgressProvider = {
+                                        if (isStageOnTop) bookStageController.shelfRecedeProgress() else 0f
+                                    },
+                                    depthEnabled = appSettings.bookDepthEffectEnabled,
+                                    densityPx = stageDensity,
+                                ),
                         enterTransition = {
                             if (isPushAnimatedRoute(targetState.destination.route)) {
                                 slideInHorizontally(
@@ -533,7 +544,11 @@ class MainActivity : AppCompatActivity() {
                                             navController.navigate(ROUTE_TOOLBOX)
                                         }
                                     },
-                                    onSearchTextChanged = libraryViewModel::onSearchTextChanged,
+                                    onSearchTextChanged = { text ->
+                                        if (!bookStageController.isTransitioning) {
+                                            libraryViewModel.onSearchTextChanged(text)
+                                        }
+                                    },
                                     onSortOrderChanged = { order ->
                                         if (!bookStageController.isTransitioning) {
                                             libraryViewModel.onSortOrderChanged(order)
@@ -557,8 +572,9 @@ class MainActivity : AppCompatActivity() {
                                     onDownloadBook = libraryViewModel::onDownloadBook,
                                     onDismissStatus = libraryViewModel::onDismissStatus,
                                 )
-                            LaunchedEffect(uiState.bookProgressMap) {
+                            LaunchedEffect(uiState.bookProgressMap, uiState.bookmarkCounts) {
                                 latestBookProgressMap = uiState.bookProgressMap
+                                latestBookmarkCounts = uiState.bookmarkCounts
                             }
                             val libraryTransitionHooks = bookStageController.buildLibraryTransitionHooks()
 
@@ -1343,12 +1359,19 @@ class MainActivity : AppCompatActivity() {
                         BookOpenStage(
                             controller = bookStageController,
                             readerBackgroundColor = readerPalette.backgroundColor,
-                            readerIsDark = readerPalette.isDark,
                             appIsDark = isAppDark,
+                            depthEnabled = appSettings.bookDepthEffectEnabled,
                             spineShowFormat = appSettings.librarySpineShowFormat,
                             spineShowProgress = appSettings.librarySpineShowProgress,
-                            bookProgress = bookStageController.activeBook?.let { latestBookProgressMap[it.id.value] } ?: 0.0,
+                            spineShowRibbons = appSettings.librarySpineShowRibbons,
+                            bookmarkCount =
+                                bookStageController.activeBook?.let { latestBookmarkCounts[it.id.value] } ?: 0,
+                            bookProgress =
+                                bookStageController.activeBook?.let { latestBookProgressMap[it.id.value] } ?: 0.0,
                             reduceMotion = shouldReduceMotion(),
+                            onSeatDownHaptic = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
                             modifier =
                                 if (isStageOnTop) {
                                     Modifier.fillMaxSize().zIndex(2f)
