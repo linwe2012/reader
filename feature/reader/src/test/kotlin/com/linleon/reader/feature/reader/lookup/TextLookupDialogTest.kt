@@ -149,4 +149,25 @@ class TextLookupDialogTest {
 
         composeRule.onNodeWithText("呼吸点 · Liberty").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun singleCharClampAndTwoSpaceHighPincerMatchDirectly() {
+        composeRule.setContent {
+            MaterialTheme {
+                TextLookupDialog(
+                    initialText = "夹",
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Clamp · 夹").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionary").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("二间高夹")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Two-space high pincer · 二间高夹").performScrollTo().assertIsDisplayed()
+    }
 }

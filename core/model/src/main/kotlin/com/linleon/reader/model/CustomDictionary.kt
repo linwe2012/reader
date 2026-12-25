@@ -269,7 +269,18 @@ class CustomDictionaryRegistry(
         for (pack in packs) {
             entryTotal += pack.entries.size
             for (entry in pack.entries) {
-                for (rawAlias in entry.aliases) {
+                val titleTerms =
+                    buildList {
+                        listOf(entry.title.en, entry.title.zh, entry.title.ja)
+                            .filterNotNull()
+                            .forEach { rawTitle ->
+                                add(rawTitle)
+                                if ('/' in rawTitle) {
+                                    rawTitle.split('/').forEach { part -> add(part) }
+                                }
+                            }
+                    }
+                for (rawAlias in entry.aliases + titleTerms) {
                     val key = normalizeQuery(rawAlias)
                     if (key.isNotEmpty() && key !in exact) {
                         exact[key] =

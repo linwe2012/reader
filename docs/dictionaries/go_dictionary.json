@@ -6941,6 +6941,7 @@
       "category": "Shapes & Moves",
       "aliases": [
         "clamp",
+        "夹",
         "夹住",
         "夹击",
         "ハサミツケ",
@@ -10379,6 +10380,87 @@
       },
       "visual": {
         "type": "none"
+      }
+    },
+    {
+      "id": "two_space_high_pincer",
+      "title": {
+        "en": "Two-space high pincer",
+        "zh": "二间高夹",
+        "ja": "二間高バサミ"
+      },
+      "reading": "èr jiān gāo jiā · niken takabasami",
+      "category": "Opening (Fuseki)",
+      "aliases": [
+        "two-space high pincer",
+        "niken takabasami",
+        "二间高夹",
+        "二間高夾",
+        "二間高バサミ",
+        "高夹",
+        "二间夹"
+      ],
+      "summary": {
+        "en": "A flexible fourth-line pincer placed two intersections away from an opponent’s approaching stone. Compared with a low pincer, it emphasizes outward influence and central control while giving the corner more room.",
+        "zh": "在对方挂角子旁隔两路、落于四路（高位）发起的夹攻。相比低夹更重视外势与中央主动权，常见于现代围棋定式与复杂对杀。",
+        "ja": "相手のカカリに対して二間あけて四路（高位）から挟む手。低バサミより外勢や中央の働きを重視する柔軟なハサミです。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            2,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            4,
+            2
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 7,
+            "y": 3,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White approaches Black’s 4-4 point [2,3] with a knight’s move at [4,2]. Black targets [7,3] — two intersections away on the fourth line.",
+          "zh": "白棋以小飞挂角 [4,2] 逼近黑棋四路星位 [2,3]，黑棋瞄准圆圈处 [7,3]（隔两路、四路高位）发起二间高夹。",
+          "ja": "白が黒の星 [2,3] に小ゲイマガカリ [4,2] で迫っています。黒は二間あけた四路 [7,3] の二間高バサミを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 7,
+            "y": 3,
+            "note": {
+              "en": "Black plays the two-space high pincer at [7,3], leaving two open columns (5 and 6) while building outward influence.",
+              "zh": "黑棋在 [7,3] 落下二间高夹（中间隔两路），既牵制白棋挂角子，又兼顾外势与中央空间。",
+              "ja": "黒は [7,3] に二間高バサミを打ち、白石を牽制しつつ外勢を築きます。"
+            },
+            "markers": [
+              {
+                "x": 7,
+                "y": 3,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "A typical response is jumping outward to avoid getting pressed down along the side.",
+              "zh": "常见应对是白棋向中央跳出，避免在边上被两面压迫。",
+              "ja": "白は中央へ跳ね出し、辺で挟み込まれるのを避けるのが一般的です。"
+            }
+          }
+        ]
       }
     }
   ]

@@ -2,21 +2,36 @@ package com.linleon.reader.feature.reader.lookup
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,10 +40,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.Languages
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
 import com.linleon.reader.model.CustomDictionaryRegistry
@@ -47,9 +74,10 @@ enum class LookupTargetLanguage(
 }
 
 /**
- * Compact Phase 11 lookup dialog for dictionary definitions and offline-first translation.
+ * Quiet Reader dictionary & translation dialog.
  * Never sends unselected text and requires explicit consent before opening any online translator.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextLookupDialog(
     initialText: String,
@@ -60,6 +88,13 @@ fun TextLookupDialog(
     LaunchedEffect(context) {
         CustomDictionaryStore.preload(context)
     }
+
+    val chrome =
+        QuietReaderPalettes.deriveChrome(
+            bg = MaterialTheme.colorScheme.background,
+            ink = MaterialTheme.colorScheme.onBackground,
+            accent = MaterialTheme.colorScheme.primary,
+        )
 
     var query by remember(initialText) { mutableStateOf(initialText.trim()) }
     val trimmedQuery = query.trim()
@@ -92,150 +127,334 @@ fun TextLookupDialog(
     val isDictionaryLoading =
         trimmedQuery.isNotEmpty() && !registryState.isLoaded && registryState.lastError == null
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Dictionary & translate") },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = chrome.surface,
+            contentColor = chrome.ink,
+            border = BorderStroke(1.dp, chrome.borderSubtle),
+            tonalElevation = 0.dp,
+            shadowElevation = 14.dp,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
+                    .heightIn(max = 640.dp),
+        ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Selected word or passage") },
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                when {
-                    dictionaryMatch != null -> {
-                        DictionaryEntryCard(
-                            match = dictionaryMatch,
-                            languageTag = targetLanguage.code,
-                        )
-                    }
-                    suggestedMatch != null -> {
-                        val suggestedLabel = suggestedMatch.entry.title.resolve(targetLanguage.code)
-                        AssistChip(
-                            onClick = { query = suggestedMatch.matchedAlias },
-                            label = { Text("Go term: $suggestedLabel") },
-                        )
-                    }
-                    isDictionaryLoading -> {
-                        Text(
-                            text = "Loading bundled dictionary…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                // Header
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TextButton(
-                        onClick = {
-                            val opened = openOfflineDictionary(context, trimmedQuery)
-                            resultMessage =
-                                if (opened) {
-                                    "Opened installed dictionary app."
-                                } else {
-                                    "No offline dictionary app found on this device."
-                                }
-                        },
-                        enabled = trimmedQuery.isNotEmpty(),
-                    ) {
-                        Text(if (dictionaryMatch != null) "External dictionary" else "Define offline")
-                    }
-                    TextButton(
-                        onClick = {
-                            val opened = openProcessTextTranslator(context, trimmedQuery)
-                            resultMessage =
-                                if (opened) {
-                                    "Opened installed translator for selected text."
-                                } else {
-                                    "No offline translation app installed. Consent below to open an online lookup for this selection only."
-                                }
-                        },
-                        enabled = trimmedQuery.isNotEmpty(),
-                    ) {
-                        Text("Translate offline")
-                    }
-                }
-                Text("Target language", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (lang in LookupTargetLanguage.entries.take(3)) {
-                        FilterChip(
-                            selected = targetLanguage == lang,
-                            onClick = { targetLanguage = lang },
-                            label = { Text(lang.label) },
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (lang in LookupTargetLanguage.entries.drop(3)) {
-                        FilterChip(
-                            selected = targetLanguage == lang,
-                            onClick = { targetLanguage = lang },
-                            label = { Text(lang.label) },
-                        )
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .toggleable(
-                                value = onlineConsent,
-                                role = Role.Checkbox,
-                                onValueChange = { onlineConsent = it },
-                            ),
+                            .padding(start = 18.dp, end = 8.dp, top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Checkbox(
-                        checked = onlineConsent,
-                        onCheckedChange = null,
-                    )
                     Text(
-                        text = "Allow sending only this selected text to an online translator",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Dictionary & translate",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
                     )
-                }
-                if (onlineConsent) {
-                    TextButton(
-                        onClick = {
-                            val opened = openOnlineTranslationConsent(context, trimmedQuery, targetLanguage)
-                            resultMessage =
-                                if (opened) {
-                                    "Opened online translation for the selected text only."
-                                } else {
-                                    "No browser available for online translation."
-                                }
-                        },
-                        enabled = trimmedQuery.isNotEmpty(),
-                    ) {
-                        Text("Translate online (${targetLanguage.label})")
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Lucide.X,
+                            contentDescription = "Done",
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
-                resultMessage?.let { msg ->
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+                // Filled borderless search input
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    TextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = {
+                            Text(
+                                text = "Search word or term…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = chrome.inkMuted,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Lucide.Search,
+                                contentDescription = null,
+                                tint = chrome.inkMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Lucide.X,
+                                        contentDescription = "Clear",
+                                        tint = chrome.inkMuted,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors =
+                            TextFieldDefaults.colors(
+                                focusedContainerColor = chrome.groupBg,
+                                unfocusedContainerColor = chrome.groupBg,
+                                disabledContainerColor = chrome.groupBg,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
+                                focusedTextColor = chrome.ink,
+                                unfocusedTextColor = chrome.ink,
+                                cursorColor = chrome.accent,
+                            ),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                ) {
+                    // Bundled dictionary result / suggestion / quiet miss hint
+                    when {
+                        dictionaryMatch != null -> {
+                            DictionaryEntryCard(
+                                match = dictionaryMatch,
+                                languageTag = targetLanguage.code,
+                            )
+                        }
+                        suggestedMatch != null -> {
+                            val suggestedLabel = suggestedMatch.entry.title.resolve(targetLanguage.code)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = chrome.accentSoft,
+                                modifier =
+                                    Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { query = suggestedMatch.matchedAlias },
+                            ) {
+                                Text(
+                                    text = "Go term: $suggestedLabel",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = chrome.accent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                        isDictionaryLoading -> {
+                            Text(
+                                text = "Loading bundled dictionary…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        }
+                        trimmedQuery.isNotEmpty() -> {
+                            Text(
+                                text = "No match in bundled dictionary.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        }
+                    }
+
+                    // Clean tonal action buttons
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        LookupActionTile(
+                            label = if (dictionaryMatch != null) "External dictionary" else "Define offline",
+                            icon = Lucide.BookOpen,
+                            enabled = trimmedQuery.isNotEmpty(),
+                            bgColor = chrome.groupBg,
+                            fgColor = chrome.ink,
+                            onClick = {
+                                val opened = openOfflineDictionary(context, trimmedQuery)
+                                resultMessage =
+                                    if (opened) {
+                                        "Opened installed dictionary app."
+                                    } else {
+                                        "No offline dictionary app found on this device."
+                                    }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        LookupActionTile(
+                            label = "Translate offline",
+                            icon = Lucide.Languages,
+                            enabled = trimmedQuery.isNotEmpty(),
+                            bgColor = chrome.groupBg,
+                            fgColor = chrome.ink,
+                            onClick = {
+                                val opened = openProcessTextTranslator(context, trimmedQuery)
+                                resultMessage =
+                                    if (opened) {
+                                        "Opened installed translator for selected text."
+                                    } else {
+                                        "No offline translation app installed. Consent below to open an online lookup for this selection only."
+                                    }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    // Compact single-row language selector
+                    Text(
+                        text = "Target language",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.inkMuted,
+                        modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        for (lang in LookupTargetLanguage.entries) {
+                            val selected = targetLanguage == lang
+                            Surface(
+                                onClick = { targetLanguage = lang },
+                                shape = CircleShape,
+                                color = if (selected) chrome.accentSoft else chrome.groupBg,
+                            ) {
+                                Text(
+                                    text = lang.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) chrome.accent else chrome.inkMuted,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+
+                    // Online consent fallback
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .toggleable(
+                                    value = onlineConsent,
+                                    role = Role.Checkbox,
+                                    onValueChange = { onlineConsent = it },
+                                ).padding(vertical = 2.dp),
+                    ) {
+                        Checkbox(
+                            checked = onlineConsent,
+                            onCheckedChange = null,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Allow sending only this selected text to an online translator",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                    if (onlineConsent) {
+                        TextButton(
+                            onClick = {
+                                val opened = openOnlineTranslationConsent(context, trimmedQuery, targetLanguage)
+                                resultMessage =
+                                    if (opened) {
+                                        "Opened online translation for the selected text only."
+                                    } else {
+                                        "No browser available for online translation."
+                                    }
+                            },
+                            enabled = trimmedQuery.isNotEmpty(),
+                        ) {
+                            Text("Translate online (${targetLanguage.label})", color = chrome.accent)
+                        }
+                    }
+                    resultMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                    }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun LookupActionTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    bgColor: Color,
+    fgColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) fgColor else fgColor.copy(alpha = 0.4f),
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) fgColor else fgColor.copy(alpha = 0.4f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 private const val MAX_SUGGESTION_QUERY_LENGTH = 64
 private const val MAX_SUGGESTION_TOKENS = 12
 private val AMBIGUOUS_SUGGESTION_ALIASES =
     setOf("ko", "liberty", "liberties", "capture", "captures", "ladder")
+private val GO_SINGLE_CHAR_SUGGESTIONS =
+    setOf("夹", "扑", "尖", "跳", "飞", "冲", "断", "挤", "刺", "扳", "挖", "立", "拐", "曲", "虎", "劫", "粘", "挡", "托", "枷", "征", "渡")
 
 internal fun lookupBundledDictionary(query: String): DictionaryMatch? = CustomDictionaryStore.lookup(query)?.takeIf { it.isExactMatch }
 
@@ -243,7 +462,17 @@ internal fun suggestBundledGoTerm(query: String): DictionaryMatch? {
     val normalized = CustomDictionaryRegistry.normalizeQuery(query)
     if (normalized.isEmpty() || normalized.length > MAX_SUGGESTION_QUERY_LENGTH) return null
     val tokens = normalized.split(' ').filter { it.isNotEmpty() }.take(MAX_SUGGESTION_TOKENS)
-    if (tokens.size <= 1) return null
+    if (tokens.size <= 1) {
+        // Unspaced CJK compound term fallback (e.g. 二间高夹 → 夹).
+        val isSingleNonAscii = tokens.size == 1 && tokens[0].any { it.code > 127 }
+        if (isSingleNonAscii && tokens[0].length > 1) {
+            val fallback = CustomDictionaryStore.lookup(normalized)
+            if (fallback != null && !fallback.isExactMatch && isUnambiguousSuggestionAlias(fallback.matchedAlias)) {
+                return fallback
+            }
+        }
+        return null
+    }
 
     var firstMatch: DictionaryMatch? = null
     var hasGoContext = false
@@ -271,7 +500,7 @@ private fun isUnambiguousSuggestionAlias(alias: String): Boolean {
     return if (isAscii) {
         alias !in AMBIGUOUS_SUGGESTION_ALIASES
     } else {
-        alias.length >= 2
+        alias.length >= 2 || alias in GO_SINGLE_CHAR_SUGGESTIONS
     }
 }
 
