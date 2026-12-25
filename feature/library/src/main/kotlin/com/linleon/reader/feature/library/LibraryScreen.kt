@@ -885,8 +885,7 @@ internal fun BookGridCard(
                         .aspectRatio(visuals.coverAspectRatio)
                         .onGloballyPositioned { coords ->
                             if (!isCardPressed) onCoverBoundsChanged(coords.boundsInRoot())
-                        }
-                        .graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
+                        }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(coverRadius)),
             )
             if (hasAnyText) {
@@ -1005,8 +1004,7 @@ internal fun BookListRow(
                         .size(width = thumbWidth, height = thumbHeight)
                         .onGloballyPositioned { coords ->
                             if (!isRowPressed) onCoverBoundsChanged(coords.boundsInRoot())
-                        }
-                        .graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
+                        }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(thumbRadius)),
             )
             Spacer(Modifier.width(spacing.sm))
