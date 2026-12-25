@@ -220,6 +220,7 @@ fun ReaderScreen(
     var activeDrawerTab by remember { mutableStateOf(ReaderDrawerTab.CHAPTERS) }
     var drawerDetent by remember { mutableStateOf(DrawerDetent.COLLAPSED) }
     var activePopover by remember { mutableStateOf<ReaderDrawerTab?>(null) }
+    var floatingLightExpanded by remember { mutableStateOf(false) }
     var showCustomizeControls by remember { mutableStateOf(false) }
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
@@ -271,19 +272,30 @@ fun ReaderScreen(
         }
 
     val topControls =
-        remember(state.settings.readerTopBarItems, isTextBook) {
+        remember(state.settings.readerTopBarItems, state.settings.showFloatingLightingControl, isTextBook) {
             state.settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter { !it.textBookOnly || isTextBook }
+                .filter {
+                    (!it.textBookOnly || isTextBook) &&
+                        !(state.settings.showFloatingLightingControl && it == ReaderControlItem.LIGHTING)
+                }
         }
     val bottomControls =
-        remember(state.settings.readerBottomBarItems, state.settings.showReaderBottomTabBar, isTextBook) {
+        remember(
+            state.settings.readerBottomBarItems,
+            state.settings.showReaderBottomTabBar,
+            state.settings.showFloatingLightingControl,
+            isTextBook,
+        ) {
             if (!state.settings.showReaderBottomTabBar) {
                 emptyList()
             } else {
                 state.settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter { !it.textBookOnly || isTextBook }
+                    .filter {
+                        (!it.textBookOnly || isTextBook) &&
+                            !(state.settings.showFloatingLightingControl && it == ReaderControlItem.LIGHTING)
+                    }
             }
         }
     val overflowControls =
@@ -292,12 +304,13 @@ fun ReaderScreen(
             bottomControls,
             state.settings.readerMenuOrder,
             state.settings.readerBottomBarItems,
+            state.settings.showFloatingLightingControl,
             isTextBook,
         ) {
             resolveOverflowControls(
                 settings = state.settings,
                 isTextBook = isTextBook,
-            )
+            ).filter { !(state.settings.showFloatingLightingControl && it == ReaderControlItem.LIGHTING) }
         }
 
     fun selectTocItem(item: TocItem) {
@@ -501,6 +514,18 @@ fun ReaderScreen(
         if (!state.settings.showReaderBottomTabBar && activeDrawerTab != ReaderDrawerTab.CHAPTERS) {
             activeDrawerTab = ReaderDrawerTab.CHAPTERS
             drawerDetent = DrawerDetent.COLLAPSED
+        }
+    }
+
+    LaunchedEffect(state.settings.showFloatingLightingControl) {
+        if (state.settings.showFloatingLightingControl && activeDrawerTab == ReaderDrawerTab.LIGHTING) {
+            activeDrawerTab = ReaderDrawerTab.CHAPTERS
+        }
+        if (state.settings.showFloatingLightingControl && activePopover == ReaderDrawerTab.LIGHTING) {
+            activePopover = null
+        }
+        if (!state.settings.showFloatingLightingControl) {
+            floatingLightExpanded = false
         }
     }
 
@@ -920,6 +945,18 @@ fun ReaderScreen(
                     }
                 }
             }
+        }
+
+        // Floating iPhone-style vertical lighting capsule on the left edge when enabled.
+        if (state.settings.showFloatingLightingControl && hasReadableContent && !focusModeEnabled) {
+            FloatingLightingControl(
+                settings = state.settings,
+                chrome = chrome,
+                expanded = floatingLightExpanded,
+                onExpandedChange = { floatingLightExpanded = it },
+                onUpdateSettings = callbacks.onUpdateSettings,
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
         }
 
         if (showCustomizeControls) {

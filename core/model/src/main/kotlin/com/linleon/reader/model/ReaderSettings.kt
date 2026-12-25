@@ -162,6 +162,7 @@ data class ReaderSettings(
     val libraryListItems: Set<String>? = null,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val showReaderBottomTabBar: Boolean = true,
+    val showFloatingLightingControl: Boolean = false,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
     val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
     val readerMenuOrder: List<String> = emptyList(),

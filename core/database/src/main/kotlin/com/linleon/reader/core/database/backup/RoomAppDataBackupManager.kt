@@ -479,6 +479,7 @@ class RoomAppDataBackupManager(
             .put("libraryListItems", s.libraryListItems?.let { JSONArray(it.toList()) } ?: JSONObject.NULL)
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
+            .put("showFloatingLightingControl", s.showFloatingLightingControl)
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
             .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
@@ -627,6 +628,8 @@ class RoomAppDataBackupManager(
             libraryBarItems =
                 o.optStringList("libraryBarItems")?.filter { it != "scan" }?.toSet() ?: base.libraryBarItems,
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),
+            showFloatingLightingControl =
+                o.optBoolean("showFloatingLightingControl", base.showFloatingLightingControl),
             readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
             readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,

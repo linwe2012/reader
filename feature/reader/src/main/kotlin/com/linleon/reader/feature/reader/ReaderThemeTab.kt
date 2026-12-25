@@ -730,6 +730,16 @@ internal fun QuietLightingPanel(
                     valueRange = ReaderSettings.MIN_EXTRA_DIM_LEVEL..ReaderSettings.MAX_EXTRA_DIM_LEVEL,
                 )
             }
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = "Float on left edge",
+                subtitle = "iPhone-style vertical control (Auto, brightness, extra dim)",
+                checked = settings.showFloatingLightingControl,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(showFloatingLightingControl = enabled) }
+                },
+                chrome = chrome,
+            )
         }
     }
 }

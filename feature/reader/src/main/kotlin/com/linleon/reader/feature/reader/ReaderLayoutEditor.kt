@@ -162,6 +162,16 @@ internal fun ReaderLayoutEditorBody(
                 },
                 chrome = chrome,
             )
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = "Float lighting on left edge",
+                subtitle = "Show an iPhone-style vertical Auto / brightness / extra dim capsule",
+                checked = settings.showFloatingLightingControl,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(showFloatingLightingControl = enabled) }
+                },
+                chrome = chrome,
+            )
         }
 
         Text(

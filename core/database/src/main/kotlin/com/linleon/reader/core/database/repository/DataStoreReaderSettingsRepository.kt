@@ -224,6 +224,8 @@ class DataStoreReaderSettingsRepository(
                     ?.toSet()
                     ?: defaults.libraryBarItems,
             showReaderBottomTabBar = prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] ?: defaults.showReaderBottomTabBar,
+            showFloatingLightingControl =
+                prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] ?: defaults.showFloatingLightingControl,
             readerBottomBarItems =
                 prefs[KEY_READER_BOTTOM_BAR_ITEMS]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -391,6 +393,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LIBRARY_LIST_ITEMS] = settings.libraryListItems?.joinToString(",") ?: UNSET_LIST_ITEMS
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
+        prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] = settings.showFloatingLightingControl
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
@@ -492,6 +495,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
         private const val UNSET_LIST_ITEMS = "__UNSET__"
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
+        private val KEY_SHOW_FLOATING_LIGHTING_CONTROL = booleanPreferencesKey("show_floating_lighting_control")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
