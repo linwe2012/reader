@@ -131,6 +131,40 @@ import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
 import com.linleon.reader.core.ui.R as UiR
 
+/** Visibility and icon state for the Library top-right overflow menu. */
+internal data class LibraryOverflowMenuState(
+    val showCollections: Boolean,
+    val showSources: Boolean,
+    val showToolbox: Boolean,
+    val showNotes: Boolean,
+    val showNewCollection: Boolean,
+    val showSettings: Boolean,
+) {
+    /** Shows `+` only when the menu contains solely scan, import book, import folder, and optionally remote sources. */
+    val showPlusIcon: Boolean
+        get() = !showCollections && !showToolbox && !showNotes && !showNewCollection && !showSettings
+}
+
+internal fun computeLibraryOverflowMenuState(
+    isTabMode: Boolean,
+    showBottomBar: Boolean,
+    barItems: Set<String>,
+): LibraryOverflowMenuState {
+    val activeBarItems = if (showBottomBar) barItems else emptySet()
+    val showCollections = isTabMode && "collections" !in activeBarItems
+    val showSources = "sources" !in activeBarItems
+    val showToolbox = "toolbox" !in activeBarItems
+    val showSettings = "settings" !in activeBarItems
+    return LibraryOverflowMenuState(
+        showCollections = showCollections,
+        showSources = showSources,
+        showToolbox = showToolbox,
+        showNotes = showSettings,
+        showNewCollection = showCollections,
+        showSettings = showSettings,
+    )
+}
+
 /** Callbacks exposed from LibraryScreen to the host activity / navigation layer. */
 data class LibraryScreenCallbacks(
     val onOpenBook: (Book) -> Unit,
@@ -234,19 +268,23 @@ fun LibraryScreen(
                         )
                     }
                     Box {
-                        val activeBarItems =
-                            if (state.readerSettings.showLibraryBottomBar) {
-                                state.readerSettings.libraryBarItems
-                            } else {
-                                emptySet()
-                            }
-                        val showPlusIcon = isTabMode && "settings" in activeBarItems
+                        val overflowState =
+                            computeLibraryOverflowMenuState(
+                                isTabMode = isTabMode,
+                                showBottomBar = state.readerSettings.showLibraryBottomBar,
+                                barItems = state.readerSettings.libraryBarItems,
+                            )
+                        val showPlusIcon = overflowState.showPlusIcon
                         IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(
                                 imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
                                 contentDescription =
                                     stringResource(
-                                        if (showPlusIcon) UiR.string.library_add_book_or_folder_cd else UiR.string.library_more_actions_cd,
+                                        if (showPlusIcon) {
+                                            UiR.string.library_add_book_or_folder_cd
+                                        } else {
+                                            UiR.string.library_more_actions_cd
+                                        },
                                     ),
                             )
                         }
@@ -283,7 +321,7 @@ fun LibraryScreen(
                                     callbacks.onPickFolder()
                                 },
                             )
-                            if (isTabMode && "collections" !in activeBarItems) {
+                            if (overflowState.showCollections) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(UiR.string.nav_collections)) },
                                     leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
@@ -293,7 +331,7 @@ fun LibraryScreen(
                                     },
                                 )
                             }
-                            if ("sources" !in activeBarItems) {
+                            if (overflowState.showSources) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(UiR.string.remote_sources)) },
                                     leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
@@ -303,7 +341,7 @@ fun LibraryScreen(
                                     },
                                 )
                             }
-                            if ("toolbox" !in activeBarItems) {
+                            if (overflowState.showToolbox) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(UiR.string.nav_toolbox)) },
                                     leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
@@ -313,23 +351,27 @@ fun LibraryScreen(
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.notes_title)) },
-                                leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onOpenNotes()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.new_collection)) },
-                                leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showCreateCollectionDialog = true
-                                },
-                            )
-                            if ("settings" !in activeBarItems) {
+                            if (overflowState.showNotes) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.notes_title)) },
+                                    leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onOpenNotes()
+                                    },
+                                )
+                            }
+                            if (overflowState.showNewCollection) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.new_collection)) },
+                                    leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showCreateCollectionDialog = true
+                                    },
+                                )
+                            }
+                            if (overflowState.showSettings) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(UiR.string.settings_and_updates)) },
                                     leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
