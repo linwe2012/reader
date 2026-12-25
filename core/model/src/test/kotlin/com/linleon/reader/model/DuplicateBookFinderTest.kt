@@ -15,13 +15,14 @@ class DuplicateBookFinderTest {
     ): Book =
         Book(
             id = BookId(id),
+            sourceType = BookSourceType.LOCAL_DOWNLOADED,
             sourceUri = "file:///$id",
             format = format,
             title = title,
             author = "Author",
             downloadState = DownloadState.LOCAL,
             fileSizeBytes = size,
-            addedAtEpochMillis = 0L,
+            addedAtEpochMs = 0L,
         )
 
     @Test

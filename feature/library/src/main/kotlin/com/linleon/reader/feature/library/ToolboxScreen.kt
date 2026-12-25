@@ -57,6 +57,8 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookEncodingInfo
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.BookIdentity
+import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.DuplicateBookCandidate
 import com.linleon.reader.model.DuplicateBookFinder
@@ -70,7 +72,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.UUID
 import com.linleon.reader.core.ui.R as UiR
 
 /**
@@ -125,7 +126,7 @@ fun ToolboxScreen(
                         DuplicateBookCandidate(
                             book = book,
                             contentSha256 = sha,
-                            fileSizeBytes = localFile?.length() ?: book.fileSizeBytes ?: 0L,
+                            fileSizeBytes = localFile?.length() ?: book.fileSizeBytes,
                             readingProgression = bookProgressMap[book.id.value] ?: 0.0,
                         )
                     }
@@ -182,17 +183,19 @@ fun ToolboxScreen(
                 }
             outcome
                 .onSuccess { (epubFile, result) ->
+                    val epubUri = epubFile.toURI().toString()
                     val newBook =
                         Book(
-                            id = BookId("epub_${UUID.randomUUID()}"),
-                            sourceUri = epubFile.toURI().toString(),
+                            id = BookIdentity.generateId(BookSourceType.LOCAL_DOWNLOADED, epubUri),
+                            sourceType = BookSourceType.LOCAL_DOWNLOADED,
+                            sourceUri = epubUri,
                             format = BookFormat.EPUB,
                             title = result.title,
                             author = result.author.orEmpty(),
                             downloadState = DownloadState.LOCAL,
                             localFilePath = epubFile.absolutePath,
                             fileSizeBytes = result.bytesWritten,
-                            addedAtEpochMillis = System.currentTimeMillis(),
+                            addedAtEpochMs = System.currentTimeMillis(),
                             collectionIds = book.collectionIds,
                         )
                     onImportConvertedEpub(newBook)
@@ -389,7 +392,7 @@ private fun TxtToEpubRow(
             Text(
                 text =
                     "Builds a UTF-8 EPUB 3 with chapter TOC and generated cover " +
-                        "(${formatByteSize(book.fileSizeBytes ?: 0L)}). Original TXT stays untouched.",
+                        "(${formatByteSize(book.fileSizeBytes)}). Original TXT stays untouched.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -682,7 +685,7 @@ private fun scanBookEncodings(
         val sizeBytes =
             when {
                 localFile != null && localFile.exists() -> localFile.length()
-                else -> book.fileSizeBytes ?: 0L
+                else -> book.fileSizeBytes
             }
         val detected =
             runCatching {
