@@ -466,6 +466,8 @@ class RoomAppDataBackupManager(
                 s.verticalGestureConfig?.let(ReaderGestureCodec::encode) ?: JSONObject.NULL,
             ).put("animatePageTurns", s.animatePageTurns)
             .put("fullScreenMode", s.fullScreenMode)
+            .put("hideReaderStatusBar", s.hideReaderStatusBar)
+            .put("hideReaderNavigationBar", s.hideReaderNavigationBar)
             .put("openLastBookOnLaunch", s.openLastBookOnLaunch)
             .put("keepScreenOnWhileReading", s.keepScreenOnWhileReading)
             .put("showLibraryBottomBar", s.showLibraryBottomBar)
@@ -602,6 +604,8 @@ class RoomAppDataBackupManager(
                 o.optStringOrNull("verticalGestureConfig")?.let(ReaderGestureCodec::decode),
             animatePageTurns = o.optBoolean("animatePageTurns", base.animatePageTurns),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
+            hideReaderStatusBar = o.optBoolean("hideReaderStatusBar", base.hideReaderStatusBar),
+            hideReaderNavigationBar = o.optBoolean("hideReaderNavigationBar", base.hideReaderNavigationBar),
             openLastBookOnLaunch = o.optBoolean("openLastBookOnLaunch", base.openLastBookOnLaunch),
             keepScreenOnWhileReading = o.optBoolean("keepScreenOnWhileReading", base.keepScreenOnWhileReading),
             showLibraryBottomBar = o.optBoolean("showLibraryBottomBar", base.showLibraryBottomBar),

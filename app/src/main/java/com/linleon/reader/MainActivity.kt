@@ -1142,6 +1142,8 @@ class MainActivity : AppCompatActivity() {
                         // text never shifts, and show the system status bar only when controls are open.
                         LaunchedEffect(
                             state.settings.fullScreenMode,
+                            state.settings.hideReaderStatusBar,
+                            state.settings.hideReaderNavigationBar,
                             state.focusModeEnabled,
                             state.showOverlay,
                             state.settings.themePreset,
@@ -1149,7 +1151,14 @@ class MainActivity : AppCompatActivity() {
                             state.settings.customBackgroundHex,
                             isAppDark,
                         ) {
-                            val immersive = state.settings.fullScreenMode || state.focusModeEnabled
+                            val hideStatus =
+                                state.focusModeEnabled ||
+                                    state.settings.hideReaderStatusBar ||
+                                    (state.settings.fullScreenMode && !state.showOverlay)
+                            val hideNav =
+                                state.focusModeEnabled ||
+                                    (state.settings.fullScreenMode && state.settings.hideReaderNavigationBar)
+                            val immersive = hideStatus || hideNav
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                                 val cutoutMode =
                                     if (immersive) {
@@ -1176,29 +1185,27 @@ class MainActivity : AppCompatActivity() {
                             controller.isAppearanceLightStatusBars = bgLuma > 0.5f
                             controller.systemBarsBehavior =
                                 androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            when {
-                                !immersive -> {
-                                    controller.show(
-                                        androidx.core.view.WindowInsetsCompat.Type
-                                            .systemBars(),
-                                    )
-                                }
-                                state.showOverlay && !state.focusModeEnabled -> {
-                                    controller.show(
-                                        androidx.core.view.WindowInsetsCompat.Type
-                                            .statusBars(),
-                                    )
-                                    controller.hide(
-                                        androidx.core.view.WindowInsetsCompat.Type
-                                            .navigationBars(),
-                                    )
-                                }
-                                else -> {
-                                    controller.hide(
-                                        androidx.core.view.WindowInsetsCompat.Type
-                                            .systemBars(),
-                                    )
-                                }
+                            if (hideStatus) {
+                                controller.hide(
+                                    androidx.core.view.WindowInsetsCompat.Type
+                                        .statusBars(),
+                                )
+                            } else {
+                                controller.show(
+                                    androidx.core.view.WindowInsetsCompat.Type
+                                        .statusBars(),
+                                )
+                            }
+                            if (hideNav) {
+                                controller.hide(
+                                    androidx.core.view.WindowInsetsCompat.Type
+                                        .navigationBars(),
+                                )
+                            } else {
+                                controller.show(
+                                    androidx.core.view.WindowInsetsCompat.Type
+                                        .navigationBars(),
+                                )
                             }
                         }
                         DisposableEffect(Unit) {

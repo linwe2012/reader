@@ -172,6 +172,26 @@ internal fun ReaderLayoutEditorBody(
                 },
                 chrome = chrome,
             )
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = "Hide notification bar",
+                subtitle = "Keep the top status/notification bar hidden even when controls are open",
+                checked = settings.hideReaderStatusBar,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(hideReaderStatusBar = enabled) }
+                },
+                chrome = chrome,
+            )
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = "Hide navigation bar",
+                subtitle = "Hide the system navigation bar while reading",
+                checked = settings.hideReaderNavigationBar,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(hideReaderNavigationBar = enabled) }
+                },
+                chrome = chrome,
+            )
         }
 
         Text(

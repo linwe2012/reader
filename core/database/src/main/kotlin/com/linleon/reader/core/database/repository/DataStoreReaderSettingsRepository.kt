@@ -164,6 +164,8 @@ class DataStoreReaderSettingsRepository(
                     ?.let(ReaderGestureCodec::decode),
             animatePageTurns = prefs[KEY_ANIMATE_TURNS] ?: defaults.animatePageTurns,
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
+            hideReaderStatusBar = prefs[KEY_HIDE_READER_STATUS_BAR] ?: defaults.hideReaderStatusBar,
+            hideReaderNavigationBar = prefs[KEY_HIDE_READER_NAV_BAR] ?: defaults.hideReaderNavigationBar,
             openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
             keepScreenOnWhileReading = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnWhileReading,
             showLibraryBottomBar = prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] ?: defaults.showLibraryBottomBar,
@@ -380,6 +382,8 @@ class DataStoreReaderSettingsRepository(
             settings.verticalGestureConfig?.let(ReaderGestureCodec::encode).orEmpty()
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
+        prefs[KEY_HIDE_READER_STATUS_BAR] = settings.hideReaderStatusBar
+        prefs[KEY_HIDE_READER_NAV_BAR] = settings.hideReaderNavigationBar
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
@@ -481,6 +485,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_VERTICAL_GESTURE_CONFIG = stringPreferencesKey("vertical_gesture_config")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
+        private val KEY_HIDE_READER_STATUS_BAR = booleanPreferencesKey("hide_reader_status_bar")
+        private val KEY_HIDE_READER_NAV_BAR = booleanPreferencesKey("hide_reader_nav_bar")
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")

@@ -149,6 +149,8 @@ data class ReaderSettings(
     val verticalGestureConfig: ReaderGestureConfig? = null,
     val animatePageTurns: Boolean = true,
     val fullScreenMode: Boolean = true,
+    val hideReaderStatusBar: Boolean = false,
+    val hideReaderNavigationBar: Boolean = true,
     val openLastBookOnLaunch: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
     val showLibraryBottomBar: Boolean = true,
