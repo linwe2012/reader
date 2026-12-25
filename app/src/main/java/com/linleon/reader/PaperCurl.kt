@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withMatrix
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -211,26 +212,25 @@ internal fun Modifier.paperCurlEffect(
             val crestPhase = ((uMid - 0.28f) / 0.52f).coerceIn(0f, 1f)
             val crestGlow = sin(crestPhase * PI).toFloat().pow(2) * curl * (if (isDark) 0.05f else 0.12f)
 
-            nativeCanvas.save()
-            nativeCanvas.concat(stripMatrix)
-            clipRect(left = srcX0, top = 0f, right = clipRight, bottom = h) {
-                drawLayer(pageLayer)
-                if (slopeShade > 0.004f) {
-                    drawRect(
-                        color = shadeColor.copy(alpha = slopeShade),
-                        topLeft = Offset(srcX0, 0f),
-                        size = Size((clipRight - srcX0).coerceAtLeast(1f), h),
-                    )
-                }
-                if (crestGlow > 0.004f) {
-                    drawRect(
-                        color = highlightColor.copy(alpha = crestGlow),
-                        topLeft = Offset(srcX0, 0f),
-                        size = Size((clipRight - srcX0).coerceAtLeast(1f), h),
-                    )
+            nativeCanvas.withMatrix(stripMatrix) {
+                clipRect(left = srcX0, top = 0f, right = clipRight, bottom = h) {
+                    drawLayer(pageLayer)
+                    if (slopeShade > 0.004f) {
+                        drawRect(
+                            color = shadeColor.copy(alpha = slopeShade),
+                            topLeft = Offset(srcX0, 0f),
+                            size = Size((clipRight - srcX0).coerceAtLeast(1f), h),
+                        )
+                    }
+                    if (crestGlow > 0.004f) {
+                        drawRect(
+                            color = highlightColor.copy(alpha = crestGlow),
+                            topLeft = Offset(srcX0, 0f),
+                            size = Size((clipRight - srcX0).coerceAtLeast(1f), h),
+                        )
+                    }
                 }
             }
-            nativeCanvas.restore()
         }
 
         // Draw beveled curved paper edge along the lifted free right border.
