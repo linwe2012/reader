@@ -1371,6 +1371,7 @@ class MainActivity : AppCompatActivity() {
                         BookOpenStage(
                             controller = bookStageController,
                             readerBackgroundColor = readerPalette.backgroundColor,
+                            readerInkColor = readerPalette.textColor,
                             appIsDark = isAppDark,
                             depthEnabled = appSettings.bookDepthEffectEnabled,
                             spineShowFormat = appSettings.librarySpineShowFormat,
