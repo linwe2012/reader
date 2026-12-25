@@ -316,6 +316,9 @@ class MainActivity : AppCompatActivity() {
                                 density = stageDensity,
                             )
                         hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scope.launch {
+                            bookRepository.markOpened(book.id, System.currentTimeMillis())
+                        }
                         bookStageController.open(
                             book = book,
                             origin = origin,
