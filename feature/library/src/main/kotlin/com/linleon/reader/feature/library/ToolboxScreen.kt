@@ -2,7 +2,6 @@ package com.linleon.reader.feature.library
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Info
