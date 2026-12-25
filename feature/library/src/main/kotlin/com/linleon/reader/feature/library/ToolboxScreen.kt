@@ -134,16 +134,13 @@ fun ToolboxScreen(
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.nav_toolbox),
-                navigationIcon =
+                navigationIcon = {
                     if (showBackButton) {
-                        {
-                            IconButton(onClick = onBack) {
-                                Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
-                            }
+                        IconButton(onClick = onBack) {
+                            Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
                         }
-                    } else {
-                        null
-                    },
+                    }
+                },
                 actions = {
                     IconButton(onClick = { showWhyDialog = true }) {
                         Icon(Lucide.Info, contentDescription = "Why convert to UTF-8?")
