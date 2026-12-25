@@ -89,8 +89,8 @@ object CustomDictionaryStore {
                 val rawBytes = input.readBytes()
                 require(rawBytes.isNotEmpty()) { "Selected dictionary file is empty" }
                 val pack = DictionaryPackParser.parseStream(ByteArrayInputStream(rawBytes))
-                val isBundledConflict =
-                    registry.state.value.packs.any { it.packId == pack.packId && it.isBundled }
+                val packs = registry.state.value.packs
+                val isBundledConflict = packs.any { it.packId == pack.packId && it.isBundled }
                 require(!isBundledConflict) {
                     "Pack ID '${pack.packId}' conflicts with a built-in dictionary"
                 }

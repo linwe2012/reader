@@ -79,7 +79,9 @@ class CustomDictionaryTest {
             assertNotNull(registry.lookup("snapback"))
             assertEquals(1, registry.state.value.entryCount)
             assertEquals(1, registry.state.value.packs.size)
-            assertTrue(!registry.state.value.packs.first().isBundled)
+            val packs = registry.state.value.packs
+            val firstPack = packs.first()
+            assertTrue(!firstPack.isBundled)
 
             registry.setDisabledPackIds(setOf(pack.packId))
             assertNull(registry.lookup("snapback"))

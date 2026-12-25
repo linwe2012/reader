@@ -25,8 +25,10 @@ object BookmarkNoteCodec {
             else -> BookmarkNoteKind.BOOKMARK
         }
 
-    fun isPageBookmark(bookmark: Bookmark): Boolean =
-        kindOf(bookmark) == BookmarkNoteKind.BOOKMARK && noteOf(bookmark).isBlank()
+    fun isPageBookmark(bookmark: Bookmark): Boolean {
+        val isPlain = kindOf(bookmark) == BookmarkNoteKind.BOOKMARK
+        return isPlain && noteOf(bookmark).isBlank()
+    }
 
     fun isNoteOrAnnotation(bookmark: Bookmark): Boolean = !isPageBookmark(bookmark)
 
