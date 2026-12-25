@@ -78,6 +78,13 @@
       "ja": "戦略と解説",
       "es": "Estrategia y comentarios",
       "fr": "Stratégie et commentaires"
+    },
+    "Joseki": {
+      "en": "Joseki",
+      "zh": "定式",
+      "ja": "定石",
+      "es": "Joseki",
+      "fr": "Joseki"
     }
   },
   "entries": [
@@ -10860,6 +10867,2054 @@
       },
       "visual": {
         "type": "none"
+      }
+    },
+    {
+      "id": "komoku_attach_pull_back",
+      "title": {
+        "en": "Komoku attach-and-extend joseki",
+        "zh": "小目托退定式",
+        "ja": "小目つけ引き定石"
+      },
+      "reading": "xiǎomù tuōtuì dìngshì · komoku tsukehiki jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "komoku attach and extend",
+        "tsuke-hiki",
+        "tsukehiki",
+        "小目托退定式",
+        "托退定式",
+        "小目一间高挂托退定式",
+        "つけ引き定石",
+        "小目つけ引き定石"
+      ],
+      "summary": {
+        "en": "One of the most fundamental 3-4 (komoku) corner joseki: against a one-space high approach, Black attaches underneath and pulls back to claim solid corner territory while White builds outward thickness.",
+        "zh": "最基础也最常见的小目定式之一：面对一间高挂，黑棋下托后退回稳固角部实地，白棋则在外侧粘住形成厚势并沿边展开。",
+        "ja": "小目の最も基本的な定石の一つ。一間高ガカリに対して黒が下からツケて引き、隅の実利を固める代わりに白が外側に厚みを築く。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialWhite": [
+          [
+            3,
+            4
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 3,
+            "y": 2,
+            "type": "triangle"
+          },
+          {
+            "x": 2,
+            "y": 4,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White plays a one-space high approach [3,4] against Black’s 3-4 komoku [3,2]. Black targets [2,4] to attach underneath.",
+          "zh": "白棋对黑棋小目一间高挂，黑棋瞄准圆圈处下托展开托退定式。",
+          "ja": "黒の小目に対する白の一間高ガカリ。黒は丸印にツケて定石に入ります。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "Black attaches underneath White’s high approach.",
+              "zh": "黑棋下托，紧贴白棋挂角子争取角地。",
+              "ja": "黒が下からツケて隅の確保を図ります。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 5,
+            "note": {
+              "en": "White plays a hane on the outside to build influence.",
+              "zh": "白棋外扳，准备在左侧形成外势。",
+              "ja": "白は外からハネて主導権を握ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black pulls back toward the corner, connecting solidly to the 3-4 stone.",
+              "zh": "黑棋退回，与小目呼应并把角地守得铁厚。",
+              "ja": "黒は隅側へ引き、小目の石と強く連絡します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 5,
+            "note": {
+              "en": "White connects firmly on the outside, completing a clean wall.",
+              "zh": "白棋稳健粘住，消除断点并筑起外势。",
+              "ja": "白はしっかりツギ、外側に厚い形を作ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 6,
+            "y": 2,
+            "note": {
+              "en": "Black extends along the top side to guard the corner wing.",
+              "zh": "黑棋沿上边拆二，守住角边实地。",
+              "ja": "黒は上辺に二間ビラキして隅と辺を固めます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 7,
+            "note": {
+              "en": "White extends down the side, concluding a balanced classic joseki.",
+              "zh": "白棋沿左边拆边展开，双方形成经典两分定式。",
+              "ja": "白も左辺へ開いて、互角のつけ引き定石が一段落します。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "small_avalanche_joseki",
+      "title": {
+        "en": "Small avalanche joseki",
+        "zh": "小雪崩定式",
+        "ja": "小ナダレ定石"
+      },
+      "reading": "xiǎo xuěbēng dìngshì · ko-nadare jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "small avalanche",
+        "small avalanche joseki",
+        "avalanche joseki",
+        "ko-nadare",
+        "nadare joseki",
+        "小雪崩",
+        "小雪崩定式",
+        "雪崩定式",
+        "小ナダレ定石",
+        "ナダレ定石"
+      ],
+      "summary": {
+        "en": "The simpler branch of the famous Avalanche joseki: after White pushes at 4-4 and Black hanes outside, White connects at the 4-6 point to keep the fight controlled.",
+        "zh": "著名雪崩定式中相对简明的分支：白棋四四压出引发雪崩、黑棋外扳后，白棋在下方粘住保住断点，双方各得其所。",
+        "ja": "三大難解定石の一つ「ナダレ」のうち比較的穏やかな変化。白の押しに黒がハネたあと、白はツギで簡明に収める。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialWhite": [
+          [
+            3,
+            4
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 3,
+            "y": 3,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "Starting from a komoku high approach, White’s fourth-move push at [3,3] triggers the Avalanche.",
+          "zh": "由小目一间高挂托退起手，白棋第4手在圆圈处压出即进入雪崩定式。",
+          "ja": "小目の一間高ガカリから、白の丸印への押しでナダレ定石が始まります。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "Black attaches underneath.",
+              "zh": "黑棋下托。",
+              "ja": "黒が下からツケます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 5,
+            "note": {
+              "en": "White plays a hane on the outside.",
+              "zh": "白棋外扳。",
+              "ja": "白が外からハネます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black pulls back into the corner.",
+              "zh": "黑棋退回角部。",
+              "ja": "黒は隅へ引きます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "White pushes at 4-4 instead of connecting—initiating the Avalanche.",
+              "zh": "白棋不粘而直接于四四位压出，正式进入雪崩定式。",
+              "ja": "白がツガずに四の四へ押し、ナダレ定石に突入します。"
+            },
+            "markers": [
+              {
+                "x": 3,
+                "y": 3,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "Black counter-hanes on the outside to keep the corner stone connected.",
+              "zh": "黑棋果断外扳，联络角子并向白棋施压。",
+              "ja": "黒は外からハネて反撃します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 5,
+            "note": {
+              "en": "White connects solidly—the defining move of the Small Avalanche.",
+              "zh": "白棋回头粘住，这是“小雪崩”的标志性着法。",
+              "ja": "白がツギで受けるのが小ナダレの分岐点です。"
+            },
+            "markers": [
+              {
+                "x": 3,
+                "y": 5,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "Black connects to protect the corner cut.",
+              "zh": "黑棋稳健粘上，防住角部断点。",
+              "ja": "黒も隅の切りを守ってツギます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "White extends outward into the center.",
+              "zh": "白棋顺势长出，舒展中腹棋形。",
+              "ja": "白は中央へ伸び出します。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 5,
+            "y": 3,
+            "note": {
+              "en": "Black extends along the fourth line to build a clean wall.",
+              "zh": "黑棋长出，上边外势工整厚实。",
+              "ja": "黒は四路に伸び、上辺に厚みを築きます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 7,
+            "note": {
+              "en": "White extends along the left side to settle the group.",
+              "zh": "白棋沿左边拆边安顿，小雪崩定型。",
+              "ja": "白は左辺へ開いて小ナダレが一段落します。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "large_avalanche_joseki",
+      "title": {
+        "en": "Large avalanche joseki",
+        "zh": "大雪崩定式",
+        "ja": "大ナダレ定石"
+      },
+      "reading": "dà xuěbēng dìngshì · ō-nadare jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "large avalanche",
+        "large avalanche joseki",
+        "o-nadare",
+        "ō-nadare",
+        "大雪崩",
+        "大雪崩定式",
+        "大雪崩内拐",
+        "大ナダレ定石",
+        "大ナダレ"
+      ],
+      "summary": {
+        "en": "One of the traditional “Three Most Complicated Joseki”: White pushes out at move 6 instead of connecting, inviting Black’s cut and launching a fierce tactical battle (often with the famous inside turn).",
+        "zh": "传统“三大难解定式”之一：白棋第6手不粘而强行长出，放任黑棋切断后展开内拐、外拐等极度复杂的近身激战。",
+        "ja": "「三大難解定石」の一つ。白6でツガずに伸び出し、黒の切りを誘って内曲がり・外曲がりなどの激しい攻防に突入する。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialWhite": [
+          [
+            3,
+            4
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 4,
+            "y": 4,
+            "type": "danger"
+          }
+        ],
+        "initialNote": {
+          "en": "Instead of connecting for the Small Avalanche, White extends aggressively at [4,4] to trigger the Large Avalanche.",
+          "zh": "在雪崩定式中，白棋于危险标记处强行长出，引发变化繁复的大雪崩定式。",
+          "ja": "小ナダレを選ばず、白が印の点へ強く伸び出すと大ナダレ定石になります。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "Black attaches underneath.",
+              "zh": "黑棋下托。",
+              "ja": "黒が下からツケます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 5,
+            "note": {
+              "en": "White hanes on the outside.",
+              "zh": "白棋外扳。",
+              "ja": "白が外からハネます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black pulls back.",
+              "zh": "黑棋退回。",
+              "ja": "黒が引きます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "White pushes at 4-4.",
+              "zh": "白棋压出。",
+              "ja": "白が四の四に押します。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "Black hanes outside.",
+              "zh": "黑棋外扳。",
+              "ja": "黒が外からハネます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "White extends out aggressively—initiating the Large Avalanche!",
+              "zh": "白棋强行长出，正式进入“大雪崩”！",
+              "ja": "白が強く伸び出し、大ナダレ定石に突入します。"
+            },
+            "markers": [
+              {
+                "x": 4,
+                "y": 4,
+                "type": "danger"
+              }
+            ]
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 5,
+            "note": {
+              "en": "Black cuts immediately, separating White’s lower stone.",
+              "zh": "黑棋立即切断，分断白棋下方一子。",
+              "ja": "黒はすかさず切り、白の石を分断します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 6,
+            "note": {
+              "en": "White plays the famous inside turn (uchi-magari), keeping the fight sharp.",
+              "zh": "白棋下出著名的“内拐”，借势反击黑棋断子。",
+              "ja": "白は有名な「内曲がり」で反撃します。"
+            },
+            "markers": [
+              {
+                "x": 3,
+                "y": 6,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 5,
+            "note": {
+              "en": "Black extends outward to keep pressure on both White groups.",
+              "zh": "黑棋长出，继续对两侧白棋施压。",
+              "ja": "黒は伸びて双方の白に圧力をかけます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "White counter-cuts at the top, unleashing the full complexity of the Large Avalanche.",
+              "zh": "白棋反断上方，双方由此展开波及全局的大雪崩激战。",
+              "ja": "白が上辺を切り、大ナダレ特有の難解な戦いが始まります。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "taisha_joseki",
+      "title": {
+        "en": "Taisha joseki (Great slant)",
+        "zh": "大斜定式",
+        "ja": "大斜掛け定石"
+      },
+      "reading": "dàxié dìngshì · taisha-gake jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "taisha",
+        "taisha joseki",
+        "great slant",
+        "大斜",
+        "大斜定式",
+        "大斜千变",
+        "大斜掛け",
+        "大斜掛け定石",
+        "たいしゃ"
+      ],
+      "summary": {
+        "en": "Famous as “Taisha of a thousand variations” and one of the Three Most Complicated Joseki. Black answers a komoku high approach with a large knight’s move pincer, triggering deep tactical fights.",
+        "zh": "素有“大斜千变”之称，位列传统三大难解定式。面对小目一间高挂，黑棋以大飞挂夹的斜行姿态发起激烈搏杀。",
+        "ja": "「大斜千変」とも呼ばれる三大難解定石の一つ。小目の一間高ガカリに対して大ゲイマに挟み、極めて複雑な変化を生む。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialWhite": [
+          [
+            3,
+            4
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 2,
+            "y": 5,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "Against White’s one-space high approach, Black plays the large knight’s move at [2,5]—the Taisha.",
+          "zh": "面对白棋一间高挂，黑棋在圆圈处落子，与小目形成大飞斜行之势，即“大斜”。",
+          "ja": "白の一間高ガカリに対し、黒が丸印に大ゲイマで掛かるのが大斜です。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 5,
+            "note": {
+              "en": "Black plays the Taisha (large knight’s pincer), straddling White’s approach stone.",
+              "zh": "黑棋下出大斜，从下方凌空夹击白子。",
+              "ja": "黒が大斜に打ち、白のカカリを挟み撃ちます。"
+            },
+            "markers": [
+              {
+                "x": 2,
+                "y": 5,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "White attaches on the third line to probe Black’s shape.",
+              "zh": "白棋三路靠上，试探黑棋应手并争取角部空间。",
+              "ja": "白は三路にツケて形を問います。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 5,
+            "note": {
+              "en": "Black hanes on the outside to seal White toward the edge.",
+              "zh": "黑棋外扳，压制白棋向左侧展开。",
+              "ja": "黒は外からハネて白を押さえ込みます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "White extends into the corner to claim territory and liberties.",
+              "zh": "白棋向角部伸腿长出，扩大角内眼位。",
+              "ja": "白は隅へ伸びて根拠と実利を狙います。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "Black hanes around White’s outer stone to keep the initiative.",
+              "zh": "黑棋外侧反扳，紧逼白棋四五一子。",
+              "ja": "黒は外側からハネて白の石を攻めます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "White counter-hanes sharply, refusing to be sealed in.",
+              "zh": "白棋敏锐反扳，绝不甘心被封锁在内。",
+              "ja": "白も鋭くハネ返し、封鎖を許しません。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "Black cuts at 4-4, linking to the corner stone and splitting White.",
+              "zh": "黑棋四四切断，联络小目并分断白棋两块。",
+              "ja": "黒が四の四に切り、白を分断します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "White counterattacks along the top, launching the classic Taisha battle.",
+              "zh": "白棋上方反击，大斜定式的千变万化由此展开。",
+              "ja": "白が上辺から反撃し、大斜千変の激しい戦いが始まります。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "magic_sword_joseki",
+      "title": {
+        "en": "Magic sword joseki (Muramasa)",
+        "zh": "妖刀定式",
+        "ja": "村正の妖刀"
+      },
+      "reading": "yāodāo dìngshì · muramasa no yōtō",
+      "category": "Joseki",
+      "aliases": [
+        "magic sword",
+        "magic sword joseki",
+        "muramasa",
+        "muramasa joseki",
+        "yoto",
+        "yōtō",
+        "妖刀",
+        "妖刀定式",
+        "村正妖刀",
+        "村正の妖刀",
+        "ようとう"
+      ],
+      "summary": {
+        "en": "Named after the legendary Muramasa blade and ranked among the Three Most Complicated Joseki: after a komoku low approach and one-space high pincer, White attaches directly at 4-4 to ignite a razor-sharp fight.",
+        "zh": "得名于日本名刀“村正”，位列传统三大难解定式。小目小飞挂遭一间高夹后，白棋直接四四靠上，招法凶险犀利、稍有不慎便会中刀。",
+        "ja": "三大難解定石の一つ。小目の小ゲイマガカリに一間高バサミされたとき、白が四の四にツケて激しい攻防を仕掛ける定石。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialWhite": [
+          [
+            2,
+            4
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 3,
+            "y": 6,
+            "type": "triangle"
+          },
+          {
+            "x": 3,
+            "y": 3,
+            "type": "danger"
+          }
+        ],
+        "initialNote": {
+          "en": "After White’s knight’s approach [2,4] to Black’s komoku [3,2], Black’s high pincer [3,6] invites White’s sharp attachment at [3,3].",
+          "zh": "黑棋小目遭白棋小飞挂，黑棋三角处一间高夹后，白棋危险标记处靠上即开启妖刀定式。",
+          "ja": "小目の小ゲイマガカリに黒が三角へ一間高バサミし、白が印の点へツケると妖刀定石が始まります。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 3,
+            "y": 6,
+            "note": {
+              "en": "Black plays a one-space high pincer against White’s approach.",
+              "zh": "黑棋一间高夹，积极施压。",
+              "ja": "黒が一間高バサミで白に迫ります。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "White attaches directly at 4-4—the signature opening move of the Magic Sword!",
+              "zh": "白棋直接于四四靠上，这是“妖刀定式”的标志性起手！",
+              "ja": "白が四の四にツケる一手、これが「村正の妖刀」の始まりです。"
+            },
+            "markers": [
+              {
+                "x": 3,
+                "y": 3,
+                "type": "danger"
+              }
+            ]
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "Black hanes on the outside to resist.",
+              "zh": "黑棋外扳强硬抵抗。",
+              "ja": "黒は外からハネて対抗します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 4,
+            "note": {
+              "en": "White extends down to connect firmly with the approach stone.",
+              "zh": "白棋长出，与挂角子紧密相连。",
+              "ja": "白は伸びてカカリの石と連絡します。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "Black defends the corner cut solidly.",
+              "zh": "黑棋在角部补强，守住断点。",
+              "ja": "黒は隅の切りを守ってツギます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "White pushes outward to gain central initiative.",
+              "zh": "白棋顺势长出，向中腹争夺主动。",
+              "ja": "白は中央へ伸びて主導権を争います。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 5,
+            "y": 3,
+            "note": {
+              "en": "Black extends along the fourth line to maintain outside thickness.",
+              "zh": "黑棋长出，构筑上边外势。",
+              "ja": "黒は伸びて外勢を保ちます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 6,
+            "note": {
+              "en": "White counter-attaches underneath Black’s pincer stone, entering the sharp Magic Sword variations.",
+              "zh": "白棋反碰黑棋夹攻子，正式进入变幻莫测的妖刀激战。",
+              "ja": "白がハサミの石にツケ返し、妖刀特有の鋭い変化に入ります。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "mi_yuting_flying_knife",
+      "title": {
+        "en": "Mi Yuting’s flying knife joseki",
+        "zh": "芈氏飞刀",
+        "ja": "芈氏飛刀定石"
+      },
+      "reading": "mǐshì fēidāo · mishi hitō jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "flying knife",
+        "flying knife joseki",
+        "mi yuting flying knife",
+        "xiao mi fei dao",
+        "芈氏飞刀",
+        "小芈飞刀",
+        "飞刀定式",
+        "芈刀",
+        "芈氏飛刀",
+        "飛刀定式"
+      ],
+      "summary": {
+        "en": "The most notorious mega-joseki of the AI era, popularized by Chinese world champion Mi Yuting in 2018. Arising from a star-point 3-3 invasion and knight’s response, it branches into hundreds of full-board fighting lines.",
+        "zh": "AI 时代最著名的大型复杂定式，由世界冠军芈昱廷于 2018 年在实战中推广成名。源于星位点三三后的小飞应与二路托，后续分支多达数百种，常波及半盘乃至全局。",
+        "ja": "AI時代に生まれた最大級の難解定石。2018年に芈昱廷九段が実戦で披露して広まり、星の三々入りと小ゲイマ受けから全局に及ぶ激しい戦いに発展する。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [],
+        "initialMarkers": [
+          {
+            "x": 2,
+            "y": 2,
+            "type": "circle"
+          },
+          {
+            "x": 5,
+            "y": 2,
+            "type": "triangle"
+          }
+        ],
+        "initialNote": {
+          "en": "Against Black’s 4-4 star point [3,3], White invades 3-3 [2,2] and Black answers with the knight’s move [5,2], setting up the Flying Knife.",
+          "zh": "黑棋星位，白棋点三三后黑棋在三角处小飞应，由此开启 AI 时代著名的飞刀定式。",
+          "ja": "黒の星に白が三々入りし、黒が三角の小ゲイマで受けるところから飛刀定石が始まります。"
+        },
+        "steps": [
+          {
+            "color": "W",
+            "x": 2,
+            "y": 2,
+            "note": {
+              "en": "White invades the 3-3 point.",
+              "zh": "白棋直接点三三。",
+              "ja": "白が三々に入ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black blocks on the left side.",
+              "zh": "黑棋挡住。",
+              "ja": "黒がオサエます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "White crawls along the third line.",
+              "zh": "白棋爬出。",
+              "ja": "白が這います。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 5,
+            "y": 2,
+            "note": {
+              "en": "Black plays the knight’s move instead of blocking directly—the prelude to the Flying Knife.",
+              "zh": "黑棋不挡而选择小飞应，为飞刀定式埋下伏笔。",
+              "ja": "黒はハネずに小ゲイマで受けます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 5,
+            "y": 1,
+            "note": {
+              "en": "White attaches on the second line underneath Black’s knight’s move.",
+              "zh": "白棋二路托，发起犀利反击。",
+              "ja": "白が二路にツケて反撃します。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 6,
+            "y": 1,
+            "note": {
+              "en": "Black hanes on the second line.",
+              "zh": "黑棋二路扳，针锋相对。",
+              "ja": "黒は二路からハネます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "White wedges/pushes through along the third line.",
+              "zh": "白棋三路挤出，瞄准黑棋薄味。",
+              "ja": "白が三路に割り込みます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 5,
+            "y": 3,
+            "note": {
+              "en": "Black resists on the fourth line.",
+              "zh": "黑棋四路虎补抵抗。",
+              "ja": "黒は四路にカケツギます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "White pushes through the gap.",
+              "zh": "白棋顺势冲出。",
+              "ja": "白が突き抜きます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "Black extends into the center.",
+              "zh": "黑棋长出。",
+              "ja": "黒が伸びます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 4,
+            "note": {
+              "en": "White cuts at [3,4]—the signature “Flying Knife” cut!",
+              "zh": "白棋在此处切断（传统多断于外侧），飞刀正式出鞘！",
+              "ja": "白がこちらから切るのが「飛刀」の象徴的な一手です。"
+            },
+            "markers": [
+              {
+                "x": 3,
+                "y": 4,
+                "type": "danger"
+              }
+            ]
+          },
+          {
+            "color": "B",
+            "x": 1,
+            "y": 4,
+            "note": {
+              "en": "Black turns on the second line to threaten the corner.",
+              "zh": "黑棋二路拐，紧逼角部气数。",
+              "ja": "黒は二路に曲がって隅を攻めます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 5,
+            "note": {
+              "en": "White extends downward.",
+              "zh": "白棋长出。",
+              "ja": "白が伸びます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 5,
+            "note": {
+              "en": "Black extends alongside.",
+              "zh": "黑棋跟着长出。",
+              "ja": "黒も並んで伸びます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 6,
+            "note": {
+              "en": "White hanes at the head of Black’s stones.",
+              "zh": "白棋扳头。",
+              "ja": "白がハネます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 5,
+            "y": 6,
+            "note": {
+              "en": "Black’s outer counter-hane—the defining move of Mi Yuting’s Flying Knife!",
+              "zh": "黑棋强硬外扳——这就是震惊棋坛的“芈氏飞刀”关键一手！",
+              "ja": "黒の外からのハネ返し――これが「芈氏飛刀」の決め手となる一手です。"
+            },
+            "markers": [
+              {
+                "x": 5,
+                "y": 6,
+                "type": "circle"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "modern_san_san_joseki",
+      "title": {
+        "en": "Modern AI 3-3 double-hane joseki",
+        "zh": "点三三连扳定式",
+        "ja": "三々入り連バネ定石"
+      },
+      "reading": "diǎn sānsān liánbān dìngshì · sansan-iri renbane jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "ai 3-3 joseki",
+        "modern 3-3 joseki",
+        "double-hane 3-3 joseki",
+        "点三三定式",
+        "点三三连扳定式",
+        "星位点三三定式",
+        "现代点三三定式",
+        "三々入り定石",
+        "三々入り連バネ定石"
+      ],
+      "summary": {
+        "en": "The signature AI-era star-point joseki: after invading 3-3 and meeting Black’s hane, White counter-hanes (double hane) to secure a live corner while retaining active outside forcing stones.",
+        "zh": "AI 时代最普及的星位点三三变化：白棋点入三三遭黑棋扳后，以连扳反击，在活角取地的同时保留外侧借用，黑棋则获厚实外势。",
+        "ja": "AI時代に大流行した星の三々入り定石。黒のハネに対して白が二段バネで反撃し、隅を生きつつ外側にも働きかける。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 9,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [],
+        "initialMarkers": [
+          {
+            "x": 2,
+            "y": 2,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White invades the 3-3 point [2,2] directly under Black’s 4-4 star point [3,3].",
+          "zh": "面对黑棋星位，白棋直接点入圆圈处的三三，展开现代 AI 常见连扳定式。",
+          "ja": "黒の星に対し、白が丸印の三々へ直接打ち込む現代定石です。"
+        },
+        "steps": [
+          {
+            "color": "W",
+            "x": 2,
+            "y": 2,
+            "note": {
+              "en": "White invades at 3-3.",
+              "zh": "白棋直接点三三。",
+              "ja": "白が三々に入ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "Black blocks on the top side.",
+              "zh": "黑棋挡住方向。",
+              "ja": "黒が上からオサエます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "White extends along the left side.",
+              "zh": "白棋沿左路长出。",
+              "ja": "白が左辺へ伸びます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "Black hanes at the head of White’s stone.",
+              "zh": "黑棋扳住白棋，限制角部空间。",
+              "ja": "黒がハネて白を抑えます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 4,
+            "note": {
+              "en": "White plays the modern AI double hane (counter-hane), refusing to crawl passively.",
+              "zh": "白棋下出 AI 时代标志性的“连扳”，积极争取主动！",
+              "ja": "白がAI時代を象徴する連バネで反撃します。"
+            },
+            "markers": [
+              {
+                "x": 3,
+                "y": 4,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "Black puts White’s counter-hane stone in atari.",
+              "zh": "黑棋外侧打吃白棋连扳一子。",
+              "ja": "黒が外側からアタリします。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 5,
+            "note": {
+              "en": "White extends to save the cutting stone.",
+              "zh": "白棋长出，保持外侧压力。",
+              "ja": "白は伸びて石を助けます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "Black connects firmly to fortify the outside wall.",
+              "zh": "黑棋粘住补厚外势。",
+              "ja": "黒はツギで外勢を厚くします。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 1,
+            "y": 3,
+            "note": {
+              "en": "White crawls on the second line to secure eye space in the corner.",
+              "zh": "白棋回手二路爬，确保角部眼位。",
+              "ja": "白は二路に這って隅の生きを図ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 1,
+            "y": 4,
+            "note": {
+              "en": "Black hanes to reduce White’s corner territory.",
+              "zh": "黑棋二路扳，尽量压缩白角目数。",
+              "ja": "黒は二路にハネて隅の地を削ります。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 1,
+            "y": 2,
+            "note": {
+              "en": "White stands cleanly to live unconditionally in the corner.",
+              "zh": "白棋立下净活角部。",
+              "ja": "白が立って隅で無条件に生き切ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 5,
+            "note": {
+              "en": "Black extends outside to complete a towering wall, reaching an even modern joseki.",
+              "zh": "黑棋外侧再长，白得角地、黑得厚势，双方两分。",
+              "ja": "黒が外を伸びて厚みを完成させ、互角の現代定石となります。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "komoku_kosumi_tsuke",
+      "title": {
+        "en": "Komoku diagonal-attachment joseki",
+        "zh": "小目尖顶定式",
+        "ja": "小目コスミツケ定石"
+      },
+      "reading": "xiǎomù jiāndǐng dìngshì · komoku kosumitsuke jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "kosumi-tsuke",
+        "kosumitsuke",
+        "diagonal attachment joseki",
+        "小目尖顶定式",
+        "尖顶定式",
+        "小目尖顶",
+        "小目コスミツケ定石",
+        "コスミツケ定石"
+      ],
+      "summary": {
+        "en": "A calm, rock-solid komoku joseki: against White’s knight’s approach, Black attaches diagonally to claim safe corner territory while White extends solidly along the side.",
+        "zh": "简明稳健的小目基本定式：面对白棋小飞挂，黑棋尖顶稳守角地，白棋长出后拆边，双方平和定型。",
+        "ja": "穏やかで堅実な小目の基本定石。白の小ゲイマガカリに黒がコスミツケて隅を固め、白は伸びて辺に開く。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialWhite": [
+          [
+            2,
+            4
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 2,
+            "y": 3,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White approaches Black’s 3-4 komoku [3,2] with a knight’s move at [2,4]. Black targets [2,3] for the diagonal attachment.",
+          "zh": "白棋小飞挂黑棋小目，黑棋瞄准圆圈处尖顶。",
+          "ja": "黒の小目への小ゲイマガカリ。黒は丸印にコスミツケを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black plays the diagonal attachment (kosumi-tsuke), directly pressuring White’s approach stone.",
+              "zh": "黑棋尖顶，既呼应小目又顶住白子。",
+              "ja": "黒がコスミツケて白に迫ります。"
+            },
+            "markers": [
+              {
+                "x": 2,
+                "y": 3,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 4,
+            "note": {
+              "en": "White stands up solidly to keep good shape and liberties.",
+              "zh": "白棋稳健长出，舒展棋形。",
+              "ja": "白は堂々と伸びて形を整えます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 6,
+            "y": 2,
+            "note": {
+              "en": "Black extends two spaces along the top side to complete a secure corner.",
+              "zh": "黑棋沿上边拆二，角地坚实无忧。",
+              "ja": "黒は上辺に二間ビラキして隅を守ります。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 7,
+            "note": {
+              "en": "White extends down the left side to establish a balanced base.",
+              "zh": "白棋沿左边拆二立根，简明两分。",
+              "ja": "白も左辺に開いて根拠を作り、穏やかな定石が完了します。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "double_wing_joseki",
+      "title": {
+        "en": "Double-approach (Ryōgakari) 3-3 joseki",
+        "zh": "双飞燕定式",
+        "ja": "両ガカリ三々定石"
+      },
+      "reading": "shuāngfēiyàn dìngshì · ryōgakari sansan jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "double wing joseki",
+        "ryogakari joseki",
+        "ryōgakari joseki",
+        "双飞燕",
+        "双飞燕定式",
+        "星位双飞燕",
+        "両ガカリ定石",
+        "両ガカリ三々定石"
+      ],
+      "summary": {
+        "en": "A classic star-point joseki after White approaches from both flanks (“double wing”): Black drops to the 3-3 point to live comfortably in the corner while White builds balanced influence on both sides.",
+        "zh": "星位遭两侧双挂（俗称“双飞燕”）后的经典定式：黑棋稳健退守三三活角取地，白棋则在两侧形成连贯的外势与阵势。",
+        "ja": "星が両側から掛かられた（両ガカリ）ときの基本定石。黒は三々に下がって隅の実利を確定させ、白は両辺に勢力を築く。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            5,
+            2
+          ],
+          [
+            2,
+            5
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 2,
+            "y": 2,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "Black’s 4-4 star point is approached from both sides. Dropping into the 3-3 point [2,2] is the classic calm reply.",
+          "zh": "黑棋星位遭白棋双挂（双飞燕），黑棋在圆圈处占三三是经典的简明应法。",
+          "ja": "黒の星が両ガカリを受けています。丸印の三々に受けるのが基本定石です。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 2,
+            "note": {
+              "en": "Black drops into 3-3 to secure the corner base.",
+              "zh": "黑棋点守三三，稳固角部根基。",
+              "ja": "黒が三々に下がって隅を確保します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "White blocks from the left flank.",
+              "zh": "白棋从左侧挡住。",
+              "ja": "白は左側からオサエます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "Black extends along the top third line.",
+              "zh": "黑棋沿上边三路长出。",
+              "ja": "黒が上辺の三路へ伸びます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "White connects solidly on the left, linking cleanly to the approach stone.",
+              "zh": "白棋左边粘住，与挂角子连成厚实阵势。",
+              "ja": "白は左辺をツギ、カカリの石と連絡します。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "Black pushes once along the top to maximize corner territory.",
+              "zh": "黑棋三路再长，扩充角部实地。",
+              "ja": "黒はもう一手伸びて隅の地を広げます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 5,
+            "y": 3,
+            "note": {
+              "en": "White stands up to keep outside control on the top side.",
+              "zh": "白棋立下，保持上边外势与弹性。",
+              "ja": "白が立って上辺の勢力を保ちます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 1,
+            "y": 3,
+            "note": {
+              "en": "Black hanes on the second line to gain corner eye space.",
+              "zh": "黑棋二路扳，搜刮边空并做活角部。",
+              "ja": "黒が二路にハネて眼形を広げます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 1,
+            "y": 4,
+            "note": {
+              "en": "White blocks to keep the left side sealed.",
+              "zh": "白棋挡住，守住左边外势。",
+              "ja": "白はオサエて左辺を守ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 1,
+            "y": 2,
+            "note": {
+              "en": "Black connects cleanly—alive in the corner while White enjoys dual-side influence.",
+              "zh": "黑棋粘住净活角部，白棋两翼舒展，定式完成。",
+              "ja": "黒がツギで生き切り、白は両翼に勢力を得て一段落します。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "star_point_one_space_low_pincer_joseki",
+      "title": {
+        "en": "Star-point one-space low pincer joseki",
+        "zh": "星位一间低夹定式",
+        "ja": "星の一間低バサミ定石"
+      },
+      "reading": "xīngwèi yījiān dījiā dìngshì · hoshi no ikken teibasami jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "one-space low pincer joseki",
+        "star point pincer joseki",
+        "星位一间低夹定式",
+        "一间低夹定式",
+        "星位低夹点三三定式",
+        "星の一間低バサミ定石"
+      ],
+      "summary": {
+        "en": "A staple star-point joseki: when Black pincers White’s knight’s approach with a one-space low pincer, White dives into 3-3 to live in the corner while Black builds a powerful wall aimed right at the remaining White stone.",
+        "zh": "星位布局中最常见的定式之一：黑棋以一间低夹反击小飞挂，白棋点入三三活角，黑棋借势筑起厚壁继续压迫白棋挂角子。",
+        "ja": "星の代表的な定石の一つ。小ゲイマガカリに一間低バサミされた白が三々に入って隅を生き、黒は厚みを築いて残った白石に圧力をかける。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            5,
+            2
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 7,
+            "y": 2,
+            "type": "triangle"
+          },
+          {
+            "x": 2,
+            "y": 2,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White approaches Black’s star point [3,3] at [5,2]. Black pincers at [7,2], prompting White to invade 3-3 [2,2].",
+          "zh": "白棋小飞挂黑棋星位，黑棋在三角处一间低夹后，白棋通常点入圆圈处的三三。",
+          "ja": "白の小ゲイマガカリに黒が三角へ一間低バサミ。白は丸印の三々入りで応じます。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 7,
+            "y": 2,
+            "note": {
+              "en": "Black plays a one-space low pincer along the third line.",
+              "zh": "黑棋三路一间低夹。",
+              "ja": "黒が一間低バサミを打ちます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 2,
+            "note": {
+              "en": "White dives into the 3-3 point to settle in the corner.",
+              "zh": "白棋直接点三三寻求活角。",
+              "ja": "白は三々に入って隅で根拠を求めます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "Black blocks on the top side to aim thickness at White’s approaching stone.",
+              "zh": "黑棋从上方挡住，将厚势方向对准白棋挂角子。",
+              "ja": "黒は上辺側からオサエ、白のカカリに厚みを向けます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "White extends down the left side.",
+              "zh": "白棋沿左路长出。",
+              "ja": "白が左辺へ伸びます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "Black stands solidly to seal White into the corner.",
+              "zh": "黑棋立下封锁，构筑厚势。",
+              "ja": "黒が立って外側を封鎖します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 1,
+            "y": 3,
+            "note": {
+              "en": "White crawls on the second line to expand eye space.",
+              "zh": "白棋二路爬，扩大角部空间。",
+              "ja": "白が二路に這って眼形を広げます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 1,
+            "y": 4,
+            "note": {
+              "en": "Black hanes on the second line to limit White’s territory.",
+              "zh": "黑棋二路扳，紧缩白角实地。",
+              "ja": "黒が二路にハネて地を制限します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 1,
+            "y": 2,
+            "note": {
+              "en": "White stands to live cleanly in the corner.",
+              "zh": "白棋立下，角部净活。",
+              "ja": "白が立って隅が確実に生きます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "Black presses right against White’s top stone, putting it under immediate pressure between the wall and the pincer.",
+              "zh": "黑棋顺势压出，与一间低夹形成夹击之势，白棋挂角子顿感沉重。",
+              "ja": "黒が押して白のカカリに迫り、厚みとハサミが連動します。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "takamoku_joseki",
+      "title": {
+        "en": "Takamoku (4-5) outer-attachment joseki",
+        "zh": "高目外靠定式",
+        "ja": "高目外ヅケ定石"
+      },
+      "reading": "gāomù wàikào dìngshì · takamoku sotozuke jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "takamoku joseki",
+        "4-5 joseki",
+        "高目定式",
+        "高目外靠定式",
+        "高目外靠",
+        "高目定石",
+        "高目外ヅケ定石",
+        "たかもくじょうせき"
+      ],
+      "summary": {
+        "en": "The quintessential 4-5 (takamoku) joseki: when White approaches at 3-4, Black attaches on the outside and sacrifices a stone to construct an iron-thick outward wall.",
+        "zh": "高目（4-5）最具代表性的定式：白棋小目挂角后，黑棋外靠并借弃子构筑起极其厚实的外势，充分展现高目重视外势的风格。",
+        "ja": "高目（4の5）の代表的な定石。白の小目ガカリに黒が外からツケ、捨て石を活用して鉄壁の外勢を築く。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            4,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            2,
+            3
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 4,
+            "y": 3,
+            "type": "triangle"
+          },
+          {
+            "x": 2,
+            "y": 4,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "Black opens on the 4-5 takamoku [4,3] and White approaches at 3-4 [2,3]. Black targets [2,4] to attach outside.",
+          "zh": "黑棋占据高目（三角），白棋小目挂角。黑棋瞄准圆圈处外靠，准备借势筑墙。",
+          "ja": "黒の高目（三角）に白が小目ガカリ。黒は丸印に外ヅケして厚みを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 2,
+            "y": 4,
+            "note": {
+              "en": "Black attaches on the outside of White’s approach stone.",
+              "zh": "黑棋外靠，积极借力。",
+              "ja": "黒が外側からツケます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 4,
+            "note": {
+              "en": "White hanes upward toward the center.",
+              "zh": "白棋上扳，争夺出头。",
+              "ja": "白が上へハネます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "Black cuts firmly at 4-4, linking to the takamoku stone.",
+              "zh": "黑棋四四切断，与高目连成一体。",
+              "ja": "黒は四の四に切り、高目の石と連絡します。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 2,
+            "note": {
+              "en": "White retreats to 3-3 to claim corner territory.",
+              "zh": "白棋退守三三，确保角部实地。",
+              "ja": "白は三々に引いて隅の実利を確保します。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "Black presses from the outside to keep White low.",
+              "zh": "黑棋外侧压住，不给白棋舒展空间。",
+              "ja": "黒が外から押して厚みを築きます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 5,
+            "note": {
+              "en": "White extends down the side.",
+              "zh": "白棋沿边长出。",
+              "ja": "白が伸びます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 5,
+            "note": {
+              "en": "Black extends again, completing an imposing outward wall.",
+              "zh": "黑棋再长，铸成铁壁外势。",
+              "ja": "黒も伸びて強固な外勢を完成させます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 5,
+            "note": {
+              "en": "White turns to capture Black’s sacrificed stone, taking clean territory while Black dominates the outside.",
+              "zh": "白棋拐吃黑棋一子，白得角边实地、黑得厚实外势，各遂所愿。",
+              "ja": "白が曲がって黒一子を制し、白は実利・黒は厚みという高目らしい別れになります。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "mokuhazushi_joseki",
+      "title": {
+        "en": "Mokuhazushi (3-5) pincer joseki",
+        "zh": "目外定式",
+        "ja": "目外し定石"
+      },
+      "reading": "mùwài dìngshì · mokuhazushi jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "mokuhazushi joseki",
+        "3-5 joseki",
+        "目外定式",
+        "目外",
+        "目外挂角定式",
+        "目外し",
+        "目外し定石",
+        "もくはずし"
+      ],
+      "summary": {
+        "en": "A classic 3-5 (mokuhazushi) joseki: when White occupies the 3-4 point, Black plays a high pincer; White settles safely in the corner via 3-3 while Black gains coordinated outside influence.",
+        "zh": "目外（3-5）常见定式：白棋小目挂角后，黑棋一间高夹，白棋点入三三稳健活角，黑棋则在左侧与上方形成呼应的外势。",
+        "ja": "目外し（3の5）の代表的な定石。白の小目ガカリに黒が一間高バサミし、白が三々で隅に収まる代わりに黒は外勢を築く。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            2,
+            4
+          ]
+        ],
+        "initialWhite": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 2,
+            "y": 4,
+            "type": "triangle"
+          },
+          {
+            "x": 5,
+            "y": 3,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "Black opens on the 3-5 mokuhazushi [2,4] and White approaches at 3-4 [3,2]. Black targets [5,3] for a high pincer.",
+          "zh": "黑棋占据目外（三角），白棋小目挂角，黑棋瞄准圆圈处一间高夹。",
+          "ja": "黒の目外し（三角）に白が小目ガカリ。黒は丸印へ一間高バサミを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 5,
+            "y": 3,
+            "note": {
+              "en": "Black plays a one-space high pincer to work with the mokuhazushi stone.",
+              "zh": "黑棋一间高夹，与目外形成呼应。",
+              "ja": "黒が一間高バサミで主導権を握ります。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 2,
+            "note": {
+              "en": "White dives into 3-3 to secure the corner immediately.",
+              "zh": "白棋直接占三三，安定角部。",
+              "ja": "白は三々に入って隅を確保します。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black blocks from the mokuhazushi side.",
+              "zh": "黑棋从目外一侧挡住。",
+              "ja": "黒は目外し側からオサエます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "White connects solidly at 4-4.",
+              "zh": "白棋在四四稳健粘住。",
+              "ja": "白は四の四にしっかりツギます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 3,
+            "y": 4,
+            "note": {
+              "en": "Black reinforces the outside wall, keeping good shape.",
+              "zh": "黑棋长出补厚外势，棋形饱满。",
+              "ja": "黒は伸びて外側の厚みを整えます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "White extends along the top third line to complete a live corner.",
+              "zh": "白棋上边三路长出，角地稳固，定式告一段落。",
+              "ja": "白が上辺へ伸びて隅を確定させ、定石が一段落します。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "komoku_high_approach_attach_outside",
+      "title": {
+        "en": "Komoku high-approach outer attachment",
+        "zh": "小目一间高挂外靠定式",
+        "ja": "小目一間高ガカリ外ヅケ定石"
+      },
+      "reading": "xiǎomù yījiān gāoguà wàikào · komoku ikken takagakari sotozuke",
+      "category": "Joseki",
+      "aliases": [
+        "komoku outer attachment",
+        "outer attachment joseki",
+        "小目外靠定式",
+        "一间高挂外靠定式",
+        "小目一间高挂外靠定式",
+        "小目一間高ガカリ外ヅケ定石"
+      ],
+      "summary": {
+        "en": "An active alternative to the attach-and-extend joseki: Black attaches on the outside of White’s one-space high approach to fight for central influence while trading corner territory.",
+        "zh": "面对小目一间高挂时偏重外势的下法：黑棋不走下托而选择外靠，甘愿让白棋切入角部，以换取厚实的外势与主动权。",
+        "ja": "小目の一間高ガカリに対し、下からツケず外からツケる積極的な定石。隅を白に与える代わりに外側の厚みを重視する。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            2
+          ]
+        ],
+        "initialWhite": [
+          [
+            3,
+            4
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 4,
+            "y": 4,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "Against White’s one-space high approach [3,4], Black attaches on the outside at [4,4] to emphasize influence.",
+          "zh": "面对白棋一间高挂，黑棋在圆圈处外靠，选择取势路线。",
+          "ja": "白の一間高ガカリに黒が丸印へ外ヅケし、外勢重視の定石を選びます。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 4,
+            "y": 4,
+            "note": {
+              "en": "Black attaches on the outside of White’s high approach.",
+              "zh": "黑棋外靠，意图压低白棋并筑起外势。",
+              "ja": "黒が外からツケて主導権を狙います。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 3,
+            "note": {
+              "en": "White pushes straight into the corner gap at 4-4.",
+              "zh": "白棋直接四四冲入，瞄准角部实地。",
+              "ja": "白は四の四へ突き進みます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "Black blocks firmly on the outside.",
+              "zh": "黑棋外侧挡住，保持棋形连贯。",
+              "ja": "黒は外側からオサエます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "White turns into the corner along the third line.",
+              "zh": "白棋拐入角部，夺取角地。",
+              "ja": "白は隅へ曲がって実利を取ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "Black connects to protect the top side and corner cut.",
+              "zh": "黑棋粘住，稳固上边并形成厚壁。",
+              "ja": "黒はツギで上辺を守り、厚みを固めます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 2,
+            "y": 2,
+            "note": {
+              "en": "White secures the 3-3 point to live comfortably in the corner.",
+              "zh": "白棋占三三活角，白取实地、黑取外势，双方两分。",
+              "ja": "白が三々を押さえて隅で生き、実利と厚みの互角の別れとなります。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "hoshi_press_extend_joseki",
+      "title": {
+        "en": "Star-point press-and-extend joseki",
+        "zh": "星位压长定式",
+        "ja": "星のオサエ伸び定石"
+      },
+      "reading": "xīngwèi yācháng dìngshì · hoshi no osae-nobi jōseki",
+      "category": "Joseki",
+      "aliases": [
+        "star point press and extend",
+        "hoshi press joseki",
+        "星位压长定式",
+        "星位小飞挂压长定式",
+        "压长定式",
+        "星のオサエ伸び定石"
+      ],
+      "summary": {
+        "en": "A classic influence-oriented star-point joseki: when White plays a knight’s approach, Black presses down from the fourth line and extends to build a strong central wall while White settles comfortably along the third line.",
+        "zh": "经典的星位取势定式：白棋小飞挂角后，黑棋四路靠压并顺势长出构筑外势，白棋则在三路稳步爬行取得实地与根据地。",
+        "ja": "星で外勢を重視する基本定石。白の小ゲイマガカリに黒が四路から押して伸び、厚みを築く代わりに白は三路で実利と根拠を得る。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            5,
+            2
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 5,
+            "y": 3,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White approaches Black’s 4-4 star point [3,3] with a knight’s move at [5,2]. Black presses from above at [5,3].",
+          "zh": "白棋小飞挂黑棋星位，黑棋瞄准圆圈处四路靠压，走厚实取势路线。",
+          "ja": "黒の星への小ゲイマガカリ。黒は丸印から押して厚みを築く定石を選びます。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 5,
+            "y": 3,
+            "note": {
+              "en": "Black presses directly on top of White’s approaching stone.",
+              "zh": "黑棋四路靠压，压低白棋并向中腹扩张。",
+              "ja": "黒が上から押して白を低くします。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 4,
+            "y": 2,
+            "note": {
+              "en": "White pulls back along the third line toward the corner.",
+              "zh": "白棋三路退回，确保实地与联络。",
+              "ja": "白は三路へ引いて実利と連絡を図ります。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 4,
+            "y": 3,
+            "note": {
+              "en": "Black extends solidly to form a thick fourth-line wall.",
+              "zh": "黑棋稳健长出，四路厚壁成形。",
+              "ja": "黒は堂々と伸びて四路に厚みを築きます。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 3,
+            "y": 2,
+            "note": {
+              "en": "White crawls once more to pressure the corner and expand territory.",
+              "zh": "白棋再爬一手，扩大边角实地。",
+              "ja": "白はもう一手這って地を広げます。"
+            }
+          },
+          {
+            "color": "B",
+            "x": 2,
+            "y": 3,
+            "note": {
+              "en": "Black stands down to protect the left flank and corner base.",
+              "zh": "黑棋立下护角，守住左侧阵势。",
+              "ja": "黒が立って左辺と隅の連絡を守ります。"
+            }
+          },
+          {
+            "color": "W",
+            "x": 7,
+            "y": 2,
+            "note": {
+              "en": "White extends along the top side to complete a stable base.",
+              "zh": "白棋沿上边拆边安顿，黑势白地、两分收场。",
+              "ja": "白が上辺へ開いて根拠を固め、互角の定石となります。"
+            }
+          }
+        ]
       }
     }
   ]

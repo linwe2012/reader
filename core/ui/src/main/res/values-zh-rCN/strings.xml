@@ -147,6 +147,8 @@
     <!-- Dictionary & translate dialog -->
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="dictionary_previous_step">上一步</string>
     <string name="dictionary_pause_animation">暂停动画</string>
     <string name="dictionary_play_animation">播放动画</string>

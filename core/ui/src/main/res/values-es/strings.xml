@@ -139,6 +139,8 @@
     <!-- Dictionary & translate dialog -->
 
     <!-- Dictionary & translate dialog -->
+
+    <!-- Dictionary & translate dialog -->
     <string name="lookup_external_dictionary">Diccionario externo</string>
     <string name="lookup_define_offline">Definir sin conexión</string>
     <string name="lookup_translate_offline">Traducir sin conexión</string>

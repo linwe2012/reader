@@ -278,6 +278,25 @@ Start with connected stones, then life and death. Use one final position to comp
 | ✅ | `byoyomi` | Overtime | 读秒 | 秒読み | `none` |
 | ✅ | `nigiri` | Choosing colors | 猜先 | ニギリ | `none` |
 
+### H. Joseki (定式)
+
+| Status | ID | English | 中文 | 日本語 | Visual |
+| --- | --- | --- | --- | --- | --- |
+| ✅ | `komoku_attach_pull_back` | Komoku attach-and-extend joseki | 小目托退定式 | 小目つけ引き定石 | `go_board` (10×10) |
+| ✅ | `komoku_kosumi_tsuke` | Komoku diagonal-attachment joseki | 小目尖顶定式 | 小目コスミツケ定石 | `go_board` (10×10) |
+| ✅ | `komoku_high_approach_attach_outside` | Komoku high-approach outer attachment | 小目一间高挂外靠定式 | 小目一間高ガカリ外ヅケ定石 | `go_board` (10×10) |
+| ✅ | `small_avalanche_joseki` | Small avalanche joseki | 小雪崩定式 | 小ナダレ定石 | `go_board` (10×10) |
+| ✅ | `large_avalanche_joseki` | Large avalanche joseki | 大雪崩定式 | 大ナダレ定石 | `go_board` (10×10) |
+| ✅ | `taisha_joseki` | Taisha joseki (Great slant) | 大斜定式 | 大斜掛け定石 | `go_board` (10×10) |
+| ✅ | `magic_sword_joseki` | Magic sword joseki (Muramasa) | 妖刀定式 | 村正の妖刀 | `go_board` (10×10) |
+| ✅ | `mi_yuting_flying_knife` | Mi Yuting's flying knife joseki | 芈氏飞刀 | 芈氏飛刀定石 | `go_board` (10×10) |
+| ✅ | `modern_san_san_joseki` | Modern AI 3-3 double-hane joseki | 点三三连扳定式 | 三々入り連バネ定石 | `go_board` (9×9) |
+| ✅ | `double_wing_joseki` | Double-approach (Ryōgakari) 3-3 joseki | 双飞燕定式 | 両ガカリ三々定石 | `go_board` (10×10) |
+| ✅ | `star_point_one_space_low_pincer_joseki` | Star-point one-space low pincer joseki | 星位一间低夹定式 | 星の一間低バサミ定石 | `go_board` (10×10) |
+| ✅ | `hoshi_press_extend_joseki` | Star-point press-and-extend joseki | 星位压长定式 | 星のオサエ伸び定石 | `go_board` (10×10) |
+| ✅ | `takamoku_joseki` | Takamoku (4-5) outer-attachment joseki | 高目外靠定式 | 高目外ヅケ定石 | `go_board` (10×10) |
+| ✅ | `mokuhazushi_joseki` | Mokuhazushi (3-5) pincer joseki | 目外定式 | 目外し定石 | `go_board` (10×10) |
+
 ### References for authors
 
 - Check liberties and captures against the [Nihon Ki-in lesson](https://www.nihonkiin.or.jp/teach/lesson/school/atari.html) and [British Go Association introduction](https://britgo.org/intro/intro2.html).

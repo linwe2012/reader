@@ -5,3 +5,11 @@ local.properties
 .idea/
 .DS_Store
 .dev-executor/
+
+# Android signing material and local signing configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+key.properties
+keystore.properties
