@@ -51,6 +51,7 @@ import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -66,6 +67,7 @@ internal enum class ReaderControlItem(
 ) {
     CHAPTERS(id = "chapters", label = "Contents", isPanel = true),
     STYLE(id = "style", label = "Appearance", isPanel = true),
+    LIGHTING(id = "lighting", label = "Lighting", isPanel = true),
     VOICE(id = "voice", label = "Read aloud", isPanel = true),
     SEARCH(id = "search", label = "Search", isPanel = false),
     LOOKUP(id = "lookup", label = "Dictionary & Translate", isPanel = false),
@@ -196,6 +198,8 @@ internal fun ReaderControlIcon(
                 fontWeight = FontWeight.SemiBold,
                 color = tint,
             )
+        ReaderControlItem.LIGHTING ->
+            Icon(Lucide.Sun, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.VOICE ->
             Icon(Lucide.Volume2, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.SEARCH ->

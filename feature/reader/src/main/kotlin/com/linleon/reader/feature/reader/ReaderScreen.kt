@@ -148,7 +148,7 @@ import com.linleon.reader.model.TocItem
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private enum class ReaderDrawerTab { CHAPTERS, STYLE, VOICE }
+private enum class ReaderDrawerTab { CHAPTERS, STYLE, LIGHTING, VOICE }
 
 private enum class DrawerDetent { COLLAPSED, HALF, FULL }
 
@@ -354,6 +354,19 @@ fun ReaderScreen(
                         drawerDetent = DrawerDetent.COLLAPSED
                     } else {
                         activeDrawerTab = ReaderDrawerTab.STYLE
+                        if (drawerDetent == DrawerDetent.COLLAPSED) drawerDetent = DrawerDetent.HALF
+                    }
+                }
+            }
+            ReaderControlItem.LIGHTING -> {
+                if (openPanelAsPopover) {
+                    activePopover = if (activePopover == ReaderDrawerTab.LIGHTING) null else ReaderDrawerTab.LIGHTING
+                } else {
+                    if (activeDrawerTab == ReaderDrawerTab.LIGHTING && drawerDetent != DrawerDetent.COLLAPSED) {
+                        activeDrawerTab = ReaderDrawerTab.CHAPTERS
+                        drawerDetent = DrawerDetent.COLLAPSED
+                    } else {
+                        activeDrawerTab = ReaderDrawerTab.LIGHTING
                         if (drawerDetent == DrawerDetent.COLLAPSED) drawerDetent = DrawerDetent.HALF
                     }
                 }
@@ -842,6 +855,7 @@ fun ReaderScreen(
                 when (popoverTab) {
                     ReaderDrawerTab.CHAPTERS -> "Contents"
                     ReaderDrawerTab.STYLE -> "Appearance"
+                    ReaderDrawerTab.LIGHTING -> "Lighting"
                     ReaderDrawerTab.VOICE -> "Read aloud"
                 }
             ReaderPopoverPanel(
@@ -889,6 +903,14 @@ fun ReaderScreen(
                                 showCustomizeControls = true
                             },
                             modifier = Modifier.fillMaxWidth().height((screenHeight * 0.56f).coerceIn(300.dp, 520.dp)),
+                        )
+                    }
+                    ReaderDrawerTab.LIGHTING -> {
+                        QuietLightingPanel(
+                            settings = state.settings,
+                            chrome = chrome,
+                            onUpdateSettings = callbacks.onUpdateSettings,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     ReaderDrawerTab.VOICE -> {
@@ -1441,6 +1463,7 @@ private fun QuietReaderBottomDrawer(
                     when (item) {
                         ReaderControlItem.CHAPTERS -> ReaderDrawerTab.CHAPTERS
                         ReaderControlItem.STYLE -> ReaderDrawerTab.STYLE
+                        ReaderControlItem.LIGHTING -> ReaderDrawerTab.LIGHTING
                         ReaderControlItem.VOICE -> ReaderDrawerTab.VOICE
                         else -> null
                     }
@@ -1615,6 +1638,16 @@ private fun QuietReaderBottomDrawer(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
+                        ReaderDrawerTab.LIGHTING -> {
+                            Box(modifier = Modifier.fillMaxSize().background(chrome.surface)) {
+                                QuietLightingPanel(
+                                    settings = state.settings,
+                                    chrome = chrome,
+                                    onUpdateSettings = callbacks.onUpdateSettings,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                         ReaderDrawerTab.VOICE -> {
                             Box(modifier = Modifier.fillMaxSize().background(chrome.surface)) {
                                 voiceDrawerContent?.invoke(chrome)
@@ -1632,6 +1665,7 @@ private fun QuietReaderBottomDrawer(
                         when (item) {
                             ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
                             ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                            ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
                             ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
                             else -> false
                         }
@@ -1649,6 +1683,7 @@ private fun QuietReaderBottomDrawer(
                                 when (item) {
                                     ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
                                     ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                                    ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
                                     ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
                                     ReaderControlItem.BOOKMARK -> isBookmarked
                                     else -> false

@@ -619,12 +619,25 @@ internal fun ReaderThemeTabContent(
                 )
             }
         }
+    }
+}
 
-        // Brightness Card
-        val useSystemBrightness = settings.brightnessOverride == null
-        var brightness by remember(settings.brightnessOverride) {
-            mutableFloatStateOf(settings.brightnessOverride ?: DEFAULT_BRIGHTNESS)
-        }
+/** Standalone Lighting panel (screen brightness + extra dim filter), decoupled from Theme. */
+@Composable
+internal fun QuietLightingPanel(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val useSystemBrightness = settings.brightnessOverride == null
+    var brightness by remember(settings.brightnessOverride) {
+        mutableFloatStateOf(settings.brightnessOverride ?: DEFAULT_BRIGHTNESS)
+    }
+    Column(
+        modifier = modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         QuietGroupCard(chrome = chrome) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -636,7 +649,10 @@ internal fun ReaderThemeTabContent(
                         if (useSystemBrightness) {
                             stringResource(UiR.string.theme_tab_brightness_system)
                         } else {
-                            stringResource(UiR.string.theme_tab_brightness_percent, (brightness * PERCENT_SCALE).roundToInt())
+                            stringResource(
+                                UiR.string.theme_tab_brightness_percent,
+                                (brightness * PERCENT_SCALE).roundToInt(),
+                            )
                         },
                     style = MaterialTheme.typography.titleSmall,
                     color = chrome.ink,
@@ -647,7 +663,10 @@ internal fun ReaderThemeTabContent(
                     chrome = chrome,
                     onClick = {
                         onUpdateSettings { current ->
-                            current.copy(brightnessOverride = if (useSystemBrightness) brightness.coerceIn(0.01f, 1f) else null)
+                            current.copy(
+                                brightnessOverride =
+                                    if (useSystemBrightness) brightness.coerceIn(0.01f, 1f) else null,
+                            )
                         }
                     },
                 )

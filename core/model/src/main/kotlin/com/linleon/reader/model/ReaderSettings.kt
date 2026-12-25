@@ -289,7 +289,7 @@ data class ReaderSettings(
         val DEFAULT_LIBRARY_BAR_ITEMS: Set<String> =
             setOf("collections", "sources", "settings")
         val DEFAULT_READER_BOTTOM_BAR_ITEMS: List<String> =
-            listOf("chapters", "style", "voice")
+            listOf("chapters", "style", "lighting", "voice")
         val DEFAULT_READER_TOP_BAR_ITEMS: List<String> =
             listOf("search", "bookmark")
         val DEFAULT_CURATED_FONTS: List<String> =
