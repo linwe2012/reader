@@ -12,6 +12,7 @@ import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookRepository
+import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.FolderScanConfig
@@ -42,6 +43,7 @@ data class LibraryUiState(
     val isImporting: Boolean = false,
     val books: List<Book> = emptyList(),
     val bookProgressMap: Map<String, Double> = emptyMap(),
+    val bookmarkCounts: Map<String, Int> = emptyMap(),
     val collections: List<BookCollection> = emptyList(),
     val folderScanConfigs: List<FolderScanConfig> = emptyList(),
     val activeFolderConfig: FolderScanConfig? = null,
@@ -68,6 +70,7 @@ class LibraryViewModel(
     private val updateChecker: AppUpdateChecker? = null,
     private val currentVersion: String = "0.1.0",
     private val progressRepository: ReadingProgressRepository? = null,
+    private val bookmarkRepository: BookmarkRepository? = null,
 ) : ViewModel() {
     private val queryFlow = MutableStateFlow(LibraryQuery())
     private val viewModeFlow = MutableStateFlow(LibraryViewMode.GRID)
@@ -110,6 +113,12 @@ class LibraryViewModel(
             ?.catch { emit(emptyList()) }
             ?: MutableStateFlow(emptyList())
 
+    private val bookmarkCountsFlow =
+        bookmarkRepository
+            ?.observeBookmarkCounts()
+            ?.catch { emit(emptyMap()) }
+            ?: MutableStateFlow(emptyMap())
+
     init {
         viewModelScope.launch {
             booksFlow.collect { books ->
@@ -148,17 +157,18 @@ class LibraryViewModel(
                 LibraryCoreSlice(books, cols, q, mode)
             },
             combine(isImportingFlow, errorFlow, statusFlow, ::Triple),
-            combine(folderConfigsFlow, progressMapFlow, ::Pair),
+            combine(folderConfigsFlow, progressMapFlow, bookmarkCountsFlow, ::Triple),
             folderDialogState,
             combine(appSettingsState, settingsFlow, ::Pair),
-        ) { core, flags, foldersAndProgress, folderUi, appAndSettings ->
-            val (folderConfigs, progressList) = foldersAndProgress
+        ) { core, flags, foldersProgressBookmarks, folderUi, appAndSettings ->
+            val (folderConfigs, progressList, bmCounts) = foldersProgressBookmarks
             val (appUi, settings) = appAndSettings
             LibraryUiState(
                 isLoading = false,
                 isImporting = flags.first,
                 books = core.books,
                 bookProgressMap = progressList.associate { it.bookId.value to it.progression },
+                bookmarkCounts = bmCounts.entries.associate { (k, v) -> k.value to v },
                 collections = core.collections,
                 folderScanConfigs = folderConfigs,
                 activeFolderConfig = folderUi.activeConfig,
@@ -197,10 +207,10 @@ class LibraryViewModel(
 
     fun onToggleViewMode() {
         viewModeFlow.value =
-            if (viewModeFlow.value == LibraryViewMode.GRID) {
-                LibraryViewMode.LIST
-            } else {
-                LibraryViewMode.GRID
+            when (viewModeFlow.value) {
+                LibraryViewMode.GRID -> LibraryViewMode.LIST
+                LibraryViewMode.LIST -> LibraryViewMode.SPINE_SHELF
+                LibraryViewMode.SPINE_SHELF -> LibraryViewMode.GRID
             }
     }
 

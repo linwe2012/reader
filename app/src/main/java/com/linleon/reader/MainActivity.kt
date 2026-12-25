@@ -275,6 +275,7 @@ class MainActivity : AppCompatActivity() {
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
                                             progressRepository = progressRepository,
+                                            bookmarkRepository = bookmarkRepository,
                                         )
                                     },
                             )
@@ -599,6 +600,7 @@ class MainActivity : AppCompatActivity() {
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
                                             progressRepository = progressRepository,
+                                            bookmarkRepository = bookmarkRepository,
                                         )
                                     },
                             )
@@ -675,6 +677,7 @@ class MainActivity : AppCompatActivity() {
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
                                             progressRepository = progressRepository,
+                                            bookmarkRepository = bookmarkRepository,
                                         )
                                     },
                             )
@@ -757,6 +760,7 @@ class MainActivity : AppCompatActivity() {
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
                                             progressRepository = progressRepository,
+                                            bookmarkRepository = bookmarkRepository,
                                         )
                                     },
                             )
@@ -945,6 +949,7 @@ class MainActivity : AppCompatActivity() {
                                             updateChecker = appUpdateChecker,
                                             currentVersion = BuildConfig.VERSION_NAME,
                                             progressRepository = progressRepository,
+                                            bookmarkRepository = bookmarkRepository,
                                         )
                                     },
                             )

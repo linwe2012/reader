@@ -20,6 +20,7 @@ enum class LibrarySortOrder {
 enum class LibraryViewMode {
     GRID,
     LIST,
+    SPINE_SHELF,
 }
 
 /** Filter and search query applied to the library catalog. */

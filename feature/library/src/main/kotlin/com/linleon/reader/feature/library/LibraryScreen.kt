@@ -192,10 +192,10 @@ fun LibraryScreen(
                     IconButton(onClick = callbacks.onToggleViewMode) {
                         Icon(
                             imageVector =
-                                if (state.viewMode == LibraryViewMode.GRID) {
-                                    Lucide.List
-                                } else {
-                                    Lucide.LayoutGrid
+                                when (state.viewMode) {
+                                    LibraryViewMode.GRID -> Lucide.List
+                                    LibraryViewMode.LIST -> Lucide.Library
+                                    LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
                                 },
                             contentDescription = "Switch library layout",
                         )
@@ -585,6 +585,15 @@ private fun LibraryContentBody(
                     },
                 actionLabel = if (isFiltered) null else stringResource(UiR.string.library_import_cta),
                 onAction = if (isFiltered) null else onImportClick,
+            )
+        }
+        state.viewMode == LibraryViewMode.SPINE_SHELF -> {
+            BookshelfSpineView(
+                books = state.books,
+                bookProgressMap = state.bookProgressMap,
+                bookmarkCounts = state.bookmarkCounts,
+                onBookClick = onBookClick,
+                onBookLongPress = onBookLongPress,
             )
         }
         state.viewMode == LibraryViewMode.GRID -> {

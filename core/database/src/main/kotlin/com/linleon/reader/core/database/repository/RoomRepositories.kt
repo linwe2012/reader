@@ -268,6 +268,11 @@ class RoomBookmarkRepository(
             list.map { it.toDomain() }
         }
 
+    override fun observeBookmarkCounts(): Flow<Map<BookId, Int>> =
+        bookmarkDao.observeBookmarkCounts().map { rows ->
+            rows.associate { BookId(it.bookId) to it.count }
+        }
+
     override suspend fun addBookmark(bookmark: Bookmark) {
         bookmarkDao.upsertBookmark(bookmark.toEntity())
     }
