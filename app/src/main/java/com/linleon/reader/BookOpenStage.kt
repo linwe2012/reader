@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -258,8 +259,14 @@ class BookStageController {
         return when (phase) {
             BookStagePhase.CLOSED -> 0f
             BookStagePhase.OPEN -> 1f
-            BookStagePhase.OPENING, BookStagePhase.SCRUBBING, BookStagePhase.CLOSING ->
-                rawProgress.value.coerceIn(0f, 1f)
+            BookStagePhase.OPENING, BookStagePhase.SCRUBBING, BookStagePhase.CLOSING -> {
+                val raw = rawProgress.value.coerceIn(0f, 1f)
+                if (activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
+                    EaseSpineUnfold.segment(raw, SPINE_EXPAND_START_U, 1f)
+                } else {
+                    raw
+                }
+            }
         }
     }
 
@@ -354,15 +361,26 @@ class BookStageController {
                             origin.mode == LibraryViewMode.SPINE_SHELF -> BookAnimationSpeed.spineDurationFor(baseDurationMs)
                             else -> baseDurationMs
                         }
-                    rawProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec =
-                            spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = springStiffnessForDuration(fullDurationMs),
-                                visibilityThreshold = SPRING_VISIBILITY_THRESHOLD,
-                            ),
-                    )
+                    if (origin?.mode == LibraryViewMode.SPINE_SHELF) {
+                        // Two-stage spine transition (90° turn -> unfold & expand) uses linear-time progress
+                        // so each stage applies its own easing curve without a spring swallowing the turn beat.
+                        val remaining = (1f - rawProgress.value).coerceIn(0f, 1f)
+                        val durationMs = (fullDurationMs * remaining).toInt().coerceAtLeast(1)
+                        rawProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+                        )
+                    } else {
+                        rawProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec =
+                                spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = springStiffnessForDuration(fullDurationMs),
+                                    visibilityThreshold = SPRING_VISIBILITY_THRESHOLD,
+                                ),
+                        )
+                    }
                 }
                 phase = BookStagePhase.OPEN
             }
@@ -434,15 +452,24 @@ class BookStageController {
                                 BookAnimationSpeed.spineCloseDurationFor(baseDurationMs)
                             else -> BookAnimationSpeed.gridListCloseDurationFor(baseDurationMs)
                         }
-                    rawProgress.animateTo(
-                        targetValue = 0f,
-                        animationSpec =
-                            spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = springStiffnessForDuration(fullDurationMs),
-                                visibilityThreshold = SPRING_VISIBILITY_THRESHOLD,
-                            ),
-                    )
+                    if (latestOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
+                        val remaining = rawProgress.value.coerceIn(0f, 1f)
+                        val durationMs = (fullDurationMs * remaining).toInt().coerceAtLeast(1)
+                        rawProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+                        )
+                    } else {
+                        rawProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec =
+                                spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = springStiffnessForDuration(fullDurationMs),
+                                    visibilityThreshold = SPRING_VISIBILITY_THRESHOLD,
+                                ),
+                        )
+                    }
                 }
                 phase = BookStagePhase.CLOSED
                 activeBook = null
@@ -986,13 +1013,13 @@ private fun SpineBook3DOverlay(
     val coverLayoutHDp = with(density) { coverLayoutH.toDp() }
 
     fun frameKinematics(raw: Float): SpineFrame {
-        // Unified direction-agnostic kinematics driven directly by the velocity-preserving spring `u` (0..1).
-        // Beat 1 (0.00..0.44): Turn 90° from spine to front-facing inside the parted shelf pocket.
-        // Beat 2 (0.16..1.00): Unfold the front cover and expand to full screen.
+        // Unified direction-agnostic two-stage kinematics on normalized wall-clock progress `u` (0..1).
+        // Beat 1 (0.00..0.34): Rotate 90° between spine and closed front cover inside the parted shelf pocket.
+        // Beat 2 (0.30..1.00): Unfold the front cover and expand to full screen (or reverse cleanly on close).
         val u = raw.coerceIn(0f, 1f)
-        val turnU = EaseTurnOpen.segment(u, 0f, SPINE_TURN_END_U)
-        val expandU = ((u - SPINE_EXPAND_START_U) / (1f - SPINE_EXPAND_START_U)).coerceIn(0f, 1f)
-        val hingeU = ((u - SPINE_HINGE_START_U) / (1f - SPINE_HINGE_START_U)).coerceIn(0f, 1f)
+        val turnU = EaseTurnSpine.segment(u, 0f, SPINE_TURN_END_U)
+        val expandU = EaseSpineUnfold.segment(u, SPINE_EXPAND_START_U, 1f)
+        val hingeU = EaseSpineUnfold.segment(u, SPINE_HINGE_START_U, 1f)
         val pull = sin(u * PI).toFloat().coerceAtLeast(0f)
         val pocketU = turnU
         val sheenSweepAlpha = sin(expandU * PI).toFloat().coerceAtLeast(0f)
@@ -1013,7 +1040,7 @@ private fun SpineBook3DOverlay(
             // Elevated Android outlines project sharp wedges above a rotated
             // board. Keep the soft drop shadow and add contact only once flat.
             shadowElevationDp = if (sheet) pull * 5f * expandU else 0f,
-            spineAlpha = if (landed) 0f else FastOutSlowInEasing.segment(1f - turnU, 0.15f, 1f),
+            spineAlpha = if (landed) 0f else (angle / EDGE_FADE_DEGREES).coerceIn(0f, 1f),
             spineDarkenAlpha = turnU * .42f,
             cornerDp = COVER_CORNER_RADIUS_DP * (1f - expandU),
             castShadowAlpha = if (sheet) 0f else 1f - hingeU,
@@ -2148,17 +2175,18 @@ private const val SHELF_RIGHT_MARGIN_DP = 18f
 private const val SHELF_LEFT_CLEARANCE_DP = 26f
 private const val SHELF_RIGHT_CLEARANCE_DP = 20f
 private const val EDGE_FADE_DEGREES = 7f
-private const val SPINE_PART_COMPLETE_U = 0.48f
-private const val SPINE_TURN_END_U = 0.44f
-private const val SPINE_EXPAND_START_U = 0.16f
-private const val SPINE_HINGE_START_U = 0.20f
+private const val SPINE_PART_COMPLETE_U = 0.28f
+private const val SPINE_TURN_END_U = 0.34f
+private const val SPINE_EXPAND_START_U = 0.30f
+private const val SPINE_HINGE_START_U = 0.32f
 private const val PDF_DISSOLVE_END_U = 0.24f
-private const val SPINE_CLOSE_HANDOFF_T = 0.94f
+private const val SPINE_CLOSE_HANDOFF_T = 0.985f
 private const val LIST_TITLE_COMPLETE_U = 0.35f
 private const val SHELF_RECEDE_SCALE = 0.935f
 private const val SHELF_MAX_BLUR_DP = 1.5f
 private const val DROP_SHADOW_BLUR_DP = 12f
 private const val FALLBACK_SCALE_MIN = 0.88f
 
-private val EaseTurnOpen = CubicBezierEasing(0.22f, 0.88f, 0.36f, 1.0f)
-private val EasePartOpen = CubicBezierEasing(0.18f, 0.90f, 0.28f, 1.0f)
+private val EaseTurnSpine = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
+private val EaseSpineUnfold = CubicBezierEasing(0.22f, 0.0f, 0.12f, 1.0f)
+private val EasePartOpen = CubicBezierEasing(0.25f, 0.0f, 0.20f, 1.0f)
