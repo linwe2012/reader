@@ -146,6 +146,10 @@ class DictionaryPackParserTest {
             assertEquals("two_eyes", CustomDictionaryStore.lookup("两眼活棋")?.entry?.id)
             assertEquals("area_scoring", CustomDictionaryStore.lookup("数子法")?.entry?.id)
             assertEquals("tengen", CustomDictionaryStore.lookup("天元")?.entry?.id)
+            assertEquals("one_space_high_pincer", CustomDictionaryStore.lookup("一间高夹")?.entry?.id)
+            assertEquals("two_space_high_pincer", CustomDictionaryStore.lookup("二间高夹")?.entry?.id)
+            assertNull(CustomDictionaryStore.lookup("高夹")?.takeIf { it.isExactMatch })
+            assertEquals("two_space_enclosure", CustomDictionaryStore.lookup("大跳守角")?.entry?.id)
         }
 
     @Test(expected = IllegalArgumentException::class)

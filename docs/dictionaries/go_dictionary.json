@@ -10397,7 +10397,6 @@
         "二间高夹",
         "二間高夾",
         "二間高バサミ",
-        "高夹",
         "二间夹"
       ],
       "summary": {
@@ -10410,13 +10409,92 @@
         "boardSize": 10,
         "initialBlack": [
           [
-            2,
+            3,
             3
           ]
         ],
         "initialWhite": [
           [
-            4,
+            5,
+            2
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 8,
+            "y": 3,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White approaches Black's 4-4 star point [3,3] with a knight's move at [5,2]. Black targets [8,3] — two spaces away on the fourth line.",
+          "zh": "白棋以小飞挂角 [5,2] 逼近黑棋星位 [3,3]（4-4），黑棋瞄准圆圈处 [8,3]（隔两路、四路高位）二间高夹。",
+          "ja": "白が黒の星 [3,3] に小ゲイマガカリ [5,2] で迫っています。黒は二間あけた四路 [8,3] の二間高バサミを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 8,
+            "y": 3,
+            "note": {
+              "en": "Black plays the two-space high pincer at [8,3], leaving two open columns (6 and 7) while building outward influence.",
+              "zh": "黑棋在 [8,3] 落下二间高夹（中间隔 6、7 两路），兼顾外势与中央空间。",
+              "ja": "黒は [8,3] に二間高バサミを打ち、外勢を築きます。"
+            },
+            "markers": [
+              {
+                "x": 8,
+                "y": 3,
+                "type": "circle"
+              }
+            ]
+          },
+          {
+            "color": "W",
+            "x": 5,
+            "y": 4,
+            "note": {
+              "en": "A typical response is jumping outward to avoid getting pressed down along the side.",
+              "zh": "常见应对是白棋向中央跳出，避免在边上被两面压迫。",
+              "ja": "白は中央へ跳ね出し、辺で挟み込まれるのを避けます。"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "one_space_high_pincer",
+      "title": {
+        "en": "One-space high pincer",
+        "zh": "一间高夹",
+        "ja": "一間高バサミ"
+      },
+      "reading": "yī jiān gāo jiā · ikken takabasami",
+      "category": "Opening (Fuseki)",
+      "aliases": [
+        "one-space high pincer",
+        "ikken takabasami",
+        "一间高夹",
+        "一間高夾",
+        "一間高バサミ"
+      ],
+      "summary": {
+        "en": "A sharp fourth-line pincer placed one intersection away from an opponent's approaching stone, putting immediate pressure on both the corner and the outside.",
+        "zh": "在对方挂角子旁仅隔一路、落于四路（高位）的紧逼夹攻。相比二间夹更积极激烈，强调压制与外势作战。",
+        "ja": "相手のカカリに対して一間あけて四路（高位）から厳しく挟む手。激しい戦いになりやすい攻撃的なハサミです。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            5,
             2
           ]
         ],
@@ -10428,9 +10506,9 @@
           }
         ],
         "initialNote": {
-          "en": "White approaches Black’s 4-4 point [2,3] with a knight’s move at [4,2]. Black targets [7,3] — two intersections away on the fourth line.",
-          "zh": "白棋以小飞挂角 [4,2] 逼近黑棋四路星位 [2,3]，黑棋瞄准圆圈处 [7,3]（隔两路、四路高位）发起二间高夹。",
-          "ja": "白が黒の星 [2,3] に小ゲイマガカリ [4,2] で迫っています。黒は二間あけた四路 [7,3] の二間高バサミを狙います。"
+          "en": "White approaches Black's 4-4 star point [3,3] at [5,2]. Black targets [7,3] — one space away on the fourth line.",
+          "zh": "白棋小飞挂角 [5,2] 逼近黑棋星位 [3,3]（4-4），黑棋瞄准圆圈处 [7,3]（隔一路、四路高位）一间高夹。",
+          "ja": "白が黒の星 [3,3] に小ゲイマガカリ [5,2]。黒は一間あけた四路 [7,3] の一間高バサミを狙います。"
         },
         "steps": [
           {
@@ -10438,9 +10516,9 @@
             "x": 7,
             "y": 3,
             "note": {
-              "en": "Black plays the two-space high pincer at [7,3], leaving two open columns (5 and 6) while building outward influence.",
-              "zh": "黑棋在 [7,3] 落下二间高夹（中间隔两路），既牵制白棋挂角子，又兼顾外势与中央空间。",
-              "ja": "黒は [7,3] に二間高バサミを打ち、白石を牽制しつつ外勢を築きます。"
+              "en": "Black plays the one-space high pincer at [7,3], leaving only one open column (6) between the stones.",
+              "zh": "黑棋在 [7,3] 落下一间高夹（中间仅隔 6 一路），直接施压白棋。",
+              "ja": "黒は [7,3] に一間高バサミを打ち、白石に強く迫ります。"
             },
             "markers": [
               {
@@ -10452,15 +10530,264 @@
           },
           {
             "color": "W",
-            "x": 4,
+            "x": 5,
             "y": 4,
             "note": {
-              "en": "A typical response is jumping outward to avoid getting pressed down along the side.",
-              "zh": "常见应对是白棋向中央跳出，避免在边上被两面压迫。",
-              "ja": "白は中央へ跳ね出し、辺で挟み込まれるのを避けるのが一般的です。"
+              "en": "White jumps out toward the center to keep flexibility and avoid being sealed in.",
+              "zh": "白棋向中央跳出，避免在边上被封锁。",
+              "ja": "白は中央へ跳ね出し、封鎖を防ぎます。"
             }
           }
         ]
+      }
+    },
+    {
+      "id": "one_space_low_pincer",
+      "title": {
+        "en": "One-space low pincer",
+        "zh": "一间低夹",
+        "ja": "一間低バサミ"
+      },
+      "reading": "yī jiān dī jiā · ikken basami",
+      "category": "Opening (Fuseki)",
+      "aliases": [
+        "one-space low pincer",
+        "ikken basami",
+        "一间低夹",
+        "一間低夾",
+        "一間低バサミ"
+      ],
+      "summary": {
+        "en": "A tight third-line pincer placed one intersection away from an approaching stone, fighting firmly for side territory.",
+        "zh": "在对方挂角子旁隔一路、落于三路（低位）的夹攻，重视守住边地与实地。",
+        "ja": "相手のカカリに対して一間あけて三路（低位）から挟む手。辺の地を重視するしっかりしたハサミです。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            5,
+            2
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 7,
+            "y": 2,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White approaches Black's 4-4 star point [3,3] at [5,2]. Black prepares a third-line pincer at [7,2].",
+          "zh": "白棋小飞挂角 [5,2] 逼近黑棋星位 [3,3]，黑棋瞄准三路圆圈处 [7,2] 一间低夹。",
+          "ja": "白のカカリ [5,2] に対し、黒は三路 [7,2] の一間低バサミを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 7,
+            "y": 2,
+            "note": {
+              "en": "Black plays the one-space low pincer on the third line, keeping pressure low along the edge.",
+              "zh": "黑棋在三路 [7,2] 落下一间低夹，牢牢牵制白棋并兼顾边地。",
+              "ja": "黒は三路 [7,2] に一間低バサミを打ち、辺の主導権を狙います。"
+            },
+            "markers": [
+              {
+                "x": 7,
+                "y": 2,
+                "type": "circle"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "two_space_low_pincer",
+      "title": {
+        "en": "Two-space low pincer",
+        "zh": "二间低夹",
+        "ja": "二間低バサミ"
+      },
+      "reading": "èr jiān dī jiā · niken basami",
+      "category": "Opening (Fuseki)",
+      "aliases": [
+        "two-space low pincer",
+        "niken basami",
+        "二间低夹",
+        "二間低夾",
+        "二間低バサミ"
+      ],
+      "summary": {
+        "en": "A calm third-line pincer two spaces away from an approaching stone, balancing side territory and flexibility.",
+        "zh": "在对方挂角子旁隔两路、落于三路（低位）的稳健夹攻，常见于守住边地并保持弹性。",
+        "ja": "相手のカカリに対して二間あけて三路（低位）から挟む、落ち着いてバランスの良いハサミです。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 10,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialWhite": [
+          [
+            5,
+            2
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 8,
+            "y": 2,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "White approaches Black's 4-4 star point [3,3] at [5,2]. Black prepares [8,2] — two spaces away on the third line.",
+          "zh": "白棋小飞挂角 [5,2] 逼近黑棋星位 [3,3]，黑棋瞄准三路 [8,2]（隔两路）二间低夹。",
+          "ja": "白のカカリ [5,2] に対し、黒は三路 [8,2]（二間あき）の二間低バサミを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 8,
+            "y": 2,
+            "note": {
+              "en": "Black plays the two-space low pincer at [8,2], leaving two open columns (6 and 7).",
+              "zh": "黑棋在 [8,2] 落下二间低夹（中间隔 6、7 两路），稳健且弹性十足。",
+              "ja": "黒は [8,2] に二間低バサミを打ちます。"
+            },
+            "markers": [
+              {
+                "x": 8,
+                "y": 2,
+                "type": "circle"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "two_space_enclosure",
+      "title": {
+        "en": "Large-jump corner enclosure",
+        "zh": "大跳守角",
+        "ja": "二間ジマリ"
+      },
+      "reading": "dà tiào shǒu jiǎo · niken jimari",
+      "category": "Opening (Fuseki)",
+      "aliases": [
+        "large-jump enclosure",
+        "two-space enclosure",
+        "大跳守角",
+        "二间守角",
+        "二間ジマリ"
+      ],
+      "summary": {
+        "en": "A wide, speedy corner enclosure extending two intersections along the fourth line from a star point, popularized in the AI era.",
+        "zh": "从星位沿四路跳两格的宽广守角方式，兼顾速度、边空与外势，在AI围棋时代广受青睐。",
+        "ja": "星から四路沿いに二間トビで広く構える守角。AI時代に再び見直されたスピード重視の打ち方です。"
+      },
+      "visual": {
+        "type": "go_board",
+        "boardSize": 9,
+        "initialBlack": [
+          [
+            3,
+            3
+          ]
+        ],
+        "initialMarkers": [
+          {
+            "x": 6,
+            "y": 3,
+            "type": "circle"
+          }
+        ],
+        "initialNote": {
+          "en": "Black holds the 4-4 star point [3,3] and aims to enclose quickly at [6,3].",
+          "zh": "黑棋占据星位 [3,3]，瞄准圆圈处 [6,3] 快速大跳守角。",
+          "ja": "黒の星 [3,3] から [6,3] の二間ジマリを狙います。"
+        },
+        "steps": [
+          {
+            "color": "B",
+            "x": 6,
+            "y": 3,
+            "note": {
+              "en": "Black jumps two spaces along the fourth line, forming a wide enclosure.",
+              "zh": "黑棋沿四路大跳两格完成守角，速度极快但角内留有打入空间。",
+              "ja": "黒が二間トビで広く構えました。"
+            },
+            "markers": [
+              {
+                "x": 6,
+                "y": 3,
+                "type": "circle"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "star_and_komoku",
+      "title": {
+        "en": "Star & 3-4 opening",
+        "zh": "星小目",
+        "ja": "星と小目"
+      },
+      "reading": "xīng xiǎo mù · hoshi to komoku",
+      "category": "Opening (Fuseki)",
+      "aliases": [
+        "star and komoku",
+        "星小目",
+        "星・小目"
+      ],
+      "summary": {
+        "en": "One of the most balanced openings: placing one corner stone on the 4-4 star point (influence) and the other on the 3-4 point (territory).",
+        "zh": "最经典均衡的布局之一：一角占星位（重外势与速度），另一角占小目（重实地与守角）。",
+        "ja": "一方の隅に星（外勢・スピード）、もう一方に小目（実利）を置く最もバランスの取れた布石の一つです。"
+      },
+      "visual": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "nirensei",
+      "title": {
+        "en": "Double star points",
+        "zh": "二连星",
+        "ja": "二連星"
+      },
+      "reading": "èr lián xīng · nirensei",
+      "category": "Opening (Fuseki)",
+      "aliases": [
+        "nirensei",
+        "double star",
+        "two star points",
+        "二连星",
+        "二連星"
+      ],
+      "summary": {
+        "en": "Occupying two adjacent corners on their 4-4 star points to build side frameworks (moyo) and flexible outward influence.",
+        "zh": "在同一边两个角都落于星位的布局，便于配合边星构建模样并保持灵动的外势。",
+        "ja": "同じ辺の二つの隅をともに星に置く布石。模様を広げやすく、柔軟な打ち回しが特徴です。"
+      },
+      "visual": {
+        "type": "none"
       }
     }
   ]
