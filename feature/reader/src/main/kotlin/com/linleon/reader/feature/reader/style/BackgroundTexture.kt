@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader.style
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -15,11 +16,17 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.CustomBackgroundTexture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.cos
@@ -34,31 +41,127 @@ fun Modifier.readerBackgroundTexture(
     texture: BackgroundTexture,
     intensity: Float,
     isDark: Boolean,
+    customTexture: CustomBackgroundTexture? = null,
 ): Modifier =
     composed {
         val clampedIntensity = intensity.coerceIn(0.1f, 1.0f)
-        val tileBrush = rememberTextureBrush(texture, clampedIntensity, isDark)
-        drawBehind {
-            drawRect(color = baseColor)
-            if (tileBrush != null) drawRect(brush = tileBrush, alpha = clampedIntensity.pow(TEXTURE_ALPHA_CURVE))
-            if (texture == BackgroundTexture.PARCHMENT_VIGNETTE) {
-                val edgeColor =
-                    if (isDark) {
-                        Color(0xFF130E09).copy(alpha = 0.22f * clampedIntensity)
-                    } else {
-                        Color(0xFF7B4B24).copy(alpha = 0.14f * clampedIntensity)
-                    }
-                drawRect(
-                    brush =
-                        Brush.radialGradient(
-                            colors = listOf(Color.Transparent, edgeColor),
-                            center = Offset(size.width / 2f, size.height / 2f),
-                            radius = maxOf(size.width, size.height) * 0.8f,
-                        ),
-                )
+        val alpha = clampedIntensity.pow(TEXTURE_ALPHA_CURVE)
+        if (texture == BackgroundTexture.CUSTOM && customTexture != null) {
+            val activePath = if (isDark) customTexture.darkFilePath else customTexture.lightFilePath
+            val customBitmap =
+                produceState<ImageBitmap?>(null, activePath) {
+                    value = withContext(Dispatchers.IO) { loadCachedCustomImage(activePath) }
+                }.value
+            val customBrush =
+                produceState<ShaderBrush?>(null, activePath, customTexture.tileRepeat) {
+                    value =
+                        if (customTexture.tileRepeat) {
+                            withContext(Dispatchers.IO) { loadCachedCustomBrush(activePath) }
+                        } else {
+                            null
+                        }
+                }.value
+            drawBehind {
+                drawRect(color = baseColor)
+                if (customTexture.tileRepeat && customBrush != null) {
+                    drawRect(brush = customBrush, alpha = alpha)
+                } else if (customBitmap != null) {
+                    val srcW = customBitmap.width.toFloat()
+                    val srcH = customBitmap.height.toFloat()
+                    val scale = maxOf(size.width / srcW, size.height / srcH)
+                    val dstW = (srcW * scale).roundToInt()
+                    val dstH = (srcH * scale).roundToInt()
+                    val dstX = ((size.width - dstW) / 2f).roundToInt()
+                    val dstY = ((size.height - dstH) / 2f).roundToInt()
+                    drawImage(
+                        image = customBitmap,
+                        dstOffset = IntOffset(dstX, dstY),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = alpha,
+                    )
+                }
+            }
+        } else {
+            val tileBrush = rememberTextureBrush(texture, clampedIntensity, isDark)
+            drawBehind {
+                drawRect(color = baseColor)
+                if (tileBrush != null) drawRect(brush = tileBrush, alpha = alpha)
+                if (texture == BackgroundTexture.PARCHMENT_VIGNETTE) {
+                    val edgeColor =
+                        if (isDark) {
+                            Color(0xFF130E09).copy(alpha = 0.22f * clampedIntensity)
+                        } else {
+                            Color(0xFF7B4B24).copy(alpha = 0.14f * clampedIntensity)
+                        }
+                    drawRect(
+                        brush =
+                            Brush.radialGradient(
+                                colors = listOf(Color.Transparent, edgeColor),
+                                center = Offset(size.width / 2f, size.height / 2f),
+                                radius = maxOf(size.width, size.height) * 0.8f,
+                            ),
+                    )
+                }
             }
         }
     }
+
+private val customImageCache = LinkedHashMap<String, ImageBitmap>(8, 0.75f, true)
+private val customBrushCache = LinkedHashMap<String, ShaderBrush>(8, 0.75f, true)
+
+private fun loadCachedCustomImage(path: String): ImageBitmap? {
+    synchronized(customImageCache) {
+        customImageCache[path]?.let { return it }
+    }
+    val file = File(path)
+    if (!file.exists()) return null
+    val bmp = runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() ?: return null
+    synchronized(customImageCache) {
+        customImageCache[path] = bmp
+        if (customImageCache.size > 6) {
+            customImageCache.remove(customImageCache.keys.first())
+        }
+    }
+    return bmp
+}
+
+private fun loadCachedCustomBrush(path: String): ShaderBrush? {
+    synchronized(customBrushCache) {
+        customBrushCache[path]?.let { return it }
+    }
+    val file = File(path)
+    if (!file.exists()) return null
+    val bmp = runCatching { BitmapFactory.decodeFile(path) }.getOrNull() ?: return null
+    val brush = ShaderBrush(BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT))
+    synchronized(customBrushCache) {
+        customBrushCache[path] = brush
+        if (customBrushCache.size > 6) {
+            customBrushCache.remove(customBrushCache.keys.first())
+        }
+    }
+    return brush
+}
+
+/** JPEG data URI for Readium's WebView pages for user-imported background textures. */
+internal fun customTextureDataUri(
+    texture: CustomBackgroundTexture,
+    isDark: Boolean,
+): String? {
+    val path = if (isDark) texture.darkFilePath else texture.lightFilePath
+    val file = File(path)
+    if (!file.exists()) return null
+    val key = "custom:$path:${file.lastModified()}"
+    synchronized(textureUriCache) {
+        textureUriCache[key]?.let { return it }
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        val dataUri = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        textureUriCache[key] = dataUri
+        if (textureUriCache.size > TEXTURE_URI_CACHE_SIZE) {
+            textureUriCache.remove(textureUriCache.keys.first())
+        }
+        return dataUri
+    }
+}
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -70,7 +173,7 @@ fun rememberTextureBrush(
     val state =
         produceState<ShaderBrush?>(null, texture, isDark) {
             value =
-                if (texture == BackgroundTexture.NONE) {
+                if (texture == BackgroundTexture.NONE || texture == BackgroundTexture.CUSTOM) {
                     null
                 } else {
                     withContext(Dispatchers.Default) { cachedTextureBrush(texture, isDark) }
@@ -137,7 +240,7 @@ private fun createTextureTile(
             shadowBias = if (isDark) 0.32f else 0.58f,
         )
     when (texture) {
-        BackgroundTexture.NONE -> Unit
+        BackgroundTexture.NONE, BackgroundTexture.CUSTOM -> Unit
         BackgroundTexture.PAPER_GRAIN -> drawPaperGrain(bitmap, canvas, paint, random, scale, palette, isDark)
         BackgroundTexture.LINEN -> drawLinen(canvas, paint, random, scale, palette)
         BackgroundTexture.NEWSPRINT -> drawNewsprint(bitmap, canvas, paint, random, scale, palette, isDark)

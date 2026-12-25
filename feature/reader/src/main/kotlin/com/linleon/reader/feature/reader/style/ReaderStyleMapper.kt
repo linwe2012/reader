@@ -87,12 +87,26 @@ object ReaderStyleMapper {
             return buildFixedLayoutCss(palette)
         }
         val texture = settings.backgroundTexture
-        val textureLayer =
-            if (texture == com.linleon.reader.model.BackgroundTexture.NONE) {
-                "none"
+        val activeCustomTexture =
+            if (texture == com.linleon.reader.model.BackgroundTexture.CUSTOM) {
+                settings.activeCustomTexture
             } else {
-                "url(\"${textureDataUri(texture, settings.sanitizedTextureIntensity, palette.isDark)}\")"
+                null
             }
+        val customDataUri = activeCustomTexture?.let { customTextureDataUri(it, palette.isDark) }
+        val overlayAlpha = (1f - settings.sanitizedTextureIntensity).coerceIn(0f, 0.92f)
+        val bgRgb = hexToRgbTriplet(palette.backgroundHex)
+        val textureLayer =
+            when {
+                customDataUri != null ->
+                    "linear-gradient(rgba($bgRgb, $overlayAlpha), rgba($bgRgb, $overlayAlpha)), " +
+                        "url(\"$customDataUri\")"
+                texture == com.linleon.reader.model.BackgroundTexture.NONE ||
+                    texture == com.linleon.reader.model.BackgroundTexture.CUSTOM -> "none"
+                else -> "url(\"${textureDataUri(texture, settings.sanitizedTextureIntensity, palette.isDark)}\")"
+            }
+        val bgRepeat = if (activeCustomTexture != null && !activeCustomTexture.tileRepeat) "no-repeat" else "repeat"
+        val bgSize = if (activeCustomTexture != null && !activeCustomTexture.tileRepeat) "cover" else "512px 512px"
         val selectedFont = settings.customFonts.firstOrNull { it.id == settings.customFontId }
         return buildString {
             if (!settings.publisherStyles && selectedFont != null) {
@@ -107,8 +121,12 @@ object ReaderStyleMapper {
             appendLine("html, body {")
             appendLine("  background-color: var(--reader-bg) !important;")
             appendLine("  background-image: $textureLayer !important;")
-            appendLine("  background-repeat: repeat !important;")
-            appendLine("  background-size: 512px 512px !important;")
+            appendLine("  background-repeat: $bgRepeat !important;")
+            appendLine("  background-size: $bgSize !important;")
+            if (activeCustomTexture != null && !activeCustomTexture.tileRepeat) {
+                appendLine("  background-position: center !important;")
+                appendLine("  background-attachment: fixed !important;")
+            }
             appendLine("  color: var(--reader-fg) !important;")
             appendLine("  padding-left: var(--reader-pad-x) !important;")
             appendLine("  padding-right: var(--reader-pad-x) !important;")
@@ -229,5 +247,14 @@ object ReaderStyleMapper {
         val clean = hex.removePrefix("#")
         val rgb = clean.toLongOrNull(HEX_RADIX) ?: 0L
         return ReadiumColor((ALPHA_MASK or rgb).toInt())
+    }
+
+    private fun hexToRgbTriplet(hex: String): String {
+        val clean = hex.removePrefix("#")
+        val rgb = clean.toLongOrNull(HEX_RADIX) ?: 0xFFFFFFL
+        val r = (rgb shr 16) and 0xFF
+        val g = (rgb shr 8) and 0xFF
+        val b = rgb and 0xFF
+        return "$r, $g, $b"
     }
 }

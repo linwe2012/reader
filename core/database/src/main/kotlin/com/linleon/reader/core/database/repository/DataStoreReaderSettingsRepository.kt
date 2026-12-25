@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ColumnMode
@@ -89,6 +90,8 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { BackgroundTexture.valueOf(it) }.getOrNull() }
                     ?: defaults.backgroundTexture,
             backgroundTextureIntensity = prefs[KEY_BG_TEXTURE_INTENSITY] ?: defaults.backgroundTextureIntensity,
+            customBackgroundTextures = decodeCustomTextures(prefs[KEY_CUSTOM_BG_TEXTURES].orEmpty()),
+            activeCustomTextureId = prefs[KEY_ACTIVE_CUSTOM_TEXTURE_ID]?.takeIf { it.isNotBlank() },
             savedThemePresets = decodeThemePresets(prefs[KEY_SAVED_THEME_PRESETS].orEmpty()),
             activeCustomPresetId = prefs[KEY_ACTIVE_CUSTOM_PRESET_ID]?.takeIf { it.isNotBlank() },
             brightnessOverride = prefs[KEY_BRIGHTNESS]?.takeIf { it >= 0f },
@@ -307,6 +310,8 @@ class DataStoreReaderSettingsRepository(
             )
         prefs[KEY_BG_TEXTURE] = settings.backgroundTexture.name
         prefs[KEY_BG_TEXTURE_INTENSITY] = settings.sanitizedTextureIntensity
+        prefs[KEY_CUSTOM_BG_TEXTURES] = encodeCustomTextures(settings.customBackgroundTextures)
+        prefs[KEY_ACTIVE_CUSTOM_TEXTURE_ID] = settings.activeCustomTextureId.orEmpty()
         prefs[KEY_SAVED_THEME_PRESETS] = encodeThemePresets(settings.savedThemePresets)
         prefs[KEY_ACTIVE_CUSTOM_PRESET_ID] = settings.activeCustomPresetId.orEmpty()
         prefs[KEY_BRIGHTNESS] = settings.brightnessOverride ?: -1f
@@ -487,6 +492,9 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SCAN_FORMATS = stringPreferencesKey("scan_formats")
         private val KEY_SCAN_EXCLUDED_PATHS = stringPreferencesKey("scan_excluded_paths")
         private val KEY_SCAN_EXCLUDED_PATTERNS = stringPreferencesKey("scan_excluded_patterns")
+        private val KEY_CUSTOM_BG_TEXTURES = stringPreferencesKey("custom_bg_textures")
+        private val KEY_ACTIVE_CUSTOM_TEXTURE_ID = stringPreferencesKey("active_custom_texture_id")
+        private const val CUSTOM_TEXTURE_FIELD_COUNT = 5
 
         internal fun encodeCustomFonts(fonts: List<CustomFont>): String =
             fonts.joinToString(FONT_RECORD_SEP) { font ->
@@ -541,6 +549,35 @@ class DataStoreReaderSettingsRepository(
                         name = parts[1],
                         backgroundHex = ReaderSettings.normalizeHexColor(parts[2], "#FFFFFF"),
                         textHex = ReaderSettings.normalizeHexColor(parts[3], "#1A1A1A"),
+                    )
+                }
+            }
+        }
+
+        internal fun encodeCustomTextures(textures: List<CustomBackgroundTexture>): String =
+            textures.joinToString(FONT_RECORD_SEP) { tex ->
+                listOf(
+                    tex.id,
+                    tex.name,
+                    tex.lightFilePath,
+                    tex.darkFilePath,
+                    tex.tileRepeat.toString(),
+                ).joinToString(FONT_FIELD_SEP) { it.replace(FONT_FIELD_SEP, " ").replace(FONT_RECORD_SEP, " ") }
+            }
+
+        internal fun decodeCustomTextures(raw: String): List<CustomBackgroundTexture> {
+            if (raw.isBlank()) return emptyList()
+            return raw.split(FONT_RECORD_SEP).mapNotNull { line ->
+                val parts = line.split(FONT_FIELD_SEP)
+                if (parts.size < CUSTOM_TEXTURE_FIELD_COUNT) {
+                    null
+                } else {
+                    CustomBackgroundTexture(
+                        id = parts[0],
+                        name = parts[1],
+                        lightFilePath = parts[2],
+                        darkFilePath = parts[3],
+                        tileRepeat = parts[4].toBooleanStrictOrNull() ?: true,
                     )
                 }
             }

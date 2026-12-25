@@ -1,6 +1,9 @@
 package com.linleon.reader.feature.reader
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,20 +35,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.theme.CustomTextureStore
+import com.linleon.reader.model.CustomBackgroundTexture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThemeSwatchCapsules
 import com.linleon.reader.core.ui.components.QuietThinSlider
@@ -264,7 +284,30 @@ internal fun ReaderThemeTabContent(
         }
 
         // Paper Texture Studio Card
+        val texContext = LocalContext.current
+        val texScope = rememberCoroutineScope()
+        var isImportingTexture by remember { mutableStateOf(false) }
+        val texturePickerLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri == null || isImportingTexture) return@rememberLauncherForActivityResult
+                isImportingTexture = true
+                texScope.launch {
+                    val result = withContext(Dispatchers.IO) { CustomTextureStore.importFromUri(texContext, uri) }
+                    result.onSuccess { imported ->
+                        onUpdateSettings { current ->
+                            current.copy(
+                                backgroundTexture = BackgroundTexture.CUSTOM,
+                                customBackgroundTextures = current.customBackgroundTextures + imported,
+                                activeCustomTextureId = imported.id,
+                            )
+                        }
+                    }
+                    isImportingTexture = false
+                }
+            }
         var intensity by remember(settings.sanitizedTextureIntensity) { mutableFloatStateOf(settings.sanitizedTextureIntensity) }
+        val builtInTextures = remember { BackgroundTexture.entries.filter { it != BackgroundTexture.CUSTOM } }
+        val activeCustomTex = settings.activeCustomTexture
         QuietGroupCard(chrome = chrome) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -277,13 +320,19 @@ internal fun ReaderThemeTabContent(
                     color = chrome.ink,
                 )
                 Text(
-                    text = if (settings.backgroundTexture == BackgroundTexture.NONE) "Solid" else settings.backgroundTexture.label,
+                    text =
+                        when {
+                            settings.backgroundTexture == BackgroundTexture.CUSTOM && activeCustomTex != null ->
+                                activeCustomTex.name
+                            settings.backgroundTexture == BackgroundTexture.NONE -> "Solid"
+                            else -> settings.backgroundTexture.label
+                        },
                     style = MaterialTheme.typography.labelMedium,
                     color = chrome.inkMuted,
                 )
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                items(BackgroundTexture.entries) { texture ->
+                items(builtInTextures) { texture ->
                     val selected = settings.backgroundTexture == texture
                     Surface(
                         modifier =
@@ -328,6 +377,104 @@ internal fun ReaderThemeTabContent(
                         }
                     }
                 }
+                items(settings.customBackgroundTextures, key = { it.id }) { customTex ->
+                    val selected =
+                        settings.backgroundTexture == BackgroundTexture.CUSTOM &&
+                            settings.activeCustomTextureId == customTex.id
+                    CustomTextureSplitChip(
+                        texture = customTex,
+                        selected = selected,
+                        chrome = chrome,
+                        onSelect = {
+                            onUpdateSettings {
+                                it.copy(
+                                    backgroundTexture = BackgroundTexture.CUSTOM,
+                                    activeCustomTextureId = customTex.id,
+                                )
+                            }
+                        },
+                        onDelete = {
+                            texScope.launch(Dispatchers.IO) { CustomTextureStore.deleteFiles(customTex) }
+                            onUpdateSettings { cur ->
+                                val remaining = cur.customBackgroundTextures.filterNot { it.id == customTex.id }
+                                val deletedActive = cur.activeCustomTextureId == customTex.id
+                                cur.copy(
+                                    customBackgroundTextures = remaining,
+                                    activeCustomTextureId =
+                                        if (deletedActive) remaining.firstOrNull()?.id else cur.activeCustomTextureId,
+                                    backgroundTexture =
+                                        if (deletedActive && remaining.isEmpty()) {
+                                            BackgroundTexture.NONE
+                                        } else {
+                                            cur.backgroundTexture
+                                        },
+                                )
+                            }
+                        },
+                    )
+                }
+                item(key = "add_custom_texture") {
+                    Surface(
+                        modifier =
+                            Modifier
+                                .width(72.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !isImportingTexture) {
+                                    texturePickerLauncher.launch(arrayOf("image/*"))
+                                },
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, chrome.borderSubtle),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .border(0.75.dp, chrome.border, RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Lucide.Plus,
+                                    contentDescription = "Add background image",
+                                    tint = chrome.inkMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = if (isImportingTexture) "Adding…" else "Add image",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            if (settings.backgroundTexture == BackgroundTexture.CUSTOM && activeCustomTex != null) {
+                QuietSegmentedControl(
+                    items = listOf("Tile", "Fill page"),
+                    selectedIndex = if (activeCustomTex.tileRepeat) 0 else 1,
+                    onSelect = { idx ->
+                        val tile = idx == 0
+                        onUpdateSettings { cur ->
+                            cur.copy(
+                                customBackgroundTextures =
+                                    cur.customBackgroundTextures.map {
+                                        if (it.id == activeCustomTex.id) it.copy(tileRepeat = tile) else it
+                                    },
+                            )
+                        }
+                    },
+                    chrome = chrome,
+                )
             }
             if (settings.backgroundTexture != BackgroundTexture.NONE) {
                 Row(
@@ -577,6 +724,111 @@ private fun CustomThemeInlineEditor(
             TextButton(enabled = validDraft, onClick = onSave) { Text("Save", color = chrome.accent) }
             if (activeCustomPresetId != null) {
                 TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomTextureSplitChip(
+    texture: CustomBackgroundTexture,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val lightBmp =
+        produceState<ImageBitmap?>(null, texture.lightFilePath) {
+            value =
+                withContext(Dispatchers.IO) {
+                    CustomTextureStore.loadThumbnail(texture.lightFilePath)?.asImageBitmap()
+                }
+        }.value
+    val darkBmp =
+        produceState<ImageBitmap?>(null, texture.darkFilePath) {
+            value =
+                withContext(Dispatchers.IO) {
+                    CustomTextureStore.loadThumbnail(texture.darkFilePath)?.asImageBitmap()
+                }
+        }.value
+    Box(modifier = Modifier.width(72.dp)) {
+        Surface(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onSelect),
+            shape = RoundedCornerShape(12.dp),
+            color = if (selected) chrome.card else Color.Transparent,
+            border =
+                BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                ),
+        ) {
+            Column(
+                modifier = Modifier.padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(0.75.dp, chrome.border, RoundedCornerShape(8.dp)),
+                ) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFF2ECE1))) {
+                        lightBmp?.let {
+                            Image(
+                                bitmap = it,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFF1F2225))) {
+                        darkBmp?.let {
+                            Image(
+                                bitmap = it,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = texture.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) chrome.ink else chrome.inkMuted,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (selected) {
+            Surface(
+                shape = CircleShape,
+                color = chrome.ink.copy(alpha = 0.85f),
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .size(16.dp)
+                        .clickable(onClick = onDelete),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Lucide.X,
+                        contentDescription = "Remove custom texture",
+                        tint = chrome.card,
+                        modifier = Modifier.size(10.dp),
+                    )
+                }
             }
         }
     }

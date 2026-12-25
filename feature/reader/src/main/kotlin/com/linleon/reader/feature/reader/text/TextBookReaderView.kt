@@ -262,6 +262,7 @@ fun TextBookReaderView(
                         texture = settings.backgroundTexture,
                         intensity = settings.sanitizedTextureIntensity,
                         isDark = palette.isDark,
+                        customTexture = settings.activeCustomTexture,
                     ).windowInsetsPadding(readerInsets)
                     // Non-blocking Initial-pass tap detector:
                     // - Normal mode: single tap fires immediately (no competing drag consumption).

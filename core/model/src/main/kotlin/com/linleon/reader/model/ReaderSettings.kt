@@ -39,6 +39,7 @@ enum class BackgroundTexture(
     RULED("Ruled"),
     DOT_GRID("Dot grid"),
     PARCHMENT_VIGNETTE("Parchment"),
+    CUSTOM("Custom"),
 }
 
 /** Non-destructive Chinese script conversion display mode for text reading. */
@@ -94,6 +95,15 @@ data class CustomThemePreset(
     val textHex: String,
 )
 
+/** User-imported background texture paired with automatically generated light and dark variants. */
+data class CustomBackgroundTexture(
+    val id: String,
+    val name: String,
+    val lightFilePath: String,
+    val darkFilePath: String,
+    val tileRepeat: Boolean = true,
+)
+
 /** Typed typography, theme, layout and navigation preferences persisted in DataStore. */
 data class ReaderSettings(
     val themePreset: ReaderThemePreset = ReaderThemePreset.LIGHT,
@@ -102,6 +112,8 @@ data class ReaderSettings(
     val customTextHex: String = "#1A1A1A",
     val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
     val backgroundTextureIntensity: Float = DEFAULT_TEXTURE_INTENSITY,
+    val customBackgroundTextures: List<CustomBackgroundTexture> = emptyList(),
+    val activeCustomTextureId: String? = null,
     val savedThemePresets: List<CustomThemePreset> = emptyList(),
     val activeCustomPresetId: String? = null,
     val brightnessOverride: Float? = null,
@@ -212,6 +224,12 @@ data class ReaderSettings(
 
     val sanitizedTextureIntensity: Float
         get() = backgroundTextureIntensity.coerceIn(MIN_TEXTURE_INTENSITY, MAX_TEXTURE_INTENSITY)
+
+    val activeCustomTexture: CustomBackgroundTexture?
+        get() =
+            activeCustomTextureId?.let { id ->
+                customBackgroundTextures.firstOrNull { it.id == id }
+            }
 
     val sanitizedExtraDimLevel: Float
         get() = extraDimLevel.coerceIn(MIN_EXTRA_DIM_LEVEL, MAX_EXTRA_DIM_LEVEL)

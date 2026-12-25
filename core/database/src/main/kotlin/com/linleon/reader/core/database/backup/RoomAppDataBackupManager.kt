@@ -12,6 +12,7 @@ import com.linleon.reader.core.database.entity.SourceProfileEntity
 import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.BackupImportSummary
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookSourceType
@@ -414,6 +415,22 @@ class RoomAppDataBackupManager(
             .put("customTextHex", s.customTextHex)
             .put("backgroundTexture", s.backgroundTexture.name)
             .put("backgroundTextureIntensity", s.backgroundTextureIntensity.toDouble())
+            .put("activeCustomTextureId", s.activeCustomTextureId ?: JSONObject.NULL)
+            .put(
+                "customBackgroundTextures",
+                JSONArray().apply {
+                    s.customBackgroundTextures.forEach { tex ->
+                        put(
+                            JSONObject()
+                                .put("id", tex.id)
+                                .put("name", tex.name)
+                                .put("lightFilePath", tex.lightFilePath)
+                                .put("darkFilePath", tex.darkFilePath)
+                                .put("tileRepeat", tex.tileRepeat),
+                        )
+                    }
+                },
+            )
             .put("savedThemePresets", encodeThemePresets(s.savedThemePresets))
             .put("activeCustomPresetId", s.activeCustomPresetId ?: JSONObject.NULL)
             .put("brightnessOverride", s.brightnessOverride?.toDouble() ?: JSONObject.NULL)
@@ -504,6 +521,27 @@ class RoomAppDataBackupManager(
             customTextHex = o.optString("customTextHex", base.customTextHex),
             backgroundTexture = o.optEnum("backgroundTexture", base.backgroundTexture),
             backgroundTextureIntensity = o.optFloat("backgroundTextureIntensity", base.backgroundTextureIntensity),
+            activeCustomTextureId = o.optStringOrNull("activeCustomTextureId") ?: base.activeCustomTextureId,
+            customBackgroundTextures =
+                o.optJSONArray("customBackgroundTextures")?.let { arr ->
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                            val lightPath = obj.optString("lightFilePath").takeIf { it.isNotBlank() } ?: continue
+                            val darkPath = obj.optString("darkFilePath").takeIf { it.isNotBlank() } ?: continue
+                            add(
+                                CustomBackgroundTexture(
+                                    id = id,
+                                    name = obj.optString("name", "Custom"),
+                                    lightFilePath = lightPath,
+                                    darkFilePath = darkPath,
+                                    tileRepeat = obj.optBoolean("tileRepeat", true),
+                                ),
+                            )
+                        }
+                    }
+                } ?: base.customBackgroundTextures,
             savedThemePresets = decodeThemePresets(o.optJSONArray("savedThemePresets")) ?: base.savedThemePresets,
             activeCustomPresetId = o.optStringOrNull("activeCustomPresetId"),
             brightnessOverride =
