@@ -144,6 +144,7 @@ object TxtToEpubConverter {
         var inSynopsis = false
         var contentStartIndex = 0
 
+        var foundTitle = false
         val scanLimit = minOf(lines.size, 30)
         for (i in 0 until scanLimit) {
             val trimmed = lines[i].trim()
@@ -177,9 +178,23 @@ object TxtToEpubConverter {
                 descLines.add(trimmed.removeSuffix("』").trim())
                 if (trimmed.endsWith("』")) inSynopsis = false
                 contentStartIndex = i + 1
-            } else {
-                break
+                continue
             }
+            if (!foundTitle) {
+                val headerMatch = BOOK_HEADER_REGEX.matchEntire(trimmed)
+                if (headerMatch != null) {
+                    val extractedTitle = headerMatch.groupValues[1].trim()
+                    if (extractedTitle.isNotBlank()) {
+                        title = extractedTitle
+                        foundTitle = true
+                    }
+                    val foundAuthor = headerMatch.groupValues[2].trim()
+                    if (foundAuthor.isNotBlank()) author = foundAuthor
+                    contentStartIndex = i + 1
+                    continue
+                }
+            }
+            break
         }
 
         val bodyLines = lines.subList(contentStartIndex, lines.size)
