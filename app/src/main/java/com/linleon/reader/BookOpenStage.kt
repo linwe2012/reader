@@ -615,6 +615,8 @@ private fun GridOrListBook3DOverlay(
         }
 
         // Inner First Page (laid out once at full size, scaled on GPU with circular compensated corners).
+        // The back board and page leaves extend outward from this layer (unclipped) so the live
+        // reading page travels straight to 100% full screen on a single curve with no pause.
         Box(
             modifier =
                 Modifier
@@ -623,41 +625,49 @@ private fun GridOrListBook3DOverlay(
                         val f = frame(rawProgress())
                         val sx = (f.currW / stageWidthPx).coerceAtLeast(0.01f)
                         val sy = (f.currH / stageHeightPx).coerceAtLeast(0.01f)
-                        val cornerPx = f.cornerDp * densityScale
                         transformOrigin = TransformOrigin(0f, 0f)
                         translationX = f.leftPx
                         translationY = f.topPx
                         scaleX = sx
                         scaleY = sy
-                        shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
-                        clip = f.cornerDp > 0.25f
-                    }.volumeUnderlay(
-                        sheet = sheet,
-                        paper = readerBackgroundColor,
-                        board = boardColor,
-                        progress = volumeProgress,
-                        depth = { volumeDepth(frame(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress()) },
+                        clip = false
+                    }.then(
+                        if (atRest || sheet) {
+                            Modifier
+                        } else {
+                            Modifier.volumeUnderlay(
+                                paper = readerBackgroundColor,
+                                board = boardColor,
+                                progress = volumeProgress,
+                                depth = { volumeDepth(frame(rawProgress()).coverAngle) },
+                            )
+                        },
                     ),
         ) pageContent@{
-            // Keep the same flat reader subtree through the hinge on both open and close.
             Box(
-                Modifier.fillMaxSize().volumeLeafInset(
-                    sheet = sheet,
-                    widthPx = stageWidthPx,
-                    heightPx = stageHeightPx,
-                    density = densityScale,
-                    progress = volumeProgress,
-                    depth = { volumeDepth(frame(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress()) },
-                ),
-            ) { readerContent(book) }
-            if (atRest) return@pageContent
-            if (!sheet) {
-                StaticGutterShadow(
-                    Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = frame(rawProgress()).castShadowAlpha },
-                )
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val f = frame(rawProgress())
+                            val sx = (f.currW / stageWidthPx).coerceAtLeast(0.01f)
+                            val sy = (f.currH / stageHeightPx).coerceAtLeast(0.01f)
+                            val cornerPx = f.cornerDp * densityScale
+                            shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
+                            clip = f.cornerDp > 0.25f
+                        }.background(readerBackgroundColor),
+            ) {
+                readerContent(book)
+                if (!atRest) {
+                    if (!sheet) {
+                        StaticGutterShadow(
+                            Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = frame(rawProgress()).castShadowAlpha },
+                        )
+                    }
+                    // Layer 3: Dynamic interior cast shadow from hinged front cover.
+                    InteriorCastShadowOverlay(alphaProvider = { frame(rawProgress()).castShadowAlpha })
+                }
             }
-            // Layer 3: Dynamic interior cast shadow from hinged front cover.
-            InteriorCastShadowOverlay(alphaProvider = { frame(rawProgress()).castShadowAlpha })
         }
 
         if (atRest) return@Box
@@ -921,6 +931,8 @@ private fun SpineBook3DOverlay(
         }
 
         // SIBLING 2A: Inner First Page (full viewport laid out once, scaled on GPU for zero reflow).
+        // The back board and page leaves extend outward from this layer (unclipped) so the live
+        // reading page travels straight to 100% full screen on a single curve with no pause.
         Box(
             modifier =
                 Modifier
@@ -933,7 +945,6 @@ private fun SpineBook3DOverlay(
                         }
                         val sx = ((f.currW / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
                         val sy = ((f.currH / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
-                        val cornerPx = f.cornerDp * densityScale
                         cameraDistance = camDist
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         translationX = f.hingeX
@@ -942,39 +953,44 @@ private fun SpineBook3DOverlay(
                         scaleY = sy
                         rotationY = f.rotY
                         alpha = ((90f - f.rotY) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
-                        shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
-                        clip = f.cornerDp > 0.25f
-                    }.volumeUnderlay(
-                        sheet = sheet,
-                        paper = readerBackgroundColor,
-                        board = boardColor,
-                        progress = volumeProgress,
-                        depth = {
-                            volumeDepth(frameKinematics(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress())
+                        clip = false
+                    }.then(
+                        if (atRest || sheet) {
+                            Modifier
+                        } else {
+                            Modifier.volumeUnderlay(
+                                paper = readerBackgroundColor,
+                                board = boardColor,
+                                progress = volumeProgress,
+                                depth = { volumeDepth(frameKinematics(rawProgress()).coverAngle) },
+                            )
                         },
                     ),
         ) pageContent@{
-            // Keep the same flat reader subtree through the hinge on both open and close.
             Box(
-                Modifier.fillMaxSize().volumeLeafInset(
-                    sheet = sheet,
-                    widthPx = stageWidthPx,
-                    heightPx = stageHeightPx,
-                    density = densityScale,
-                    progress = volumeProgress,
-                    depth = {
-                        volumeDepth(frameKinematics(rawProgress()).coverAngle, if (isOpening) rawProgress() else 1f - rawProgress())
-                    },
-                ),
-            ) { readerContent(book) }
-            if (atRest) return@pageContent
-            if (!sheet) {
-                StaticGutterShadow(
-                    Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = frameKinematics(rawProgress()).castShadowAlpha },
-                )
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val f = frameKinematics(rawProgress())
+                            val sx = ((f.currW / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
+                            val sy = ((f.currH / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
+                            val cornerPx = f.cornerDp * densityScale
+                            shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
+                            clip = f.cornerDp > 0.25f
+                        }.background(readerBackgroundColor),
+            ) {
+                readerContent(book)
+                if (!atRest) {
+                    if (!sheet) {
+                        StaticGutterShadow(
+                            Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = frameKinematics(rawProgress()).castShadowAlpha },
+                        )
+                    }
+                    // Layer 3: Dynamic interior cast shadow from hinged front cover.
+                    InteriorCastShadowOverlay(alphaProvider = { frameKinematics(rawProgress()).castShadowAlpha })
+                }
             }
-            // Layer 3: Dynamic interior cast shadow from hinged front cover.
-            InteriorCastShadowOverlay(alphaProvider = { frameKinematics(rawProgress()).castShadowAlpha })
         }
 
         if (atRest) return@Box
@@ -1099,14 +1115,7 @@ private fun smoothUnit(value: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-private fun volumeDepth(
-    coverAngle: Float,
-    openness: Float,
-): Float {
-    val crack = smoothUnit(abs(coverAngle) / 32f)
-    val fullscreen = 1f - smoothUnit((openness - .85f) / .15f)
-    return crack * fullscreen
-}
+private fun volumeDepth(coverAngle: Float): Float = smoothUnit(abs(coverAngle) / 32f)
 
 private fun volumeInsets(
     density: Float,
@@ -1128,104 +1137,82 @@ private fun volumeInsets(
 }
 
 private fun Modifier.volumeUnderlay(
-    sheet: Boolean,
     paper: Color,
     board: Color,
     progress: Float,
     depth: () -> Float,
 ): Modifier =
-    if (sheet) {
-        background(paper)
-    } else {
-        drawBehind {
-            val amount = depth().coerceIn(0f, 1f)
-            drawRect(paper)
-            if (amount <= .001f) return@drawBehind
-            val d = this.density
-            val inset = volumeInsets(d, progress, amount)
-            val radius = CornerRadius(3f * d * amount)
-            // The back board extends past the fore-edge and both ends of the leaves.
-            val boardFace = lerpColor(board, Color.Black, .18f)
-            drawRoundRect(boardFace, cornerRadius = radius)
-            drawRoundRect(
-                color = lerpColor(board, Color.White, .22f),
-                cornerRadius = radius,
-                style = Stroke(width = (.7f * d * amount).coerceAtLeast(.1f)),
+    drawBehind {
+        val amount = depth().coerceIn(0f, 1f)
+        if (amount <= .001f) return@drawBehind
+        val d = this.density
+        val inset = volumeInsets(d, progress, amount)
+        val radius = CornerRadius(3f * d * amount)
+        val boardTopLeft = Offset(-inset.left, -inset.top)
+        val boardSize = Size(size.width + inset.left + inset.right, size.height + inset.top + inset.bottom)
+        // The back board extends past the fore-edge and both ends of the full-size live page,
+        // gliding off the viewport edges smoothly as the page finishes enlarging.
+        val boardFace = lerpColor(board, Color.Black, .18f)
+        drawRoundRect(boardFace, topLeft = boardTopLeft, size = boardSize, cornerRadius = radius)
+        drawRoundRect(
+            color = lerpColor(board, Color.White, .22f),
+            topLeft = boardTopLeft,
+            size = boardSize,
+            cornerRadius = radius,
+            style = Stroke(width = (.7f * d * amount).coerceAtLeast(.1f)),
+        )
+        val contrast = if (paper.luminance() < .45f) Color.White else Color.Black
+        val leaves = ceil(2f + 3f * (1f - progress)).toInt().coerceIn(2, 5)
+        // Broad, softly shaded folds show at the head and tail. Each sheet
+        // slips a little further as the cover opens.
+        for (leaf in 0 until leaves) {
+            val fraction = (leaf + 1f) / (leaves + 1f)
+            val slip = smoothUnit((amount - fraction * .16f) / (1f - fraction * .16f))
+            val left = -inset.left + inset.lip
+            val right = size.width + inset.right - inset.lip - inset.stack * fraction * slip
+            val top = -inset.top + inset.lip + (inset.top - inset.lip) * fraction * slip
+            val bottom = size.height + inset.bottom - inset.lip - (inset.bottom - inset.lip) * fraction * slip
+            if (right <= left || bottom <= top) continue
+            val bend = (1f + fraction) * d * amount
+            val corner = 2f * d * amount
+            val leafShape =
+                Path().apply {
+                    moveTo(left, top + bend)
+                    quadraticTo((left + right) / 2f, top - bend, right - corner, top)
+                    quadraticTo(right, top, right, top + corner)
+                    lineTo(right, bottom - corner)
+                    quadraticTo(right, bottom, right - corner, bottom)
+                    quadraticTo((left + right) / 2f, bottom + bend, left, bottom - bend)
+                    close()
+                }
+            val light = lerpColor(paper, contrast, (.04f + .018f * (leaves - leaf)) * amount)
+            val shade = lerpColor(light, contrast, .10f * amount)
+            drawPath(
+                path = leafShape,
+                brush =
+                    Brush.verticalGradient(
+                        0f to shade,
+                        .025f to light,
+                        .975f to light,
+                        1f to shade,
+                        startY = top,
+                        endY = bottom,
+                    ),
             )
-            val contrast = if (paper.luminance() < .45f) Color.White else Color.Black
-            val leaves = ceil(2f + 3f * (1f - progress)).toInt().coerceIn(2, 5)
-            // Broad, softly shaded folds show at the head and tail. Each sheet
-            // slips a little further as the cover opens.
-            for (leaf in 0 until leaves) {
-                val fraction = (leaf + 1f) / (leaves + 1f)
-                val slip = smoothUnit((amount - fraction * .16f) / (1f - fraction * .16f))
-                val left = inset.lip
-                val right = size.width - inset.lip - inset.stack * fraction * slip
-                val top = inset.lip + (inset.top - inset.lip) * fraction * slip
-                val bottom = size.height - inset.lip - (inset.bottom - inset.lip) * fraction * slip
-                if (right <= left || bottom <= top) continue
-                val bend = (1f + fraction) * d * amount
-                val corner = 2f * d * amount
-                val leafShape =
-                    Path().apply {
-                        moveTo(left, top + bend)
-                        quadraticTo((left + right) / 2f, top - bend, right - corner, top)
-                        quadraticTo(right, top, right, top + corner)
-                        lineTo(right, bottom - corner)
-                        quadraticTo(right, bottom, right - corner, bottom)
-                        quadraticTo((left + right) / 2f, bottom + bend, left, bottom - bend)
-                        close()
-                    }
-                val light = lerpColor(paper, contrast, (.04f + .018f * (leaves - leaf)) * amount)
-                val shade = lerpColor(light, contrast, .10f * amount)
-                drawPath(
-                    path = leafShape,
-                    brush =
-                        Brush.verticalGradient(
-                            0f to shade,
-                            .025f to light,
-                            .975f to light,
-                            1f to shade,
-                            startY = top,
-                            endY = bottom,
-                        ),
-                )
-                // Shade the exposed ends instead of ruling the full fore-edge.
-                val edgeWidth = (1.25f * d * amount).coerceAtLeast(.1f)
-                drawLine(
-                    color = contrast.copy(alpha = .16f * amount),
-                    start = Offset(left + bend, top + bend),
-                    end = Offset(right - corner, top),
-                    strokeWidth = edgeWidth,
-                )
-                drawLine(
-                    color = contrast.copy(alpha = .19f * amount),
-                    start = Offset(left + bend, bottom - bend),
-                    end = Offset(right - corner, bottom),
-                    strokeWidth = edgeWidth,
-                )
-            }
-        }
-    }
-
-private fun Modifier.volumeLeafInset(
-    sheet: Boolean,
-    widthPx: Float,
-    heightPx: Float,
-    density: Float,
-    progress: Float,
-    depth: () -> Float,
-): Modifier =
-    if (sheet) {
-        this
-    } else {
-        graphicsLayer {
-            val inset = volumeInsets(density, progress, depth().coerceIn(0f, 1f))
-            transformOrigin = TransformOrigin(0f, 0f)
-            translationX = inset.left
-            translationY = inset.top
-            scaleX = ((widthPx - inset.left - inset.right) / widthPx).coerceAtLeast(.01f)
-            scaleY = ((heightPx - inset.top - inset.bottom) / heightPx).coerceAtLeast(.01f)
+            // Shade the exposed ends instead of ruling the full fore-edge.
+            val edgeWidth = (1.25f * d * amount).coerceAtLeast(.1f)
+            drawLine(
+                color = contrast.copy(alpha = .16f * amount),
+                start = Offset(left + bend, top + bend),
+                end = Offset(right - corner, top),
+                strokeWidth = edgeWidth,
+            )
+            drawLine(
+                color = contrast.copy(alpha = .19f * amount),
+                start = Offset(left + bend, bottom - bend),
+                end = Offset(right - corner, bottom),
+                strokeWidth = edgeWidth,
+            )
         }
     }
 
