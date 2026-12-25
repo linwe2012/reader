@@ -30,8 +30,8 @@ object TxtToEpubConverter {
     private val SYNOPSIS_START_REGEX = Regex("^『?\\s*内容简介\\s*[:：]\\s*(.*)$")
     private val CN_CHAPTER_REGEX =
         Regex(
-            "^\\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷篇集部][^\\n]{0,60}" +
-                "|番外[^\\n]{0,50}|序[章言]?[^\\n]{0,40})\\s*$",
+            "^\\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷篇集部][^\\n。！？；，]{0,40}" +
+                "|番外[^\\n。！？；，]{0,40}|序[章言]?[^\\n。！？；，]{0,30})\\s*$",
         )
     private val NUMBERED_CHAPTER_REGEX =
         Regex("^\\s*(?:第\\d+章\\s*)?(\\d{1,4})[.、．]\\s*(\\S[^\\n]{0,44})\\s*$")
