@@ -28,15 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - name: Install Android SDK packages
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Run verification suite
         run: ./gradlew --no-daemon --build-cache --configuration-cache ktlintCheck detekt lintDebug :core:model:test testDebugUnitTest
       - name: Build release APKs (arm64-v8a, armeabi-v7a, universal)
@@ -93,13 +93,13 @@ jobs:
               "$apk_unsigned"
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk_signed"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: reader-release-aab
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: hashFiles('app/build/outputs/apk/release/app-universal-release.apk') != ''
         with:
           name: reader-release-apks
@@ -138,7 +138,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: play-internal-release
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: reader-release-aab
           path: release-artifacts
