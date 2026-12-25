@@ -12,10 +12,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
-import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ColumnMode
+import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.FooterTimeFormat

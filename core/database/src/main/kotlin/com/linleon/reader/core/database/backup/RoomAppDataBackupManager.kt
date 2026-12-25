@@ -12,11 +12,11 @@ import com.linleon.reader.core.database.entity.SourceProfileEntity
 import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
-import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.BackupImportSummary
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.ColumnMode
+import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.DownloadState
@@ -407,8 +407,21 @@ class RoomAppDataBackupManager(
         return count
     }
 
-    private fun encodeSettings(s: ReaderSettings): JSONObject =
-        JSONObject()
+    private fun encodeSettings(s: ReaderSettings): JSONObject {
+        val customTexturesJson =
+            JSONArray().apply {
+                s.customBackgroundTextures.forEach { tex ->
+                    put(
+                        JSONObject()
+                            .put("id", tex.id)
+                            .put("name", tex.name)
+                            .put("lightFilePath", tex.lightFilePath)
+                            .put("darkFilePath", tex.darkFilePath)
+                            .put("tileRepeat", tex.tileRepeat),
+                    )
+                }
+            }
+        return JSONObject()
             .put("themePreset", s.themePreset.name)
             .put("followSystemTheme", s.followSystemTheme)
             .put("customBackgroundHex", s.customBackgroundHex)
@@ -416,21 +429,7 @@ class RoomAppDataBackupManager(
             .put("backgroundTexture", s.backgroundTexture.name)
             .put("backgroundTextureIntensity", s.backgroundTextureIntensity.toDouble())
             .put("activeCustomTextureId", s.activeCustomTextureId ?: JSONObject.NULL)
-            .put(
-                "customBackgroundTextures",
-                JSONArray().apply {
-                    s.customBackgroundTextures.forEach { tex ->
-                        put(
-                            JSONObject()
-                                .put("id", tex.id)
-                                .put("name", tex.name)
-                                .put("lightFilePath", tex.lightFilePath)
-                                .put("darkFilePath", tex.darkFilePath)
-                                .put("tileRepeat", tex.tileRepeat),
-                        )
-                    }
-                },
-            )
+            .put("customBackgroundTextures", customTexturesJson)
             .put("savedThemePresets", encodeThemePresets(s.savedThemePresets))
             .put("activeCustomPresetId", s.activeCustomPresetId ?: JSONObject.NULL)
             .put("brightnessOverride", s.brightnessOverride?.toDouble() ?: JSONObject.NULL)
@@ -509,6 +508,7 @@ class RoomAppDataBackupManager(
             .put("scanEnabledFormats", JSONArray(s.scanEnabledFormats.map { it.name }))
             .put("scanExcludedPaths", JSONArray(s.scanExcludedPaths.toList()))
             .put("scanExcludedPatterns", JSONArray(s.scanExcludedPatterns))
+    }
 
     private fun decodeSettings(
         o: JSONObject,

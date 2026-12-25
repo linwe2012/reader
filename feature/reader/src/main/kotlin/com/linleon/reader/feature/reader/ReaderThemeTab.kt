@@ -58,14 +58,10 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
-import com.linleon.reader.core.ui.theme.CustomTextureStore
-import com.linleon.reader.model.CustomBackgroundTexture
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThemeSwatchCapsules
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.theme.CustomTextureStore
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -73,9 +69,13 @@ import com.linleon.reader.core.ui.theme.QuietThemePreset
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
 
