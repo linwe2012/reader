@@ -296,6 +296,35 @@ Start with connected stones, then life and death. Use one final position to comp
 | ✅ | `hoshi_press_extend_joseki` | Star-point press-and-extend joseki | 星位压长定式 | 星のオサエ伸び定石 | `go_board` (10×10) |
 | ✅ | `takamoku_joseki` | Takamoku (4-5) outer-attachment joseki | 高目外靠定式 | 高目外ヅケ定石 | `go_board` (10×10) |
 | ✅ | `mokuhazushi_joseki` | Mokuhazushi (3-5) pincer joseki | 目外定式 | 目外し定石 | `go_board` (10×10) |
+| ✅ | `yigai_joseki` | Yigai (Leaning cover) joseki | 倚盖定式 | 倚蓋定石 | `go_board` (10×10) |
+| ✅ | `daochuilian_joseki` | Inverted lotus joseki | 倒垂莲定式 | 倒垂蓮定石 | `go_board` (10×10) |
+| ✅ | `ai_attach_enclosure_joseki` | AI attachment on knight's enclosure | 碰无忧角定式 | 小ゲイマジマリへのツケ定石 | `go_board` (10×10) |
+| ✅ | `star_point_kosumi_tsuke_joseki` | Star-point diagonal-attachment joseki | 星位尖顶定式 | 星のコスミツケ定石 | `go_board` (10×10) |
+| ✅ | `star_point_two_space_high_pincer_joseki` | Star-point two-space high pincer joseki | 星位二间高夹定式 | 星の二間高バサミ定石 | `go_board` (10×10) |
+| ✅ | `star_point_double_hane_press_joseki` | Star-point press & counter-hane joseki | 星位靠压扳长定式 | 星のツケハネ定石 | `go_board` (10×10) |
+| ✅ | `san_san_inside_turn_joseki` | 3-3 invasion top-hane joseki | 点三三外扳活角定式 | 三々入りハネ出し定石 | `go_board` (9×9) |
+| ✅ | `komoku_one_space_low_pincer_joseki` | Komoku one-space low pincer joseki | 小目一间低夹定式 | 小目一間低バサミ定石 | `go_board` (10×10) |
+| ✅ | `komoku_two_space_high_pincer_joseki` | Komoku two-space high pincer joseki | 小目二间高夹定式 | 小目二間高バサミ定石 | `go_board` (10×10) |
+| ✅ | `komoku_large_knight_approach_joseki` | Komoku large-knight approach joseki | 小目大飞挂定式 | 小目大ゲイマガカリ定石 | `go_board` (10×10) |
+| ✅ | `komoku_two_space_high_approach_joseki` | Komoku two-space high approach joseki | 小目二间高挂定式 | 小目二間高ガカリ定石 | `go_board` (10×10) |
+| ✅ | `san_san_shoulder_hit_joseki` | 3-3 point shoulder-hit joseki | 三三肩冲定式 | 三々肩ツキ定石 | `go_board` (10×10) |
+
+### I. Classic & Modern Fuseki (著名布局)
+
+| Status | ID | English | 中文 | 日本語 | Visual |
+| --- | --- | --- | --- | --- | --- |
+| ✅ | `chinese_fuseki` | Chinese opening (Low Chinese) | 中国流 | 中国流布石 | `go_board` (19×19) |
+| ✅ | `high_chinese_fuseki` | High Chinese opening | 高中国流 | 高い中国流 | `go_board` (19×19) |
+| ✅ | `mini_chinese_fuseki` | Mini-Chinese opening | 迷你中国流 | ミニ中国流 | `go_board` (19×19) |
+| ✅ | `kobayashi_fuseki` | Kobayashi opening | 小林流 | 小林流布石 | `go_board` (19×19) |
+| ✅ | `sanrensei_fuseki` | Sanrensei (Three star points) | 三连星 | 三連星 | `go_board` (19×19) |
+| ✅ | `cosmic_style_fuseki` | Cosmic style (Uchūryū) | 宇宙流 | 宇宙流 | `go_board` (19×19) |
+| ✅ | `shusaku_fuseki` | Shusaku opening | 秀策流 | 秀策流 | `go_board` (19×19) |
+| ✅ | `cross_komoku_fuseki` | Crossed komoku opening | 错小目 | たすき小目 | `go_board` (19×19) |
+| ✅ | `facing_komoku_fuseki` | Facing komoku opening | 向小目 | 向かい小目 | `go_board` (19×19) |
+| ✅ | `hoshi_no_worry_corner` | Star point & knight's enclosure | 星无忧角 | 星と小ゲイマジマリ | `go_board` (19×19) |
+| ✅ | `diagonal_star_fuseki` | Diagonal star points (Tasuki) | 对角星 | タスキ星 | `go_board` (19×19) |
+| ✅ | `shin_fuseki` | New opening (Shin-Fuseki) | 新布局 | 新布石 | `go_board` (19×19) |
 
 ### References for authors
 

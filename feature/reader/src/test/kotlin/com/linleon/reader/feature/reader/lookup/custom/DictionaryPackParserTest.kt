@@ -161,6 +161,22 @@ class DictionaryPackParserTest {
             val flyingKnife = pack.entries.first { it.id == "mi_yuting_flying_knife" }
             val flyingKnifeSteps = GoBoardEngine.simulate(flyingKnife.id, flyingKnife.visual as DictionaryVisual.GoBoard)
             assertEquals(17, flyingKnifeSteps.size)
+
+            // Spot-check newly added Fuseki (19x19 layouts) and additional Joseki.
+            assertEquals("chinese_fuseki", CustomDictionaryStore.lookup("中国流")?.entry?.id)
+            assertEquals("high_chinese_fuseki", CustomDictionaryStore.lookup("高中国流")?.entry?.id)
+            assertEquals("mini_chinese_fuseki", CustomDictionaryStore.lookup("迷你中国流")?.entry?.id)
+            assertEquals("kobayashi_fuseki", CustomDictionaryStore.lookup("小林流")?.entry?.id)
+            assertEquals("sanrensei_fuseki", CustomDictionaryStore.lookup("三连星")?.entry?.id)
+            assertEquals("cosmic_style_fuseki", CustomDictionaryStore.lookup("宇宙流")?.entry?.id)
+            assertEquals("shusaku_fuseki", CustomDictionaryStore.lookup("秀策流")?.entry?.id)
+            assertEquals("shin_fuseki", CustomDictionaryStore.lookup("新布局")?.entry?.id)
+            assertEquals("yigai_joseki", CustomDictionaryStore.lookup("倚盖定式")?.entry?.id)
+            assertEquals("daochuilian_joseki", CustomDictionaryStore.lookup("倒垂莲")?.entry?.id)
+            assertEquals("ai_attach_enclosure_joseki", CustomDictionaryStore.lookup("碰无忧角")?.entry?.id)
+            assertEquals("san_san_shoulder_hit_joseki", CustomDictionaryStore.lookup("三三肩冲定式")?.entry?.id)
+            val chinese = pack.entries.first { it.id == "chinese_fuseki" }
+            assertEquals(19, (chinese.visual as DictionaryVisual.GoBoard).boardSize)
         }
 
     @Test(expected = IllegalArgumentException::class)

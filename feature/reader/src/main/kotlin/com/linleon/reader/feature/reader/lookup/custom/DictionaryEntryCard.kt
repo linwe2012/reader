@@ -532,6 +532,19 @@ private fun DrawScope.drawGridAndStars(
             5 -> listOf(GoPoint(2, 2))
             7 -> listOf(GoPoint(3, 3))
             9 -> listOf(GoPoint(2, 2), GoPoint(6, 2), GoPoint(4, 4), GoPoint(2, 6), GoPoint(6, 6))
+            13 -> listOf(GoPoint(3, 3), GoPoint(9, 3), GoPoint(6, 6), GoPoint(3, 9), GoPoint(9, 9))
+            19 ->
+                listOf(
+                    GoPoint(3, 3),
+                    GoPoint(9, 3),
+                    GoPoint(15, 3),
+                    GoPoint(3, 9),
+                    GoPoint(9, 9),
+                    GoPoint(15, 9),
+                    GoPoint(3, 15),
+                    GoPoint(9, 15),
+                    GoPoint(15, 15),
+                )
             else -> emptyList()
         }
     for (star in stars) {
