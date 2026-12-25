@@ -148,15 +148,15 @@ object TxtToEpubConverter {
         for (i in 0 until scanLimit) {
             val trimmed = lines[i].trim()
             if (trimmed.isEmpty()) continue
+            if (trimmed.startsWith("『状态:") || trimmed.startsWith("『狀態:")) {
+                contentStartIndex = i + 1
+                continue
+            }
             val headerMatch = BOOK_HEADER_REGEX.matchEntire(trimmed)
             if (headerMatch != null) {
                 title = headerMatch.groupValues[1].trim().ifBlank { title }
                 val foundAuthor = headerMatch.groupValues[2].trim()
                 if (foundAuthor.isNotBlank()) author = foundAuthor
-                contentStartIndex = i + 1
-                continue
-            }
-            if (trimmed.startsWith("『状态:") || trimmed.startsWith("『狀態:")) {
                 contentStartIndex = i + 1
                 continue
             }
@@ -218,10 +218,14 @@ object TxtToEpubConverter {
             val raw = bodyLines[i]
             val trimmed = raw.trim()
             if (trimmed.isEmpty() || PROMO_LINE_REGEX.containsMatchIn(trimmed)) continue
+            val isSentence = trimmed.endsWith('。') || trimmed.endsWith('！') || trimmed.endsWith('？')
             val isHeading =
-                CN_CHAPTER_REGEX.matches(trimmed) ||
-                    EN_CHAPTER_REGEX.matches(trimmed) ||
-                    (useNumbered && NUMBERED_CHAPTER_REGEX.matches(trimmed))
+                !isSentence &&
+                    (
+                        CN_CHAPTER_REGEX.matches(trimmed) ||
+                            EN_CHAPTER_REGEX.matches(trimmed) ||
+                            (useNumbered && NUMBERED_CHAPTER_REGEX.matches(trimmed))
+                    )
             if (isHeading) {
                 flushChapter()
                 currentTitle = trimmed
