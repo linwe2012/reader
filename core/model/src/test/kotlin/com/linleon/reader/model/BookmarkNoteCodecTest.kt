@@ -74,6 +74,42 @@ class BookmarkNoteCodecTest {
         assertEquals("Check back here", BookmarkNoteCodec.noteOf(bookmark))
     }
 
+    @Test
+    fun highlightAndUnderlineCanBeCombinedAndDecoded() {
+        assertEquals(
+            BookmarkNoteKind.HIGHLIGHT_UNDERLINE,
+            BookmarkNoteCodec.kindFromFlags(highlighted = true, underlined = true),
+        )
+        assertEquals(
+            BookmarkNoteKind.HIGHLIGHT,
+            BookmarkNoteCodec.kindFromFlags(highlighted = true, underlined = false),
+        )
+        assertEquals(
+            BookmarkNoteKind.UNDERLINE,
+            BookmarkNoteCodec.kindFromFlags(highlighted = false, underlined = true),
+        )
+        assertEquals(
+            BookmarkNoteKind.NOTE,
+            BookmarkNoteCodec.kindFromFlags(highlighted = false, underlined = false),
+        )
+
+        val encoded =
+            BookmarkNoteCodec.encodeChapterTitle(
+                kind = BookmarkNoteKind.HIGHLIGHT_UNDERLINE,
+                chapterTitle = "Ch 4",
+                noteText = "Both active",
+            )
+        val combined = sampleBookmark(encoded)
+        val kind = BookmarkNoteCodec.kindOf(combined)
+        assertEquals(BookmarkNoteKind.HIGHLIGHT_UNDERLINE, kind)
+        assertTrue(BookmarkNoteCodec.isHighlighted(kind))
+        assertTrue(BookmarkNoteCodec.isUnderlined(kind))
+        assertFalse(BookmarkNoteCodec.isPageBookmark(combined))
+        assertTrue(BookmarkNoteCodec.isNoteOrAnnotation(combined))
+        assertEquals("Ch 4", BookmarkNoteCodec.displayChapter(combined))
+        assertEquals("Both active", BookmarkNoteCodec.noteOf(combined))
+    }
+
     private fun sampleBookmark(chapterTitle: String): Bookmark =
         Bookmark(
             id = "bm-1",

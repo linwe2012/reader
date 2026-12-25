@@ -810,4 +810,6 @@
     <string name="dict_import_success">%1$s を取り込みました（%2$d 語）</string>
     <string name="dict_import_failed">取り込みに失敗しました: %1$s</string>
     <string name="dict_removed">辞書を削除しました</string>
+    <string name="notes_save_action">メモを保存</string>
+    <string name="annotation_highlight_underline">ハイライト・下線</string>
 </resources>

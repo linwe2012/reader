@@ -816,4 +816,6 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="dict_import_success">Se importó %1$s (%2$d entradas)</string>
     <string name="dict_import_failed">Error al importar: %1$s</string>
     <string name="dict_removed">Diccionario eliminado</string>
+    <string name="notes_save_action">Guardar nota</string>
+    <string name="annotation_highlight_underline">Resaltar y subrayar</string>
 </resources>

@@ -1,19 +1,17 @@
 package com.linleon.reader.feature.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -51,7 +49,6 @@ import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Underline
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
@@ -68,14 +65,22 @@ enum class AnnotationKind(
     BOOKMARK("Bookmark", UiR.string.annotation_bookmark),
     HIGHLIGHT("Highlight", UiR.string.annotation_highlight),
     UNDERLINE("Underline", UiR.string.annotation_underline),
+    HIGHLIGHT_UNDERLINE("Highlight & underline", UiR.string.annotation_highlight_underline),
     NOTE("Note", UiR.string.annotation_note),
     ;
+
+    val isHighlighted: Boolean
+        get() = this == HIGHLIGHT || this == HIGHLIGHT_UNDERLINE
+
+    val isUnderlined: Boolean
+        get() = this == UNDERLINE || this == HIGHLIGHT_UNDERLINE
 
     fun toModelKind(): BookmarkNoteKind =
         when (this) {
             BOOKMARK -> BookmarkNoteKind.BOOKMARK
             HIGHLIGHT -> BookmarkNoteKind.HIGHLIGHT
             UNDERLINE -> BookmarkNoteKind.UNDERLINE
+            HIGHLIGHT_UNDERLINE -> BookmarkNoteKind.HIGHLIGHT_UNDERLINE
             NOTE -> BookmarkNoteKind.NOTE
         }
 
@@ -83,11 +88,17 @@ enum class AnnotationKind(
     fun localizedLabel(): String = stringResource(labelResId)
 
     companion object {
+        fun fromFlags(
+            highlighted: Boolean,
+            underlined: Boolean,
+        ): AnnotationKind = fromModelKind(BookmarkNoteCodec.kindFromFlags(highlighted, underlined))
+
         fun fromModelKind(kind: BookmarkNoteKind): AnnotationKind =
             when (kind) {
                 BookmarkNoteKind.BOOKMARK -> BOOKMARK
                 BookmarkNoteKind.HIGHLIGHT -> HIGHLIGHT
                 BookmarkNoteKind.UNDERLINE -> UNDERLINE
+                BookmarkNoteKind.HIGHLIGHT_UNDERLINE -> HIGHLIGHT_UNDERLINE
                 BookmarkNoteKind.NOTE -> NOTE
             }
     }
@@ -128,7 +139,7 @@ data class TextInlineAnnotation(
     val note: String = "",
 )
 
-/** Bottom sheet drawer for choosing Highlight / Underline / Note-only and attaching a note to selected text. */
+/** Bottom sheet drawer for toggling Highlight / Underline independently and saving a note on selected text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NoteEditorBottomSheet(
@@ -139,14 +150,11 @@ internal fun NoteEditorBottomSheet(
     onDelete: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val selectableKinds = listOf(AnnotationKind.HIGHLIGHT, AnnotationKind.UNDERLINE, AnnotationKind.NOTE)
-    var selectedKind by remember(draft) {
-        mutableStateOf(
-            if (draft.initialKind in selectableKinds) draft.initialKind else AnnotationKind.NOTE,
-        )
-    }
+    var isHighlighted by remember(draft) { mutableStateOf(draft.initialKind.isHighlighted) }
+    var isUnderlined by remember(draft) { mutableStateOf(draft.initialKind.isUnderlined) }
     var noteText by remember(draft) { mutableStateOf(draft.initialNote) }
-    val isEditing = draft.editingBookmark != null
+    val inputContainerColor = if (chrome.isDark) chrome.bg else Color.White.copy(alpha = 0.94f)
+    val inputUnfocusedBorder = chrome.inkMuted.copy(alpha = 0.36f)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -166,20 +174,69 @@ internal fun NoteEditorBottomSheet(
                     .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (draft.selectedText.isNotBlank()) {
+                Text(
+                    text = draft.selectedText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted.copy(alpha = 0.72f),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NoteStyleToggleChip(
+                    label = stringResource(UiR.string.annotation_highlight),
+                    icon = Lucide.Highlighter,
+                    selected = isHighlighted,
+                    chrome = chrome,
+                    onClick = { isHighlighted = !isHighlighted },
+                    modifier = Modifier.weight(1f),
+                )
+                NoteStyleToggleChip(
+                    label = stringResource(UiR.string.annotation_underline),
+                    icon = Lucide.Underline,
+                    selected = isUnderlined,
+                    chrome = chrome,
+                    onClick = { isUnderlined = !isUnderlined },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                placeholder = {
+                    Text(
+                        text = stringResource(UiR.string.notes_input_placeholder),
+                        color = chrome.inkMuted.copy(alpha = 0.7f),
+                    )
+                },
+                minLines = 3,
+                maxLines = 7,
+                shape = RoundedCornerShape(14.dp),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = chrome.accent,
+                        unfocusedBorderColor = inputUnfocusedBorder,
+                        focusedTextColor = chrome.ink,
+                        unfocusedTextColor = chrome.ink,
+                        cursorColor = chrome.accent,
+                        focusedContainerColor = inputContainerColor,
+                        unfocusedContainerColor = inputContainerColor,
+                    ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text =
-                        stringResource(
-                            if (isEditing) UiR.string.notes_edit_title else UiR.string.notes_add_title,
-                        ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chrome.ink,
-                )
                 if (onDelete != null) {
                     IconButton(onClick = onDelete) {
                         Icon(
@@ -190,79 +247,6 @@ internal fun NoteEditorBottomSheet(
                         )
                     }
                 }
-            }
-
-            if (draft.selectedText.isNotBlank()) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(chrome.groupBg)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .width(3.dp)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(chrome.accent),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = draft.selectedText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            QuietSegmentedControl(
-                items =
-                    listOf(
-                        stringResource(UiR.string.annotation_highlight),
-                        stringResource(UiR.string.annotation_underline),
-                        stringResource(UiR.string.annotation_note),
-                    ),
-                selectedIndex = selectableKinds.indexOf(selectedKind).coerceAtLeast(0),
-                onSelect = { idx -> selectedKind = selectableKinds[idx] },
-                chrome = chrome,
-            )
-
-            OutlinedTextField(
-                value = noteText,
-                onValueChange = { noteText = it },
-                placeholder = {
-                    Text(
-                        text = stringResource(UiR.string.notes_input_placeholder),
-                        color = chrome.inkMuted,
-                    )
-                },
-                minLines = 3,
-                maxLines = 7,
-                shape = RoundedCornerShape(14.dp),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = chrome.accent,
-                        unfocusedBorderColor = chrome.border,
-                        focusedTextColor = chrome.ink,
-                        unfocusedTextColor = chrome.ink,
-                        cursorColor = chrome.accent,
-                        focusedContainerColor = chrome.groupBg,
-                        unfocusedContainerColor = chrome.groupBg,
-                    ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
                 OutlinedButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(12.dp),
@@ -271,7 +255,10 @@ internal fun NoteEditorBottomSheet(
                     Text(stringResource(UiR.string.action_cancel), color = chrome.ink)
                 }
                 Button(
-                    onClick = { onSave(selectedKind, noteText.trim()) },
+                    onClick = {
+                        val kind = AnnotationKind.fromFlags(isHighlighted, isUnderlined)
+                        onSave(kind, noteText.trim())
+                    },
                     shape = RoundedCornerShape(12.dp),
                     colors =
                         ButtonDefaults.buttonColors(
@@ -280,10 +267,51 @@ internal fun NoteEditorBottomSheet(
                         ),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(UiR.string.action_save))
+                    Text(stringResource(UiR.string.notes_save_action))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NoteStyleToggleChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(if (selected) chrome.accentSoft else Color.Transparent)
+                .border(
+                    width = 1.dp,
+                    color = if (selected) chrome.accent else chrome.inkMuted.copy(alpha = 0.30f),
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) chrome.accent else chrome.inkMuted,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) chrome.accent else chrome.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -1437,6 +1437,16 @@ private fun applyInlineAnnotations(
                             start,
                             end,
                         )
+                    AnnotationKind.HIGHLIGHT_UNDERLINE ->
+                        addStyle(
+                            SpanStyle(
+                                background = highlightBgColor,
+                                textDecoration = TextDecoration.Underline,
+                                color = underlineColor,
+                            ),
+                            start,
+                            end,
+                        )
                     AnnotationKind.NOTE ->
                         addStyle(
                             SpanStyle(

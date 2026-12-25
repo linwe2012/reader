@@ -816,4 +816,6 @@
     <string name="dict_import_success">已导入 %1$s（%2$d 个词条）</string>
     <string name="dict_import_failed">导入失败：%1$s</string>
     <string name="dict_removed">已移除词典</string>
+    <string name="notes_save_action">保存笔记</string>
+    <string name="annotation_highlight_underline">高亮并下划线</string>
 </resources>

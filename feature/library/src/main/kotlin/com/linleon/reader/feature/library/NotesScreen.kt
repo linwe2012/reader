@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +60,6 @@ import com.composables.icons.lucide.Underline
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.QuietSearchBox
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -109,12 +109,9 @@ fun NotesScreen(
                 val kind = BookmarkNoteCodec.kindOf(bm)
                 val hasNote = BookmarkNoteCodec.noteOf(bm).isNotBlank()
                 if (kind == BookmarkNoteKind.NOTE || hasNote) notes += 1
-                when (kind) {
-                    BookmarkNoteKind.HIGHLIGHT -> highlights += 1
-                    BookmarkNoteKind.UNDERLINE -> underlines += 1
-                    BookmarkNoteKind.BOOKMARK -> if (!hasNote) pageMarks += 1
-                    BookmarkNoteKind.NOTE -> Unit
-                }
+                if (BookmarkNoteCodec.isHighlighted(kind)) highlights += 1
+                if (BookmarkNoteCodec.isUnderlined(kind)) underlines += 1
+                if (kind == BookmarkNoteKind.BOOKMARK && !hasNote) pageMarks += 1
             }
             NotesCounts(bookmarks.size, notes, highlights, underlines, pageMarks)
         }
@@ -129,8 +126,8 @@ fun NotesScreen(
                     when (activeFilter) {
                         NotesFilter.ALL -> true
                         NotesFilter.NOTES -> kind == BookmarkNoteKind.NOTE || noteBody.isNotBlank()
-                        NotesFilter.HIGHLIGHTS -> kind == BookmarkNoteKind.HIGHLIGHT
-                        NotesFilter.UNDERLINES -> kind == BookmarkNoteKind.UNDERLINE
+                        NotesFilter.HIGHLIGHTS -> BookmarkNoteCodec.isHighlighted(kind)
+                        NotesFilter.UNDERLINES -> BookmarkNoteCodec.isUnderlined(kind)
                         NotesFilter.BOOKMARKS -> kind == BookmarkNoteKind.BOOKMARK && noteBody.isBlank()
                     }
                 if (!matchesFilter) return@filter false
@@ -335,19 +332,21 @@ private fun NoteListCard(
     val kind = BookmarkNoteCodec.kindOf(bookmark)
     val noteBody = BookmarkNoteCodec.noteOf(bookmark)
     val chapter = BookmarkNoteCodec.displayChapter(bookmark)
-    val kindIcon =
+    val badges =
         when (kind) {
-            BookmarkNoteKind.HIGHLIGHT -> Lucide.Highlighter
-            BookmarkNoteKind.UNDERLINE -> Lucide.Underline
-            BookmarkNoteKind.NOTE -> Lucide.Pencil
-            BookmarkNoteKind.BOOKMARK -> Lucide.Bookmark
-        }
-    val kindLabel =
-        when (kind) {
-            BookmarkNoteKind.HIGHLIGHT -> stringResource(UiR.string.annotation_highlight)
-            BookmarkNoteKind.UNDERLINE -> stringResource(UiR.string.annotation_underline)
-            BookmarkNoteKind.NOTE -> stringResource(UiR.string.annotation_note)
-            BookmarkNoteKind.BOOKMARK -> stringResource(UiR.string.annotation_bookmark)
+            BookmarkNoteKind.HIGHLIGHT_UNDERLINE ->
+                listOf(
+                    Lucide.Highlighter to stringResource(UiR.string.annotation_highlight),
+                    Lucide.Underline to stringResource(UiR.string.annotation_underline),
+                )
+            BookmarkNoteKind.HIGHLIGHT ->
+                listOf(Lucide.Highlighter to stringResource(UiR.string.annotation_highlight))
+            BookmarkNoteKind.UNDERLINE ->
+                listOf(Lucide.Underline to stringResource(UiR.string.annotation_underline))
+            BookmarkNoteKind.NOTE ->
+                listOf(Lucide.Pencil to stringResource(UiR.string.annotation_note))
+            BookmarkNoteKind.BOOKMARK ->
+                listOf(Lucide.Bookmark to stringResource(UiR.string.annotation_bookmark))
         }
     val shape = RoundedCornerShape(16.dp)
     Column(
@@ -381,26 +380,33 @@ private fun NoteListCard(
                 modifier = Modifier.weight(1f),
             )
             Row(
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(chrome.accentSoft)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = kindIcon,
-                    contentDescription = null,
-                    tint = chrome.accent,
-                    modifier = Modifier.size(11.dp),
-                )
-                Text(
-                    text = kindLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = chrome.accent,
-                    fontWeight = FontWeight.Medium,
-                )
+                badges.forEach { (badgeIcon, badgeLabel) ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(chrome.accentSoft)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = badgeIcon,
+                            contentDescription = null,
+                            tint = chrome.accent,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = badgeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.accent,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
         if (bookmark.excerpt.isNotBlank()) {
@@ -486,12 +492,12 @@ private fun LibraryNoteEditSheet(
     onDelete: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val options = listOf(BookmarkNoteKind.HIGHLIGHT, BookmarkNoteKind.UNDERLINE, BookmarkNoteKind.NOTE)
     val currentKind = BookmarkNoteCodec.kindOf(bookmark)
-    var selectedKind by remember(bookmark.id) {
-        mutableStateOf(if (currentKind in options) currentKind else BookmarkNoteKind.NOTE)
-    }
+    var isHighlighted by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.isHighlighted(currentKind)) }
+    var isUnderlined by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.isUnderlined(currentKind)) }
     var noteText by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.noteOf(bookmark)) }
+    val inputContainerColor = if (chrome.isDark) chrome.bg else Color.White.copy(alpha = 0.94f)
+    val inputUnfocusedBorder = chrome.inkMuted.copy(alpha = 0.36f)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -511,59 +517,44 @@ private fun LibraryNoteEditSheet(
                     .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(UiR.string.notes_edit_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chrome.ink,
-                )
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        Lucide.Trash2,
-                        contentDescription = stringResource(UiR.string.annotation_remove),
-                        tint = chrome.inkMuted,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
             if (bookmark.excerpt.isNotBlank()) {
                 Text(
                     text = bookmark.excerpt,
                     style = MaterialTheme.typography.bodySmall,
-                    color = chrome.inkMuted,
+                    color = chrome.inkMuted.copy(alpha = 0.72f),
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(chrome.groupBg)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            QuietSegmentedControl(
-                items =
-                    listOf(
-                        stringResource(UiR.string.annotation_highlight),
-                        stringResource(UiR.string.annotation_underline),
-                        stringResource(UiR.string.annotation_note),
-                    ),
-                selectedIndex = options.indexOf(selectedKind).coerceAtLeast(0),
-                onSelect = { idx -> selectedKind = options[idx] },
-                chrome = chrome,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LibraryNoteStyleToggleChip(
+                    label = stringResource(UiR.string.annotation_highlight),
+                    icon = Lucide.Highlighter,
+                    selected = isHighlighted,
+                    chrome = chrome,
+                    onClick = { isHighlighted = !isHighlighted },
+                    modifier = Modifier.weight(1f),
+                )
+                LibraryNoteStyleToggleChip(
+                    label = stringResource(UiR.string.annotation_underline),
+                    icon = Lucide.Underline,
+                    selected = isUnderlined,
+                    chrome = chrome,
+                    onClick = { isUnderlined = !isUnderlined },
+                    modifier = Modifier.weight(1f),
+                )
+            }
             OutlinedTextField(
                 value = noteText,
                 onValueChange = { noteText = it },
                 placeholder = {
                     Text(
                         text = stringResource(UiR.string.notes_input_placeholder),
-                        color = chrome.inkMuted,
+                        color = chrome.inkMuted.copy(alpha = 0.7f),
                     )
                 },
                 minLines = 3,
@@ -572,19 +563,28 @@ private fun LibraryNoteEditSheet(
                 colors =
                     OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = chrome.accent,
-                        unfocusedBorderColor = chrome.border,
+                        unfocusedBorderColor = inputUnfocusedBorder,
                         focusedTextColor = chrome.ink,
                         unfocusedTextColor = chrome.ink,
                         cursorColor = chrome.accent,
-                        focusedContainerColor = chrome.groupBg,
-                        unfocusedContainerColor = chrome.groupBg,
+                        focusedContainerColor = inputContainerColor,
+                        unfocusedContainerColor = inputContainerColor,
                     ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Lucide.Trash2,
+                        contentDescription = stringResource(UiR.string.annotation_remove),
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 OutlinedButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(12.dp),
@@ -593,7 +593,10 @@ private fun LibraryNoteEditSheet(
                     Text(stringResource(UiR.string.action_cancel), color = chrome.ink)
                 }
                 Button(
-                    onClick = { onSave(selectedKind, noteText.trim()) },
+                    onClick = {
+                        val kind = BookmarkNoteCodec.kindFromFlags(isHighlighted, isUnderlined)
+                        onSave(kind, noteText.trim())
+                    },
                     shape = RoundedCornerShape(12.dp),
                     colors =
                         ButtonDefaults.buttonColors(
@@ -602,9 +605,50 @@ private fun LibraryNoteEditSheet(
                         ),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(UiR.string.action_save))
+                    Text(stringResource(UiR.string.notes_save_action))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryNoteStyleToggleChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(if (selected) chrome.accentSoft else Color.Transparent)
+                .border(
+                    width = 1.dp,
+                    color = if (selected) chrome.accent else chrome.inkMuted.copy(alpha = 0.30f),
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) chrome.accent else chrome.inkMuted,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) chrome.accent else chrome.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

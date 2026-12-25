@@ -5,6 +5,7 @@ enum class BookmarkNoteKind {
     BOOKMARK,
     HIGHLIGHT,
     UNDERLINE,
+    HIGHLIGHT_UNDERLINE,
     NOTE,
 }
 
@@ -12,6 +13,7 @@ enum class BookmarkNoteKind {
 object BookmarkNoteCodec {
     private const val HIGHLIGHT_PREFIX = "[highlight] "
     private const val UNDERLINE_PREFIX = "[underline] "
+    private const val HIGHLIGHT_UNDERLINE_PREFIX = "[highlight+underline] "
     private const val NOTE_PREFIX = "[note] "
     private const val NOTE_BODY_DELIMITER = "\n[note]:"
 
@@ -19,10 +21,32 @@ object BookmarkNoteCodec {
 
     fun kindOfChapterTitle(chapterTitle: String): BookmarkNoteKind =
         when {
+            chapterTitle.startsWith(HIGHLIGHT_UNDERLINE_PREFIX) -> BookmarkNoteKind.HIGHLIGHT_UNDERLINE
             chapterTitle.startsWith(HIGHLIGHT_PREFIX) -> BookmarkNoteKind.HIGHLIGHT
             chapterTitle.startsWith(UNDERLINE_PREFIX) -> BookmarkNoteKind.UNDERLINE
             chapterTitle.startsWith(NOTE_PREFIX) -> BookmarkNoteKind.NOTE
             else -> BookmarkNoteKind.BOOKMARK
+        }
+
+    fun isHighlighted(kind: BookmarkNoteKind): Boolean {
+        val isSingle = kind == BookmarkNoteKind.HIGHLIGHT
+        return isSingle || kind == BookmarkNoteKind.HIGHLIGHT_UNDERLINE
+    }
+
+    fun isUnderlined(kind: BookmarkNoteKind): Boolean {
+        val isSingle = kind == BookmarkNoteKind.UNDERLINE
+        return isSingle || kind == BookmarkNoteKind.HIGHLIGHT_UNDERLINE
+    }
+
+    fun kindFromFlags(
+        highlighted: Boolean,
+        underlined: Boolean,
+    ): BookmarkNoteKind =
+        when {
+            highlighted && underlined -> BookmarkNoteKind.HIGHLIGHT_UNDERLINE
+            highlighted -> BookmarkNoteKind.HIGHLIGHT
+            underlined -> BookmarkNoteKind.UNDERLINE
+            else -> BookmarkNoteKind.NOTE
         }
 
     fun isPageBookmark(bookmark: Bookmark): Boolean {
@@ -37,6 +61,7 @@ object BookmarkNoteCodec {
     fun displayChapterTitle(chapterTitle: String): String =
         chapterTitle
             .substringBefore(NOTE_BODY_DELIMITER)
+            .removePrefix(HIGHLIGHT_UNDERLINE_PREFIX)
             .removePrefix(HIGHLIGHT_PREFIX)
             .removePrefix(UNDERLINE_PREFIX)
             .removePrefix(NOTE_PREFIX)
@@ -62,6 +87,7 @@ object BookmarkNoteCodec {
                 BookmarkNoteKind.BOOKMARK -> ""
                 BookmarkNoteKind.HIGHLIGHT -> HIGHLIGHT_PREFIX
                 BookmarkNoteKind.UNDERLINE -> UNDERLINE_PREFIX
+                BookmarkNoteKind.HIGHLIGHT_UNDERLINE -> HIGHLIGHT_UNDERLINE_PREFIX
                 BookmarkNoteKind.NOTE -> NOTE_PREFIX
             }
         val base = prefix + cleanChapter

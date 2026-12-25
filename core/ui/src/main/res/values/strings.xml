@@ -816,4 +816,6 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="dict_import_success">Imported %1$s (%2$d entries)</string>
     <string name="dict_import_failed">Import failed: %1$s</string>
     <string name="dict_removed">Dictionary removed</string>
+    <string name="notes_save_action">Save Note</string>
+    <string name="annotation_highlight_underline">Highlight &amp; underline</string>
 </resources>

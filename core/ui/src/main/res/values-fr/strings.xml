@@ -816,4 +816,6 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="dict_import_success">%1$s importé (%2$d entrées)</string>
     <string name="dict_import_failed">Échec de l\'importation : %1$s</string>
     <string name="dict_removed">Dictionnaire supprimé</string>
+    <string name="notes_save_action">Enregistrer la note</string>
+    <string name="annotation_highlight_underline">Surligner et souligner</string>
 </resources>
