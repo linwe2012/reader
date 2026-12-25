@@ -599,6 +599,9 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="reader_chapter_headings">Chapter headings</string>
     <string name="reader_bold_headings">Bold headings</string>
     <string name="reader_heading_size">Heading size</string>
+    <string name="reader_heading_top_margin">Title top margin</string>
+    <string name="reader_heading_bottom_margin">Title bottom margin</string>
+    <string name="reader_margin_lines_value">%1$s lines</string>
     <string name="reader_layout_disabled">Reflowable layout controls are unavailable for fixed-layout documents.</string>
     <string name="reader_line_spacing">Line spacing</string>
     <string name="reader_paragraph_spacing">Paragraph spacing</string>

@@ -599,6 +599,9 @@
     <string name="reader_chapter_headings">章节标题</string>
     <string name="reader_bold_headings">标题加粗</string>
     <string name="reader_heading_size">标题字号</string>
+    <string name="reader_heading_top_margin">标题上边距</string>
+    <string name="reader_heading_bottom_margin">标题下边距</string>
+    <string name="reader_margin_lines_value">%1$s 行</string>
     <string name="reader_layout_disabled">固定版式文档不支持重排布局控制。</string>
     <string name="reader_line_spacing">行距</string>
     <string name="reader_paragraph_spacing">段距</string>

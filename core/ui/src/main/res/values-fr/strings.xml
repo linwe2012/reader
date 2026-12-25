@@ -599,6 +599,9 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="reader_chapter_headings">Titres de chapitres</string>
     <string name="reader_bold_headings">Titres en gras</string>
     <string name="reader_heading_size">Taille des titres</string>
+    <string name="reader_heading_top_margin">Marge supérieure du titre</string>
+    <string name="reader_heading_bottom_margin">Marge inférieure du titre</string>
+    <string name="reader_margin_lines_value">%1$s lignes</string>
     <string name="reader_layout_disabled">Les réglages de mise en page fluide sont indisponibles pour les documents à mise en page fixe.</string>
     <string name="reader_line_spacing">Interligne</string>
     <string name="reader_paragraph_spacing">Espacement des paragraphes</string>

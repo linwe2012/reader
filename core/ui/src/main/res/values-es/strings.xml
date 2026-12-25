@@ -599,6 +599,9 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="reader_chapter_headings">Encabezados de capítulo</string>
     <string name="reader_bold_headings">Encabezados en negrita</string>
     <string name="reader_heading_size">Tamaño de encabezado</string>
+    <string name="reader_heading_top_margin">Margen superior del título</string>
+    <string name="reader_heading_bottom_margin">Margen inferior del título</string>
+    <string name="reader_margin_lines_value">%1$s líneas</string>
     <string name="reader_layout_disabled">Los controles de diseño fluido no están disponibles para documentos de diseño fijo.</string>
     <string name="reader_line_spacing">Interlineado</string>
     <string name="reader_paragraph_spacing">Espaciado entre párrafos</string>

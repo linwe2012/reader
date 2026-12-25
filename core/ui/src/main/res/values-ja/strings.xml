@@ -593,6 +593,9 @@
     <string name="reader_chapter_headings">章見出し</string>
     <string name="reader_bold_headings">見出しを太字にする</string>
     <string name="reader_heading_size">見出しサイズ</string>
+    <string name="reader_heading_top_margin">見出しの上余白</string>
+    <string name="reader_heading_bottom_margin">見出しの下余白</string>
+    <string name="reader_margin_lines_value">%1$s 行</string>
     <string name="reader_layout_disabled">固定レイアウト文書ではリフローレイアウト設定を利用できません。</string>
     <string name="reader_line_spacing">行間</string>
     <string name="reader_paragraph_spacing">段落間隔</string>

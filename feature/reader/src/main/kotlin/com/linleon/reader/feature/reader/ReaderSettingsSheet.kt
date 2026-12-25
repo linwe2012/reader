@@ -601,6 +601,7 @@ private fun FontTabContent(
             },
             chrome = chrome,
             valueRange = ReaderSettings.MIN_FONT_SCALE..ReaderSettings.MAX_FONT_SCALE,
+            defaultValue = ReaderSettings.DEFAULT_FONT_SCALE,
         )
         QuietHairlineDivider(chrome)
         QuietSliderLabelRow(stringResource(UiR.string.reader_font_weight), "$displayWeight", chrome)
@@ -613,6 +614,7 @@ private fun FontTabContent(
             },
             chrome = chrome,
             valueRange = ReaderSettings.MIN_FONT_WEIGHT.toFloat()..ReaderSettings.MAX_FONT_WEIGHT.toFloat(),
+            defaultValue = ReaderSettings.DEFAULT_FONT_WEIGHT.toFloat(),
         )
         QuietHairlineDivider(chrome)
         QuietSwitchRow(
@@ -652,9 +654,14 @@ private fun FontTabContent(
             },
             chrome = chrome,
             valueRange = ReaderSettings.MIN_HEADING_SIZE_SCALE..ReaderSettings.MAX_HEADING_SIZE_SCALE,
+            defaultValue = ReaderSettings.DEFAULT_HEADING_SIZE_SCALE,
         )
         QuietHairlineDivider(chrome)
-        QuietSliderLabelRow("Title top margin", "${formatMarginLines(draftHeadingTopLines)} lines", chrome)
+        QuietSliderLabelRow(
+            stringResource(UiR.string.reader_heading_top_margin),
+            stringResource(UiR.string.reader_margin_lines_value, formatMarginLines(draftHeadingTopLines)),
+            chrome,
+        )
         QuietThinSlider(
             value = draftHeadingTopLines,
             onValueChange = { draftHeadingTopLines = (it * 2f).roundToInt() / 2f },
@@ -664,9 +671,14 @@ private fun FontTabContent(
             },
             chrome = chrome,
             valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_TOP_MARGIN_LINES,
+            defaultValue = ReaderSettings.DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES,
         )
         QuietHairlineDivider(chrome)
-        QuietSliderLabelRow("Title bottom margin", "${formatMarginLines(draftHeadingBottomLines)} lines", chrome)
+        QuietSliderLabelRow(
+            stringResource(UiR.string.reader_heading_bottom_margin),
+            stringResource(UiR.string.reader_margin_lines_value, formatMarginLines(draftHeadingBottomLines)),
+            chrome,
+        )
         QuietThinSlider(
             value = draftHeadingBottomLines,
             onValueChange = { draftHeadingBottomLines = (it * 2f).roundToInt() / 2f },
@@ -676,6 +688,7 @@ private fun FontTabContent(
             },
             chrome = chrome,
             valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
+            defaultValue = ReaderSettings.DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
         )
     }
 }
