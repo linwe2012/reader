@@ -121,4 +121,24 @@
     <string name="source_state_queued">排队中</string>
     <string name="source_state_failed">失败</string>
     <string name="source_state_remote">远程</string>
+    <string name="lookup_opened_dictionary">已打开外部词典。</string>
+    <string name="lookup_no_dictionary_app">此设备上未找到离线词典应用。</string>
+    <string name="lookup_opened_translator">已打开离线翻译。</string>
+    <string name="lookup_no_translator_app">此设备上未找到离线翻译应用。</string>
+    <string name="lookup_opened_online_translation">已打开在线翻译。</string>
+    <string name="lookup_no_browser">未找到可打开翻译的浏览器。</string>
+    <string name="lookup_search_placeholder">搜索词语或短语</string>
+    <string name="lookup_clear">清空搜索</string>
+    <string name="lookup_go_term_suggestion">围棋术语：%1$s</string>
+    <string name="lookup_words">分词</string>
+    <string name="lookup_loading_dictionary">正在加载词典…</string>
+    <string name="lookup_no_match">内置词典中未找到匹配项。</string>
+    <string name="lookup_external_dictionary">外部词典</string>
+    <string name="lookup_define_offline">离线释义</string>
+    <string name="lookup_translate_offline">离线翻译</string>
+    <string name="lookup_target_language">目标语言</string>
+    <string name="lookup_match_interface_language">跟随界面语言</string>
+    <string name="lookup_online_consent">仅允许将当前选中文本发送至在线翻译</string>
+    <string name="lookup_translate_online">在线翻译为 %1$s</string>
+    <string name="lookup_define_chooser">选择词典应用…</string>
 </resources>

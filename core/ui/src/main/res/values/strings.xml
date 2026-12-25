@@ -121,4 +121,24 @@
     <string name="source_state_queued">Queued</string>
     <string name="source_state_failed">Failed</string>
     <string name="source_state_remote">Remote</string>
+    <string name="lookup_opened_dictionary">Opened external dictionary.</string>
+    <string name="lookup_no_dictionary_app">No offline dictionary app found on this device.</string>
+    <string name="lookup_opened_translator">Opened offline translator.</string>
+    <string name="lookup_no_translator_app">No offline translator app found on this device.</string>
+    <string name="lookup_opened_online_translation">Opened online translation.</string>
+    <string name="lookup_no_browser">No browser app found to open translation.</string>
+    <string name="lookup_search_placeholder">Search term or phrase</string>
+    <string name="lookup_clear">Clear search</string>
+    <string name="lookup_go_term_suggestion">Go term: %1$s</string>
+    <string name="lookup_words">Words</string>
+    <string name="lookup_loading_dictionary">Loading dictionary…</string>
+    <string name="lookup_no_match">No entry found in built-in dictionary.</string>
+    <string name="lookup_external_dictionary">External dictionary</string>
+    <string name="lookup_define_offline">Define offline</string>
+    <string name="lookup_translate_offline">Translate offline</string>
+    <string name="lookup_target_language">Target language</string>
+    <string name="lookup_match_interface_language">Match interface</string>
+    <string name="lookup_online_consent">Allow sending only this selected text to an online translator</string>
+    <string name="lookup_translate_online">Translate online to %1$s</string>
+    <string name="lookup_define_chooser">Define with…</string>
 </resources>

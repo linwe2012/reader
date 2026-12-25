@@ -121,4 +121,24 @@
     <string name="source_state_queued">En cola</string>
     <string name="source_state_failed">Error</string>
     <string name="source_state_remote">Remoto</string>
+    <string name="lookup_opened_dictionary">Diccionario externo abierto.</string>
+    <string name="lookup_no_dictionary_app">No se encontró una app de diccionario sin conexión.</string>
+    <string name="lookup_opened_translator">Traductor sin conexión abierto.</string>
+    <string name="lookup_no_translator_app">No se encontró una app de traducción sin conexión.</string>
+    <string name="lookup_opened_online_translation">Traducción en línea abierta.</string>
+    <string name="lookup_no_browser">No se encontró un navegador para abrir la traducción.</string>
+    <string name="lookup_search_placeholder">Buscar término o frase</string>
+    <string name="lookup_clear">Borrar búsqueda</string>
+    <string name="lookup_go_term_suggestion">Término de Go: %1$s</string>
+    <string name="lookup_words">Palabras</string>
+    <string name="lookup_loading_dictionary">Cargando diccionario…</string>
+    <string name="lookup_no_match">No se encontró en el diccionario integrado.</string>
+    <string name="lookup_external_dictionary">Diccionario externo</string>
+    <string name="lookup_define_offline">Definir sin conexión</string>
+    <string name="lookup_translate_offline">Traducir sin conexión</string>
+    <string name="lookup_target_language">Idioma de destino</string>
+    <string name="lookup_match_interface_language">Igualar interfaz</string>
+    <string name="lookup_online_consent">Permitir enviar solo este texto seleccionado a un traductor en línea</string>
+    <string name="lookup_translate_online">Traducir en línea a %1$s</string>
+    <string name="lookup_define_chooser">Definir con…</string>
 </resources>

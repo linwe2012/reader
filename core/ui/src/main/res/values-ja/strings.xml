@@ -121,4 +121,24 @@
     <string name="source_state_queued">待機中</string>
     <string name="source_state_failed">失敗</string>
     <string name="source_state_remote">リモート</string>
+    <string name="lookup_opened_dictionary">外部辞書を開きました。</string>
+    <string name="lookup_no_dictionary_app">オフライン辞書アプリが見つかりません。</string>
+    <string name="lookup_opened_translator">オフライン翻訳を開きました。</string>
+    <string name="lookup_no_translator_app">オフライン翻訳アプリが見つかりません。</string>
+    <string name="lookup_opened_online_translation">オンライン翻訳を開きました。</string>
+    <string name="lookup_no_browser">翻訳を開くブラウザが見つかりません。</string>
+    <string name="lookup_search_placeholder">語句を検索</string>
+    <string name="lookup_clear">検索をクリア</string>
+    <string name="lookup_go_term_suggestion">囲碁用語: %1$s</string>
+    <string name="lookup_words">単語</string>
+    <string name="lookup_loading_dictionary">辞書を読み込み中…</string>
+    <string name="lookup_no_match">内蔵辞書に一致する項目がありません。</string>
+    <string name="lookup_external_dictionary">外部辞書</string>
+    <string name="lookup_define_offline">オフラインで調べる</string>
+    <string name="lookup_translate_offline">オフライン翻訳</string>
+    <string name="lookup_target_language">翻訳先の言語</string>
+    <string name="lookup_match_interface_language">UI言語に合わせる</string>
+    <string name="lookup_online_consent">選択したテキストのみオンライン翻訳に送信することを許可</string>
+    <string name="lookup_translate_online">%1$s にオンライン翻訳</string>
+    <string name="lookup_define_chooser">定義に使うアプリ…</string>
 </resources>
