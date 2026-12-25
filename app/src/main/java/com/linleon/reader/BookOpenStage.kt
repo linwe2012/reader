@@ -1507,6 +1507,7 @@ private fun Modifier.volumeUnderlay(
 
         // 3. 3–4 Distinct Stepped Leaves with non-linear spine shear, cast shadows, and rim lighting.
         val leafCount = if (progress > 0.78f) 3 else 4
+
         fun leafShear(index: Int): Float = (index.toFloat() / leafCount.toFloat()).pow(0.84f)
 
         val shadowStrength = (0.35f + 0.65f * slide) * boardReveal
