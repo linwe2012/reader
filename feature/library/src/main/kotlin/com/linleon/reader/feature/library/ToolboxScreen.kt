@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,15 +48,26 @@ import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookEncodingInfo
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.BookIdentity
+import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.DuplicateBookCandidate
+import com.linleon.reader.model.DuplicateBookFinder
+import com.linleon.reader.model.DuplicateBookGroup
+import com.linleon.reader.model.DuplicateMatchReason
+import com.linleon.reader.model.EpubConversionResult
 import com.linleon.reader.model.TextEncodingConverter
+import com.linleon.reader.model.TxtToEpubConverter
+import com.linleon.reader.model.Utf8ConversionResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,7 +76,10 @@ import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Utility Toolbox screen reachable from both Settings and the optional bottom navigation tab.
- * Scans local TXT/Markdown books for non-UTF-8 encodings and converts them safely to UTF-8.
+ * Includes:
+ * 1. Text encoding checker & UTF-8 converter
+ * 2. TXT -> EPUB 3 converter (preserves original TXT, imports new EPUB into Library)
+ * 3. Duplicate book finder (SHA-256 or normalized title + format)
  */
 @Composable
 fun ToolboxScreen(
@@ -73,6 +88,9 @@ fun ToolboxScreen(
     onBookConverted: suspend (bookId: BookId, utf8LocalPath: String, fileSizeBytes: Long) -> Unit,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
+    bookProgressMap: Map<String, Double> = emptyMap(),
+    onImportConvertedEpub: suspend (Book) -> Unit = {},
+    onRemoveDuplicateBook: suspend (BookId) -> Unit = {},
 ) {
     val context = LocalContext.current
     val spacing = LocalReaderSpacing.current
@@ -81,23 +99,50 @@ fun ToolboxScreen(
 
     var isScanning by remember { mutableStateOf(false) }
     var scanResults by remember { mutableStateOf<List<BookEncodingInfo>>(emptyList()) }
+    var duplicateGroups by remember { mutableStateOf<List<DuplicateBookGroup>>(emptyList()) }
     var pendingConfirm by remember { mutableStateOf<BookEncodingInfo?>(null) }
     var showWhyDialog by remember { mutableStateOf(false) }
     var convertingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var epubConvertingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var scanTrigger by remember { mutableStateOf(0) }
 
-    LaunchedEffect(books, scanTrigger) {
+    LaunchedEffect(books, bookProgressMap, scanTrigger) {
         isScanning = true
-        val results =
+        val (encodingList, dups) =
             withContext(Dispatchers.IO) {
-                scanBookEncodings(context, books)
+                val encodings = scanBookEncodings(context, books)
+                val candidates =
+                    books.map { book ->
+                        val localFile =
+                            book.localFilePath
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let(::File)
+                                ?.takeIf { it.exists() }
+                        val sha =
+                            book.checksumSha256?.takeIf { it.isNotBlank() }
+                                ?: localFile
+                                    ?.takeIf { it.length() in 1L..MAX_HASH_FILE_BYTES }
+                                    ?.let { runCatching { DuplicateBookFinder.sha256(it) }.getOrNull() }
+                        DuplicateBookCandidate(
+                            book = book,
+                            contentSha256 = sha,
+                            fileSizeBytes = localFile?.length() ?: book.fileSizeBytes,
+                            readingProgression = bookProgressMap[book.id.value] ?: 0.0,
+                        )
+                    }
+                encodings to DuplicateBookFinder.findDuplicates(candidates)
             }
-        scanResults = results
+        scanResults = encodingList
+        duplicateGroups = dups
         isScanning = false
     }
 
     val nonUtf8Books = scanResults.filter { !it.isUtf8 && !it.isBinary }
     val utf8Count = scanResults.count { it.isUtf8 }
+    val txtBooks =
+        remember(books) {
+            books.filter { it.format == BookFormat.TXT && it.downloadState == DownloadState.LOCAL }
+        }
 
     fun launchConvert(info: BookEncodingInfo) {
         val idKey = info.book.id.value
@@ -127,6 +172,44 @@ fun ToolboxScreen(
         }
     }
 
+    fun launchTxtToEpub(book: Book) {
+        val idKey = book.id.value
+        if (idKey in epubConvertingIds) return
+        epubConvertingIds = epubConvertingIds + idKey
+        scope.launch {
+            val outcome =
+                withContext(Dispatchers.IO) {
+                    convertTxtBookToEpub(context, book)
+                }
+            outcome
+                .onSuccess { (epubFile, result) ->
+                    val epubUri = epubFile.toURI().toString()
+                    val newBook =
+                        Book(
+                            id = BookIdentity.generateId(BookSourceType.LOCAL_DOWNLOADED, epubUri),
+                            sourceType = BookSourceType.LOCAL_DOWNLOADED,
+                            sourceUri = epubUri,
+                            format = BookFormat.EPUB,
+                            title = result.title,
+                            author = result.author.orEmpty(),
+                            downloadState = DownloadState.LOCAL,
+                            localFilePath = epubFile.absolutePath,
+                            fileSizeBytes = result.bytesWritten,
+                            addedAtEpochMs = System.currentTimeMillis(),
+                            collectionIds = book.collectionIds,
+                        )
+                    onImportConvertedEpub(newBook)
+                    scanTrigger += 1
+                    snackbarHostState.showSnackbar(
+                        "Created EPUB \"${result.title}\" (${result.chapterCount} chapters)",
+                    )
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar(err.message ?: "TXT to EPUB conversion failed")
+                }
+            epubConvertingIds = epubConvertingIds - idKey
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -149,7 +232,7 @@ fun ToolboxScreen(
                         onClick = { scanTrigger += 1 },
                         enabled = !isScanning,
                     ) {
-                        Icon(Lucide.RefreshCw, contentDescription = "Re-scan encodings")
+                        Icon(Lucide.RefreshCw, contentDescription = "Re-scan library")
                     }
                 },
             )
@@ -168,19 +251,62 @@ fun ToolboxScreen(
                     utf8Count = utf8Count,
                     isConvertingAny = convertingIds.isNotEmpty(),
                     onWhyClick = { showWhyDialog = true },
-                    onConvertAll = {
-                        nonUtf8Books.forEach(::launchConvert)
-                    },
+                    onConvertAll = { nonUtf8Books.forEach(::launchConvert) },
                 )
             }
 
             if (nonUtf8Books.isNotEmpty()) {
-                items(nonUtf8Books, key = { it.book.id.value }) { info ->
+                items(nonUtf8Books, key = { "enc_${it.book.id.value}" }) { info ->
                     NonUtf8BookRow(
                         info = info,
                         isConverting = info.book.id.value in convertingIds,
                         onConvertClick = { pendingConfirm = info },
                         onWhyClick = { showWhyDialog = true },
+                    )
+                }
+            }
+
+            item(key = "txt_to_epub_header") {
+                ToolboxSectionTitle("TXT → EPUB converter")
+            }
+            if (txtBooks.isEmpty()) {
+                item(key = "txt_to_epub_empty") {
+                    QuietInfoCard("No local TXT books found in your library.")
+                }
+            } else {
+                items(txtBooks, key = { "epub_${it.id.value}" }) { book ->
+                    TxtToEpubRow(
+                        book = book,
+                        isConverting = book.id.value in epubConvertingIds,
+                        onConvertClick = { launchTxtToEpub(book) },
+                    )
+                }
+            }
+
+            item(key = "duplicates_header") {
+                ToolboxSectionTitle("Duplicate book finder")
+            }
+            if (duplicateGroups.isEmpty()) {
+                item(key = "duplicates_empty") {
+                    QuietInfoCard(
+                        if (isScanning) {
+                            "Checking library for duplicate books…"
+                        } else {
+                            "No duplicate books detected."
+                        },
+                    )
+                }
+            } else {
+                items(duplicateGroups, key = { it.groupKey }) { group ->
+                    DuplicateGroupCard(
+                        group = group,
+                        onRemoveCopy = { bookId ->
+                            scope.launch {
+                                onRemoveDuplicateBook(bookId)
+                                scanTrigger += 1
+                                snackbarHostState.showSnackbar("Removed duplicate from library")
+                            }
+                        },
                     )
                 }
             }
@@ -209,6 +335,169 @@ fun ToolboxScreen(
                     }
                 },
         )
+    }
+}
+
+@Composable
+private fun ToolboxSectionTitle(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp, start = 2.dp),
+    )
+}
+
+@Composable
+private fun QuietInfoCard(message: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(14.dp),
+        )
+    }
+}
+
+@Composable
+private fun TxtToEpubRow(
+    book: Book,
+    isConverting: Boolean,
+    onConvertClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = book.effectiveTitle,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text =
+                    "Builds a UTF-8 EPUB 3 with chapter TOC and generated cover " +
+                        "(${formatByteSize(book.fileSizeBytes)}). Original TXT stays untouched.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onConvertClick,
+                enabled = !isConverting,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (isConverting) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Converting to EPUB…")
+                } else {
+                    Text("Convert to EPUB")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuplicateGroupCard(
+    group: DuplicateBookGroup,
+    onRemoveCopy: (BookId) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = group.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text =
+                        if (group.reason == DuplicateMatchReason.IDENTICAL_CONTENT) {
+                            "Exact match"
+                        } else {
+                            "Same title"
+                        },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            group.candidates.forEachIndexed { idx, candidate ->
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        val pct = "%.0f%%".format(candidate.readingProgression * 100.0)
+                        Text(
+                            text =
+                                "${candidate.book.format.name} · " +
+                                    "${formatByteSize(candidate.fileSizeBytes)} · $pct read",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = candidate.book.effectiveAuthor.ifBlank { candidate.book.downloadState.name },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (idx == 0) {
+                        Text(
+                            text = "Keep",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    } else {
+                        TextButton(onClick = { onRemoveCopy(candidate.book.id) }) {
+                            Icon(
+                                Lucide.Trash2,
+                                contentDescription = "Remove duplicate",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -396,7 +685,7 @@ private fun scanBookEncodings(
         val sizeBytes =
             when {
                 localFile != null && localFile.exists() -> localFile.length()
-                else -> book.fileSizeBytes ?: 0L
+                else -> book.fileSizeBytes
             }
         val detected =
             runCatching {
@@ -422,7 +711,7 @@ private fun scanBookEncodings(
 private fun convertBookToManagedUtf8(
     context: Context,
     info: BookEncodingInfo,
-): Result<Pair<File, com.linleon.reader.model.Utf8ConversionResult>> =
+): Result<Pair<File, Utf8ConversionResult>> =
     runCatching {
         val book = info.book
         val targetDir = File(context.filesDir, "utf8_books").apply { mkdirs() }
@@ -460,6 +749,40 @@ private fun convertBookToManagedUtf8(
         targetFile to conv
     }
 
+private fun convertTxtBookToEpub(
+    context: Context,
+    book: Book,
+): Result<Pair<File, EpubConversionResult>> =
+    runCatching {
+        val epubDir = File(context.filesDir, "epubs").apply { mkdirs() }
+        val existingLocal =
+            book.localFilePath
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+        val rawBytes =
+            when {
+                existingLocal != null && existingLocal.exists() -> existingLocal.readBytes()
+                else ->
+                    context.contentResolver.openInputStream(book.sourceUri.toUri())?.use { it.readBytes() }
+                        ?: error("Could not open source TXT file")
+            }
+        val tempSrc = File(epubDir, ".${book.id.value}.src.tmp")
+        val outFile = File(epubDir, "${book.id.value}.epub")
+        try {
+            tempSrc.writeBytes(rawBytes)
+            val result =
+                TxtToEpubConverter.convertFile(
+                    sourceFile = tempSrc,
+                    outputFile = outFile,
+                    fallbackTitle = book.effectiveTitle,
+                    fallbackAuthor = book.effectiveAuthor.takeIf { it.isNotBlank() },
+                )
+            outFile to result
+        } finally {
+            tempSrc.delete()
+        }
+    }
+
 private fun formatByteSize(bytes: Long): String =
     when {
         bytes >= 1_048_576L -> "%.1f MB".format(bytes / 1_048_576.0)
@@ -468,3 +791,4 @@ private fun formatByteSize(bytes: Long): String =
     }
 
 private const val STREAM_SAMPLE_BYTES = 65_536L
+private const val MAX_HASH_FILE_BYTES = 50L * 1024L * 1024L

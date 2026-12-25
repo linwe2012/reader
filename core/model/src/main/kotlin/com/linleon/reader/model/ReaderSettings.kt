@@ -41,6 +41,17 @@ enum class BackgroundTexture(
     PARCHMENT_VIGNETTE("Parchment"),
 }
 
+/** Non-destructive Chinese script conversion display mode for text reading. */
+enum class ChineseScriptMode(
+    val shortLabel: String,
+) {
+    ORIGINAL("Orig"),
+    SIMPLIFIED("简"),
+    TRADITIONAL("繁"),
+    TRADITIONAL_TW("台"),
+    TRADITIONAL_HK("港"),
+}
+
 /** Reader surface theme presets. */
 enum class ReaderThemePreset {
     LIGHT,
@@ -111,6 +122,7 @@ data class ReaderSettings(
     val verticalMarginDp: Int = DEFAULT_VERTICAL_MARGIN_DP,
     val textAlignment: TextAlignment = TextAlignment.JUSTIFIED,
     val hyphenation: Boolean = true,
+    val chineseScriptMode: ChineseScriptMode = ChineseScriptMode.ORIGINAL,
     val columnMode: ColumnMode = ColumnMode.AUTO,
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
     val volumeKeyNavigation: Boolean = true,

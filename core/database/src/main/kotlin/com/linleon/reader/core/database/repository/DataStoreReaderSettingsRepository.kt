@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
@@ -118,6 +119,10 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() }
                     ?: defaults.textAlignment,
             hyphenation = prefs[KEY_HYPHENATION] ?: defaults.hyphenation,
+            chineseScriptMode =
+                prefs[KEY_CHINESE_SCRIPT_MODE]
+                    ?.let { runCatching { ChineseScriptMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.chineseScriptMode,
             columnMode =
                 prefs[KEY_COLUMN_MODE]
                     ?.let { runCatching { ColumnMode.valueOf(it) }.getOrNull() }
@@ -324,6 +329,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_VERTICAL_MARGIN] = settings.sanitizedVerticalMarginDp
         prefs[KEY_TEXT_ALIGNMENT] = settings.textAlignment.name
         prefs[KEY_HYPHENATION] = settings.hyphenation
+        prefs[KEY_CHINESE_SCRIPT_MODE] = settings.chineseScriptMode.name
         prefs[KEY_COLUMN_MODE] = settings.columnMode.name
         prefs[KEY_READING_MODE] = settings.readingMode.name
         prefs[KEY_VOLUME_KEYS] = settings.gestureConfig.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME
@@ -417,6 +423,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_VERTICAL_MARGIN = intPreferencesKey("vertical_margin")
         private val KEY_TEXT_ALIGNMENT = stringPreferencesKey("text_alignment")
         private val KEY_HYPHENATION = booleanPreferencesKey("hyphenation")
+        private val KEY_CHINESE_SCRIPT_MODE = stringPreferencesKey("chinese_script_mode")
         private val KEY_COLUMN_MODE = stringPreferencesKey("column_mode")
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")

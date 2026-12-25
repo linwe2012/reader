@@ -739,6 +739,15 @@ private fun LayoutTabContent(
             onSelect = { idx -> onUpdateSettings { it.copy(columnMode = columnModes[idx]) } },
             chrome = chrome,
         )
+        QuietHairlineDivider(chrome)
+        Text("Chinese script (display only)", style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+        val scriptModes = com.linleon.reader.model.ChineseScriptMode.entries
+        QuietSegmentedControl(
+            items = scriptModes.map { it.shortLabel },
+            selectedIndex = scriptModes.indexOf(settings.chineseScriptMode).coerceAtLeast(0),
+            onSelect = { idx -> onUpdateSettings { it.copy(chineseScriptMode = scriptModes[idx]) } },
+            chrome = chrome,
+        )
     }
 }
 

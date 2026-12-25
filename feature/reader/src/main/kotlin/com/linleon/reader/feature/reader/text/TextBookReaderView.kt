@@ -170,6 +170,14 @@ fun TextBookReaderView(
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(context, settings.chineseScriptMode) {
+        if (settings.chineseScriptMode != com.linleon.reader.model.ChineseScriptMode.ORIGINAL) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ChineseScriptConverter.ensureInitialized(context)
+            }
+        }
+    }
     val isSystemDark = com.linleon.reader.core.ui.theme.LocalReaderIsDark.current
     val palette =
         remember(settings, isSystemDark) {
@@ -654,6 +662,7 @@ fun TextBookReaderView(
                                             headingSizeScale = settings.sanitizedHeadingSizeScale,
                                             annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                             highlightBgColor = highlightBgColor,
+                                            chineseScriptMode = settings.chineseScriptMode,
                                         )
                                     }
                                 }
@@ -842,6 +851,7 @@ fun TextBookReaderView(
                                         headingSizeScale = settings.sanitizedHeadingSizeScale,
                                         annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                         highlightBgColor = highlightBgColor,
+                                        chineseScriptMode = settings.chineseScriptMode,
                                     )
                                 }
                             }
@@ -1052,13 +1062,18 @@ private fun SingleBlockView(
     headingSizeScale: Float,
     annotations: List<TextInlineAnnotation> = emptyList(),
     highlightBgColor: Color = Color(0x55F2C94C),
+    chineseScriptMode: com.linleon.reader.model.ChineseScriptMode = com.linleon.reader.model.ChineseScriptMode.ORIGINAL,
 ) {
     when (block) {
         is TextBlock.Heading -> {
             val scale = headingScaleForLevel(block.level, headingSizeScale)
+            val displayText =
+                remember(block.text, chineseScriptMode) {
+                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
+                }
             val annotated =
-                remember(block.text, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(AnnotatedString(block.text), annotations, highlightBgColor, accentColor)
+                remember(displayText, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor, accentColor)
                 }
             Text(
                 text = annotated,
@@ -1074,12 +1089,16 @@ private fun SingleBlockView(
             )
         }
         is TextBlock.Paragraph -> {
+            val displayText =
+                remember(block.text, chineseScriptMode) {
+                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
+                }
             val baseAnnotated =
-                remember(block.text, format, accentColor) {
+                remember(displayText, format, accentColor) {
                     if (format == BookFormat.MARKDOWN) {
-                        parseInlineMarkdown(block.text, accentColor).annotated
+                        parseInlineMarkdown(displayText, accentColor).annotated
                     } else {
-                        AnnotatedString(block.text)
+                        AnnotatedString(displayText)
                     }
                 }
             val decorated =
@@ -1094,7 +1113,11 @@ private fun SingleBlockView(
             )
         }
         is TextBlock.ListItem -> {
-            val parsed = remember(block.text) { parseInlineMarkdown(block.text, accentColor) }
+            val displayText =
+                remember(block.text, chineseScriptMode) {
+                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
+                }
+            val parsed = remember(displayText) { parseInlineMarkdown(displayText, accentColor) }
             val decorated =
                 remember(parsed.annotated, annotations, highlightBgColor, accentColor) {
                     applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor, accentColor)
@@ -1133,9 +1156,13 @@ private fun SingleBlockView(
             }
         }
         is TextBlock.BlockQuote -> {
+            val displayText =
+                remember(block.text, chineseScriptMode) {
+                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
+                }
             val decorated =
-                remember(block.text, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(AnnotatedString(block.text), annotations, highlightBgColor, accentColor)
+                remember(displayText, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor, accentColor)
                 }
             Text(
                 text = decorated,
