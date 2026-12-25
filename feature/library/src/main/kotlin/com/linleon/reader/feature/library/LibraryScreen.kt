@@ -92,6 +92,7 @@ import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.BookFormatBadge
@@ -135,6 +136,7 @@ data class LibraryScreenCallbacks(
     val onCheckForUpdates: () -> Unit = {},
     val onOpenUpdateUrl: (String) -> Unit = {},
     val onOpenSources: () -> Unit,
+    val onOpenToolbox: () -> Unit = {},
     val onSearchTextChanged: (String) -> Unit,
     val onSortOrderChanged: (LibrarySortOrder) -> Unit,
     val onCollectionSelected: (String?) -> Unit,
@@ -293,6 +295,7 @@ fun LibraryScreen(
                     onLibrary = { callbacks.onCollectionSelected(null) },
                     onCollections = { showCollectionsPickerDialog = true },
                     onSources = callbacks.onOpenSources,
+                    onToolbox = callbacks.onOpenToolbox,
                     onSettings = callbacks.onOpenAppSettings,
                 )
             }
@@ -1032,6 +1035,7 @@ fun LibraryBottomBar(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     activeKey: String = "library",
+    onToolbox: () -> Unit = {},
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -1068,6 +1072,15 @@ fun LibraryBottomBar(
                         label = stringResource(UiR.string.nav_sources),
                         selected = activeKey == "sources",
                         onClick = onSources,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if ("toolbox" in enabledItems) {
+                    LibraryBarItem(
+                        icon = Lucide.Sparkles,
+                        label = stringResource(UiR.string.nav_toolbox),
+                        selected = activeKey == "toolbox",
+                        onClick = onToolbox,
                         modifier = Modifier.weight(1f),
                     )
                 }

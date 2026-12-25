@@ -39,6 +39,7 @@
     <string name="nav_library">书库</string>
     <string name="nav_collections">合集</string>
     <string name="nav_sources">书源</string>
+    <string name="nav_toolbox">工具箱</string>
     <string name="nav_settings">设置</string>
     <string name="library_all">全部</string>
     <string name="library_add_collection">+ 合集</string>

@@ -44,6 +44,7 @@ import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBookAnalyzer
 import com.linleon.reader.model.TextBookIndexer
 import com.linleon.reader.model.TextBookWindow
+import com.linleon.reader.model.TextEncodingConverter
 import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TocItem
@@ -85,6 +86,8 @@ data class ReaderUiState(
     val lookupText: String? = null,
     val keepScreenOnRemainingSeconds: Int = 0,
     val rawText: String = "",
+    val detectedTextCharset: String? = null,
+    val isConvertingToUtf8: Boolean = false,
     val analyzedTextBook: AnalyzedTextBook? = null,
     val textWindow: TextBookWindow? = null,
     val headingRuleConfig: HeadingRuleConfig? = null,
@@ -95,6 +98,12 @@ data class ReaderUiState(
 ) {
     val isCurrentPositionBookmarked: Boolean
         get() = findPageBookmark() != null
+
+    val needsUtf8Conversion: Boolean
+        get() {
+            val charset = detectedTextCharset?.takeIf { it.isNotBlank() } ?: return false
+            return book?.format?.isPlainOrMarkdown == true && !TextEncodingConverter.isUtf8Charset(charset)
+        }
 
     /** Returns the page-level bookmark matching the currently visible page range (ignoring highlights/underlines). */
     fun findPageBookmark(): Bookmark? {
@@ -328,6 +337,7 @@ class ReaderViewModel(
                                 isLoading = false,
                                 isFixedLayout = false,
                                 rawText = sample,
+                                detectedTextCharset = session.index.charsetName,
                                 analyzedTextBook = window.analyzedBook,
                                 textWindow = window,
                                 headingRuleConfig = savedConfig,
@@ -353,7 +363,7 @@ class ReaderViewModel(
         activeTextSession = null
         val textResult = readBookText(book)
         textResult
-            .onSuccess { rawText ->
+            .onSuccess { (rawText, charsetName) ->
                 openedLocalPath = book.localFilePath
                 val analyzed =
                     withContext(Dispatchers.Default) {
@@ -370,6 +380,7 @@ class ReaderViewModel(
                         isLoading = false,
                         isFixedLayout = false,
                         rawText = rawText,
+                        detectedTextCharset = charsetName,
                         analyzedTextBook = analyzed,
                         textWindow = null,
                         headingRuleConfig = savedConfig,
@@ -529,7 +540,7 @@ class ReaderViewModel(
             }
     }
 
-    private suspend fun readBookText(book: Book): Result<String> =
+    private suspend fun readBookText(book: Book): Result<Pair<String, String>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val bytes =
@@ -539,9 +550,102 @@ class ReaderViewModel(
                 if (decoded.isBinary) {
                     error("This file appears to be binary rather than plain text.")
                 }
-                decoded.text
+                decoded.text to decoded.charsetName
             }
         }
+
+    /**
+     * Converts the currently open non-UTF-8 TXT/Markdown book to a clean UTF-8 copy stored
+     * inside app storage (preserving the original external file), updates the database record,
+     * rebuilds its index, and reloads in place while preserving the reader's position.
+     */
+    fun convertCurrentBookToUtf8() {
+        val currentBook = _uiState.value.book ?: return
+        val context = appContext ?: return
+        if (!currentBook.format.isPlainOrMarkdown || _uiState.value.isConvertingToUtf8) return
+
+        _uiState.update { it.copy(isConvertingToUtf8 = true) }
+        viewModelScope.launch {
+            val outcome =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val targetDir = File(context.filesDir, "utf8_books").apply { mkdirs() }
+                        val targetFile = File(targetDir, "${currentBook.id.value}.${currentBook.format.extension}")
+                        val tempFile = File(targetDir, ".${currentBook.id.value}.utf8.tmp")
+                        val existingLocal =
+                            currentBook.localFilePath
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let(::File)
+                        val input =
+                            when {
+                                existingLocal != null && existingLocal.exists() -> existingLocal.inputStream()
+                                else ->
+                                    context.contentResolver.openInputStream(currentBook.sourceUri.toUri())
+                                        ?: error("Could not open source file for conversion")
+                            }
+                        val conv =
+                            try {
+                                input.use { inp ->
+                                    tempFile.outputStream().use { out ->
+                                        TextEncodingConverter.convertStreamToUtf8(inp, out)
+                                    }
+                                }
+                            } catch (err: Exception) {
+                                tempFile.delete()
+                                throw err
+                            }
+                        if (targetFile.exists() && !targetFile.delete()) {
+                            tempFile.copyTo(targetFile, overwrite = true)
+                            tempFile.delete()
+                        } else if (!tempFile.renameTo(targetFile)) {
+                            tempFile.copyTo(targetFile, overwrite = true)
+                            tempFile.delete()
+                        }
+                        runCatching { indexCacheFileFor(currentBook.id)?.delete() }
+                        targetFile to conv
+                    }
+                }
+
+            outcome
+                .onSuccess { (targetFile, conv) ->
+                    bookRepository.updateDownloadState(
+                        bookId = currentBook.id,
+                        state = DownloadState.LOCAL,
+                        progress = 1f,
+                        localFilePath = targetFile.absolutePath,
+                        fileSizeBytes = conv.bytesWritten,
+                    )
+                    val updatedBook =
+                        currentBook.copy(
+                            localFilePath = targetFile.absolutePath,
+                            fileSizeBytes = conv.bytesWritten,
+                        )
+                    val savedProgress = progressRepository.getProgress(currentBook.id)
+                    val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
+                    openPlainOrMarkdownBook(updatedBook, savedProgress, restoredLocator)
+                    val suffix =
+                        if (conv.replacementCount > 0) {
+                            " (${conv.replacementCount} invalid byte(s) replaced)"
+                        } else {
+                            ""
+                        }
+                    _uiState.update {
+                        it.copy(
+                            isConvertingToUtf8 = false,
+                            detectedTextCharset = Charsets.UTF_8.name(),
+                            statusMessage = "Converted to UTF-8$suffix",
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isConvertingToUtf8 = false,
+                            statusMessage = err.message ?: "Failed to convert novel to UTF-8",
+                        )
+                    }
+                }
+        }
+    }
 
     private fun readBoundedBytes(book: Book): ByteArray? {
         val localPath = book.localFilePath?.takeIf { it.isNotBlank() }

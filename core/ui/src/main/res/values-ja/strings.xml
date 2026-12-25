@@ -39,6 +39,7 @@
     <string name="nav_library">ライブラリ</string>
     <string name="nav_collections">コレクション</string>
     <string name="nav_sources">ソース</string>
+    <string name="nav_toolbox">ツール</string>
     <string name="nav_settings">設定</string>
     <string name="library_all">すべて</string>
     <string name="library_add_collection">+ コレクション</string>

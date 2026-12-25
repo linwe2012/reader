@@ -102,6 +102,7 @@ fun SettingsScreen(
     onOpenThemeStudio: () -> Unit = {},
     onOpenReaderLayoutStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
+    onOpenToolbox: () -> Unit = {},
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     showBackButton: Boolean = true,
@@ -260,6 +261,7 @@ fun SettingsScreen(
                             listOf(
                                 "collections" to stringResource(UiR.string.nav_collections),
                                 "sources" to stringResource(UiR.string.nav_sources),
+                                "toolbox" to stringResource(UiR.string.nav_toolbox),
                                 "settings" to stringResource(UiR.string.nav_settings),
                             )
                         for ((key, label) in barOptions) {
@@ -487,6 +489,14 @@ fun SettingsScreen(
 
             SettingsSectionLabel(stringResource(UiR.string.settings_section_backup), chrome)
             QuietGroupCard(chrome = chrome) {
+                QuietSettingsNavRow(
+                    icon = Lucide.Sparkles,
+                    title = stringResource(UiR.string.nav_toolbox),
+                    subtitle = "Text encoding checker & UTF-8 converter",
+                    chrome = chrome,
+                    onClick = onOpenToolbox,
+                )
+                QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
                     icon = Lucide.FolderOpen,
                     title = stringResource(UiR.string.library_file_scan),

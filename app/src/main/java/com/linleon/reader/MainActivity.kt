@@ -387,6 +387,13 @@ class MainActivity : AppCompatActivity() {
                                         navController.navigate(ROUTE_SOURCES)
                                     }
                                 },
+                                onOpenToolbox = {
+                                    if (tabMode && "toolbox" in uiState.readerSettings.libraryBarItems) {
+                                        activeTab = "toolbox"
+                                    } else {
+                                        navController.navigate(ROUTE_TOOLBOX)
+                                    }
+                                },
                                 onSearchTextChanged = libraryViewModel::onSearchTextChanged,
                                 onSortOrderChanged = libraryViewModel::onSortOrderChanged,
                                 onCollectionSelected = libraryViewModel::onCollectionSelected,
@@ -469,6 +476,22 @@ class MainActivity : AppCompatActivity() {
                                                     ),
                                             )
                                         }
+                                        "toolbox" -> {
+                                            com.linleon.reader.feature.library.ToolboxScreen(
+                                                books = uiState.books,
+                                                showBackButton = false,
+                                                onBack = { activeTab = "library" },
+                                                onBookConverted = { bookId, path, size ->
+                                                    bookRepository.updateDownloadState(
+                                                        bookId = bookId,
+                                                        state = com.linleon.reader.model.DownloadState.LOCAL,
+                                                        progress = 1f,
+                                                        localFilePath = path,
+                                                        fileSizeBytes = size,
+                                                    )
+                                                },
+                                            )
+                                        }
                                         "settings" -> {
                                             SettingsScreen(
                                                 showBackButton = false,
@@ -516,6 +539,13 @@ class MainActivity : AppCompatActivity() {
                                                 onOpenGestureStudio = {
                                                     navController.navigate(ROUTE_GESTURE_STUDIO)
                                                 },
+                                                onOpenToolbox = {
+                                                    if (tabMode && "toolbox" in uiState.readerSettings.libraryBarItems) {
+                                                        activeTab = "toolbox"
+                                                    } else {
+                                                        navController.navigate(ROUTE_TOOLBOX)
+                                                    }
+                                                },
                                                 onExportBackup = launchExportBackup,
                                                 onImportBackup = launchImportBackup,
                                             )
@@ -535,6 +565,7 @@ class MainActivity : AppCompatActivity() {
                                     onLibrary = { activeTab = "library" },
                                     onCollections = { activeTab = "collections" },
                                     onSources = { activeTab = "sources" },
+                                    onToolbox = { activeTab = "toolbox" },
                                     onSettings = { activeTab = "settings" },
                                 )
                             }
@@ -609,8 +640,51 @@ class MainActivity : AppCompatActivity() {
                             onOpenGestureStudio = {
                                 navController.navigate(ROUTE_GESTURE_STUDIO)
                             },
+                            onOpenToolbox = {
+                                navController.navigate(ROUTE_TOOLBOX)
+                            },
                             onExportBackup = launchExportBackup,
                             onImportBackup = launchImportBackup,
+                        )
+                    }
+
+                    composable(ROUTE_TOOLBOX) {
+                        val parentEntry =
+                            remember(it) {
+                                navController.getBackStackEntry(ROUTE_LIBRARY)
+                            }
+                        val libraryViewModel: LibraryViewModel =
+                            viewModel(
+                                viewModelStoreOwner = parentEntry,
+                                factory =
+                                    simpleFactory {
+                                        LibraryViewModel(
+                                            bookRepository = bookRepository,
+                                            collectionRepository = collectionRepository,
+                                            bookImporter = bookImporter,
+                                            downloadManager = downloadManager,
+                                            folderScanRepository = folderScanRepository,
+                                            settingsRepository = settingsRepository,
+                                            updateChecker = appUpdateChecker,
+                                            currentVersion = BuildConfig.VERSION_NAME,
+                                            progressRepository = progressRepository,
+                                        )
+                                    },
+                            )
+                        val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+                        com.linleon.reader.feature.library.ToolboxScreen(
+                            books = uiState.books,
+                            showBackButton = true,
+                            onBack = { navController.popBackStack() },
+                            onBookConverted = { bookId, path, size ->
+                                bookRepository.updateDownloadState(
+                                    bookId = bookId,
+                                    state = com.linleon.reader.model.DownloadState.LOCAL,
+                                    progress = 1f,
+                                    localFilePath = path,
+                                    fileSizeBytes = size,
+                                )
+                            },
                         )
                     }
 
@@ -1234,6 +1308,7 @@ class MainActivity : AppCompatActivity() {
                                         onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                                         onOpenThemeStudio = { navController.navigate(ROUTE_THEME_STUDIO) },
                                         onOpenGestureStudio = { navController.navigate(ROUTE_GESTURE_STUDIO) },
+                                        onConvertToUtf8 = readerViewModel::convertCurrentBookToUtf8,
                                         onSetFocusMode = readerViewModel::setFocusMode,
                                     ),
                             )
@@ -1449,6 +1524,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
         private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
         private const val ROUTE_FILE_SCAN = "file_scan"
+        private const val ROUTE_TOOLBOX = "toolbox"
         private const val ROUTE_SOURCES = "sources"
         private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_READER = "reader/{$ARG_BOOK_ID}"

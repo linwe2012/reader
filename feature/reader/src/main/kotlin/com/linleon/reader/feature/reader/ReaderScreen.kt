@@ -91,18 +91,22 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Ellipsis
+import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
+import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -173,6 +177,7 @@ data class ReaderScreenCallbacks(
     val onOpenSettings: () -> Unit = {},
     val onOpenThemeStudio: () -> Unit = {},
     val onOpenGestureStudio: () -> Unit = {},
+    val onConvertToUtf8: () -> Unit = {},
     val onSetFocusMode: (Boolean) -> Unit = {},
 )
 
@@ -203,6 +208,8 @@ fun ReaderScreen(
     var drawerDetent by remember { mutableStateOf(DrawerDetent.COLLAPSED) }
     var activePopover by remember { mutableStateOf<ReaderDrawerTab?>(null) }
     var showCustomizeControls by remember { mutableStateOf(false) }
+    var showConvertUtf8Dialog by remember { mutableStateOf(false) }
+    var showWhyUtf8Dialog by remember { mutableStateOf(false) }
     var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeSearchIdx by remember { mutableIntStateOf(0) }
@@ -719,6 +726,10 @@ fun ReaderScreen(
                 onOpenCustomizeControls = { showCustomizeControls = true },
                 onRedownload = callbacks.onDownloadBook,
                 onOpenSettings = callbacks.onOpenSettings,
+                needsUtf8Conversion = state.needsUtf8Conversion,
+                detectedTextCharset = state.detectedTextCharset,
+                onRequestConvertUtf8 = { showConvertUtf8Dialog = true },
+                onRequestWhyUtf8 = { showWhyUtf8Dialog = true },
                 searchExpanded = searchExpanded,
                 searchQuery = searchQuery,
                 searchMatchCount = if (isTextBook) textSearchMatches.size else tocSearchMatches.size,
@@ -937,6 +948,36 @@ fun ReaderScreen(
             )
         }
 
+        if (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) {
+            ConvertToUtf8Dialog(
+                bookTitle = state.book.effectiveTitle,
+                sourceCharsetName = state.detectedTextCharset,
+                isConverting = state.isConvertingToUtf8,
+                onDismiss = { showConvertUtf8Dialog = false },
+                onShowWhy = { showWhyUtf8Dialog = true },
+                onConfirmConvert = {
+                    showConvertUtf8Dialog = false
+                    callbacks.onConvertToUtf8()
+                },
+            )
+        }
+
+        if (showWhyUtf8Dialog) {
+            WhyConvertUtf8Dialog(
+                onDismiss = { showWhyUtf8Dialog = false },
+                onConvertNow =
+                    if (state.needsUtf8Conversion) {
+                        {
+                            showWhyUtf8Dialog = false
+                            showConvertUtf8Dialog = false
+                            callbacks.onConvertToUtf8()
+                        }
+                    } else {
+                        null
+                    },
+            )
+        }
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -963,6 +1004,10 @@ private fun QuietReaderTopOverlayBar(
     onOpenCustomizeControls: () -> Unit,
     onRedownload: () -> Unit,
     onOpenSettings: () -> Unit,
+    needsUtf8Conversion: Boolean = false,
+    detectedTextCharset: String? = null,
+    onRequestConvertUtf8: () -> Unit = {},
+    onRequestWhyUtf8: () -> Unit = {},
     searchExpanded: Boolean = false,
     searchQuery: String = "",
     searchMatchCount: Int = 0,
@@ -1197,6 +1242,48 @@ private fun QuietReaderTopOverlayBar(
                                     onOpenCustomizeControls()
                                 },
                             )
+                            if (needsUtf8Conversion && detectedTextCharset != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = "Convert this novel to UTF-8",
+                                                color = chrome.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "$detectedTextCharset → UTF-8",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = chrome.accent,
+                                            )
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        Icon(Lucide.RefreshCw, contentDescription = null, tint = chrome.accent)
+                                    },
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = {
+                                                onShowOverflowChange(false)
+                                                onRequestWhyUtf8()
+                                            },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                Lucide.Info,
+                                                contentDescription = "Why convert to UTF-8?",
+                                                tint = chrome.inkMuted,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        onShowOverflowChange(false)
+                                        onRequestConvertUtf8()
+                                    },
+                                )
+                            }
                             if (hasRemoteSource) {
                                 DropdownMenuItem(
                                     text = { Text("Re-download remote copy", color = chrome.ink) },

@@ -39,6 +39,7 @@
     <string name="nav_library">Biblioteca</string>
     <string name="nav_collections">Colecciones</string>
     <string name="nav_sources">Fuentes</string>
+    <string name="nav_toolbox">Herramientas</string>
     <string name="nav_settings">Ajustes</string>
     <string name="library_all">Todos</string>
     <string name="library_add_collection">+ Colección</string>
