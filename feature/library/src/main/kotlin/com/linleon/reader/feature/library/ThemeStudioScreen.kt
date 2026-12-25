@@ -1,8 +1,8 @@
 package com.linleon.reader.feature.library
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,8 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietGroupCard
@@ -95,8 +94,6 @@ fun ThemeStudioScreen(
 ) {
     val spacing = LocalReaderSpacing.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
     val systemDark = LocalReaderIsDark.current
     val resolved = remember(settings, systemDark) { ReaderThemeResolver.resolve(settings, systemDark) }
     val activeAccentHex = accentColorHex?.takeIf { ReaderSettings.isValidHexColor(it) } ?: "#8C98A0"
@@ -109,36 +106,19 @@ fun ThemeStudioScreen(
             )
         }
     var studioTab by remember { mutableIntStateOf(0) }
+    var activeAppIcon by remember(context) { mutableStateOf(currentAppIconVariant(context)) }
 
     Scaffold(
         modifier = modifier,
         containerColor = chrome.surface,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             ReaderTopBar(
                 title = "Theme customization",
+                containerColor = chrome.surface,
+                titleContentColor = chrome.ink,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Lucide.ChevronLeft, contentDescription = "Back", tint = chrome.ink)
-                    }
-                },
-                actions = {
-                    TextButton(
-                        onClick = {
-                            val summary = "${resolved.backgroundHex} · ${resolved.textHex} · $activeAccentHex"
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Reader palette", summary))
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Copied $summary")
-                            }
-                        },
-                    ) {
-                        Text(
-                            text = "Copy hex",
-                            color = chrome.accent,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Medium,
-                        )
                     }
                 },
             )
@@ -181,7 +161,125 @@ fun ThemeStudioScreen(
                     onUpdateSettings = onUpdateSettings,
                 )
             }
+            AppIconPickerCard(
+                activeIcon = activeAppIcon,
+                chrome = chrome,
+                onSelectIcon = { variant ->
+                    applyAppIconVariant(context, variant)
+                    activeAppIcon = variant
+                },
+            )
             Spacer(Modifier.height(spacing.lg))
+        }
+    }
+}
+
+private enum class AppIconVariant(
+    val aliasSuffix: String,
+    val label: String,
+    val bgColor: Color,
+    val fgColor: Color,
+) {
+    CLASSIC(".LauncherClassic", "Classic", Color(0xFFF3EFE8), Color(0xFF2B2723)),
+    OAT_STUDY(".LauncherOatStudy", "Oat Study", Color(0xFFDCCFBE), Color(0xFF4E463E)),
+    WARM_NIGHT(".LauncherWarmNight", "Warm Night", Color(0xFF231F1A), Color(0xFFC4B8A2)),
+    SLATE(".LauncherSlate", "Slate", Color(0xFF4A5C6B), Color(0xFFF4F1EC)),
+}
+
+private fun currentAppIconVariant(context: Context): AppIconVariant {
+    val pm = context.packageManager
+    val pkg = context.packageName
+    return AppIconVariant.entries.firstOrNull { variant ->
+        val state = pm.getComponentEnabledSetting(ComponentName(pkg, "$pkg${variant.aliasSuffix}"))
+        state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    } ?: AppIconVariant.CLASSIC
+}
+
+private fun applyAppIconVariant(
+    context: Context,
+    selected: AppIconVariant,
+) {
+    val pm = context.packageManager
+    val pkg = context.packageName
+    AppIconVariant.entries.forEach { variant ->
+        val targetState =
+            if (variant == selected) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+        runCatching {
+            pm.setComponentEnabledSetting(
+                ComponentName(pkg, "$pkg${variant.aliasSuffix}"),
+                targetState,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppIconPickerCard(
+    activeIcon: AppIconVariant,
+    chrome: QuietChromeTokens,
+    onSelectIcon: (AppIconVariant) -> Unit,
+) {
+    QuietGroupCard(chrome = chrome) {
+        Text(
+            text = "App icon",
+            style = MaterialTheme.typography.titleSmall,
+            color = chrome.ink,
+        )
+        Text(
+            text = "Choose how Reader looks on your home screen.",
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AppIconVariant.entries.forEach { variant ->
+                val selected = variant == activeIcon
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectIcon(variant) }
+                            .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(variant.bgColor)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                                    shape = RoundedCornerShape(14.dp),
+                                ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Lucide.BookOpen,
+                            contentDescription = variant.label,
+                            tint = variant.fgColor,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Text(
+                        text = variant.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) chrome.accent else chrome.inkMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

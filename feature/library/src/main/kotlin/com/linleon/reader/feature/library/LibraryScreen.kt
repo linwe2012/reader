@@ -92,7 +92,7 @@ import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
-import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.ToolCase
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.BookFormatBadge
@@ -1077,7 +1077,7 @@ fun LibraryBottomBar(
                 }
                 if ("toolbox" in enabledItems) {
                     LibraryBarItem(
-                        icon = Lucide.Sparkles,
+                        icon = Lucide.ToolCase,
                         label = stringResource(UiR.string.nav_toolbox),
                         selected = activeKey == "toolbox",
                         onClick = onToolbox,

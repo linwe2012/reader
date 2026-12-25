@@ -19,9 +19,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.R
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookFormat
@@ -34,6 +36,8 @@ fun ReaderTopBar(
     title: String,
     modifier: Modifier = Modifier,
     windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    titleContentColor: Color = MaterialTheme.colorScheme.onBackground,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -52,8 +56,8 @@ fun ReaderTopBar(
         actions = actions,
         colors =
             TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
-                titleContentColor = MaterialTheme.colorScheme.onBackground,
+                containerColor = containerColor,
+                titleContentColor = titleContentColor,
             ),
     )
 }
@@ -88,12 +92,32 @@ fun SourceStateBadge(
     val semantic = LocalReaderSemanticColors.current
     val (label, bg, fg) =
         when {
-            accessRevoked -> Triple("Access lost", semantic.warningBg, semantic.warningFg)
-            downloadState == DownloadState.LOCAL -> Triple("Local", semantic.localBadgeBg, semantic.localBadgeFg)
-            downloadState == DownloadState.DOWNLOADING -> Triple("Downloading", semantic.remoteBadgeBg, semantic.remoteBadgeFg)
-            downloadState == DownloadState.QUEUED -> Triple("Queued", semantic.remoteBadgeBg, semantic.remoteBadgeFg)
-            downloadState == DownloadState.FAILED -> Triple("Failed", semantic.warningBg, semantic.warningFg)
-            else -> Triple("Remote", semantic.remoteBadgeBg, semantic.remoteBadgeFg)
+            accessRevoked -> Triple(stringResource(R.string.source_state_access_lost), semantic.warningBg, semantic.warningFg)
+            downloadState == DownloadState.LOCAL ->
+                Triple(
+                    stringResource(R.string.source_state_local),
+                    semantic.localBadgeBg,
+                    semantic.localBadgeFg,
+                )
+            downloadState == DownloadState.DOWNLOADING ->
+                Triple(
+                    stringResource(R.string.source_state_downloading),
+                    semantic.remoteBadgeBg,
+                    semantic.remoteBadgeFg,
+                )
+            downloadState == DownloadState.QUEUED ->
+                Triple(
+                    stringResource(R.string.source_state_queued),
+                    semantic.remoteBadgeBg,
+                    semantic.remoteBadgeFg,
+                )
+            downloadState == DownloadState.FAILED ->
+                Triple(
+                    stringResource(R.string.source_state_failed),
+                    semantic.warningBg,
+                    semantic.warningFg,
+                )
+            else -> Triple(stringResource(R.string.source_state_remote), semantic.remoteBadgeBg, semantic.remoteBadgeFg)
         }
     Surface(
         modifier = modifier,

@@ -54,6 +54,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.ToolCase
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.QuietGroupCard
@@ -490,7 +491,7 @@ fun SettingsScreen(
             SettingsSectionLabel(stringResource(UiR.string.settings_section_backup), chrome)
             QuietGroupCard(chrome = chrome) {
                 QuietSettingsNavRow(
-                    icon = Lucide.Sparkles,
+                    icon = Lucide.ToolCase,
                     title = stringResource(UiR.string.nav_toolbox),
                     subtitle = "Text encoding checker & UTF-8 converter",
                     chrome = chrome,
