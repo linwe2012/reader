@@ -17,7 +17,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.FolderScanPreview
@@ -102,7 +102,7 @@ fun FolderScanDialog(
                     draft = draft.copy(discoverTxt = it)
                 }
                 if (draft.discoverTxt) {
-                    OutlinedTextField(
+                    QuietTextInput(
                         value = minTxtKbInput,
                         onValueChange = { raw ->
                             val digits = raw.filter(Char::isDigit)
@@ -110,7 +110,7 @@ fun FolderScanDialog(
                             val kb = digits.toLongOrNull() ?: 0L
                             draft = draft.copy(minTxtSizeBytes = kb * BYTES_PER_KB)
                         },
-                        label = { Text(stringResource(UiR.string.scan_min_txt_kb)) },
+                        label = stringResource(UiR.string.scan_min_txt_kb),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -152,10 +152,10 @@ fun FolderScanDialog(
                     )
                 }
 
-                OutlinedTextField(
+                QuietTextInput(
                     value = exclusionPathInput,
                     onValueChange = { exclusionPathInput = it },
-                    label = { Text(stringResource(UiR.string.scan_exclude_path_label)) },
+                    label = stringResource(UiR.string.scan_exclude_path_label),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -185,10 +185,10 @@ fun FolderScanDialog(
                     }
                 }
 
-                OutlinedTextField(
+                QuietTextInput(
                     value = exclusionPatternInput,
                     onValueChange = { exclusionPatternInput = it },
-                    label = { Text(stringResource(UiR.string.scan_exclude_pattern_label)) },
+                    label = stringResource(UiR.string.scan_exclude_pattern_label),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

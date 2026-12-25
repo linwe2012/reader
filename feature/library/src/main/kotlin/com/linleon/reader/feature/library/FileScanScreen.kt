@@ -1,6 +1,5 @@
 package com.linleon.reader.feature.library
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -46,7 +44,10 @@ import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
+import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.FolderScanConfig
@@ -107,9 +108,10 @@ fun FileScanScreen(
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.library_file_scan),
+                onTitleClick = if (showBackButton) callbacks.onBack else null,
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = callbacks.onBack) {
+                        ReaderBackButton(onClick = callbacks.onBack) {
                             Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
                         }
                     }
@@ -167,10 +169,14 @@ fun FileScanScreen(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            val next = !state.settings.scanInDownloads
-                            callbacks.onUpdateSettings { it.copy(scanInDownloads = next) }
-                        }.padding(vertical = 6.dp),
+                        .quietPressHighlight(
+                            pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            onClick = {
+                                val next = !state.settings.scanInDownloads
+                                callbacks.onUpdateSettings { it.copy(scanInDownloads = next) }
+                            },
+                            bleedHorizontal = 8.dp,
+                        ).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -380,7 +386,14 @@ private fun SwitchSettingRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(vertical = 6.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietPressHighlight(
+                    pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    onClick = { onCheckedChange(!checked) },
+                    bleedHorizontal = 8.dp,
+                ).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -403,7 +416,14 @@ private fun ClickableSettingRow(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietPressHighlight(
+                    pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    onClick = onClick,
+                    bleedHorizontal = 8.dp,
+                ).padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
         Text(text = title, style = MaterialTheme.typography.bodyLarge)
         Text(
@@ -431,10 +451,10 @@ private fun ExclusionsEditorDialog(
         title = { Text(stringResource(UiR.string.scan_exclusions)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                QuietTextInput(
                     value = pathInput,
                     onValueChange = { pathInput = it },
-                    label = { Text(stringResource(UiR.string.scan_exclude_path_label)) },
+                    label = stringResource(UiR.string.scan_exclude_path_label),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -452,10 +472,10 @@ private fun ExclusionsEditorDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                QuietTextInput(
                     value = patternInput,
                     onValueChange = { patternInput = it },
-                    label = { Text(stringResource(UiR.string.scan_exclude_pattern_label)) },
+                    label = stringResource(UiR.string.scan_exclude_pattern_label),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -502,10 +522,10 @@ private fun TxtDiscoveryDialog(
                     onCheckedChange = { draftEnabled = it },
                 )
                 if (draftEnabled) {
-                    OutlinedTextField(
+                    QuietTextInput(
                         value = kbInput,
                         onValueChange = { kbInput = it.filter(Char::isDigit) },
-                        label = { Text(stringResource(UiR.string.scan_min_txt_kb)) },
+                        label = stringResource(UiR.string.scan_min_txt_kb),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )

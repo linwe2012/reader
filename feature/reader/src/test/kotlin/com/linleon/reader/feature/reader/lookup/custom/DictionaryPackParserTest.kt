@@ -150,6 +150,17 @@ class DictionaryPackParserTest {
             assertEquals("two_space_high_pincer", CustomDictionaryStore.lookup("二间高夹")?.entry?.id)
             assertNull(CustomDictionaryStore.lookup("高夹")?.takeIf { it.isExactMatch })
             assertEquals("two_space_enclosure", CustomDictionaryStore.lookup("大跳守角")?.entry?.id)
+
+            // Spot-check newly added Joseki (定式) entries and interactive board sequences.
+            assertEquals("mi_yuting_flying_knife", CustomDictionaryStore.lookup("芈氏飞刀")?.entry?.id)
+            assertEquals("large_avalanche_joseki", CustomDictionaryStore.lookup("大雪崩")?.entry?.id)
+            assertEquals("magic_sword_joseki", CustomDictionaryStore.lookup("妖刀定式")?.entry?.id)
+            assertEquals("taisha_joseki", CustomDictionaryStore.lookup("大斜")?.entry?.id)
+            assertEquals("komoku_attach_pull_back", CustomDictionaryStore.lookup("小目托退定式")?.entry?.id)
+            assertEquals("double_wing_joseki", CustomDictionaryStore.lookup("双飞燕")?.entry?.id)
+            val flyingKnife = pack.entries.first { it.id == "mi_yuting_flying_knife" }
+            val flyingKnifeSteps = GoBoardEngine.simulate(flyingKnife.id, flyingKnife.visual as DictionaryVisual.GoBoard)
+            assertEquals(17, flyingKnifeSteps.size)
         }
 
     @Test(expected = IllegalArgumentException::class)

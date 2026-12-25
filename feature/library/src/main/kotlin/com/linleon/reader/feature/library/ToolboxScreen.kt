@@ -51,6 +51,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
+import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -221,9 +222,10 @@ fun ToolboxScreen(
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.nav_toolbox),
+                onTitleClick = if (showBackButton) onBack else null,
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack) {
+                        ReaderBackButton(onClick = onBack) {
                             Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
                         }
                     }
@@ -731,7 +733,7 @@ private fun convertBookToManagedUtf8(
                 existingLocal != null && existingLocal.exists() -> existingLocal.inputStream()
                 else ->
                     context.contentResolver.openInputStream(book.sourceUri.toUri())
-                        ?: error("Could not open source file for reading")
+                        ?: error(context.getString(UiR.string.toolbox_open_source_failed))
             }
         val conv =
             try {
@@ -769,7 +771,7 @@ private fun convertTxtBookToEpub(
                 existingLocal != null && existingLocal.exists() -> existingLocal.readBytes()
                 else ->
                     context.contentResolver.openInputStream(book.sourceUri.toUri())?.use { it.readBytes() }
-                        ?: error("Could not open source TXT file")
+                        ?: error(context.getString(UiR.string.toolbox_open_txt_failed))
             }
         val tempSrc = File(epubDir, ".${book.id.value}.src.tmp")
         val outFile = File(epubDir, "${book.id.value}.epub")

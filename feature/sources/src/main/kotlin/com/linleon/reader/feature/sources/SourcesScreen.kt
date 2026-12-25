@@ -18,7 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +49,8 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookId
@@ -196,11 +197,11 @@ fun SourcesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    OutlinedTextField(
+                    QuietSearchBox(
                         value = state.searchQuery,
                         onValueChange = callbacks.onSearchQueryChanged,
-                        placeholder = { Text(stringResource(UiR.string.sources_search_catalog)) },
-                        singleLine = true,
+                        placeholder = stringResource(UiR.string.sources_search_catalog),
+                        onSearch = callbacks.onSubmitSearch,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = callbacks.onSubmitSearch) {
@@ -409,58 +410,50 @@ private fun SourceProfileDialog(
                         )
                     }
                 }
-                OutlinedTextField(
+                QuietTextInput(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(stringResource(UiR.string.label_name)) },
+                    label = stringResource(UiR.string.label_name),
                     singleLine = true,
                 )
-                OutlinedTextField(
+                QuietTextInput(
                     value = hostOrUrl,
                     onValueChange = { hostOrUrl = it },
-                    label = {
-                        Text(
-                            stringResource(
-                                if (type ==
-                                    SourceType.SMB
-                                ) {
-                                    UiR.string.sources_smb_host
-                                } else {
-                                    UiR.string.sources_catalog_url
-                                },
-                            ),
-                        )
-                    },
+                    label =
+                        stringResource(
+                            if (type == SourceType.SMB) {
+                                UiR.string.sources_smb_host
+                            } else {
+                                UiR.string.sources_catalog_url
+                            },
+                        ),
                     singleLine = true,
                 )
                 if (type == SourceType.SMB) {
-                    OutlinedTextField(
+                    QuietTextInput(
                         value = shareName,
                         onValueChange = { shareName = it },
-                        label = { Text(stringResource(UiR.string.sources_share_name)) },
+                        label = stringResource(UiR.string.sources_share_name),
                         singleLine = true,
                     )
                 }
-                OutlinedTextField(
+                QuietTextInput(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text(stringResource(UiR.string.sources_username_opt)) },
+                    label = stringResource(UiR.string.sources_username_opt),
                     singleLine = true,
                 )
-                OutlinedTextField(
+                QuietTextInput(
                     value = password,
                     onValueChange = { password = it },
-                    label = {
-                        Text(
-                            stringResource(
-                                if (existing?.hasStoredPassword == true) {
-                                    UiR.string.sources_password_keep
-                                } else {
-                                    UiR.string.sources_password_opt
-                                },
-                            ),
-                        )
-                    },
+                    label =
+                        stringResource(
+                            if (existing?.hasStoredPassword == true) {
+                                UiR.string.sources_password_keep
+                            } else {
+                                UiR.string.sources_password_opt
+                            },
+                        ),
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                 )

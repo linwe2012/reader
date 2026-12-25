@@ -54,6 +54,8 @@ Extend folder import with saved scan settings for each user-selected folder. Fol
 
 ## Phase 11. Language and lookup tools
 
+The [offline dictionary implementation plan](docs/dictionaries/DICTIONARY_IMPLEMENTATION_PLAN.md) covers MDict, Reader JSON, CSV/TSV, StarDict, Yomitan and Lingvo DSL imports, lookup and verification.
+
 | Change | Check |
 | --- | --- |
 | **Interface language** — Follow the device language by default and allow an app-specific choice. Localize the library, reader, settings, dialogs and accessibility labels. | Switch languages and reopen the app. The interface follows the saved choice while the book text, reading position and speech voice stay unchanged. |
