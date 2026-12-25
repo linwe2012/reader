@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -342,6 +343,17 @@ class MainActivity : AppCompatActivity() {
                                 stageRootSize = coords.size
                             },
                 ) {
+                    // Dark backdrop behind the receding 0.935x library so no bright window frame leaks around edges.
+                    if (isStageOnTop && appSettings.bookDepthEffectEnabled) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = if (bookStageController.shelfRecedeProgress() > 0.001f) 1f else 0f
+                                    }.background(Color.Black),
+                        )
+                    }
                     NavHost(
                         navController = navController,
                         startDestination = ROUTE_LIBRARY,

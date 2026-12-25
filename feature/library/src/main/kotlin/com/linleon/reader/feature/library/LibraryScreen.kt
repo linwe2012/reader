@@ -591,15 +591,6 @@ private fun LibraryContentBody(
                 onAction = if (isFiltered) null else onImportClick,
             )
         }
-        state.viewMode == LibraryViewMode.SPINE_SHELF -> {
-            BookshelfSpineView(
-                books = state.books,
-                bookProgressMap = state.bookProgressMap,
-                bookmarkCounts = state.bookmarkCounts,
-                onBookClick = onBookClick,
-                onBookLongPress = onBookLongPress,
-            )
-        }
         state.viewMode == LibraryViewMode.GRID -> {
             val settings = state.readerSettings
             val visuals = resolveLibraryCardVisuals(settings, isList = false)
@@ -892,7 +883,9 @@ internal fun BookGridCard(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(visuals.coverAspectRatio)
-                        .onGloballyPositioned { coords -> onCoverBoundsChanged(coords.boundsInRoot()) }
+                        .onGloballyPositioned { coords ->
+                            if (!isCardPressed) onCoverBoundsChanged(coords.boundsInRoot())
+                        }
                         .graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(coverRadius)),
             )
@@ -1010,7 +1003,9 @@ internal fun BookListRow(
                 modifier =
                     Modifier
                         .size(width = thumbWidth, height = thumbHeight)
-                        .onGloballyPositioned { coords -> onCoverBoundsChanged(coords.boundsInRoot()) }
+                        .onGloballyPositioned { coords ->
+                            if (!isRowPressed) onCoverBoundsChanged(coords.boundsInRoot())
+                        }
                         .graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(thumbRadius)),
             )

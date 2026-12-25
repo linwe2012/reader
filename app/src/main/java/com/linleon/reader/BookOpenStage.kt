@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,16 +32,24 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.linleon.reader.feature.library.ActiveSpineTransition
@@ -524,6 +533,13 @@ private fun GridOrListBook3DOverlay(
     val startRect = origin.localBounds
     val startCornerDp = origin.cornerRadiusDp.coerceIn(2f, 16f)
     val isDarkCover = book.format != BookFormat.PDF
+    // Lay out cover at its resting aspect ratio (1080px wide) so scaling is uniform (sx == sy) at launch.
+    val coverAspect = (startRect.width / startRect.height.coerceAtLeast(1f)).coerceIn(0.45f, 1.0f)
+    val coverLayoutW = stageWidthPx
+    val coverLayoutH = (stageWidthPx / coverAspect).coerceAtLeast(1f)
+    val coverLayoutWDp = with(density) { coverLayoutW.toDp() }
+    val coverLayoutHDp = with(density) { coverLayoutH.toDp() }
+    val isListOrigin = origin.mode == LibraryViewMode.LIST
 
     fun frame(raw: Float): FlatBookFrame {
         val t = raw.coerceIn(0f, 1f)
@@ -580,8 +596,11 @@ private fun GridOrListBook3DOverlay(
         derivedStateOf { frame(rawProgress()).coverAngle < -90f }
     }
 
-    Box(modifier = Modifier.fillMaxSize().graphicsLayer { clip = false }) {
-        // Layer 4: Soft floating elliptical radial drop shadow behind the book.
+    Box(
+        modifier = Modifier.fillMaxSize().graphicsLayer { clip = false },
+        contentAlignment = Alignment.TopStart,
+    ) {
+        // Layer 4: True elliptical soft radial drop shadow behind the book (zero hard clipping).
         EllipticalDropShadow(
             alphaProvider = { frame(rawProgress()).dropShadowAlpha },
             centerProvider = {
@@ -592,24 +611,25 @@ private fun GridOrListBook3DOverlay(
                 val f = frame(rawProgress())
                 Size(f.currW * 1.24f, f.currH * 1.14f)
             },
+            densityPx = densityScale,
         )
 
-        // Inner First Page (laid out once at full size, scaled on GPU).
+        // Inner First Page (laid out once at full size, scaled on GPU with circular compensated corners).
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val f = frame(rawProgress())
-                        val sx = f.currW / stageWidthPx
-                        val sy = f.currH / stageHeightPx
+                        val sx = (f.currW / stageWidthPx).coerceAtLeast(0.01f)
+                        val sy = (f.currH / stageHeightPx).coerceAtLeast(0.01f)
+                        val cornerPx = f.cornerDp * densityScale
                         transformOrigin = TransformOrigin(0f, 0f)
                         translationX = f.leftPx
                         translationY = f.topPx
                         scaleX = sx
                         scaleY = sy
-                        val compensatedRadius = (f.cornerDp / sx.coerceAtLeast(0.25f)).dp
-                        shape = RoundedCornerShape(compensatedRadius)
+                        shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                         clip = f.cornerDp > 0.25f
                     }.background(readerBackgroundColor),
         ) {
@@ -618,38 +638,50 @@ private fun GridOrListBook3DOverlay(
             StaticGutterShadow(modifier = Modifier.align(Alignment.CenterStart))
             // Layer 3: Dynamic interior cast shadow from hinged front cover.
             InteriorCastShadowOverlay(alphaProvider = { frame(rawProgress()).castShadowAlpha })
-            // Layer 5: Physical 6.dp striped page-block edge along right side of book.
-            PageBlockEdgeStrip(
-                alphaProvider = { frame(rawProgress()).pageEdgeAlpha },
-                modifier = Modifier.align(Alignment.CenterEnd),
-            )
         }
 
-        // Hinged 3D Front Cover swinging around left spine (TransformOrigin(0f, 0.5f)).
+        // Layer 5: Physical unscaled 6.dp striped page-block edge along right side of book.
+        PageBlockEdgeStrip(
+            modifier =
+                Modifier
+                    .fillMaxHeight()
+                    .width(6.dp)
+                    .graphicsLayer {
+                        val f = frame(rawProgress())
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = f.leftPx + f.currW - (1f * densityScale)
+                        translationY = f.topPx
+                        scaleY = (f.currH / stageHeightPx).coerceAtLeast(0.01f)
+                        alpha = f.pageEdgeAlpha.coerceIn(0f, 1f)
+                    },
+        )
+
+        // Hinged 3D Front Cover swinging around left spine at its natural aspect ratio (sx == sy at launch).
         Box(
             modifier =
                 Modifier
-                    .fillMaxSize()
+                    .requiredSize(width = coverLayoutWDp, height = coverLayoutHDp)
                     .graphicsLayer {
                         val f = frame(rawProgress())
-                        val sx = f.currW / stageWidthPx
-                        val sy = f.currH / stageHeightPx
+                        val sx = (f.currW / coverLayoutW).coerceAtLeast(0.01f)
+                        val sy = (f.currH / coverLayoutH).coerceAtLeast(0.01f)
+                        val cornerPx = f.cornerDp * densityScale
                         cameraDistance = camDist
+                        compositingStrategy = CompositingStrategy.Offscreen
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         translationX = f.leftPx
-                        translationY = f.topPx + (f.currH - stageHeightPx) * 0.5f
+                        translationY = (f.topPx + f.currH * 0.5f) - coverLayoutH * 0.5f
                         scaleX = sx
                         scaleY = sy
                         rotationY = f.coverAngle
-                        val compensatedRadius = (f.cornerDp / sx.coerceAtLeast(0.25f)).dp
-                        shape = RoundedCornerShape(compensatedRadius)
+                        shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                         clip = f.cornerDp > 0.25f
                     },
         ) {
             if (!showBackface) {
                 BookCoverThumbnail(
                     book = book,
-                    compact = false,
+                    compact = isListOrigin,
                     cornerRadius = 0.dp,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -703,6 +735,12 @@ private fun SpineBook3DOverlay(
     val pocketLeft = spineRightEdge - (origin.neighborMetrics?.overflowRightPx ?: 0f)
     val spineTop = origin.localBounds.top
     val isDarkCover = book.format != BookFormat.PDF
+    // Match the cover's physical 0.71 aspect ratio so the jacket is never stretched 1.58x horizontally.
+    val coverAspect = SPINE_COVER_ASPECT_RATIO
+    val coverLayoutW = stageWidthPx
+    val coverLayoutH = (stageWidthPx / coverAspect).coerceAtLeast(1f)
+    val coverLayoutWDp = with(density) { coverLayoutW.toDp() }
+    val coverLayoutHDp = with(density) { coverLayoutH.toDp() }
 
     fun frameKinematics(raw: Float): SpineFrame {
         val t = raw.coerceIn(0f, 1f)
@@ -805,20 +843,24 @@ private fun SpineBook3DOverlay(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().graphicsLayer { clip = false }) {
-        // Layer 4: Soft floating elliptical radial drop shadow behind the airborne book.
+    Box(
+        modifier = Modifier.fillMaxSize().graphicsLayer { clip = false },
+        contentAlignment = Alignment.TopStart,
+    ) {
+        // Layer 4: True elliptical soft radial drop shadow behind the airborne book (zero hard clipping).
         EllipticalDropShadow(
             alphaProvider = { frameKinematics(rawProgress()).dropShadowAlpha },
             centerProvider = {
                 val f = frameKinematics(rawProgress())
-                val projW = f.currW * cos((f.rotY * PI / 180.0)).toFloat().coerceAtLeast(0.18f)
+                val projW = f.currW * cos(f.rotY * PI / 180.0).toFloat().coerceAtLeast(0.18f)
                 Offset(f.hingeX + projW * 0.46f, f.topY + f.currH * 0.54f)
             },
             radiiProvider = {
                 val f = frameKinematics(rawProgress())
-                val projW = f.currW * cos((f.rotY * PI / 180.0)).toFloat().coerceAtLeast(0.28f)
+                val projW = f.currW * cos(f.rotY * PI / 180.0).toFloat().coerceAtLeast(0.28f)
                 Size(projW * 1.32f, f.currH * 1.14f)
             },
+            densityPx = densityScale,
         )
 
         // SIBLING 1: 3D Spine Face (including silk bookmark ribbon!) anchored at its right edge (hingeX).
@@ -876,8 +918,9 @@ private fun SpineBook3DOverlay(
                     .fillMaxSize()
                     .graphicsLayer {
                         val f = frameKinematics(rawProgress())
-                        val sx = (f.currW / stageWidthPx) * f.pullScale
-                        val sy = (f.currH / stageHeightPx) * f.pullScale
+                        val sx = ((f.currW / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
+                        val sy = ((f.currH / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
+                        val cornerPx = f.cornerDp * densityScale
                         cameraDistance = camDist
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         translationX = f.hingeX
@@ -886,8 +929,7 @@ private fun SpineBook3DOverlay(
                         scaleY = sy
                         rotationY = f.rotY
                         alpha = ((90f - f.rotY) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
-                        val compensatedRadius = (f.cornerDp / sx.coerceAtLeast(0.25f)).dp
-                        shape = RoundedCornerShape(compensatedRadius)
+                        shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                         clip = f.cornerDp > 0.25f
                     }.background(readerBackgroundColor),
         ) {
@@ -896,32 +938,46 @@ private fun SpineBook3DOverlay(
             StaticGutterShadow(modifier = Modifier.align(Alignment.CenterStart))
             // Layer 3: Dynamic interior cast shadow from hinged front cover.
             InteriorCastShadowOverlay(alphaProvider = { frameKinematics(rawProgress()).castShadowAlpha })
-            // Layer 5: Physical 6.dp striped page-block edge thickness along right side.
-            PageBlockEdgeStrip(
-                alphaProvider = { frameKinematics(rawProgress()).pageEdgeAlpha },
-                modifier = Modifier.align(Alignment.CenterEnd),
-            )
         }
 
-        // SIBLING 2B: Hinged Front Cover anchored at left edge (hingeX) with manual backface swap at -90°.
+        // Layer 5: Physical unscaled 6.dp striped page-block edge thickness along right side of book.
+        PageBlockEdgeStrip(
+            modifier =
+                Modifier
+                    .fillMaxHeight()
+                    .width(6.dp)
+                    .graphicsLayer {
+                        val f = frameKinematics(rawProgress())
+                        val projW = f.currW * f.pullScale * cos(f.rotY * PI / 180.0).toFloat().coerceAtLeast(0f)
+                        val scaledH = f.currH * f.pullScale
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = f.hingeX + projW - (1f * densityScale)
+                        translationY = (f.topY + f.currH * 0.5f) - scaledH * 0.5f
+                        scaleY = (scaledH / stageHeightPx).coerceAtLeast(0.01f)
+                        alpha = f.pageEdgeAlpha.coerceIn(0f, 1f)
+                    },
+        )
+
+        // SIBLING 2B: Hinged Front Cover anchored at hingeX at its true 0.71 aspect ratio (sx == sy while visible).
         Box(
             modifier =
                 Modifier
-                    .fillMaxSize()
+                    .requiredSize(width = coverLayoutWDp, height = coverLayoutHDp)
                     .graphicsLayer {
                         val f = frameKinematics(rawProgress())
-                        val sx = (f.currW / stageWidthPx) * f.pullScale
-                        val sy = (f.currH / stageHeightPx) * f.pullScale
+                        val sx = ((f.currW / coverLayoutW) * f.pullScale).coerceAtLeast(0.01f)
+                        val sy = ((f.currH / coverLayoutH) * f.pullScale).coerceAtLeast(0.01f)
+                        val cornerPx = f.cornerDp * densityScale
                         cameraDistance = camDist
+                        compositingStrategy = CompositingStrategy.Offscreen
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         translationX = f.hingeX
-                        translationY = (f.topY + f.currH * 0.5f) - stageHeightPx * 0.5f
+                        translationY = (f.topY + f.currH * 0.5f) - coverLayoutH * 0.5f
                         scaleX = sx
                         scaleY = sy
                         rotationY = f.rotY + f.coverAngle
                         alpha = ((90f - f.rotY) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
-                        val compensatedRadius = (f.cornerDp / sx.coerceAtLeast(0.25f)).dp
-                        shape = RoundedCornerShape(compensatedRadius)
+                        shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                         clip = f.cornerDp > 0.25f
                     },
         ) {
@@ -992,48 +1048,57 @@ private fun InteriorCastShadowOverlay(alphaProvider: () -> Float) {
     )
 }
 
-/** Layer 4: Soft floating elliptical radial drop shadow cast onto the receding library layer. */
+/** Layer 4: True aspect-scaled soft elliptical radial drop shadow cast onto the receding library layer. */
 @Composable
 private fun EllipticalDropShadow(
     alphaProvider: () -> Float,
     centerProvider: () -> Offset,
     radiiProvider: () -> Size,
+    densityPx: Float,
 ) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    val blurModifier =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val blurPx = DROP_SHADOW_BLUR_DP * densityPx
+            Modifier.graphicsLayer {
+                renderEffect =
+                    RenderEffect
+                        .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                        .asComposeRenderEffect()
+            }
+        } else {
+            Modifier
+        }
+    Canvas(modifier = Modifier.fillMaxSize().then(blurModifier)) {
         val alpha = alphaProvider().coerceIn(0f, 1f)
         if (alpha <= 0.005f) return@Canvas
         val center = centerProvider()
         val radii = radiiProvider()
-        val radius = (maxOf(radii.width, radii.height) * 0.5f).coerceAtLeast(1f)
-        val brush =
-            Brush.radialGradient(
-                0.00f to Color.Black.copy(alpha = 0.62f * alpha),
-                0.45f to Color.Black.copy(alpha = 0.30f * alpha),
-                0.74f to Color.Transparent,
+        val rx = (radii.width * 0.5f).coerceAtLeast(1f)
+        val ry = (radii.height * 0.5f).coerceAtLeast(1f)
+        withTransform({
+            scale(scaleX = 1f, scaleY = ry / rx, pivot = center)
+        }) {
+            drawCircle(
+                brush =
+                    Brush.radialGradient(
+                        0.00f to Color.Black.copy(alpha = 0.62f * alpha),
+                        0.38f to Color.Black.copy(alpha = 0.32f * alpha),
+                        0.74f to Color.Transparent,
+                        1.00f to Color.Transparent,
+                        center = center,
+                        radius = rx,
+                    ),
+                radius = rx,
                 center = center,
-                radius = radius,
             )
-        drawOval(
-            brush = brush,
-            topLeft = Offset(center.x - radii.width * 0.5f, center.y - radii.height * 0.5f),
-            size = radii,
-        )
+        }
     }
 }
 
-/** Layer 5: Physical 6.dp striped paper-leaf edge thickness strip along the right side of the book. */
+/** Layer 5: Physical unscaled 6.dp striped paper-leaf edge thickness strip along the right side of the book. */
 @Composable
-private fun PageBlockEdgeStrip(
-    alphaProvider: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(
-        modifier =
-            modifier
-                .fillMaxHeight()
-                .width(6.dp)
-                .graphicsLayer { alpha = alphaProvider().coerceIn(0f, 1f) },
-    ) {
+private fun PageBlockEdgeStrip(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
         val stripePx = 1.dp.toPx().coerceAtLeast(1f)
         var x = 0f
         var idx = 0
@@ -1056,6 +1121,36 @@ private fun PageBlockEdgeStrip(
                 ),
         )
     }
+}
+
+/** Returns a circular-looking rounded rect outline even when the parent applies non-uniform scaleX != scaleY. */
+private fun compensatedCornerShape(
+    radiusXPx: Float,
+    radiusYPx: Float,
+): Shape {
+    val qx = (radiusXPx.coerceAtLeast(0f) * 2f).toInt() / 2f
+    val qy = (radiusYPx.coerceAtLeast(0f) * 2f).toInt() / 2f
+    return CompensatedRoundRectShape(qx, qy)
+}
+
+private data class CompensatedRoundRectShape(
+    private val radiusXPx: Float,
+    private val radiusYPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline =
+        Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(radiusXPx, radiusYPx),
+            ),
+        )
 }
 
 /** Layer 6: Counter-mirrored Inside Front-Cover Lining rendered when cover rotates past -90°. */
@@ -1198,6 +1293,7 @@ private const val PAGE_EDGE_FRACTION = 0.45f
 private const val CLOSE_PAGE_EDGE_FRACTION = 0.60f
 private const val SHELF_RECEDE_SCALE = 0.935f
 private const val SHELF_MAX_BLUR_DP = 1.5f
+private const val DROP_SHADOW_BLUR_DP = 12f
 private const val SHELF_DIM_SCRIM_ALPHA = 0.32f
 private const val FALLBACK_SCALE_MIN = 0.88f
 

@@ -642,6 +642,12 @@ fun TextBookReaderView(
                                 use3dFlip && off > 0.5f && off <= 1f
                             }
                         }
+                        // Keep the actively turning leaf on top across the entire 0° <-> -180° arc (no mid-flip pop).
+                        val isTurningFront by remember(use3dFlip, pageIdx) {
+                            derivedStateOf {
+                                use3dFlip && offsetProvider() > 0f
+                            }
+                        }
                         val chapterTitle =
                             remember(page.firstLineIndex, analyzedBook.headings) {
                                 analyzedBook.headings
@@ -694,7 +700,7 @@ fun TextBookReaderView(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .zIndex(if (use3dFlip && pageIdx == pagerState.currentPage) 1f else 0f)
+                                    .zIndex(if (isTurningFront) 1f else 0f)
                                     .graphicsLayer {
                                         if (use3dFlip) {
                                             val pageOffset = offsetProvider()
@@ -720,6 +726,7 @@ fun TextBookReaderView(
                                             texture = settings.backgroundTexture,
                                             intensity = settings.sanitizedTextureIntensity,
                                             isDark = palette.isDark,
+                                            customTexture = settings.activeCustomTexture,
                                         ),
                             ) {
                                 Column(
