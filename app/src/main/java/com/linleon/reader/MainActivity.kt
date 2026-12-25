@@ -13,11 +13,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +31,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
@@ -768,6 +776,9 @@ class MainActivity : AppCompatActivity() {
                             onBack = { navController.popBackStack() },
                             onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
                             onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                            appIconPreview = { aliasSuffix, tileModifier ->
+                                AppIconPreviewTile(aliasSuffix = aliasSuffix, modifier = tileModifier)
+                            },
                         )
                     }
 
@@ -1545,5 +1556,106 @@ class MainActivity : AppCompatActivity() {
         private const val VOLUME_BRIGHTNESS_STEP = 0.08f
         private const val DEFAULT_VOLUME_BRIGHTNESS = 0.5f
         private const val MIN_VOLUME_BRIGHTNESS = 0.01f
+    }
+}
+
+private const val ADAPTIVE_ICON_PREVIEW_SCALE = 1.5f
+
+private val TopLeftDiagonalShape =
+    GenericShape { size, _ ->
+        moveTo(0f, 0f)
+        lineTo(size.width, 0f)
+        lineTo(0f, size.height)
+        close()
+    }
+
+@Composable
+private fun AdaptiveIconLayers(
+    bgContent: @Composable () -> Unit,
+    fgResId: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        bgContent()
+        Image(
+            painter = painterResource(fgResId),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = ADAPTIVE_ICON_PREVIEW_SCALE,
+                        scaleY = ADAPTIVE_ICON_PREVIEW_SCALE,
+                    ),
+        )
+    }
+}
+
+@Composable
+private fun DrawableBackground(resId: Int) {
+    Image(
+        painter = painterResource(resId),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun AppIconPreviewTile(
+    aliasSuffix: String,
+    modifier: Modifier = Modifier,
+) {
+    when (aliasSuffix) {
+        ".LauncherClassic" -> {
+            Box(modifier = modifier) {
+                AdaptiveIconLayers(
+                    bgContent = { DrawableBackground(R.drawable.ic_launcher_dark_background) },
+                    fgResId = R.drawable.ic_launcher_dark_foreground,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                AdaptiveIconLayers(
+                    bgContent = { DrawableBackground(R.drawable.ic_launcher_light_background) },
+                    fgResId = R.drawable.ic_launcher_light_foreground,
+                    modifier = Modifier.fillMaxSize().clip(TopLeftDiagonalShape),
+                )
+            }
+        }
+        ".LauncherLight" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_light_background) },
+                fgResId = R.drawable.ic_launcher_light_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherDark" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_dark_background) },
+                fgResId = R.drawable.ic_launcher_dark_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherOatStudy" -> {
+            AdaptiveIconLayers(
+                bgContent = { Box(Modifier.fillMaxSize().background(colorResource(R.color.ic_oat_study_bg))) },
+                fgResId = R.drawable.ic_launcher_light_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherWarmNight" -> {
+            AdaptiveIconLayers(
+                bgContent = { Box(Modifier.fillMaxSize().background(colorResource(R.color.ic_warm_night_bg))) },
+                fgResId = R.drawable.ic_launcher_dark_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherSlate" -> {
+            AdaptiveIconLayers(
+                bgContent = { Box(Modifier.fillMaxSize().background(colorResource(R.color.ic_slate_bg))) },
+                fgResId = R.drawable.ic_launcher_dark_foreground,
+                modifier = modifier,
+            )
+        }
     }
 }
