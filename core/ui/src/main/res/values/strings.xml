@@ -982,4 +982,12 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="stats_time_left">%1$s left</string>
     <string name="stats_formats_title">Library formats</string>
     <string name="stats_top_authors">Top authors</string>
+    <string name="comic_direction_ltr">LTR</string>
+    <string name="comic_direction_rtl">RTL · Manga</string>
+    <string name="comic_direction_toggle_cd">Toggle reading direction</string>
+    <string name="comic_page_cd">Comic page %1$d of %2$d</string>
+    <string name="comic_empty_archive">No supported images found in this CBZ archive.</string>
+    <string name="comic_corrupted_archive">Unable to open this CBZ archive. The file may be corrupted or inaccessible.</string>
+    <string name="comic_page_decode_error">Could not display page %1$d</string>
+    <string name="comic_page_counter">%1$d / %2$d</string>
 </resources>

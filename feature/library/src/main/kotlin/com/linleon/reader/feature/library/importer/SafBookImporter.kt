@@ -158,6 +158,7 @@ class SafBookImporter(
                     append("(")
                     append("LOWER($nameCol) LIKE '%.epub' ")
                     append("OR LOWER($nameCol) LIKE '%.pdf' ")
+                    append("OR LOWER($nameCol) LIKE '%.cbz' ")
                     append("OR LOWER($nameCol) LIKE '%.txt' ")
                     append("OR LOWER($nameCol) LIKE '%.md' ")
                     append("OR LOWER($nameCol) LIKE '%.markdown' ")

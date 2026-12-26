@@ -867,6 +867,7 @@ private fun BookFormat.shortLabel(): String =
         BookFormat.MARKDOWN -> "MD"
         BookFormat.MOBI -> "MOBI"
         BookFormat.AZW3 -> "AZW3"
+        BookFormat.CBZ -> "CBZ"
     }
 
 private const val MAX_BROWSE_AUTHORS = 16

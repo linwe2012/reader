@@ -580,6 +580,7 @@ fun ReadingStatsScreen(
                                         BookFormat.MARKDOWN -> "Markdown"
                                         BookFormat.MOBI -> "MOBI"
                                         BookFormat.AZW3 -> "AZW3"
+                                        BookFormat.CBZ -> "CBZ"
                                     },
                                 valueText = "$count",
                                 fraction = count.toFloat() / totalBooks.toFloat(),

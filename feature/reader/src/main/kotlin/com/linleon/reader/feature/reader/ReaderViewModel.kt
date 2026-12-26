@@ -19,6 +19,7 @@ import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.ColumnMode
+import com.linleon.reader.model.ComicArchiveExtractor
 import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.FileChannelSeekableTextSource
@@ -91,6 +92,9 @@ data class ReaderUiState(
     val isConvertingToUtf8: Boolean = false,
     val analyzedTextBook: AnalyzedTextBook? = null,
     val textWindow: TextBookWindow? = null,
+    val comicArchivePath: String? = null,
+    val comicPages: List<String> = emptyList(),
+    val comicLoadFailed: Boolean = false,
     val headingRuleConfig: HeadingRuleConfig? = null,
     val llmSuggestionResult: LlmSuggestionResult? = null,
     val aiAvailability: LocalAiAvailability? = null,
@@ -246,6 +250,8 @@ class ReaderViewModel(
                 if (updated.downloadState == DownloadState.LOCAL &&
                     _openedPublication.value == null &&
                     _uiState.value.analyzedTextBook == null &&
+                    _uiState.value.comicArchivePath == null &&
+                    !_uiState.value.comicLoadFailed &&
                     (previous == null || previous.downloadState != DownloadState.LOCAL || openedLocalPath != updated.localFilePath)
                 ) {
                     openLocalPublication(updated)
@@ -280,6 +286,10 @@ class ReaderViewModel(
             openPlainOrMarkdownBook(book, savedProgress, restoredLocator)
             return
         }
+        if (book.format.isComic) {
+            openComicBook(book, savedProgress, restoredLocator)
+            return
+        }
 
         publicationSession
             .openBook(book)
@@ -307,6 +317,121 @@ class ReaderViewModel(
                 }
             }
     }
+
+    private suspend fun openComicBook(
+        book: Book,
+        savedProgress: ReadingProgress?,
+        restoredLocator: LocatorData?,
+    ) {
+        val archiveResult =
+            withContext(Dispatchers.IO) {
+                resolveComicArchiveFile(book).mapCatching { file ->
+                    val pages = ComicArchiveExtractor.listPages(file).getOrThrow()
+                    file to pages
+                }
+            }
+        archiveResult
+            .onSuccess { (file, pages) ->
+                openedLocalPath = book.localFilePath
+                val initialPageIndex =
+                    restoredLocator
+                        ?.href
+                        ?.takeIf { it.startsWith(PAGE_HREF_PREFIX) }
+                        ?.removePrefix(PAGE_HREF_PREFIX)
+                        ?.toIntOrNull()
+                        ?.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                        ?: if (pages.size > 1 && (savedProgress?.progression ?: 0.0) > 0.0) {
+                            ((savedProgress?.progression ?: 0.0) * (pages.size - 1))
+                                .toInt()
+                                .coerceIn(0, pages.lastIndex)
+                        } else {
+                            0
+                        }
+                val initialProgression =
+                    if (pages.size > 1) {
+                        initialPageIndex.toDouble() / (pages.size - 1).toDouble()
+                    } else {
+                        0.0
+                    }
+                val initialLocator =
+                    if (pages.isNotEmpty()) {
+                        LocatorData(
+                            href = "$PAGE_HREF_PREFIX$initialPageIndex",
+                            type = book.format.mimeType,
+                            progression = initialProgression,
+                            totalProgression = initialProgression,
+                            position = initialPageIndex + 1,
+                        )
+                    } else {
+                        restoredLocator
+                    }
+                _uiState.update {
+                    it.copy(
+                        book = book,
+                        isLoading = false,
+                        isFixedLayout = true,
+                        comicArchivePath = file.absolutePath,
+                        comicPages = pages,
+                        comicLoadFailed = false,
+                        tocItems = emptyList(),
+                        currentLocator = initialLocator,
+                        currentProgression = initialProgression,
+                    )
+                }
+            }.onFailure {
+                openedLocalPath = book.localFilePath
+                _uiState.update {
+                    it.copy(
+                        book = book,
+                        isLoading = false,
+                        isFixedLayout = true,
+                        comicArchivePath = null,
+                        comicPages = emptyList(),
+                        comicLoadFailed = true,
+                        tocItems = emptyList(),
+                    )
+                }
+            }
+    }
+
+    private fun resolveComicArchiveFile(book: Book): Result<File> =
+        runCatching {
+            val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+            if (localPath != null) {
+                val localFile = File(localPath)
+                if (localFile.isFile && localFile.canRead()) return@runCatching localFile
+            }
+            val context = appContext ?: error("Missing application context")
+            val uri = book.sourceUri.toUri()
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                val file = File(requireNotNull(uri.path))
+                if (file.isFile && file.canRead()) return@runCatching file
+            }
+            val cacheDir = File(context.cacheDir, COMIC_CACHE_DIR_NAME).apply { mkdirs() }
+            val targetFile = File(cacheDir, "${book.id.value}.cbz")
+            if (targetFile.isFile && book.fileSizeBytes > 0L && targetFile.length() == book.fileSizeBytes) {
+                return@runCatching targetFile
+            }
+            val tempFile = File(cacheDir, ".${book.id.value}.cbz.tmp")
+            val input =
+                context.contentResolver.openInputStream(uri)
+                    ?: error("Original comic archive could not be opened")
+            var completed = false
+            try {
+                input.use { inp ->
+                    tempFile.outputStream().use { out -> inp.copyTo(out) }
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                completed = true
+            } finally {
+                if (!completed) tempFile.delete()
+            }
+            targetFile
+        }
 
     private suspend fun openPlainOrMarkdownBook(
         book: Book,
@@ -1796,6 +1921,8 @@ class ReaderViewModel(
         private const val BOOKMARK_MATCH_TOLERANCE = 0.015
         private const val GHOST_BOOKMARK_SCROLL_LINES = 5
         private const val LINE_HREF_PREFIX = "line:"
+        private const val PAGE_HREF_PREFIX = "page:"
+        private const val COMIC_CACHE_DIR_NAME = "cbz_open"
         private const val MIN_BRIGHTNESS = 0.01f
         private const val KEEP_AWAKE_STEP_MINUTES = 10
         private const val SECONDS_PER_MINUTE = 60
