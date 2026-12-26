@@ -573,6 +573,8 @@ class MainActivity : AppCompatActivity() {
                                                 "application/pdf",
                                                 "text/plain",
                                                 "text/markdown",
+                                                "application/x-mobipocket-ebook",
+                                                "application/vnd.amazon.ebook",
                                                 "*/*",
                                             ),
                                         )

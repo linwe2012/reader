@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.MobiToEpubConverter
 import com.linleon.reader.model.TextBookAnalyzer
 import com.linleon.reader.model.TextEncodingDetector
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,9 @@ class ReadiumMetadataExtractor(
                     if (TextEncodingDetector.looksGarbled(suggested)) fallbackTitle else suggested
                 return@withContext ExtractedBookMetadata(title = safeTitle, author = "", coverPath = null)
             }
+            if (format.isKindleFormat) {
+                return@withContext extractKindleMetadata(bookId, uri, fallbackTitle)
+            }
             val absoluteUrl =
                 uri.toUrl() as? org.readium.r2.shared.util.AbsoluteUrl
                     ?: return@withContext ExtractedBookMetadata(fallbackTitle, "", null)
@@ -130,6 +134,74 @@ class ReadiumMetadataExtractor(
             }
         }
 
+    private fun extractKindleMetadata(
+        bookId: BookId,
+        uri: Uri,
+        fallbackTitle: String,
+    ): ExtractedBookMetadata {
+        val directFile = uri.takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf(File::isFile)
+        val tempFile =
+            if (directFile != null) {
+                null
+            } else {
+                copyUriToTempFile(uri) ?: return ExtractedBookMetadata(fallbackTitle, "", null)
+            }
+        return try {
+            val source = directFile ?: tempFile ?: return ExtractedBookMetadata(fallbackTitle, "", null)
+            val metadata =
+                MobiToEpubConverter.extractMetadata(source).getOrNull()
+                    ?: return ExtractedBookMetadata(fallbackTitle, "", null)
+            val safeTitle =
+                metadata.title
+                    .takeIf { it.isNotBlank() && !TextEncodingDetector.looksGarbled(it) }
+                    ?: fallbackTitle
+            val coverPath =
+                metadata.coverBytes?.let { bytes ->
+                    saveCoverBytes(bookId, bytes, metadata.coverMimeType)
+                }
+            ExtractedBookMetadata(
+                title = safeTitle,
+                author = metadata.author.orEmpty(),
+                coverPath = coverPath,
+            )
+        } finally {
+            tempFile?.delete()
+        }
+    }
+
+    private fun copyUriToTempFile(uri: Uri): File? =
+        runCatching {
+            val tempDir = File(context.cacheDir, MOBI_TEMP_DIR_NAME).apply { mkdirs() }
+            val tempFile = File.createTempFile("mobi_meta_", ".tmp", tempDir)
+            val input = context.contentResolver.openInputStream(uri)
+            if (input == null) {
+                tempFile.delete()
+                return@runCatching null
+            }
+            input.use { stream ->
+                tempFile.outputStream().use { out -> stream.copyTo(out) }
+            }
+            tempFile
+        }.getOrNull()
+
+    private fun saveCoverBytes(
+        bookId: BookId,
+        bytes: ByteArray,
+        mimeType: String?,
+    ): String {
+        val extension =
+            when (mimeType) {
+                "image/png" -> "png"
+                "image/gif" -> "gif"
+                "image/webp" -> "webp"
+                else -> "jpg"
+            }
+        val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
+        val file = File(coversDir, "${bookId.value}.$extension")
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
     private fun saveCoverBitmap(
         bookId: BookId,
         bitmap: Bitmap,
@@ -144,6 +216,7 @@ class ReadiumMetadataExtractor(
 
     companion object {
         private const val COVERS_DIR_NAME = "covers"
+        private const val MOBI_TEMP_DIR_NAME = "mobi_meta"
         private const val COVER_QUALITY = 90
         private const val TEXT_SAMPLE_BYTES = 8 * 1024
     }

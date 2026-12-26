@@ -865,6 +865,8 @@ private fun BookFormat.shortLabel(): String =
         BookFormat.PDF -> "PDF"
         BookFormat.TXT -> "TXT"
         BookFormat.MARKDOWN -> "MD"
+        BookFormat.MOBI -> "MOBI"
+        BookFormat.AZW3 -> "AZW3"
     }
 
 private const val MAX_BROWSE_AUTHORS = 16
