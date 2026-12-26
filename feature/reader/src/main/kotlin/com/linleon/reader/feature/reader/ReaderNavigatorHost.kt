@@ -39,6 +39,7 @@ import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
@@ -55,8 +56,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
+import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.Navigator
 import org.readium.r2.navigator.OverflowableNavigator
+import org.readium.r2.navigator.SelectableNavigator
 import org.readium.r2.navigator.VisualNavigator
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
@@ -124,6 +127,10 @@ fun ReaderNavigatorHost(
     ttsFontScaleMultiplier: Float = 1f,
     onTtsPinchFontScale: ((Float) -> Unit)? = null,
     autoScrollToHighlight: Boolean = true,
+    annotations: List<Bookmark> = emptyList(),
+    onSelectionLookup: ((String) -> Unit)? = null,
+    onAddReadiumAnnotation: ((AnnotationKind, LocatorData, String) -> Unit)? = null,
+    onOpenNoteForReadiumSelection: ((LocatorData, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -144,6 +151,9 @@ fun ReaderNavigatorHost(
     val latestOnTtsTapSentence by rememberUpdatedState(onTtsTapSentence)
     val latestTtsDoubleTapToJump by rememberUpdatedState(ttsDoubleTapToJump)
     val latestOnTtsPinchFontScale by rememberUpdatedState(onTtsPinchFontScale)
+    val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
+    val latestOnAddReadiumAnnotation by rememberUpdatedState(onAddReadiumAnnotation)
+    val latestOnOpenNoteForReadiumSelection by rememberUpdatedState(onOpenNoteForReadiumSelection)
     val latestActiveHref by rememberUpdatedState(activeHref)
     val latestContainerWidth by rememberUpdatedState(containerSize.width)
     val latestContainerHeight by rememberUpdatedState(containerSize.height)
@@ -217,11 +227,44 @@ fun ReaderNavigatorHost(
                                 PdfNavigatorFragment::class.java.name,
                             )
                     } else {
+                        val hasSelectionCallbacks =
+                            latestOnSelectionLookup != null ||
+                                latestOnAddReadiumAnnotation != null ||
+                                latestOnOpenNoteForReadiumSelection != null
+                        val selectionCallback =
+                            if (hasSelectionCallbacks) {
+                                EpubSelectionActionModeCallback(
+                                    context = activity,
+                                    scope = scope,
+                                    navigatorProvider = { controller.navigator as? SelectableNavigator },
+                                    callbacksProvider = {
+                                        EpubSelectionCallbacks(
+                                            onDefine = latestOnSelectionLookup,
+                                            onHighlight =
+                                                latestOnAddReadiumAnnotation?.let { addFn ->
+                                                    { locator, text -> addFn(AnnotationKind.HIGHLIGHT, locator, text) }
+                                                },
+                                            onUnderline =
+                                                latestOnAddReadiumAnnotation?.let { addFn ->
+                                                    { locator, text -> addFn(AnnotationKind.UNDERLINE, locator, text) }
+                                                },
+                                            onNote = latestOnOpenNoteForReadiumSelection,
+                                        )
+                                    },
+                                )
+                            } else {
+                                null
+                            }
+                        val epubConfig =
+                            EpubNavigatorFragment.Configuration(
+                                selectionActionModeCallback = selectionCallback,
+                            )
                         val epubFactory = EpubNavigatorFactory(openedPublication.publication)
                         epubFactory
                             .createFragmentFactory(
                                 initialLocator = initialReadiumLocator,
                                 initialPreferences = epubPreferences,
+                                configuration = epubConfig,
                             ).instantiate(
                                 activity.classLoader,
                                 EpubNavigatorFragment::class.java.name,
@@ -377,6 +420,12 @@ fun ReaderNavigatorHost(
             LaunchedEffect(epubPreferences, controller.navigator) {
                 val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
                 epubNav.submitPreferences(epubPreferences)
+            }
+
+            LaunchedEffect(annotations, isSystemDark, controller.navigator) {
+                val decorable = controller.navigator as? DecorableNavigator ?: return@LaunchedEffect
+                val decorations = buildEpubDecorations(annotations, isDark = isSystemDark)
+                decorable.applyDecorations(decorations, group = EPUB_DECORATION_GROUP_ANNOTATIONS)
             }
 
             // Apply scoped CSS (including base64-inlined custom @font-face rules, font weight, margins, and columns)
