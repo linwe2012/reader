@@ -459,6 +459,7 @@ class RoomAppDataBackupManager(
             .put("verticalMarginDp", s.verticalMarginDp)
             .put("textAlignment", s.textAlignment.name)
             .put("hyphenation", s.hyphenation)
+            .put("chineseScriptMode", s.chineseScriptMode.name)
             .put("columnMode", s.columnMode.name)
             .put("readingMode", s.readingMode.name)
             .put("volumeKeyNavigation", s.volumeKeyNavigation)
@@ -613,6 +614,7 @@ class RoomAppDataBackupManager(
             verticalMarginDp = o.optInt("verticalMarginDp", base.verticalMarginDp),
             textAlignment = o.optEnum("textAlignment", base.textAlignment),
             hyphenation = o.optBoolean("hyphenation", base.hyphenation),
+            chineseScriptMode = o.optEnum("chineseScriptMode", base.chineseScriptMode),
             columnMode = o.optEnum("columnMode", base.columnMode),
             readingMode = o.optEnum("readingMode", base.readingMode),
             volumeKeyNavigation = o.optBoolean("volumeKeyNavigation", base.volumeKeyNavigation),

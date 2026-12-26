@@ -395,6 +395,7 @@ private fun FontTabContent(
                     texture = settings.backgroundTexture,
                     intensity = settings.sanitizedTextureIntensity,
                     isDark = palette.isDark,
+                    customTexture = settings.activeCustomTexture,
                 ).border(1.dp, chrome.border, RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {

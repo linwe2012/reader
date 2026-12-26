@@ -15,6 +15,7 @@ import com.linleon.reader.core.database.entity.ReadingProgressEntity
 import com.linleon.reader.core.database.entity.SourceProfileEntity
 import com.linleon.reader.core.database.repository.DataStoreReaderSettingsRepository
 import com.linleon.reader.model.AppThemeMode
+import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ReaderThemePreset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -88,6 +89,8 @@ class RoomAppDataBackupManagerTest {
                     ttsSpeechRate = 1.5f,
                     extraDimEnabled = true,
                     accentColorHex = "#4C6A5B",
+                    chineseScriptMode = ChineseScriptMode.TRADITIONAL_TW,
+                    scrollBackgroundTextureWithText = true,
                 )
             }
             sourceDb.collectionDao().upsertCollection(CollectionEntity("col-1", "Favorites", 100L))
@@ -217,6 +220,8 @@ class RoomAppDataBackupManagerTest {
             assertEquals(1.5f, restoredSettings.ttsSpeechRate, 0.001f)
             assertTrue(restoredSettings.extraDimEnabled)
             assertEquals("#4C6A5B", restoredSettings.accentColorHex)
+            assertEquals(ChineseScriptMode.TRADITIONAL_TW, restoredSettings.chineseScriptMode)
+            assertTrue(restoredSettings.scrollBackgroundTextureWithText)
 
             val remappedBook = targetDb.bookDao().getBookById("book-new")
             assertNotNull(remappedBook)
