@@ -452,7 +452,7 @@
     <string name="ai_model_qwen35_4b_desc">旗舰级小参数 Qwen3.5 (int4)，适合 12 GB+ 内存手机的顶级章节检测。</string>
     <string name="ai_model_gemma4_e4b_desc">最大规格移动端 Gemma 4，适合大内存旗舰设备。</string>
     <string name="sources_add">添加书源</string>
-    <string name="sources_empty">尚未配置 SMB 或 OPDS 书源</string>
+    <string name="sources_empty">尚未配置 SMB、OPDS 或 WebDAV 书源</string>
     <string name="sources_edit">编辑书源</string>
     <string name="sources_delete">删除书源</string>
     <string name="sources_search_catalog">搜索书库</string>
@@ -469,10 +469,17 @@
     <string name="sources_add_remote">添加远程书源</string>
     <string name="sources_smb_host">SMB 主机 / IP</string>
     <string name="sources_catalog_url">目录 URL</string>
+    <string name="sources_webdav_url">WebDAV URL</string>
     <string name="sources_share_name">共享名称</string>
     <string name="sources_username_opt">用户名（可选）</string>
     <string name="sources_password_keep">密码（留空则保持不变）</string>
     <string name="sources_password_opt">密码（可选）</string>
+    <string name="sources_type_smb">SMB</string>
+    <string name="sources_type_opds_1_2">OPDS 1.2</string>
+    <string name="sources_type_opds_2_0">OPDS 2.0</string>
+    <string name="sources_type_calibre">Calibre</string>
+    <string name="sources_type_webdav">WebDAV</string>
+    <string name="sources_breadcrumb_root">根目录</string>
     <string name="tts_pause_speech">暂停朗读</string>
     <string name="tts_play_speech">开始朗读</string>
     <string name="tts_reading_aloud">正在朗读</string>

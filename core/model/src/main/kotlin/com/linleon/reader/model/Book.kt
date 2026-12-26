@@ -52,6 +52,7 @@ enum class BookSourceType {
     LOCAL_DOWNLOADED,
     REMOTE_SMB,
     REMOTE_OPDS,
+    REMOTE_WEBDAV,
 }
 
 /** Download lifecycle state for remote or cached books. */
@@ -120,7 +121,10 @@ data class Book(
         get() = downloadState == DownloadState.LOCAL && !accessRevoked
 
     val isRemote: Boolean
-        get() = sourceType == BookSourceType.REMOTE_SMB || sourceType == BookSourceType.REMOTE_OPDS
+        get() =
+            sourceType == BookSourceType.REMOTE_SMB ||
+                sourceType == BookSourceType.REMOTE_OPDS ||
+                sourceType == BookSourceType.REMOTE_WEBDAV
 }
 
 /** Deterministic identity helpers for deduplicating imports across restarts. */

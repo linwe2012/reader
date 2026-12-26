@@ -452,7 +452,7 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="ai_model_qwen35_4b_desc">Flagship small Qwen3.5 (int4) for top chapter detection on 12 GB+ phones.</string>
     <string name="ai_model_gemma4_e4b_desc">Largest Gemma 4 mobile option for high-RAM flagship devices.</string>
     <string name="sources_add">Add source</string>
-    <string name="sources_empty">No SMB or OPDS sources configured</string>
+    <string name="sources_empty">No SMB, OPDS, or WebDAV sources configured</string>
     <string name="sources_edit">Edit source</string>
     <string name="sources_delete">Delete source</string>
     <string name="sources_search_catalog">Search catalog</string>
@@ -469,10 +469,17 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="sources_add_remote">Add remote source</string>
     <string name="sources_smb_host">SMB Host / IP</string>
     <string name="sources_catalog_url">Catalog URL</string>
+    <string name="sources_webdav_url">WebDAV URL</string>
     <string name="sources_share_name">Share name</string>
     <string name="sources_username_opt">Username (optional)</string>
     <string name="sources_password_keep">Password (leave blank to keep)</string>
     <string name="sources_password_opt">Password (optional)</string>
+    <string name="sources_type_smb">SMB</string>
+    <string name="sources_type_opds_1_2">OPDS 1.2</string>
+    <string name="sources_type_opds_2_0">OPDS 2.0</string>
+    <string name="sources_type_calibre">Calibre</string>
+    <string name="sources_type_webdav">WebDAV</string>
+    <string name="sources_breadcrumb_root">Root</string>
     <string name="tts_pause_speech">Pause speech</string>
     <string name="tts_play_speech">Play speech</string>
     <string name="tts_reading_aloud">Reading aloud</string>

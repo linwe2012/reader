@@ -20,6 +20,7 @@ import com.linleon.reader.core.network.crypto.KeystoreCredentialVault
 import com.linleon.reader.core.network.opds.OpdsHttpClient
 import com.linleon.reader.core.network.smb.SmbClientAdapter
 import com.linleon.reader.core.network.update.GitHubUpdateChecker
+import com.linleon.reader.core.network.webdav.WebDavClientAdapter
 import com.linleon.reader.data.RoomSourceProfileRepository
 import com.linleon.reader.download.WorkManagerBookDownloadManager
 import com.linleon.reader.feature.library.importer.ReadiumMetadataExtractor
@@ -139,15 +140,21 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideWebDavClientAdapter(): WebDavClientAdapter = WebDavClientAdapter()
+
+    @Provides
+    @Singleton
     fun provideRemoteCatalogRepository(
         profileRepository: SourceProfileRepository,
         opdsHttpClient: OpdsHttpClient,
         smbClientAdapter: SmbClientAdapter,
+        webDavClientAdapter: WebDavClientAdapter,
     ): RemoteCatalogRepository =
         NetworkRemoteCatalogRepository(
             profileRepository = profileRepository,
             opdsHttpClient = opdsHttpClient,
             smbClientAdapter = smbClientAdapter,
+            webDavClientAdapter = webDavClientAdapter,
         )
 
     @Provides

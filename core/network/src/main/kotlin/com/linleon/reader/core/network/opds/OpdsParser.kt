@@ -12,9 +12,13 @@ import java.io.StringReader
 import java.net.URI
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Parses OPDS 1.2 Atom XML and OPDS 2.0 JSON catalogs including pagination and Calibre search. */
+/** Parses OPDS 1.2 Atom XML and OPDS 2.0 JSON catalogs including groups, pagination, and search. */
 object OpdsParser {
     const val ACQUISITION_PREFIX = "http://opds-spec.org/acquisition"
+    private const val IMAGE_REL_TOKEN = "image"
+    private const val THUMBNAIL_REL_TOKEN = "thumbnail"
+    private const val COVER_REL_TOKEN = "cover"
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     fun parse(
         profileId: String,
@@ -51,12 +55,12 @@ object OpdsParser {
         var searchTemplate: String? = null
         val rootLinks = directChildren(root, "link")
         for (link in rootLinks) {
-            val rel = link.getAttribute("rel")
+            val rels = link.getAttribute("rel").lowercase().split(WHITESPACE_REGEX)
             val href = link.getAttribute("href")
             if (href.isBlank()) continue
             when {
-                rel == "next" -> nextUrl = resolveUrl(baseUrl, href)
-                rel == "search" -> searchTemplate = resolveUrl(baseUrl, href)
+                "next" in rels -> nextUrl = resolveUrl(baseUrl, href)
+                "search" in rels -> searchTemplate = resolveUrl(baseUrl, href)
             }
         }
 
@@ -147,74 +151,45 @@ object OpdsParser {
         val links = root.optJSONArray("links") ?: JSONArray()
         for (i in 0 until links.length()) {
             val link = links.optJSONObject(i) ?: continue
-            val rel = link.optString("rel")
+            val rels = linkRels(link)
             val href = link.optString("href")
             if (href.isBlank()) continue
-            when (rel) {
-                "next" -> nextUrl = resolveUrl(baseUrl, href)
-                "search" -> searchTemplate = resolveUrl(baseUrl, href)
+            when {
+                "next" in rels -> nextUrl = resolveUrl(baseUrl, href)
+                "search" in rels -> searchTemplate = resolveUrl(baseUrl, href)
             }
         }
 
         val entries = mutableListOf<RemoteEntry>()
-        val navigation = root.optJSONArray("navigation") ?: JSONArray()
-        for (i in 0 until navigation.length()) {
-            val nav = navigation.optJSONObject(i) ?: continue
-            val href = nav.optString("href")
-            if (href.isBlank()) continue
-            entries +=
-                RemoteEntry(
-                    id = "nav-$i-$href",
-                    profileId = profileId,
-                    kind = RemoteEntryKind.OPDS_FEED,
-                    title = nav.optString("title").ifBlank { href },
-                    pathOrUrl = resolveUrl(baseUrl, href),
-                )
-        }
+        parseOpds2Collection(root, profileId, baseUrl, idPrefix = "", entries = entries)
 
-        val publications = root.optJSONArray("publications") ?: JSONArray()
-        for (i in 0 until publications.length()) {
-            val pub = publications.optJSONObject(i) ?: continue
-            val pubMeta = pub.optJSONObject("metadata") ?: JSONObject()
-            val title = pubMeta.optString("title").ifBlank { "Untitled" }
-            val identifier = pubMeta.optString("identifier").ifBlank { "pub-$i-$title" }
-            val author = extractOpds2Author(pubMeta)
-            val series =
-                pubMeta
-                    .optJSONObject("belongsTo")
-                    ?.optJSONObject("series")
-                    ?.optString("name")
-                    ?.takeIf { it.isNotBlank() }
-            val tags = extractOpds2Subjects(pubMeta)
-            val coverUrl =
-                pub
-                    .optJSONArray("images")
-                    ?.optJSONObject(0)
-                    ?.optString("href")
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { resolveUrl(baseUrl, it) }
-
-            val pubLinks = pub.optJSONArray("links") ?: JSONArray()
-            for (j in 0 until pubLinks.length()) {
-                val link = pubLinks.optJSONObject(j) ?: continue
-                val href = link.optString("href")
-                val type = link.optString("type")
-                val format = BookFormat.fromMimeOrName(type, href)
-                if (href.isNotBlank() && format != null) {
+        val groups = root.optJSONArray("groups") ?: JSONArray()
+        for (g in 0 until groups.length()) {
+            val group = groups.optJSONObject(g) ?: continue
+            val beforeCount = entries.size
+            parseOpds2Collection(group, profileId, baseUrl, idPrefix = "group-$g-", entries = entries)
+            if (entries.size == beforeCount) {
+                val groupLinks = group.optJSONArray("links") ?: JSONArray()
+                val feedLink =
+                    (0 until groupLinks.length())
+                        .mapNotNull { groupLinks.optJSONObject(it) }
+                        .firstOrNull { link ->
+                            val rels = linkRels(link)
+                            val type = link.optString("type").lowercase()
+                            link.optString("href").isNotBlank() && ("self" in rels || type.contains("opds+json"))
+                        }
+                if (feedLink != null) {
+                    val href = feedLink.optString("href")
+                    val groupTitle =
+                        group.optJSONObject("metadata")?.optString("title")?.takeIf { it.isNotBlank() } ?: href
                     entries +=
                         RemoteEntry(
-                            id = identifier,
+                            id = "group-$g-$href",
                             profileId = profileId,
-                            kind = RemoteEntryKind.BOOK,
-                            title = title,
-                            author = author,
+                            kind = RemoteEntryKind.OPDS_FEED,
+                            title = groupTitle,
                             pathOrUrl = resolveUrl(baseUrl, href),
-                            format = format,
-                            coverUrl = coverUrl,
-                            series = series,
-                            tags = tags,
                         )
-                    break
                 }
             }
         }
@@ -225,6 +200,114 @@ object OpdsParser {
             searchUrlTemplate = searchTemplate,
         )
     }
+
+    private fun parseOpds2Collection(
+        container: JSONObject,
+        profileId: String,
+        baseUrl: String,
+        idPrefix: String,
+        entries: MutableList<RemoteEntry>,
+    ) {
+        val navigation = container.optJSONArray("navigation") ?: JSONArray()
+        for (i in 0 until navigation.length()) {
+            val nav = navigation.optJSONObject(i) ?: continue
+            val href = nav.optString("href")
+            if (href.isBlank()) continue
+            val coverUrl =
+                nav
+                    .optJSONArray("images")
+                    ?.optJSONObject(0)
+                    ?.optString("href")
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { resolveUrl(baseUrl, it) }
+            entries +=
+                RemoteEntry(
+                    id = "${idPrefix}nav-$i-$href",
+                    profileId = profileId,
+                    kind = RemoteEntryKind.OPDS_FEED,
+                    title = nav.optString("title").ifBlank { href },
+                    pathOrUrl = resolveUrl(baseUrl, href),
+                    coverUrl = coverUrl,
+                )
+        }
+
+        val publications = container.optJSONArray("publications") ?: JSONArray()
+        for (i in 0 until publications.length()) {
+            val pub = publications.optJSONObject(i) ?: continue
+            parseOpds2Publication(pub, profileId, baseUrl, "${idPrefix}pub-$i")?.let { entries += it }
+        }
+    }
+
+    private fun parseOpds2Publication(
+        pub: JSONObject,
+        profileId: String,
+        baseUrl: String,
+        fallbackId: String,
+    ): RemoteEntry? {
+        val pubMeta = pub.optJSONObject("metadata") ?: JSONObject()
+        val title = pubMeta.optString("title").ifBlank { "Untitled" }
+        val identifier = pubMeta.optString("identifier").ifBlank { "$fallbackId-$title" }
+        val author = extractOpds2Author(pubMeta)
+        val series =
+            pubMeta
+                .optJSONObject("belongsTo")
+                ?.optJSONObject("series")
+                ?.optString("name")
+                ?.takeIf { it.isNotBlank() }
+        val tags = extractOpds2Subjects(pubMeta)
+        val pubLinks = pub.optJSONArray("links") ?: JSONArray()
+        val linkObjects = (0 until pubLinks.length()).mapNotNull { pubLinks.optJSONObject(it) }
+        val imageHref =
+            pub
+                .optJSONArray("images")
+                ?.optJSONObject(0)
+                ?.optString("href")
+                ?.takeIf { it.isNotBlank() }
+                ?: linkObjects
+                    .firstOrNull { link ->
+                        linkRels(link).any { rel ->
+                            IMAGE_REL_TOKEN in rel || THUMBNAIL_REL_TOKEN in rel || COVER_REL_TOKEN in rel
+                        }
+                    }?.optString("href")
+                    ?.takeIf { it.isNotBlank() }
+        val coverUrl = imageHref?.let { resolveUrl(baseUrl, it) }
+
+        val supportedLinks =
+            linkObjects.mapNotNull { link ->
+                val href = link.optString("href")
+                val format = BookFormat.fromMimeOrName(link.optString("type"), href)
+                if (href.isNotBlank() && format != null) Triple(link, href, format) else null
+            }
+        val chosen =
+            supportedLinks.firstOrNull { (link, _, _) ->
+                linkRels(link).any { it.startsWith(ACQUISITION_PREFIX) }
+            } ?: supportedLinks.firstOrNull { (link, _, _) ->
+                linkRels(link).none { IMAGE_REL_TOKEN in it || THUMBNAIL_REL_TOKEN in it }
+            }
+        return chosen?.let { (_, href, format) ->
+            RemoteEntry(
+                id = identifier,
+                profileId = profileId,
+                kind = RemoteEntryKind.BOOK,
+                title = title,
+                author = author,
+                pathOrUrl = resolveUrl(baseUrl, href),
+                format = format,
+                coverUrl = coverUrl,
+                series = series,
+                tags = tags,
+            )
+        }
+    }
+
+    private fun linkRels(link: JSONObject): List<String> =
+        when (val raw = link.opt("rel")) {
+            is String -> raw.lowercase().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
+            is JSONArray ->
+                (0 until raw.length())
+                    .mapNotNull { raw.optString(it).takeIf(String::isNotBlank)?.lowercase() }
+            else -> emptyList()
+        }
 
     private fun extractOpds2Author(meta: JSONObject): String {
         val raw = meta.opt("author") ?: return ""

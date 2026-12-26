@@ -1,15 +1,20 @@
 package com.linleon.reader.feature.sources
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -32,8 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Book
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Folder
@@ -47,20 +54,20 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSearchBox
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookIdentity
-import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.RemoteEntry
 import com.linleon.reader.model.RemoteEntryKind
 import com.linleon.reader.model.SourceProfile
 import com.linleon.reader.model.SourceType
+import java.net.URLDecoder
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
@@ -85,6 +92,7 @@ data class SourcesScreenCallbacks(
     val onSearchQueryChanged: (String) -> Unit,
     val onSubmitSearch: () -> Unit,
     val onDismissStatus: () -> Unit,
+    val onNavigateToBreadcrumb: (Int) -> Unit = {},
 )
 
 @Composable
@@ -170,7 +178,7 @@ fun SourcesScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "${profile.type.name} · ${profile.hostOrUrl}",
+                                            text = "${sourceTypeLabel(profile.type)} · ${profile.hostOrUrl}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -209,6 +217,15 @@ fun SourcesScreen(
                     }
                 }
 
+                if (state.activeProfile.type == SourceType.WEBDAV || state.activeProfile.type == SourceType.SMB) {
+                    if (state.navigationStack.isNotEmpty()) {
+                        FolderBreadcrumbBar(
+                            navigationStack = state.navigationStack,
+                            onSelectBreadcrumb = callbacks.onNavigateToBreadcrumb,
+                        )
+                    }
+                }
+
                 when {
                     state.isLoading -> LoadingStateView(stringResource(UiR.string.sources_loading_catalog))
                     state.errorMessage != null ->
@@ -229,15 +246,9 @@ fun SourcesScreen(
                             items(state.currentPage.entries, key = { it.id }) { entry ->
                                 val status =
                                     if (entry.kind == RemoteEntryKind.BOOK) {
-                                        val sourceType =
-                                            if (activeProfile.type == SourceType.SMB) {
-                                                BookSourceType.REMOTE_SMB
-                                            } else {
-                                                BookSourceType.REMOTE_OPDS
-                                            }
                                         val bookId =
                                             BookIdentity.generateId(
-                                                sourceType = sourceType,
+                                                sourceType = activeProfile.type.toBookSourceType(),
                                                 sourceUri = entry.pathOrUrl,
                                                 remotePath = entry.pathOrUrl,
                                                 sourceProfileId = activeProfile.id,
@@ -383,6 +394,7 @@ private fun RemoteEntryRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceProfileDialog(
     existing: SourceProfile?,
@@ -401,12 +413,18 @@ private fun SourceProfileDialog(
         title = { Text(stringResource(if (existing != null) UiR.string.sources_edit_remote else UiR.string.sources_add_remote)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(LocalReaderSpacing.current.xs)) {
-                val sourceTypes = SourceType.entries
-                QuietSegmentedControl(
-                    items = sourceTypes.map { it.name },
-                    selectedIndex = sourceTypes.indexOf(type).coerceAtLeast(0),
-                    onSelect = { idx -> type = sourceTypes[idx] },
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(LocalReaderSpacing.current.xs),
+                    verticalArrangement = Arrangement.spacedBy(LocalReaderSpacing.current.xs),
+                ) {
+                    SourceType.entries.forEach { option ->
+                        QuietChoicePill(
+                            label = sourceTypeLabel(option),
+                            selected = type == option,
+                            onClick = { type = option },
+                        )
+                    }
+                }
                 QuietTextInput(
                     value = name,
                     onValueChange = { name = it },
@@ -418,10 +436,13 @@ private fun SourceProfileDialog(
                     onValueChange = { hostOrUrl = it },
                     label =
                         stringResource(
-                            if (type == SourceType.SMB) {
-                                UiR.string.sources_smb_host
-                            } else {
-                                UiR.string.sources_catalog_url
+                            when (type) {
+                                SourceType.SMB -> UiR.string.sources_smb_host
+                                SourceType.WEBDAV -> UiR.string.sources_webdav_url
+                                SourceType.OPDS_1_2,
+                                SourceType.OPDS_2_0,
+                                SourceType.CALIBRE,
+                                -> UiR.string.sources_catalog_url
                             },
                         ),
                     singleLine = true,
@@ -481,4 +502,74 @@ private fun SourceProfileDialog(
     )
 }
 
+@Composable
+private fun FolderBreadcrumbBar(
+    navigationStack: List<String>,
+    onSelectBreadcrumb: (Int) -> Unit,
+) {
+    val spacing = LocalReaderSpacing.current
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        Text(
+            text = stringResource(UiR.string.sources_breadcrumb_root),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { onSelectBreadcrumb(-1) },
+        )
+        navigationStack.forEachIndexed { index, pathOrUrl ->
+            val isLast = index == navigationStack.lastIndex
+            Icon(
+                imageVector = Lucide.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(BREADCRUMB_ICON_SIZE.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = breadcrumbLabel(pathOrUrl),
+                style = MaterialTheme.typography.labelLarge,
+                color =
+                    if (isLast) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                modifier =
+                    if (isLast) {
+                        Modifier
+                    } else {
+                        Modifier.clickable { onSelectBreadcrumb(index) }
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun sourceTypeLabel(type: SourceType): String =
+    stringResource(
+        when (type) {
+            SourceType.SMB -> UiR.string.sources_type_smb
+            SourceType.OPDS_1_2 -> UiR.string.sources_type_opds_1_2
+            SourceType.OPDS_2_0 -> UiR.string.sources_type_opds_2_0
+            SourceType.CALIBRE -> UiR.string.sources_type_calibre
+            SourceType.WEBDAV -> UiR.string.sources_type_webdav
+        },
+    )
+
+private fun breadcrumbLabel(pathOrUrl: String): String {
+    val normalized = pathOrUrl.replace('\\', '/').substringBefore('#').substringBefore('?').trimEnd('/')
+    val segment = normalized.substringAfterLast('/')
+    return runCatching { URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8.name()) }
+        .getOrDefault(segment)
+        .ifBlank { pathOrUrl }
+}
+
+private const val BREADCRUMB_ICON_SIZE = 14
 private const val PERCENT_SCALE = 100

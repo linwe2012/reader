@@ -452,7 +452,7 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="ai_model_qwen35_4b_desc">Qwen3.5 compacto insignia (int4) para la mejor detección en teléfonos con 12 GB+.</string>
     <string name="ai_model_gemma4_e4b_desc">La opción móvil más grande de Gemma 4 para dispositivos insignia con alta RAM.</string>
     <string name="sources_add">Añadir fuente</string>
-    <string name="sources_empty">No hay fuentes SMB ni OPDS configuradas</string>
+    <string name="sources_empty">No hay fuentes SMB, OPDS ni WebDAV configuradas</string>
     <string name="sources_edit">Editar fuente</string>
     <string name="sources_delete">Eliminar fuente</string>
     <string name="sources_search_catalog">Buscar en el catálogo</string>
@@ -469,10 +469,17 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="sources_add_remote">Añadir fuente remota</string>
     <string name="sources_smb_host">Host SMB / IP</string>
     <string name="sources_catalog_url">URL del catálogo</string>
+    <string name="sources_webdav_url">URL de WebDAV</string>
     <string name="sources_share_name">Nombre del recurso compartido</string>
     <string name="sources_username_opt">Usuario (opcional)</string>
     <string name="sources_password_keep">Contraseña (dejar en blanco para conservar)</string>
     <string name="sources_password_opt">Contraseña (opcional)</string>
+    <string name="sources_type_smb">SMB</string>
+    <string name="sources_type_opds_1_2">OPDS 1.2</string>
+    <string name="sources_type_opds_2_0">OPDS 2.0</string>
+    <string name="sources_type_calibre">Calibre</string>
+    <string name="sources_type_webdav">WebDAV</string>
+    <string name="sources_breadcrumb_root">Raíz</string>
     <string name="tts_pause_speech">Pausar lectura</string>
     <string name="tts_play_speech">Iniciar lectura</string>
     <string name="tts_reading_aloud">Leyendo en voz alta</string>
