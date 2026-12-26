@@ -83,4 +83,24 @@ class ChaptersDrawerBookmarksTest {
         // Empty bookmarks -> -1.
         assertEquals(-1, findNearestBookmarkIndex(emptyList(), toc, activeChapterIndex = 1, currentProgression = 0.5))
     }
+
+    @Test
+    fun displayChapterOrderReversesItemsWhilePreservingOriginalIndices() {
+        val normal = displayChapterOrder(toc, ChapterSortOrder.NORMAL)
+        assertEquals(listOf(0, 1, 2, 3), normal.map { it.first })
+        assertEquals(listOf("Chapter 1", "Chapter 2", "Chapter 3", "Chapter 4"), normal.map { it.second.title })
+
+        val reversed = displayChapterOrder(toc, ChapterSortOrder.REVERSE)
+        assertEquals(listOf(3, 2, 1, 0), reversed.map { it.first })
+        assertEquals(listOf("Chapter 4", "Chapter 3", "Chapter 2", "Chapter 1"), reversed.map { it.second.title })
+    }
+
+    @Test
+    fun displayedChapterListIndexMapsActiveChapterForNormalAndReverse() {
+        assertEquals(1, displayedChapterListIndex(activeChapterIndex = 1, totalCount = 4, ChapterSortOrder.NORMAL))
+        assertEquals(2, displayedChapterListIndex(activeChapterIndex = 1, totalCount = 4, ChapterSortOrder.REVERSE))
+        assertEquals(0, displayedChapterListIndex(activeChapterIndex = 3, totalCount = 4, ChapterSortOrder.REVERSE))
+        assertEquals(-1, displayedChapterListIndex(activeChapterIndex = -1, totalCount = 4, ChapterSortOrder.REVERSE))
+        assertEquals(-1, displayedChapterListIndex(activeChapterIndex = 5, totalCount = 4, ChapterSortOrder.NORMAL))
+    }
 }

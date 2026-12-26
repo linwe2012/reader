@@ -1066,4 +1066,6 @@
     <string name="theme_artwork_pebbles">小石</string>
     <string name="theme_artwork_tiles">タイル</string>
     <string name="theme_artwork_rays">光線</string>
+    <string name="reader_chapters_sort_normal_cd">正順 — タップして章を逆順にする</string>
+    <string name="reader_chapters_sort_reverse_cd">逆順 — タップして正順に戻す</string>
 </resources>

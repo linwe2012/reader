@@ -1072,4 +1072,6 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="dict_mdd_attached">Ressources multimédias associées à %1$s</string>
     <string name="dict_remove_external_body">Supprimer « %1$s » et son index hors ligne de cet appareil ?</string>
     <string name="lookup_cross_refs">Voir aussi</string>
+    <string name="reader_chapters_sort_normal_cd">Ordre normal — toucher pour inverser les chapitres</string>
+    <string name="reader_chapters_sort_reverse_cd">Ordre inverse — toucher pour l\'ordre normal</string>
 </resources>

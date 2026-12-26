@@ -138,6 +138,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
@@ -2789,7 +2790,32 @@ private fun resolveActiveChapterIndex(
     return -1
 }
 
+internal enum class ChapterSortOrder { NORMAL, REVERSE }
+
 internal enum class BookmarkSortOrder { TIME, CHAPTER }
+
+internal fun displayChapterOrder(
+    tocItems: List<TocItem>,
+    sortOrder: ChapterSortOrder,
+): List<Pair<Int, TocItem>> {
+    val indexed = tocItems.mapIndexed { index, item -> index to item }
+    return when (sortOrder) {
+        ChapterSortOrder.NORMAL -> indexed
+        ChapterSortOrder.REVERSE -> indexed.asReversed()
+    }
+}
+
+internal fun displayedChapterListIndex(
+    activeChapterIndex: Int,
+    totalCount: Int,
+    sortOrder: ChapterSortOrder,
+): Int {
+    if (activeChapterIndex !in 0 until totalCount) return -1
+    return when (sortOrder) {
+        ChapterSortOrder.NORMAL -> activeChapterIndex
+        ChapterSortOrder.REVERSE -> totalCount - 1 - activeChapterIndex
+    }
+}
 
 internal fun resolveBookmarkChapterIndex(
     bookmark: Bookmark,
@@ -2860,10 +2886,19 @@ private fun QuietChaptersDrawerPanel(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
     val currentPage = pagerState.currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
+    var chapterSortOrder by rememberSaveable { mutableStateOf(ChapterSortOrder.NORMAL) }
     var bookmarkSortOrder by rememberSaveable { mutableStateOf(BookmarkSortOrder.TIME) }
     val activeChapterIndex =
         remember(tocItems, currentLocator?.href, activeChapterTitle) {
             resolveActiveChapterIndex(tocItems, currentLocator, activeChapterTitle)
+        }
+    val displayedChapters =
+        remember(tocItems, chapterSortOrder) {
+            displayChapterOrder(tocItems, chapterSortOrder)
+        }
+    val displayedActiveChapterIndex =
+        remember(activeChapterIndex, tocItems.size, chapterSortOrder) {
+            displayedChapterListIndex(activeChapterIndex, tocItems.size, chapterSortOrder)
         }
     val sortedBookmarks =
         remember(bookmarks, tocItems, bookmarkSortOrder) {
@@ -2875,13 +2910,13 @@ private fun QuietChaptersDrawerPanel(
         }
     val chaptersListState = rememberLazyListState()
     val bookmarksListState = rememberLazyListState()
-    val isCurrentChapterVisible by remember(activeChapterIndex) {
+    val isCurrentChapterVisible by remember(displayedActiveChapterIndex) {
         derivedStateOf {
-            if (activeChapterIndex < 0) {
+            if (displayedActiveChapterIndex < 0) {
                 true
             } else {
                 val visible = chaptersListState.layoutInfo.visibleItemsInfo
-                visible.isEmpty() || visible.any { it.index == activeChapterIndex }
+                visible.isEmpty() || visible.any { it.index == displayedActiveChapterIndex }
             }
         }
     }
@@ -2897,15 +2932,16 @@ private fun QuietChaptersDrawerPanel(
     }
     val showLocateButton =
         when (currentPage) {
-            0 -> activeChapterIndex >= 0 && !isCurrentChapterVisible
+            0 -> displayedActiveChapterIndex >= 0 && !isCurrentChapterVisible
             1 -> bookmarkSortOrder == BookmarkSortOrder.CHAPTER && nearestBookmarkIndex >= 0 && !isNearestBookmarkVisible
             else -> false
         }
 
     // Auto-locate to the chapter currently being read when expanding Contents.
-    LaunchedEffect(isExpanded, activeChapterIndex, currentPage) {
-        if (isExpanded && currentPage == 0 && activeChapterIndex >= 0) {
-            chaptersListState.scrollToItem((activeChapterIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0))
+    LaunchedEffect(isExpanded, displayedActiveChapterIndex, currentPage) {
+        if (isExpanded && currentPage == 0 && displayedActiveChapterIndex >= 0) {
+            val target = (displayedActiveChapterIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0)
+            chaptersListState.scrollToItem(target)
         }
     }
 
@@ -2919,17 +2955,29 @@ private fun QuietChaptersDrawerPanel(
             bookmarkCount = bookmarks.size,
             currentPage = currentPage,
             showLocateButton = showLocateButton,
+            chapterSortOrder = chapterSortOrder,
             bookmarkSortOrder = bookmarkSortOrder,
             chrome = chrome,
             onSelectTab = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
             onLocate = {
                 scope.launch {
-                    if (currentPage == 0 && activeChapterIndex >= 0) {
-                        chaptersListState.animateScrollToItem((activeChapterIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0))
+                    if (currentPage == 0 && displayedActiveChapterIndex >= 0) {
+                        val target = (displayedActiveChapterIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0)
+                        chaptersListState.animateScrollToItem(target)
                     } else if (currentPage == 1 && nearestBookmarkIndex >= 0) {
-                        bookmarksListState.animateScrollToItem((nearestBookmarkIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0))
+                        val target = (nearestBookmarkIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0)
+                        bookmarksListState.animateScrollToItem(target)
                     }
                 }
+            },
+            onToggleChapterSort = {
+                chapterSortOrder =
+                    if (chapterSortOrder == ChapterSortOrder.NORMAL) {
+                        ChapterSortOrder.REVERSE
+                    } else {
+                        ChapterSortOrder.NORMAL
+                    }
+                scope.launch { chaptersListState.scrollToItem(0) }
             },
             onToggleBookmarkSort = {
                 bookmarkSortOrder =
@@ -2951,11 +2999,14 @@ private fun QuietChaptersDrawerPanel(
                     state = chaptersListState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(tocItems) { index, item ->
+                    itemsIndexed(
+                        items = displayedChapters,
+                        key = { _, (originalIndex, item) -> "$originalIndex:${item.href}" },
+                    ) { index, (originalIndex, item) ->
                         ChapterListRow(
                             item = item,
-                            isCurrent = index == activeChapterIndex,
-                            showDivider = index < tocItems.lastIndex,
+                            isCurrent = originalIndex == activeChapterIndex,
+                            showDivider = index < displayedChapters.lastIndex,
                             chrome = chrome,
                             onClick = { onSelectToc(item) },
                         )
@@ -2989,10 +3040,12 @@ private fun ChaptersDrawerHeader(
     bookmarkCount: Int,
     currentPage: Int,
     showLocateButton: Boolean,
+    chapterSortOrder: ChapterSortOrder,
     bookmarkSortOrder: BookmarkSortOrder,
     chrome: QuietChromeTokens,
     onSelectTab: (Int) -> Unit,
     onLocate: () -> Unit,
+    onToggleChapterSort: () -> Unit,
     onToggleBookmarkSort: () -> Unit,
 ) {
     val locateCd =
@@ -3076,41 +3129,73 @@ private fun ChaptersDrawerHeader(
                         }
                     }
                 }
-                if (bookmarkCount > 0) {
+                if (tocCount > 0 || bookmarkCount > 0) {
                     Box(
                         modifier = Modifier.size(34.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = currentPage == 1,
-                            enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f),
-                            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f),
-                        ) {
-                            val isByChapter = bookmarkSortOrder == BookmarkSortOrder.CHAPTER
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(34.dp)
-                                        .quietPressHighlight(
-                                            chrome = chrome,
-                                            onClick = onToggleBookmarkSort,
-                                            cornerRadius = 10.dp,
-                                        ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (isByChapter) Lucide.BookOpen else Lucide.Clock,
-                                    contentDescription =
-                                        stringResource(
-                                            if (isByChapter) {
-                                                UiR.string.reader_bookmarks_sort_by_chapter_cd
-                                            } else {
-                                                UiR.string.reader_bookmarks_sort_by_time_cd
-                                            },
-                                        ),
-                                    tint = if (isByChapter) chrome.accent else chrome.inkMuted,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                        AnimatedContent(
+                            targetState = currentPage,
+                            transitionSpec = {
+                                (fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f)) togetherWith
+                                    (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f))
+                            },
+                            label = "chapters_sort_action",
+                        ) { page ->
+                            if (page == 0 && tocCount > 1) {
+                                val isReversed = chapterSortOrder == ChapterSortOrder.REVERSE
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(34.dp)
+                                            .quietPressHighlight(
+                                                chrome = chrome,
+                                                onClick = onToggleChapterSort,
+                                                cornerRadius = 10.dp,
+                                            ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Lucide.ArrowUpDown,
+                                        contentDescription =
+                                            stringResource(
+                                                if (isReversed) {
+                                                    UiR.string.reader_chapters_sort_reverse_cd
+                                                } else {
+                                                    UiR.string.reader_chapters_sort_normal_cd
+                                                },
+                                            ),
+                                        tint = if (isReversed) chrome.accent else chrome.inkMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else if (page == 1 && bookmarkCount > 0) {
+                                val isByChapter = bookmarkSortOrder == BookmarkSortOrder.CHAPTER
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(34.dp)
+                                            .quietPressHighlight(
+                                                chrome = chrome,
+                                                onClick = onToggleBookmarkSort,
+                                                cornerRadius = 10.dp,
+                                            ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (isByChapter) Lucide.BookOpen else Lucide.Clock,
+                                        contentDescription =
+                                            stringResource(
+                                                if (isByChapter) {
+                                                    UiR.string.reader_bookmarks_sort_by_chapter_cd
+                                                } else {
+                                                    UiR.string.reader_bookmarks_sort_by_time_cd
+                                                },
+                                            ),
+                                        tint = if (isByChapter) chrome.accent else chrome.inkMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }

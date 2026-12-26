@@ -1072,4 +1072,6 @@
     <string name="theme_artwork_pebbles">卵石</string>
     <string name="theme_artwork_tiles">方格</string>
     <string name="theme_artwork_rays">光束</string>
+    <string name="reader_chapters_sort_normal_cd">正序排列 — 点击倒序排列章节</string>
+    <string name="reader_chapters_sort_reverse_cd">倒序排列 — 点击恢复正序</string>
 </resources>

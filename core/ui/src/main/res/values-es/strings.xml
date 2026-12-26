@@ -1072,4 +1072,6 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="dict_mdd_attached">Recursos multimedia vinculados a %1$s</string>
     <string name="dict_remove_external_body">¿Eliminar “%1$s” y su índice sin conexión de este dispositivo?</string>
     <string name="lookup_cross_refs">Ver también</string>
+    <string name="reader_chapters_sort_normal_cd">Orden normal — toca para invertir capítulos</string>
+    <string name="reader_chapters_sort_reverse_cd">Orden inverso — toca para orden normal</string>
 </resources>
