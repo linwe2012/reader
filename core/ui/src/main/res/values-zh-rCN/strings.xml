@@ -508,7 +508,6 @@
     <string name="tts_system_engine_sub">使用设备首选的语音引擎</string>
     <string name="tts_system_tts_settings">系统 TTS 设置</string>
     <string name="tts_installed_voices_sub">已安装 %1$d 种语音 · 下载离线语音数据</string>
-    <string name="tts_state_error">出错</string>
     <string name="tts_voice_label">语音</string>
     <string name="tts_choose_voice">选择语音</string>
     <string name="tts_search_voices_placeholder">搜索语言或语音…</string>

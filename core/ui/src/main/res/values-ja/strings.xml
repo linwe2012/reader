@@ -502,7 +502,6 @@
     <string name="tts_system_engine_sub">端末の優先音声エンジンを使用</string>
     <string name="tts_system_tts_settings">システム TTS 設定</string>
     <string name="tts_installed_voices_sub">%1$d 件の音声をインストール済み · オフライン音声をダウンロード</string>
-    <string name="tts_state_error">エラー</string>
     <string name="tts_voice_label">音声</string>
     <string name="tts_choose_voice">音声を選択</string>
     <string name="tts_search_voices_placeholder">言語または音声を検索…</string>

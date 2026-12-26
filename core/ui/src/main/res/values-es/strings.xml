@@ -508,7 +508,6 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="tts_system_engine_sub">Usar el motor de voz preferido de tu dispositivo</string>
     <string name="tts_system_tts_settings">Ajustes TTS del sistema</string>
     <string name="tts_installed_voices_sub">%1$d voces instaladas · Descargar datos de voz sin conexión</string>
-    <string name="tts_state_error">Error</string>
     <string name="tts_voice_label">Voz</string>
     <string name="tts_choose_voice">Elegir voz</string>
     <string name="tts_search_voices_placeholder">Buscar idioma o voz…</string>

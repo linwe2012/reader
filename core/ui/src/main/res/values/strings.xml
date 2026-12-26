@@ -508,7 +508,6 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="tts_system_engine_sub">Use your device\'s preferred speech engine</string>
     <string name="tts_system_tts_settings">System TTS settings</string>
     <string name="tts_installed_voices_sub">%1$d installed voices · Download offline voice data</string>
-    <string name="tts_state_error">Error</string>
     <string name="tts_voice_label">Voice</string>
     <string name="tts_choose_voice">Choose voice</string>
     <string name="tts_search_voices_placeholder">Search language or voice…</string>
