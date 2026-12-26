@@ -5,6 +5,7 @@ Reader is an Android app for EPUB and PDF. Import a book or folder, organize you
 - [Feature list](FEATURES.md) covers the current library, reader, display settings, remote sources and speech controls.
 - [Roadmap](ROADMAP.md) covers upcoming reading controls, TXT and Markdown, chapter detection, local scanning and language tools.
 - [Implementation plan](IMPLEMENTATION_PLAN.md) records the original six development phases and project setup. [AGENTS.md](AGENTS.md) describes the module boundaries and contribution workflow.
+- [Book cover materials](docs/book-materials/README.md) documents the offline material study and Android integration guidance.
 
 ## Build locally
 

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bookcloth · Material study</title>
+    <style>/*__STYLE__*/</style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="eyebrow">Reader / Material study</div>
+          <h1>Three book surfaces</h1>
+        </div>
+      </header>
+      <div class="controls">
+        <div class="control">
+          <label for="light">Light angle</label>
+          <input id="light" type="range" min="-80" max="80" value="-32">
+          <output id="lightValue">−32°</output>
+        </div>
+        <div class="control">
+          <label for="tilt">Book tilt</label>
+          <input id="tilt" type="range" min="-55" max="55" value="-12">
+          <output id="tiltValue">−12°</output>
+        </div>
+        <button id="motion" aria-pressed="false">Animate light</button>
+        <button id="reset">Reset</button>
+      </div>
+      <section class="study" aria-label="Material comparison">
+        <!-- The same binding and typography are used for all three materials. -->
+        <article class="sample">
+          <div class="stage">
+            <div class="book">
+              <div class="back"></div><div class="pages"></div>
+              <div class="face">
+                <canvas width="360" height="540"></canvas>
+                <div class="binding"></div><div class="hinge"></div>
+                <div class="type format">TXT</div><div class="type title">Elder Grove</div>
+              </div>
+            </div>
+          </div>
+          <div class="caption"><div class="num">01 / POLY HAVEN</div><h2>Book cloth</h2></div>
+        </article>
+        <article class="sample">
+          <div class="stage">
+            <div class="book">
+              <div class="back"></div><div class="pages"></div>
+              <div class="face">
+                <canvas width="360" height="540"></canvas>
+                <div class="binding"></div><div class="hinge"></div>
+                <div class="type format">TXT</div><div class="type title">Elder Grove</div>
+              </div>
+            </div>
+          </div>
+          <div class="caption"><div class="num">02 / PROCEDURAL</div><h2>Bindery weave</h2></div>
+        </article>
+        <article class="sample">
+          <div class="stage">
+            <div class="book">
+              <div class="back"></div><div class="pages"></div>
+              <div class="face">
+                <canvas width="360" height="540"></canvas>
+                <div class="binding"></div><div class="hinge"></div>
+                <div class="type format">TXT</div><div class="type title">Elder Grove</div>
+              </div>
+            </div>
+          </div>
+          <div class="caption"><div class="num">03 / PROCEDURAL</div><h2>Matte board</h2></div>
+        </article>
+      </section>
+      <footer>
+        <span>Material maps from <a href="https://polyhaven.com/a/book_pattern">Book Pattern</a> by Rob Tuytel · Poly Haven · CC0</span>
+      </footer>
+    </main>
+    <script>/*__SCRIPT__*/</script>
+  </body>
+</html>
