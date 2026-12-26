@@ -111,7 +111,11 @@ fun BookDetailScreen(
             if (palette.isEmpty()) {
                 Color(0xFF354552)
             } else {
-                palette[book.id.value.hashCode().mod(palette.size)].first
+                val idx =
+                    book.id.value
+                        .hashCode()
+                        .mod(palette.size)
+                palette[idx].first
             }
         }
     val activeSwatchColor =
