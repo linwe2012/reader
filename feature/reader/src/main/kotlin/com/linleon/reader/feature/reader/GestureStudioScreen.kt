@@ -3,7 +3,9 @@ package com.linleon.reader.feature.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,8 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +102,7 @@ fun GestureStudioScreen(
             settings.gestureConfig.sanitized()
         }
     var activePicker by remember { mutableStateOf<GesturePickerTarget?>(null) }
+    var isDraggingSplit by remember { mutableStateOf(false) }
 
     fun updateConfig(transform: (ReaderGestureConfig) -> ReaderGestureConfig) {
         onUpdateSettings { current ->
@@ -145,7 +152,7 @@ fun GestureStudioScreen(
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState(), enabled = !isDraggingSplit)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -173,6 +180,7 @@ fun GestureStudioScreen(
                 config = config,
                 chrome = chrome,
                 onTapCell = { cell -> activePicker = GesturePickerTarget.GridCell(cell) },
+                onDraggingChange = { isDraggingSplit = it },
                 onSplitsChanged = { l, r, t, b -> updateConfig { it.withSplits(l, r, t, b) } },
             )
 
@@ -283,17 +291,47 @@ private fun PresetRow(
     }
 }
 
+private enum class SplitHandle {
+    LEFT,
+    RIGHT,
+    TOP,
+    BOTTOM,
+}
+
 @Composable
 private fun GesturePreviewCard(
     config: ReaderGestureConfig,
     chrome: QuietChromeTokens,
     onTapCell: (TapGridCell) -> Unit,
+    onDraggingChange: (Boolean) -> Unit,
     onSplitsChanged: (Float, Float, Float, Float) -> Unit,
 ) {
-    val (cL, cM, cR) = GestureResolver.columnPercentages(config)
-    val (rT, rM, rB) = GestureResolver.rowPercentages(config)
     val latestCfg by rememberUpdatedState(config)
     val latestOnSplits by rememberUpdatedState(onSplitsChanged)
+    val latestOnTapCell by rememberUpdatedState(onTapCell)
+    val latestOnDraggingChange by rememberUpdatedState(onDraggingChange)
+    val haptic = LocalHapticFeedback.current
+
+    var activeHandle by remember { mutableStateOf<SplitHandle?>(null) }
+    var draftLeft by remember { mutableFloatStateOf(config.leftSplit) }
+    var draftRight by remember { mutableFloatStateOf(config.rightSplit) }
+    var draftTop by remember { mutableFloatStateOf(config.topSplit) }
+    var draftBottom by remember { mutableFloatStateOf(config.bottomSplit) }
+
+    val displayConfig =
+        if (activeHandle != null) {
+            config
+                .copy(
+                    leftSplit = draftLeft,
+                    rightSplit = draftRight,
+                    topSplit = draftTop,
+                    bottomSplit = draftBottom,
+                ).sanitized()
+        } else {
+            config
+        }
+    val (cL, cM, cR) = GestureResolver.columnPercentages(displayConfig)
+    val (rT, rM, rB) = GestureResolver.rowPercentages(displayConfig)
 
     QuietGroupCard(chrome = chrome) {
         Text(
@@ -317,19 +355,29 @@ private fun GesturePreviewCard(
                 val density = LocalDensity.current
                 val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-                val cols = listOf(config.leftSplit, config.rightSplit - config.leftSplit, 1f - config.rightSplit)
-                val rows = listOf(config.topSplit, config.bottomSplit - config.topSplit, 1f - config.bottomSplit)
+                val hitRadiusPx = with(density) { HANDLE_HIT_RADIUS_DP.dp.toPx() }
+                val cols =
+                    listOf(
+                        displayConfig.leftSplit,
+                        displayConfig.rightSplit - displayConfig.leftSplit,
+                        1f - displayConfig.rightSplit,
+                    )
+                val rows =
+                    listOf(
+                        displayConfig.topSplit,
+                        displayConfig.bottomSplit - displayConfig.topSplit,
+                        1f - displayConfig.bottomSplit,
+                    )
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     for (r in 0 until GRID_DIM) {
                         Row(modifier = Modifier.fillMaxWidth().weight(rows[r].coerceAtLeast(MIN_WEIGHT))) {
                             for (c in 0 until GRID_DIM) {
                                 val cell = TapGridCell.entries[r * GRID_DIM + c]
-                                val action = config.tapGrid[cell] ?: ReaderAction.NONE
+                                val action = displayConfig.tapGrid[cell] ?: ReaderAction.NONE
                                 ZoneCellBox(
                                     action = action,
                                     chrome = chrome,
-                                    onClick = { onTapCell(cell) },
                                     modifier = Modifier.fillMaxHeight().weight(cols[c].coerceAtLeast(MIN_WEIGHT)),
                                 )
                             }
@@ -337,32 +385,180 @@ private fun GesturePreviewCard(
                     }
                 }
 
-                VerticalSplitHandle(config.leftSplit, widthPx, chrome) { dx ->
-                    val next = snapSplit(latestCfg.leftSplit + dx / widthPx)
-                    latestOnSplits(next, latestCfg.rightSplit, latestCfg.topSplit, latestCfg.bottomSplit)
-                }
-                VerticalSplitHandle(config.rightSplit, widthPx, chrome) { dx ->
-                    val next = snapSplit(latestCfg.rightSplit + dx / widthPx)
-                    latestOnSplits(latestCfg.leftSplit, next, latestCfg.topSplit, latestCfg.bottomSplit)
-                }
-                HorizontalSplitHandle(config.topSplit, heightPx, chrome) { dy ->
-                    val next = snapSplit(latestCfg.topSplit + dy / heightPx)
-                    latestOnSplits(latestCfg.leftSplit, latestCfg.rightSplit, next, latestCfg.bottomSplit)
-                }
-                HorizontalSplitHandle(config.bottomSplit, heightPx, chrome) { dy ->
-                    val next = snapSplit(latestCfg.bottomSplit + dy / heightPx)
-                    latestOnSplits(latestCfg.leftSplit, latestCfg.rightSplit, latestCfg.topSplit, next)
-                }
+                // Single gesture layer over the preview: grabs the nearest handle with a generous hit zone,
+                // accumulates raw unsnapped position so snap stops never feel sticky, commits once on release,
+                // and falls back to tapping a cell when the user lifts without dragging.
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(widthPx, heightPx, hitRadiusPx) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val cfg = latestCfg
+                                    val dLeft = abs(down.position.x - cfg.leftSplit * widthPx)
+                                    val dRight = abs(down.position.x - cfg.rightSplit * widthPx)
+                                    val dTop = abs(down.position.y - cfg.topSplit * heightPx)
+                                    val dBottom = abs(down.position.y - cfg.bottomSplit * heightPx)
 
-                if (config.leftEdgeDrag != EdgeDragAction.NONE) {
-                    EdgeStripIndicator(config.leftEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterStart))
+                                    val nearest =
+                                        listOf(
+                                            SplitHandle.LEFT to dLeft,
+                                            SplitHandle.RIGHT to dRight,
+                                            SplitHandle.TOP to dTop,
+                                            SplitHandle.BOTTOM to dBottom,
+                                        ).filter { it.second <= hitRadiusPx }
+                                            .minByOrNull { it.second }
+                                            ?.first
+
+                                    if (nearest == null) {
+                                        val up = waitForUpOrCancellation()
+                                        if (up != null) {
+                                            val nx = (up.position.x / widthPx).coerceIn(0f, 1f)
+                                            val ny = (up.position.y / heightPx).coerceIn(0f, 1f)
+                                            latestOnTapCell(GestureResolver.resolveCell(nx, ny, cfg))
+                                        }
+                                        return@awaitEachGesture
+                                    }
+
+                                    var selectedHandle: SplitHandle = nearest
+                                    var rawLeft = cfg.leftSplit
+                                    var rawRight = cfg.rightSplit
+                                    var rawTop = cfg.topSplit
+                                    var rawBottom = cfg.bottomSplit
+                                    var lastSnapStop: Float? = null
+                                    var movedBeyondSlop = false
+                                    val nearVert = minOf(dLeft, dRight) <= hitRadiusPx
+                                    val nearHoriz = minOf(dTop, dBottom) <= hitRadiusPx
+                                    val canSwitchAxis = nearVert && nearHoriz
+                                    var totalDx = 0f
+                                    var totalDy = 0f
+
+                                    draftLeft = rawLeft
+                                    draftRight = rawRight
+                                    draftTop = rawTop
+                                    draftBottom = rawBottom
+                                    activeHandle = selectedHandle
+                                    latestOnDraggingChange(true)
+                                    down.consume()
+
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) {
+                                                change.consume()
+                                                break
+                                            }
+                                            val delta = change.positionChange()
+                                            totalDx += delta.x
+                                            totalDy += delta.y
+                                            if (!movedBeyondSlop) {
+                                                val dist = kotlin.math.hypot(totalDx, totalDy)
+                                                if (dist >= viewConfiguration.touchSlop * 0.5f) {
+                                                    movedBeyondSlop = true
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (canSwitchAxis) {
+                                                        // Near a line crossing, follow whichever axis the user pulls along.
+                                                        selectedHandle =
+                                                            if (abs(totalDx) >= abs(totalDy)) {
+                                                                if (dLeft <= dRight) SplitHandle.LEFT else SplitHandle.RIGHT
+                                                            } else {
+                                                                if (dTop <= dBottom) SplitHandle.TOP else SplitHandle.BOTTOM
+                                                            }
+                                                        activeHandle = selectedHandle
+                                                    }
+                                                }
+                                            }
+                                            if (delta.x != 0f || delta.y != 0f) {
+                                                when (selectedHandle) {
+                                                    SplitHandle.LEFT -> {
+                                                        val maxLeft =
+                                                            (rawRight - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                                                .coerceAtMost(ReaderGestureConfig.MAX_FIRST_SPLIT)
+                                                        rawLeft =
+                                                            (rawLeft + delta.x / widthPx)
+                                                                .coerceIn(ReaderGestureConfig.MIN_ZONE_SPAN, maxLeft)
+                                                        val snapped = snapSplitWithStop(rawLeft)
+                                                        if (snapped.second != null && snapped.second != lastSnapStop) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        lastSnapStop = snapped.second
+                                                        draftLeft = snapped.first.coerceIn(ReaderGestureConfig.MIN_ZONE_SPAN, maxLeft)
+                                                    }
+                                                    SplitHandle.RIGHT -> {
+                                                        val minRight = rawLeft + ReaderGestureConfig.MIN_ZONE_SPAN
+                                                        rawRight =
+                                                            (rawRight + delta.x / widthPx)
+                                                                .coerceIn(minRight, 1f - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                                        val snapped = snapSplitWithStop(rawRight)
+                                                        if (snapped.second != null && snapped.second != lastSnapStop) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        lastSnapStop = snapped.second
+                                                        draftRight =
+                                                            snapped.first.coerceIn(minRight, 1f - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                                    }
+                                                    SplitHandle.TOP -> {
+                                                        val maxTop =
+                                                            (rawBottom - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                                                .coerceAtMost(ReaderGestureConfig.MAX_FIRST_SPLIT)
+                                                        rawTop =
+                                                            (rawTop + delta.y / heightPx)
+                                                                .coerceIn(ReaderGestureConfig.MIN_ZONE_SPAN, maxTop)
+                                                        val snapped = snapSplitWithStop(rawTop)
+                                                        if (snapped.second != null && snapped.second != lastSnapStop) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        lastSnapStop = snapped.second
+                                                        draftTop = snapped.first.coerceIn(ReaderGestureConfig.MIN_ZONE_SPAN, maxTop)
+                                                    }
+                                                    SplitHandle.BOTTOM -> {
+                                                        val minBottom = rawTop + ReaderGestureConfig.MIN_ZONE_SPAN
+                                                        rawBottom =
+                                                            (rawBottom + delta.y / heightPx)
+                                                                .coerceIn(minBottom, 1f - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                                        val snapped = snapSplitWithStop(rawBottom)
+                                                        if (snapped.second != null && snapped.second != lastSnapStop) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        lastSnapStop = snapped.second
+                                                        draftBottom =
+                                                            snapped.first.coerceIn(minBottom, 1f - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                                    }
+                                                }
+                                                change.consume()
+                                            }
+                                        }
+                                        if (movedBeyondSlop) {
+                                            latestOnSplits(draftLeft, draftRight, draftTop, draftBottom)
+                                        } else {
+                                            val nx = (down.position.x / widthPx).coerceIn(0f, 1f)
+                                            val ny = (down.position.y / heightPx).coerceIn(0f, 1f)
+                                            latestOnTapCell(GestureResolver.resolveCell(nx, ny, cfg))
+                                        }
+                                    } finally {
+                                        activeHandle = null
+                                        latestOnDraggingChange(false)
+                                    }
+                                }
+                            },
+                )
+
+                VerticalSplitHandle(displayConfig.leftSplit, widthPx, chrome, active = activeHandle == SplitHandle.LEFT)
+                VerticalSplitHandle(displayConfig.rightSplit, widthPx, chrome, active = activeHandle == SplitHandle.RIGHT)
+                HorizontalSplitHandle(displayConfig.topSplit, heightPx, chrome, active = activeHandle == SplitHandle.TOP)
+                HorizontalSplitHandle(displayConfig.bottomSplit, heightPx, chrome, active = activeHandle == SplitHandle.BOTTOM)
+
+                if (displayConfig.leftEdgeDrag != EdgeDragAction.NONE) {
+                    EdgeStripIndicator(displayConfig.leftEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterStart))
                 }
-                if (config.rightEdgeDrag != EdgeDragAction.NONE) {
-                    EdgeStripIndicator(config.rightEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterEnd))
+                if (displayConfig.rightEdgeDrag != EdgeDragAction.NONE) {
+                    EdgeStripIndicator(displayConfig.rightEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterEnd))
                 }
-                if (config.topEdgeGuardDp > 0) {
+                if (displayConfig.topEdgeGuardDp > 0) {
                     TopEdgeGuardIndicator(
-                        guardDp = config.topEdgeGuardDp,
+                        guardDp = displayConfig.topEdgeGuardDp,
                         chrome = chrome,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
@@ -372,7 +568,8 @@ private fun GesturePreviewCard(
         Text(
             text = stringResource(UiR.string.gesture_grid_ratios, cL, cM, cR, rT, rM, rB),
             style = MaterialTheme.typography.labelSmall,
-            color = chrome.inkMuted,
+            color = if (activeHandle != null) chrome.accent else chrome.inkMuted,
+            fontWeight = if (activeHandle != null) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -383,7 +580,6 @@ private fun GesturePreviewCard(
 private fun ZoneCellBox(
     action: ReaderAction,
     chrome: QuietChromeTokens,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tint =
@@ -399,7 +595,6 @@ private fun ZoneCellBox(
             modifier
                 .border(0.5.dp, chrome.borderSubtle)
                 .background(tint)
-                .clickable(onClick = onClick)
                 .padding(4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -420,34 +615,29 @@ private fun VerticalSplitHandle(
     fraction: Float,
     widthPx: Float,
     chrome: QuietChromeTokens,
-    onDragDelta: (Float) -> Unit,
+    active: Boolean,
 ) {
-    val handleWidthPx = with(LocalDensity.current) { HANDLE_TOUCH_DP.dp.toPx() }
-    val offsetX = (fraction * widthPx - handleWidthPx / 2f).roundToInt()
+    val visualWidthDp = if (active) HANDLE_PILL_ACTIVE_THICKNESS_DP else HANDLE_PILL_THICKNESS_DP
+    val containerWidthPx = with(LocalDensity.current) { HANDLE_VISUAL_BOX_DP.dp.toPx() }
+    val offsetX = (fraction * widthPx - containerWidthPx / 2f).roundToInt()
     Box(
         modifier =
             Modifier
                 .offset { IntOffset(offsetX, 0) }
-                .width(HANDLE_TOUCH_DP.dp)
-                .fillMaxHeight()
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        onDragDelta(dragAmount.x)
-                    }
-                },
+                .width(HANDLE_VISUAL_BOX_DP.dp)
+                .fillMaxHeight(),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .width(2.dp)
+                .width(if (active) 3.dp else 2.dp)
                 .fillMaxHeight()
-                .background(chrome.accent.copy(alpha = HANDLE_LINE_ALPHA)),
+                .background(chrome.accent.copy(alpha = if (active) HANDLE_ACTIVE_LINE_ALPHA else HANDLE_LINE_ALPHA)),
         )
         Box(
             Modifier
-                .width(6.dp)
-                .height(22.dp)
+                .width(visualWidthDp.dp)
+                .height((if (active) HANDLE_PILL_ACTIVE_LENGTH_DP else HANDLE_PILL_LENGTH_DP).dp)
                 .clip(CircleShape)
                 .background(chrome.accent),
         )
@@ -459,34 +649,29 @@ private fun HorizontalSplitHandle(
     fraction: Float,
     heightPx: Float,
     chrome: QuietChromeTokens,
-    onDragDelta: (Float) -> Unit,
+    active: Boolean,
 ) {
-    val handleHeightPx = with(LocalDensity.current) { HANDLE_TOUCH_DP.dp.toPx() }
-    val offsetY = (fraction * heightPx - handleHeightPx / 2f).roundToInt()
+    val visualHeightDp = if (active) HANDLE_PILL_ACTIVE_THICKNESS_DP else HANDLE_PILL_THICKNESS_DP
+    val containerHeightPx = with(LocalDensity.current) { HANDLE_VISUAL_BOX_DP.dp.toPx() }
+    val offsetY = (fraction * heightPx - containerHeightPx / 2f).roundToInt()
     Box(
         modifier =
             Modifier
                 .offset { IntOffset(0, offsetY) }
-                .height(HANDLE_TOUCH_DP.dp)
-                .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        onDragDelta(dragAmount.y)
-                    }
-                },
+                .height(HANDLE_VISUAL_BOX_DP.dp)
+                .fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .height(2.dp)
+                .height(if (active) 3.dp else 2.dp)
                 .fillMaxWidth()
-                .background(chrome.accent.copy(alpha = HANDLE_LINE_ALPHA)),
+                .background(chrome.accent.copy(alpha = if (active) HANDLE_ACTIVE_LINE_ALPHA else HANDLE_LINE_ALPHA)),
         )
         Box(
             Modifier
-                .height(6.dp)
-                .width(22.dp)
+                .height(visualHeightDp.dp)
+                .width((if (active) HANDLE_PILL_ACTIVE_LENGTH_DP else HANDLE_PILL_LENGTH_DP).dp)
                 .clip(CircleShape)
                 .background(chrome.accent),
         )
@@ -550,19 +735,28 @@ private fun TopEdgeGuardIndicator(
     }
 }
 
-private fun snapSplit(raw: Float): Float = SNAP_STOPS.firstOrNull { abs(it - raw) < SNAP_THRESHOLD } ?: raw
+private fun snapSplitWithStop(raw: Float): Pair<Float, Float?> {
+    val stop = SNAP_STOPS.firstOrNull { abs(it - raw) < SNAP_THRESHOLD }
+    return (stop ?: raw) to stop
+}
 
 private val SNAP_STOPS = listOf(0.20f, 0.25f, 0.30f, 0.33f, 0.50f, 0.67f, 0.70f, 0.75f, 0.80f)
 
 private const val GRID_DIM = 3
 private const val MIN_WEIGHT = 0.05f
-private const val PREVIEW_WIDTH_FRACTION = 0.68f
+private const val PREVIEW_WIDTH_FRACTION = 0.78f
 private const val PREVIEW_ASPECT_RATIO = 0.62f
-private const val HANDLE_TOUCH_DP = 28
+private const val HANDLE_HIT_RADIUS_DP = 24
+private const val HANDLE_VISUAL_BOX_DP = 28
+private const val HANDLE_PILL_THICKNESS_DP = 7
+private const val HANDLE_PILL_ACTIVE_THICKNESS_DP = 10
+private const val HANDLE_PILL_LENGTH_DP = 28
+private const val HANDLE_PILL_ACTIVE_LENGTH_DP = 36
 private const val HANDLE_LINE_ALPHA = 0.55f
+private const val HANDLE_ACTIVE_LINE_ALPHA = 0.90f
 private const val MENU_ZONE_ALPHA = 0.85f
 private const val SHORTCUT_ZONE_ALPHA = 0.45f
 private const val DISABLED_ZONE_ALPHA = 0.40f
 private const val EDGE_STRIP_ALPHA = 0.22f
 private const val TOP_GUARD_ALPHA = 0.16f
-private const val SNAP_THRESHOLD = 0.018f
+private const val SNAP_THRESHOLD = 0.014f
