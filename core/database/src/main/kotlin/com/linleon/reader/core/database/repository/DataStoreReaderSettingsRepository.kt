@@ -104,6 +104,8 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { BackgroundTexture.valueOf(it) }.getOrNull() }
                     ?: defaults.backgroundTexture,
             backgroundTextureIntensity = prefs[KEY_BG_TEXTURE_INTENSITY] ?: defaults.backgroundTextureIntensity,
+            scrollBackgroundTextureWithText =
+                prefs[KEY_BG_TEXTURE_SCROLL_WITH_TEXT] ?: defaults.scrollBackgroundTextureWithText,
             customBackgroundTextures = decodeCustomTextures(prefs[KEY_CUSTOM_BG_TEXTURES].orEmpty()),
             activeCustomTextureId = prefs[KEY_ACTIVE_CUSTOM_TEXTURE_ID]?.takeIf { it.isNotBlank() },
             savedThemePresets = decodeThemePresets(prefs[KEY_SAVED_THEME_PRESETS].orEmpty()),
@@ -404,6 +406,7 @@ class DataStoreReaderSettingsRepository(
                 .orEmpty()
         prefs[KEY_BG_TEXTURE] = settings.backgroundTexture.name
         prefs[KEY_BG_TEXTURE_INTENSITY] = settings.sanitizedTextureIntensity
+        prefs[KEY_BG_TEXTURE_SCROLL_WITH_TEXT] = settings.scrollBackgroundTextureWithText
         prefs[KEY_CUSTOM_BG_TEXTURES] = encodeCustomTextures(settings.customBackgroundTextures)
         prefs[KEY_ACTIVE_CUSTOM_TEXTURE_ID] = settings.activeCustomTextureId.orEmpty()
         prefs[KEY_SAVED_THEME_PRESETS] = encodeThemePresets(settings.savedThemePresets)
@@ -531,6 +534,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_DARK_TEXT = stringPreferencesKey("reader_dark_text")
         private val KEY_BG_TEXTURE = stringPreferencesKey("bg_texture")
         private val KEY_BG_TEXTURE_INTENSITY = floatPreferencesKey("bg_texture_intensity")
+        private val KEY_BG_TEXTURE_SCROLL_WITH_TEXT = booleanPreferencesKey("bg_texture_scroll_with_text")
         private val KEY_SAVED_THEME_PRESETS = stringPreferencesKey("saved_theme_presets")
         private val KEY_ACTIVE_CUSTOM_PRESET_ID = stringPreferencesKey("active_custom_preset_id")
         private val KEY_BRIGHTNESS = floatPreferencesKey("brightness_override")

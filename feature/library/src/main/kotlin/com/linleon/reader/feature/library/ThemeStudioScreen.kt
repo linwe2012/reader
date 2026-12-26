@@ -85,6 +85,7 @@ import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietPaletteSlider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.CustomTextureStore
@@ -721,6 +722,15 @@ private fun PresetsStudioTab(
                 },
                 chrome = chrome,
                 valueRange = ReaderSettings.MIN_TEXTURE_INTENSITY..ReaderSettings.MAX_TEXTURE_INTENSITY,
+            )
+            QuietSwitchRow(
+                title = stringResource(UiR.string.theme_studio_scroll_texture_with_text),
+                subtitle = stringResource(UiR.string.theme_studio_scroll_texture_with_text_sub),
+                checked = settings.scrollBackgroundTextureWithText,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(scrollBackgroundTextureWithText = enabled) }
+                },
+                chrome = chrome,
             )
         }
     }

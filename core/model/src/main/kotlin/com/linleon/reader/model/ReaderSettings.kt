@@ -198,6 +198,7 @@ data class ReaderSettings(
     val darkTextHex: String? = null,
     val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
     val backgroundTextureIntensity: Float = DEFAULT_TEXTURE_INTENSITY,
+    val scrollBackgroundTextureWithText: Boolean = false,
     val customBackgroundTextures: List<CustomBackgroundTexture> = emptyList(),
     val activeCustomTextureId: String? = null,
     val savedThemePresets: List<CustomThemePreset> = emptyList(),

@@ -251,6 +251,8 @@
     <string name="theme_studio_caption_clay_brown">Brun argile</string>
     <string name="theme_studio_paper_texture">Texture du papier</string>
     <string name="theme_studio_texture_strength">Intensité de texture</string>
+    <string name="theme_studio_scroll_texture_with_text">Faire défiler la texture avec le texte</string>
+    <string name="theme_studio_scroll_texture_with_text_sub">Déplace la texture du papier avec le texte en mode défilement vertical</string>
     <string name="theme_studio_contrast_check">Vérification du contraste</string>
     <string name="theme_studio_contrast_aaa">AAA Confort</string>
     <string name="theme_studio_contrast_aa">AA Lisible</string>

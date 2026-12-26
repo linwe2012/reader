@@ -251,6 +251,8 @@
     <string name="theme_studio_caption_clay_brown">Clay brown</string>
     <string name="theme_studio_paper_texture">Paper texture</string>
     <string name="theme_studio_texture_strength">Texture strength</string>
+    <string name="theme_studio_scroll_texture_with_text">Scroll texture with text</string>
+    <string name="theme_studio_scroll_texture_with_text_sub">Move the paper texture along with text in vertical scroll mode</string>
     <string name="theme_studio_contrast_check">Contrast check</string>
     <string name="theme_studio_contrast_aaa">AAA Comfort</string>
     <string name="theme_studio_contrast_aa">AA Readable</string>

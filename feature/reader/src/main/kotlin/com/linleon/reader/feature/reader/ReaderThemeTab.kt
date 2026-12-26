@@ -617,6 +617,15 @@ internal fun ReaderThemeTabContent(
                     chrome = chrome,
                     valueRange = ReaderSettings.MIN_TEXTURE_INTENSITY..ReaderSettings.MAX_TEXTURE_INTENSITY,
                 )
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.theme_studio_scroll_texture_with_text),
+                    subtitle = stringResource(UiR.string.theme_studio_scroll_texture_with_text_sub),
+                    checked = settings.scrollBackgroundTextureWithText,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(scrollBackgroundTextureWithText = enabled) }
+                    },
+                    chrome = chrome,
+                )
             }
         }
     }

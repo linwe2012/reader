@@ -245,6 +245,8 @@
     <string name="theme_studio_caption_clay_brown">クレイブラウン</string>
     <string name="theme_studio_paper_texture">紙の質感</string>
     <string name="theme_studio_texture_strength">質感の強さ</string>
+    <string name="theme_studio_scroll_texture_with_text">テキストと一緒に質感をスクロール</string>
+    <string name="theme_studio_scroll_texture_with_text_sub">縦スクロール時に紙の質感を本文に固定して動かします</string>
     <string name="theme_studio_contrast_check">コントラスト確認</string>
     <string name="theme_studio_contrast_aaa">AAA 快適</string>
     <string name="theme_studio_contrast_aa">AA 良好</string>

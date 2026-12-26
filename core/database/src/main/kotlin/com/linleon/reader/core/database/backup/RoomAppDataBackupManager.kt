@@ -434,6 +434,7 @@ class RoomAppDataBackupManager(
             .put("darkTextHex", s.darkTextHex ?: JSONObject.NULL)
             .put("backgroundTexture", s.backgroundTexture.name)
             .put("backgroundTextureIntensity", s.backgroundTextureIntensity.toDouble())
+            .put("scrollBackgroundTextureWithText", s.scrollBackgroundTextureWithText)
             .put("activeCustomTextureId", s.activeCustomTextureId ?: JSONObject.NULL)
             .put("customBackgroundTextures", customTexturesJson)
             .put("savedThemePresets", encodeThemePresets(s.savedThemePresets))
@@ -555,6 +556,7 @@ class RoomAppDataBackupManager(
             darkTextHex = o.optStringOrNull("darkTextHex")?.takeIf { ReaderSettings.isValidHexColor(it) } ?: base.darkTextHex,
             backgroundTexture = o.optEnum("backgroundTexture", base.backgroundTexture),
             backgroundTextureIntensity = o.optFloat("backgroundTextureIntensity", base.backgroundTextureIntensity),
+            scrollBackgroundTextureWithText = o.optBoolean("scrollBackgroundTextureWithText", base.scrollBackgroundTextureWithText),
             activeCustomTextureId = o.optStringOrNull("activeCustomTextureId") ?: base.activeCustomTextureId,
             customBackgroundTextures =
                 o.optJSONArray("customBackgroundTextures")?.let { arr ->

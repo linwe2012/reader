@@ -152,6 +152,28 @@ class ReaderStyleMapperTest {
     }
 
     @Test
+    fun verticalScrollTextureRespectsScrollWithTextSetting() {
+        val fixedCss =
+            ReaderStyleMapper.generateScopedCss(
+                ReaderSettings(
+                    readingMode = ReadingMode.CONTINUOUS_VERTICAL,
+                    backgroundTexture = BackgroundTexture.PAPER_GRAIN,
+                    scrollBackgroundTextureWithText = false,
+                ),
+            )
+        val scrollingCss =
+            ReaderStyleMapper.generateScopedCss(
+                ReaderSettings(
+                    readingMode = ReadingMode.CONTINUOUS_VERTICAL,
+                    backgroundTexture = BackgroundTexture.PAPER_GRAIN,
+                    scrollBackgroundTextureWithText = true,
+                ),
+            )
+        assertTrue(fixedCss.contains("background-attachment: fixed !important;"))
+        assertTrue(scrollingCss.contains("background-attachment: local !important;"))
+    }
+
+    @Test
     fun allThemePresetsResolveDistinctBackgrounds() {
         val presets =
             listOf(

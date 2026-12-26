@@ -251,6 +251,8 @@
     <string name="theme_studio_caption_clay_brown">陶土棕</string>
     <string name="theme_studio_paper_texture">纸张纹理</string>
     <string name="theme_studio_texture_strength">纹理强度</string>
+    <string name="theme_studio_scroll_texture_with_text">纹理随文字滚动</string>
+    <string name="theme_studio_scroll_texture_with_text_sub">在垂直滚动模式下，纸张纹理固定于文字并同步移动</string>
     <string name="theme_studio_contrast_check">对比度检测</string>
     <string name="theme_studio_contrast_aaa">AAA 舒适阅读</string>
     <string name="theme_studio_contrast_aa">AA 清晰可读</string>

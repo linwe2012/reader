@@ -107,8 +107,22 @@ object ReaderStyleMapper {
                     texture == com.linleon.reader.model.BackgroundTexture.CUSTOM -> "none"
                 else -> "url(\"${textureDataUri(texture, settings.sanitizedTextureIntensity, palette.isDark)}\")"
             }
-        val bgRepeat = if (activeCustomTexture != null && !activeCustomTexture.tileRepeat) "no-repeat" else "repeat"
-        val bgSize = if (activeCustomTexture != null && !activeCustomTexture.tileRepeat) "cover" else "512px 512px"
+        val isVerticalScroll = settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL
+        val scrollTextureWithText = isVerticalScroll && settings.scrollBackgroundTextureWithText
+        val nonRepeatingCustom = activeCustomTexture != null && !activeCustomTexture.tileRepeat
+        val bgRepeat =
+            when {
+                nonRepeatingCustom && scrollTextureWithText -> "repeat-y"
+                nonRepeatingCustom -> "no-repeat"
+                else -> "repeat"
+            }
+        val bgSize =
+            when {
+                nonRepeatingCustom && scrollTextureWithText -> "100% auto"
+                nonRepeatingCustom -> "cover"
+                else -> "512px 512px"
+            }
+        val hasTexture = texture != com.linleon.reader.model.BackgroundTexture.NONE
         val selectedFont = settings.customFonts.firstOrNull { it.id == settings.customFontId }
         return buildString {
             if (!settings.publisherStyles && selectedFont != null) {
@@ -125,9 +139,11 @@ object ReaderStyleMapper {
             appendLine("  background-image: $textureLayer !important;")
             appendLine("  background-repeat: $bgRepeat !important;")
             appendLine("  background-size: $bgSize !important;")
-            if (activeCustomTexture != null && !activeCustomTexture.tileRepeat) {
-                appendLine("  background-position: center !important;")
-                appendLine("  background-attachment: fixed !important;")
+            if (nonRepeatingCustom) {
+                appendLine("  background-position: ${if (scrollTextureWithText) "center top" else "center"} !important;")
+                appendLine("  background-attachment: ${if (scrollTextureWithText) "local" else "fixed"} !important;")
+            } else if (hasTexture && isVerticalScroll) {
+                appendLine("  background-attachment: ${if (scrollTextureWithText) "local" else "fixed"} !important;")
             }
             appendLine("  color: var(--reader-fg) !important;")
             appendLine("  padding-left: var(--reader-pad-x) !important;")

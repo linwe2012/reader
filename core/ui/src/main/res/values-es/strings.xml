@@ -251,6 +251,8 @@
     <string name="theme_studio_caption_clay_brown">Marrón arcilla</string>
     <string name="theme_studio_paper_texture">Textura de papel</string>
     <string name="theme_studio_texture_strength">Intensidad de textura</string>
+    <string name="theme_studio_scroll_texture_with_text">Desplazar textura con el texto</string>
+    <string name="theme_studio_scroll_texture_with_text_sub">Mueve la textura del papel junto con el texto en modo de desplazamiento vertical</string>
     <string name="theme_studio_contrast_check">Comprobación de contraste</string>
     <string name="theme_studio_contrast_aaa">AAA Óptimo</string>
     <string name="theme_studio_contrast_aa">AA Legible</string>

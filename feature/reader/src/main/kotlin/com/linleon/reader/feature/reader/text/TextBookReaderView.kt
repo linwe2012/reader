@@ -46,6 +46,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,11 +55,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -241,6 +246,24 @@ fun TextBookReaderView(
     val latestOnOpenNote by rememberUpdatedState(onOpenNoteForSelection)
     val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
     var isSelectionToolbarVisible by remember { mutableStateOf(false) }
+    val scrollTextureWithText =
+        settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL && settings.scrollBackgroundTextureWithText
+    val verticalTextureScrollPx = remember { mutableFloatStateOf(0f) }
+    val textureScrollConnection =
+        remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (consumed.y != 0f) {
+                        verticalTextureScrollPx.floatValue -= consumed.y
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
     val annotationsByLine = remember(annotations) { annotations.groupBy { it.lineIndex } }
     val highlightBgColor =
         remember(palette.isDark) {
@@ -279,6 +302,12 @@ fun TextBookReaderView(
                         intensity = settings.sanitizedTextureIntensity,
                         isDark = palette.isDark,
                         customTexture = settings.activeCustomTexture,
+                        scrollOffsetProvider =
+                            if (scrollTextureWithText) {
+                                { verticalTextureScrollPx.floatValue }
+                            } else {
+                                null
+                            },
                     )
                     // Non-blocking Initial-pass tap detector:
                     // - Normal mode: single tap fires immediately (no competing drag consumption).
@@ -1023,7 +1052,11 @@ fun TextBookReaderView(
                         ) {
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.fillMaxSize().windowInsetsPadding(readerInsets),
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .windowInsetsPadding(readerInsets)
+                                        .nestedScroll(textureScrollConnection),
                                 contentPadding =
                                     PaddingValues(
                                         horizontal = settings.sanitizedHorizontalMarginDp.dp,

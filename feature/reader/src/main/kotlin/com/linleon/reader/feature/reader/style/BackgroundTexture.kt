@@ -14,11 +14,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.linleon.reader.model.BackgroundTexture
@@ -30,6 +35,7 @@ import java.io.File
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -42,6 +48,7 @@ fun Modifier.readerBackgroundTexture(
     intensity: Float,
     isDark: Boolean,
     customTexture: CustomBackgroundTexture? = null,
+    scrollOffsetProvider: (() -> Float)? = null,
 ): Modifier =
     composed {
         val clampedIntensity = intensity.coerceIn(0.1f, 1.0f)
@@ -53,7 +60,7 @@ fun Modifier.readerBackgroundTexture(
                     value = withContext(Dispatchers.IO) { loadCachedCustomImage(activePath) }
                 }.value
             val customBrush =
-                produceState<ShaderBrush?>(null, activePath, customTexture.tileRepeat) {
+                produceState<CachedCustomBrush?>(null, activePath, customTexture.tileRepeat) {
                     value =
                         if (customTexture.tileRepeat) {
                             withContext(Dispatchers.IO) { loadCachedCustomBrush(activePath) }
@@ -63,29 +70,20 @@ fun Modifier.readerBackgroundTexture(
                 }.value
             drawBehind {
                 drawRect(color = baseColor)
+                val scrollY = scrollOffsetProvider?.invoke()
                 if (customTexture.tileRepeat && customBrush != null) {
-                    drawRect(brush = customBrush, alpha = alpha)
+                    drawRepeatingBrush(customBrush.brush, customBrush.tileHeightPx.toFloat(), scrollY, alpha)
                 } else if (customBitmap != null) {
-                    val srcW = customBitmap.width.toFloat()
-                    val srcH = customBitmap.height.toFloat()
-                    val scale = maxOf(size.width / srcW, size.height / srcH)
-                    val dstW = (srcW * scale).roundToInt()
-                    val dstH = (srcH * scale).roundToInt()
-                    val dstX = ((size.width - dstW) / 2f).roundToInt()
-                    val dstY = ((size.height - dstH) / 2f).roundToInt()
-                    drawImage(
-                        image = customBitmap,
-                        dstOffset = IntOffset(dstX, dstY),
-                        dstSize = IntSize(dstW, dstH),
-                        alpha = alpha,
-                    )
+                    drawCustomCoverImage(customBitmap, scrollY, alpha)
                 }
             }
         } else {
             val tileBrush = rememberTextureBrush(texture, clampedIntensity, isDark)
             drawBehind {
                 drawRect(color = baseColor)
-                if (tileBrush != null) drawRect(brush = tileBrush, alpha = alpha)
+                if (tileBrush != null) {
+                    drawRepeatingBrush(tileBrush, TILE_SIZE.toFloat(), scrollOffsetProvider?.invoke(), alpha)
+                }
                 if (texture == BackgroundTexture.PARCHMENT_VIGNETTE) {
                     val edgeColor =
                         if (isDark) {
@@ -106,8 +104,71 @@ fun Modifier.readerBackgroundTexture(
         }
     }
 
+private fun DrawScope.drawRepeatingBrush(
+    brush: ShaderBrush,
+    tileHeightPx: Float,
+    scrollY: Float?,
+    alpha: Float,
+) {
+    if (scrollY == null) {
+        drawRect(brush = brush, alpha = alpha)
+        return
+    }
+    val period = tileHeightPx.coerceAtLeast(1f)
+    val shiftY = -(((scrollY % period) + period) % period)
+    clipRect {
+        translate(top = shiftY) {
+            drawRect(
+                brush = brush,
+                size = Size(size.width, size.height - shiftY),
+                alpha = alpha,
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawCustomCoverImage(
+    bitmap: ImageBitmap,
+    scrollY: Float?,
+    alpha: Float,
+) {
+    val srcW = bitmap.width.toFloat()
+    val srcH = bitmap.height.toFloat()
+    val scaleFactor = maxOf(size.width / srcW, size.height / srcH)
+    val dstW = (srcW * scaleFactor).roundToInt()
+    val dstH = (srcH * scaleFactor).roundToInt()
+    val dstX = ((size.width - dstW) / 2f).roundToInt()
+    if (scrollY == null) {
+        val dstY = ((size.height - dstH) / 2f).roundToInt()
+        drawImage(image = bitmap, dstOffset = IntOffset(dstX, dstY), dstSize = IntSize(dstW, dstH), alpha = alpha)
+        return
+    }
+    val period = dstH.toFloat().coerceAtLeast(1f)
+    var tileOffsetY = -(((scrollY % period) + period) % period)
+    var tileIndex = floor(scrollY / period).toLong()
+    clipRect {
+        while (tileOffsetY < size.height) {
+            val drawY = tileOffsetY.roundToInt()
+            if (tileIndex % 2L == 0L) {
+                drawImage(image = bitmap, dstOffset = IntOffset(dstX, drawY), dstSize = IntSize(dstW, dstH), alpha = alpha)
+            } else {
+                scale(scaleX = 1f, scaleY = -1f, pivot = Offset(size.width / 2f, tileOffsetY + period / 2f)) {
+                    drawImage(image = bitmap, dstOffset = IntOffset(dstX, drawY), dstSize = IntSize(dstW, dstH), alpha = alpha)
+                }
+            }
+            tileOffsetY += period
+            tileIndex++
+        }
+    }
+}
+
+private data class CachedCustomBrush(
+    val brush: ShaderBrush,
+    val tileHeightPx: Int,
+)
+
 private val customImageCache = LinkedHashMap<String, ImageBitmap>(8, 0.75f, true)
-private val customBrushCache = LinkedHashMap<String, ShaderBrush>(8, 0.75f, true)
+private val customBrushCache = LinkedHashMap<String, CachedCustomBrush>(8, 0.75f, true)
 
 private fun loadCachedCustomImage(path: String): ImageBitmap? {
     synchronized(customImageCache) {
@@ -125,21 +186,25 @@ private fun loadCachedCustomImage(path: String): ImageBitmap? {
     return bmp
 }
 
-private fun loadCachedCustomBrush(path: String): ShaderBrush? {
+private fun loadCachedCustomBrush(path: String): CachedCustomBrush? {
     synchronized(customBrushCache) {
         customBrushCache[path]?.let { return it }
     }
     val file = File(path)
     if (!file.exists()) return null
     val bmp = runCatching { BitmapFactory.decodeFile(path) }.getOrNull() ?: return null
-    val brush = ShaderBrush(BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT))
+    val cached =
+        CachedCustomBrush(
+            brush = ShaderBrush(BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)),
+            tileHeightPx = bmp.height,
+        )
     synchronized(customBrushCache) {
-        customBrushCache[path] = brush
+        customBrushCache[path] = cached
         if (customBrushCache.size > 6) {
             customBrushCache.remove(customBrushCache.keys.first())
         }
     }
-    return brush
+    return cached
 }
 
 /** JPEG data URI for Readium's WebView pages for user-imported background textures. */
