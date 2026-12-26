@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
@@ -74,6 +76,7 @@ import com.linleon.reader.feature.reader.lookup.mdict.FreeDictionaryCatalog
 import com.linleon.reader.feature.reader.lookup.mdict.InstalledExternalDictionary
 import com.linleon.reader.model.DictionaryPackSummary
 import kotlinx.coroutines.launch
+import java.util.Locale
 import com.linleon.reader.core.ui.R as UiR
 
 private sealed interface PendingDictionaryDelete {
@@ -106,6 +109,15 @@ fun DictionarySettingsScreen(
     val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
     val externalState by ExternalDictionaryStore.state.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<PendingDictionaryDelete?>(null) }
+    var selectedCatalogLanguage by remember { mutableStateOf<String?>(null) }
+    val filteredCatalogItems =
+        remember(selectedCatalogLanguage) {
+            FreeDictionaryCatalog.filterByLanguage(selectedCatalogLanguage)
+        }
+    val displayLocale =
+        remember(languageTag) {
+            if (languageTag.isNotBlank()) Locale.forLanguageTag(languageTag) else Locale.getDefault()
+        }
 
     val chrome =
         QuietReaderPalettes.deriveChrome(
@@ -384,7 +396,46 @@ fun DictionarySettingsScreen(
                     color = chrome.inkMuted,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
-                FreeDictionaryCatalog.items.forEachIndexed { index, item ->
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val allLabel = stringResource(UiR.string.label_all)
+                    QuietChoicePill(
+                        label = "$allLabel (${FreeDictionaryCatalog.items.size})",
+                        selected = selectedCatalogLanguage == null,
+                        onClick = { selectedCatalogLanguage = null },
+                        chrome = chrome,
+                    )
+                    FreeDictionaryCatalog.availableLanguages.forEach { code ->
+                        val count =
+                            remember(code) {
+                                FreeDictionaryCatalog.filterByLanguage(code).size
+                            }
+                        val langName =
+                            remember(code, displayLocale) {
+                                Locale
+                                    .forLanguageTag(code)
+                                    .getDisplayLanguage(displayLocale)
+                                    .replaceFirstChar {
+                                        if (it.isLowerCase()) it.titlecase(displayLocale) else it.toString()
+                                    }.ifBlank { code.uppercase(Locale.ROOT) }
+                            }
+                        QuietChoicePill(
+                            label = "$langName ($count)",
+                            selected = selectedCatalogLanguage == code,
+                            onClick = {
+                                selectedCatalogLanguage = if (selectedCatalogLanguage == code) null else code
+                            },
+                            chrome = chrome,
+                        )
+                    }
+                }
+                filteredCatalogItems.forEachIndexed { index, item ->
                     if (index > 0) QuietHairlineDivider(chrome)
                     val isInstalled = item.id in installedExternalIds
                     val progress = externalState.activeDownloads[item.id]

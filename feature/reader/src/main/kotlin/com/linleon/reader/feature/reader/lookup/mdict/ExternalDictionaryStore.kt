@@ -277,10 +277,18 @@ object ExternalDictionaryStore {
                                         archiveFile.inputStream().use { input ->
                                             FreeDictionaryCatalog.parseCedictStream(input, isGzipped = true, emit = emit)
                                         }
+                                    CatalogSourceFormat.CC_CEDICT_ZIP ->
+                                        FreeDictionaryCatalog.parseCedictZip(archiveFile, emit = emit)
                                     CatalogSourceFormat.WORDNET_WNDB_ZIP ->
                                         FreeDictionaryCatalog.parseWordNetZip(archiveFile, emit = emit)
                                     CatalogSourceFormat.JMDICT_SIMPLIFIED_JSON_ZIP ->
                                         FreeDictionaryCatalog.parseJmdictJsonZip(archiveFile, emit = emit)
+                                    CatalogSourceFormat.KANJIDIC2_JSON_ZIP ->
+                                        FreeDictionaryCatalog.parseKanjidic2JsonZip(archiveFile, emit = emit)
+                                    CatalogSourceFormat.WIKTEXTRACT_JSONL_GZ ->
+                                        archiveFile.inputStream().use { input ->
+                                            FreeDictionaryCatalog.parseWiktextractJsonlGz(input, emit = emit)
+                                        }
                                 }
                             },
                             onProgress = { count ->

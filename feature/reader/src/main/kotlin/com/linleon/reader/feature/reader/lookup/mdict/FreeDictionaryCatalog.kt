@@ -7,6 +7,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
@@ -18,11 +19,20 @@ enum class CatalogSourceFormat {
     /** Gzipped UTF-8 CC-CEDICT line format (`Trad Simp [pinyin] /gloss1/gloss2/`). */
     CC_CEDICT_GZ,
 
+    /** Zipped UTF-8 CC-CEDICT / CC-Canto line format (supports optional `{jyutping}`). */
+    CC_CEDICT_ZIP,
+
     /** Open English WordNet WNDB zip (`data.noun`, `data.verb`, `data.adj`, `data.adv`). */
     WORDNET_WNDB_ZIP,
 
     /** `jmdict-simplified` JSON archive (`.json.zip`). */
     JMDICT_SIMPLIFIED_JSON_ZIP,
+
+    /** `kanjidic2` simplified JSON archive (`.json.zip`). */
+    KANJIDIC2_JSON_ZIP,
+
+    /** Kaikki / Wiktextract gzipped JSON Lines dump (`.jsonl.gz`). */
+    WIKTEXTRACT_JSONL_GZ,
 }
 
 /** A curated, freely redistributable open-license dictionary available for in-app download. */
@@ -31,6 +41,7 @@ data class CatalogDictionaryItem(
     val title: String,
     val subtitle: String,
     val languagePair: String,
+    val sourceLanguageCode: String,
     val approximateSizeLabel: String,
     val approximateEntriesLabel: String,
     val license: String,
@@ -57,25 +68,20 @@ data class CatalogDownloadProgress(
  * HTTP download and zero-OOM SQLite import parsers.
  */
 object FreeDictionaryCatalog {
+    private const val JMDICT_TAG = "3.6.2+20261221203755"
+    private const val JMDICT_BASE =
+        "https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261221203755"
+
     val items: List<CatalogDictionaryItem> =
         listOf(
-            CatalogDictionaryItem(
-                id = "catalog_cc_cedict",
-                title = "CC-CEDICT", // i18n-ignore
-                subtitle = "Chinese (Simplified & Traditional) with Pinyin and English definitions", // i18n-ignore
-                languagePair = "ZH → EN",
-                approximateSizeLabel = "~3.9 MB",
-                approximateEntriesLabel = "125k+ entries",
-                license = "CC BY-SA 4.0 · MDBG",
-                downloadUrl = "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz",
-                sourceFormat = CatalogSourceFormat.CC_CEDICT_GZ,
-            ),
+            // English
             CatalogDictionaryItem(
                 id = "catalog_oewn_2026",
                 title = "Open English WordNet 2026", // i18n-ignore
                 subtitle = "Comprehensive English lexical database with definitions and usage examples", // i18n-ignore
                 languagePair = "EN → EN",
-                approximateSizeLabel = "~10.5 MB",
+                sourceLanguageCode = "en",
+                approximateSizeLabel = "~9.2 MB",
                 approximateEntriesLabel = "150k+ words",
                 license = "CC BY 4.0 · Global WordNet",
                 downloadUrl = "https://en-word.net/static/english-wordnet-2026.zip",
@@ -86,17 +92,284 @@ object FreeDictionaryCatalog {
                 title = "Open English WordNet 2026+", // i18n-ignore
                 subtitle = "Full English WordNet plus validated proper nouns, places, and names", // i18n-ignore
                 languagePair = "EN → EN",
-                approximateSizeLabel = "~10.8 MB",
+                sourceLanguageCode = "en",
+                approximateSizeLabel = "~10.5 MB",
                 approximateEntriesLabel = "165k+ words",
                 license = "CC BY 4.0 · Global WordNet",
                 downloadUrl = "https://en-word.net/static/english-wordnet-2026-plus.zip",
                 sourceFormat = CatalogSourceFormat.WORDNET_WNDB_ZIP,
             ),
+            // Chinese (Mandarin + Cantonese)
+            CatalogDictionaryItem(
+                id = "catalog_cc_cedict",
+                title = "CC-CEDICT", // i18n-ignore
+                subtitle = "Chinese (Simplified & Traditional) with Pinyin and English definitions", // i18n-ignore
+                languagePair = "ZH → EN",
+                sourceLanguageCode = "zh",
+                approximateSizeLabel = "~3.8 MB",
+                approximateEntriesLabel = "125k+ entries",
+                license = "CC BY-SA 4.0 · MDBG",
+                downloadUrl = "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz",
+                sourceFormat = CatalogSourceFormat.CC_CEDICT_GZ,
+            ),
+            CatalogDictionaryItem(
+                id = "catalog_cc_canto",
+                title = "CC-Canto", // i18n-ignore
+                subtitle = "Cantonese dictionary with Jyutping, Pinyin, and English definitions", // i18n-ignore
+                languagePair = "YUE → EN",
+                sourceLanguageCode = "zh",
+                approximateSizeLabel = "~1.2 MB",
+                approximateEntriesLabel = "34k+ entries",
+                license = "CC BY-SA 3.0 · Pleco / CC-Canto",
+                downloadUrl = "https://cantonese.org/cccanto-170202.zip",
+                sourceFormat = CatalogSourceFormat.CC_CEDICT_ZIP,
+            ),
+            // Japanese (JMdict + KANJIDIC2)
+            jmdictItem(
+                id = "catalog_jmdict_eng",
+                title = "JMdict (English)",
+                subtitle = "Full Japanese–English dictionary with kanji, kana, and parts of speech",
+                languagePair = "JA → EN",
+                asset = "jmdict-eng-$JMDICT_TAG.json.zip",
+                sizeLabel = "~11.1 MB",
+                entriesLabel = "210k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_eng_common",
+                title = "JMdict Common (English)",
+                subtitle = "Compact everyday Japanese–English vocabulary for faster downloads",
+                languagePair = "JA → EN",
+                asset = "jmdict-eng-common-$JMDICT_TAG.json.zip",
+                sizeLabel = "~1.4 MB",
+                entriesLabel = "22k+ common",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_examples_eng",
+                title = "JMdict + Examples (English)",
+                subtitle = "Full Japanese–English dictionary enriched with Tatoeba example sentences",
+                languagePair = "JA → EN",
+                asset = "jmdict-examples-eng-$JMDICT_TAG.json.zip",
+                sizeLabel = "~14.3 MB",
+                entriesLabel = "210k+ entries",
+            ),
+            CatalogDictionaryItem(
+                id = "catalog_kanjidic2_en",
+                title = "KANJIDIC2 (English)", // i18n-ignore
+                subtitle = "Japanese kanji readings (on/kun), stroke counts, JLPT levels, and meanings", // i18n-ignore
+                languagePair = "JA → EN",
+                sourceLanguageCode = "ja",
+                approximateSizeLabel = "~1.2 MB",
+                approximateEntriesLabel = "10k+ kanji",
+                license = "CC BY-SA 4.0 · EDRDG",
+                downloadUrl = "$JMDICT_BASE/kanjidic2-en-$JMDICT_TAG.json.zip",
+                sourceFormat = CatalogSourceFormat.KANJIDIC2_JSON_ZIP,
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_fre",
+                title = "JMdict (Français)",
+                subtitle = "Japanese–French dictionary from the EDRDG JMdict project",
+                languagePair = "JA → FR",
+                asset = "jmdict-fre-$JMDICT_TAG.json.zip",
+                sizeLabel = "~0.6 MB",
+                entriesLabel = "17k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_spa",
+                title = "JMdict (Español)",
+                subtitle = "Japanese–Spanish dictionary from the EDRDG JMdict project",
+                languagePair = "JA → ES",
+                asset = "jmdict-spa-$JMDICT_TAG.json.zip",
+                sizeLabel = "~1.4 MB",
+                entriesLabel = "28k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_ger",
+                title = "JMdict (Deutsch)",
+                subtitle = "Japanese–German dictionary (WaDoku / JMdict edition)",
+                languagePair = "JA → DE",
+                asset = "jmdict-ger-$JMDICT_TAG.json.zip",
+                sizeLabel = "~6.7 MB",
+                entriesLabel = "150k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_rus",
+                title = "JMdict (Русский)",
+                subtitle = "Japanese–Russian dictionary from the EDRDG JMdict project",
+                languagePair = "JA → RU",
+                asset = "jmdict-rus-$JMDICT_TAG.json.zip",
+                sizeLabel = "~3.7 MB",
+                entriesLabel = "75k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_dut",
+                title = "JMdict (Nederlands)",
+                subtitle = "Japanese–Dutch dictionary from the EDRDG JMdict project",
+                languagePair = "JA → NL",
+                asset = "jmdict-dut-$JMDICT_TAG.json.zip",
+                sizeLabel = "~3.2 MB",
+                entriesLabel = "60k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_hun",
+                title = "JMdict (Magyar)",
+                subtitle = "Japanese–Hungarian dictionary from the EDRDG JMdict project",
+                languagePair = "JA → HU",
+                asset = "jmdict-hun-$JMDICT_TAG.json.zip",
+                sizeLabel = "~2.0 MB",
+                entriesLabel = "40k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_swe",
+                title = "JMdict (Svenska)",
+                subtitle = "Japanese–Swedish dictionary from the EDRDG JMdict project",
+                languagePair = "JA → SV",
+                asset = "jmdict-swe-$JMDICT_TAG.json.zip",
+                sizeLabel = "~0.4 MB",
+                entriesLabel = "10k+ entries",
+            ),
+            jmdictItem(
+                id = "catalog_jmdict_slv",
+                title = "JMdict (Slovenščina)",
+                subtitle = "Japanese–Slovenian dictionary from the EDRDG JMdict project",
+                languagePair = "JA → SL",
+                asset = "jmdict-slv-$JMDICT_TAG.json.zip",
+                sizeLabel = "~0.4 MB",
+                entriesLabel = "10k+ entries",
+            ),
+            // Additional languages via Kaikki / Wiktionary (CC BY-SA 4.0)
+            kaikkiItem(
+                id = "catalog_kaikki_ko",
+                title = "Wiktionary Korean",
+                languagePair = "KO → EN",
+                langCode = "ko",
+                kaikkiPath = "Korean",
+                sizeLabel = "~20.6 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_vi",
+                title = "Wiktionary Vietnamese",
+                languagePair = "VI → EN",
+                langCode = "vi",
+                kaikkiPath = "Vietnamese",
+                sizeLabel = "~12.2 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_fr",
+                title = "Wiktionary French",
+                languagePair = "FR → EN",
+                langCode = "fr",
+                kaikkiPath = "French",
+                sizeLabel = "~56.5 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_pt",
+                title = "Wiktionary Portuguese",
+                languagePair = "PT → EN",
+                langCode = "pt",
+                kaikkiPath = "Portuguese",
+                sizeLabel = "~57.3 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_ar",
+                title = "Wiktionary Arabic",
+                languagePair = "AR → EN",
+                langCode = "ar",
+                kaikkiPath = "Arabic",
+                sizeLabel = "~69.0 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_it",
+                title = "Wiktionary Italian",
+                languagePair = "IT → EN",
+                langCode = "it",
+                kaikkiPath = "Italian",
+                sizeLabel = "~73.1 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_ru",
+                title = "Wiktionary Russian",
+                languagePair = "RU → EN",
+                langCode = "ru",
+                kaikkiPath = "Russian",
+                sizeLabel = "~86.6 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_de",
+                title = "Wiktionary German",
+                languagePair = "DE → EN",
+                langCode = "de",
+                kaikkiPath = "German",
+                sizeLabel = "~94.7 MB",
+            ),
+            kaikkiItem(
+                id = "catalog_kaikki_es",
+                title = "Wiktionary Spanish",
+                languagePair = "ES → EN",
+                langCode = "es",
+                kaikkiPath = "Spanish",
+                sizeLabel = "~97.8 MB",
+            ),
+        )
+
+    /** Distinct source language codes ordered as displayed in the catalog filter chips. */
+    val availableLanguages: List<String>
+        get() = items.map { it.sourceLanguageCode }.distinct()
+
+    /** Filters catalog entries by ISO source language code (null/blank returns all items). */
+    fun filterByLanguage(languageCode: String?): List<CatalogDictionaryItem> =
+        if (languageCode.isNullOrBlank()) {
+            items
+        } else {
+            items.filter { it.sourceLanguageCode.equals(languageCode, ignoreCase = true) }
+        }
+
+    private fun jmdictItem(
+        id: String,
+        title: String,
+        subtitle: String,
+        languagePair: String,
+        asset: String,
+        sizeLabel: String,
+        entriesLabel: String,
+    ): CatalogDictionaryItem =
+        CatalogDictionaryItem(
+            id = id,
+            title = title,
+            subtitle = subtitle,
+            languagePair = languagePair,
+            sourceLanguageCode = "ja",
+            approximateSizeLabel = sizeLabel,
+            approximateEntriesLabel = entriesLabel,
+            license = "CC BY-SA 4.0 · EDRDG",
+            downloadUrl = "$JMDICT_BASE/$asset",
+            sourceFormat = CatalogSourceFormat.JMDICT_SIMPLIFIED_JSON_ZIP,
+        )
+
+    private fun kaikkiItem(
+        id: String,
+        title: String,
+        languagePair: String,
+        langCode: String,
+        kaikkiPath: String,
+        sizeLabel: String,
+    ): CatalogDictionaryItem =
+        CatalogDictionaryItem(
+            id = id,
+            title = title,
+            subtitle = "Wiktionary $kaikkiPath definitions, readings/IPA, and parts of speech",
+            languagePair = languagePair,
+            sourceLanguageCode = langCode,
+            approximateSizeLabel = sizeLabel,
+            approximateEntriesLabel = "Full Wiktionary",
+            license = "CC BY-SA 4.0 · Kaikki",
+            downloadUrl = "https://kaikki.org/dictionary/$kaikkiPath/kaikki.org-dictionary-$kaikkiPath.jsonl.gz",
+            sourceFormat = CatalogSourceFormat.WIKTEXTRACT_JSONL_GZ,
         )
 
     private const val CONNECT_TIMEOUT_MS = 20_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val MAX_REDIRECTS = 6
+    private const val MAX_WIKTEXTRACT_GLOSSES = 10
 
     /** Downloads [urlString] to [destFile] following redirects and reporting byte progress. */
     suspend fun downloadFile(
@@ -149,6 +422,25 @@ object FreeDictionaryCatalog {
         }
     }
 
+    /** Streams a CC-CEDICT or CC-Canto UTF-8 text entry inside [zipFile] into [emit]. */
+    fun parseCedictZip(
+        zipFile: File,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        ZipFile(zipFile).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (!entry.isDirectory && entry.name.endsWith(".txt", ignoreCase = true)) {
+                    zip.getInputStream(entry).use { input ->
+                        parseCedictStream(input, isGzipped = false, emit = emit)
+                    }
+                    return
+                }
+            }
+        }
+    }
+
     /** Streams a CC-CEDICT UTF-8 file (gzipped or plain) into [emit]. */
     fun parseCedictStream(
         input: InputStream,
@@ -177,12 +469,25 @@ object FreeDictionaryCatalog {
         if (secondSpace <= firstSpace) return
         val bracketStart = line.indexOf('[', secondSpace + 1)
         val bracketEnd = line.indexOf(']', bracketStart + 1)
-        val slashStart = line.indexOf('/', bracketEnd + 1)
-        if (bracketStart < 0 || bracketEnd < 0 || slashStart < 0) return
+        if (bracketStart < 0 || bracketEnd < 0) return
 
         val trad = line.substring(0, firstSpace).trim()
         val simp = line.substring(firstSpace + 1, secondSpace).trim()
         val pinyin = line.substring(bracketStart + 1, bracketEnd).trim()
+
+        // Optional CC-Canto `{jyutping}` block between `]` and `/`.
+        val braceStart = line.indexOf('{', bracketEnd + 1)
+        val slashAfterBracket = line.indexOf('/', bracketEnd + 1)
+        val braceEnd = if (braceStart in 0 until slashAfterBracket) line.indexOf('}', braceStart + 1) else -1
+        val jyutping =
+            if (braceStart >= 0 && braceEnd in (braceStart + 1) until slashAfterBracket) {
+                line.substring(braceStart + 1, braceEnd).trim()
+            } else {
+                ""
+            }
+        val slashStart = if (braceEnd >= 0) line.indexOf('/', braceEnd + 1) else slashAfterBracket
+        if (slashStart < 0) return
+
         val glosses =
             line
                 .substring(slashStart + 1)
@@ -193,12 +498,13 @@ object FreeDictionaryCatalog {
         if (glosses.isEmpty()) return
 
         val headword = if (simp == trad) simp else "$simp ($trad)"
+        val reading = if (jyutping.isNotEmpty()) "$jyutping · $pinyin" else pinyin
         val definition = glosses.joinToString("; ")
         emit(
             CatalogImportEntry(
                 lookupKey = simp,
                 headword = headword,
-                reading = pinyin,
+                reading = reading,
                 partOfSpeech = "",
                 definition = definition,
             ),
@@ -208,7 +514,7 @@ object FreeDictionaryCatalog {
                 CatalogImportEntry(
                     lookupKey = trad,
                     headword = headword,
-                    reading = pinyin,
+                    reading = reading,
                     partOfSpeech = "",
                     definition = definition,
                 ),
@@ -305,6 +611,304 @@ object FreeDictionaryCatalog {
             }
         }
     }
+
+    /** Streams a `kanjidic2` `.json.zip` archive into [emit] using Android's streaming [JsonReader]. */
+    fun parseKanjidic2JsonZip(
+        zipFile: File,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        ZipFile(zipFile).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (!entry.isDirectory && entry.name.endsWith(".json", ignoreCase = true)) {
+                    zip.getInputStream(entry).use { input ->
+                        parseKanjidic2JsonStream(input, emit)
+                    }
+                    return
+                }
+            }
+        }
+    }
+
+    internal fun parseKanjidic2JsonStream(
+        input: InputStream,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        JsonReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() == "characters") {
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        readKanjidicCharacter(reader, emit)
+                    }
+                    reader.endArray()
+                } else {
+                    reader.skipValue()
+                }
+            }
+            reader.endObject()
+        }
+    }
+
+    private fun readKanjidicCharacter(
+        reader: JsonReader,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        var literal = ""
+        var strokes: Int? = null
+        var jlpt: Int? = null
+        val onReadings = mutableListOf<String>()
+        val kunReadings = mutableListOf<String>()
+        val meanings = mutableListOf<String>()
+
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "literal" -> literal = if (reader.peek() == JsonToken.STRING) reader.nextString() else ""
+                "misc" -> {
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "strokeCounts" -> {
+                                reader.beginArray()
+                                if (reader.hasNext() && reader.peek() == JsonToken.NUMBER) {
+                                    strokes = reader.nextInt()
+                                }
+                                while (reader.hasNext()) reader.skipValue()
+                                reader.endArray()
+                            }
+                            "jlptLevel" -> jlpt = if (reader.peek() == JsonToken.NUMBER) reader.nextInt() else null
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+                "readingMeaning" -> readKanjidicReadingMeaning(reader, onReadings, kunReadings, meanings)
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+
+        if (literal.isBlank() || meanings.isEmpty()) return
+        val readingParts =
+            buildList {
+                if (onReadings.isNotEmpty()) add("On: ${onReadings.joinToString(", ")}")
+                if (kunReadings.isNotEmpty()) add("Kun: ${kunReadings.joinToString(", ")}")
+            }
+        val metaParts =
+            buildList {
+                add("kanji")
+                if (strokes != null) add("$strokes strokes")
+                if (jlpt != null) add("N$jlpt")
+            }
+        emit(
+            CatalogImportEntry(
+                lookupKey = literal,
+                headword = literal,
+                reading = readingParts.joinToString(" · "),
+                partOfSpeech = metaParts.joinToString(" · "),
+                definition = meanings.joinToString("; "),
+            ),
+        )
+    }
+
+    private fun readKanjidicReadingMeaning(
+        reader: JsonReader,
+        onReadings: MutableList<String>,
+        kunReadings: MutableList<String>,
+        meanings: MutableList<String>,
+    ) {
+        if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            return
+        }
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() == "groups") {
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "readings" -> {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    var type = ""
+                                    var value = ""
+                                    reader.beginObject()
+                                    while (reader.hasNext()) {
+                                        when (reader.nextName()) {
+                                            "type" -> type = nextStringOrEmpty(reader)
+                                            "value" -> value = nextStringOrEmpty(reader)
+                                            else -> reader.skipValue()
+                                        }
+                                    }
+                                    reader.endObject()
+                                    when (type) {
+                                        "ja_on" -> if (value.isNotBlank()) onReadings.add(value)
+                                        "ja_kun" -> if (value.isNotBlank()) kunReadings.add(value)
+                                    }
+                                }
+                                reader.endArray()
+                            }
+                            "meanings" -> {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    var lang = "en"
+                                    var value = ""
+                                    reader.beginObject()
+                                    while (reader.hasNext()) {
+                                        when (reader.nextName()) {
+                                            "lang" -> lang = nextStringOrEmpty(reader)
+                                            "value" -> value = nextStringOrEmpty(reader)
+                                            else -> reader.skipValue()
+                                        }
+                                    }
+                                    reader.endObject()
+                                    if (lang == "en" && value.isNotBlank()) meanings.add(value)
+                                }
+                                reader.endArray()
+                            }
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+                reader.endArray()
+            } else {
+                reader.skipValue()
+            }
+        }
+        reader.endObject()
+    }
+
+    /** Streams a Kaikki / Wiktextract `.jsonl.gz` archive line-by-line into [emit] with minimal memory. */
+    fun parseWiktextractJsonlGz(
+        input: InputStream,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        GZIPInputStream(input).use { gz ->
+            BufferedReader(InputStreamReader(gz, Charsets.UTF_8)).use { reader ->
+                var line = reader.readLine()
+                while (line != null) {
+                    if (line.isNotBlank()) {
+                        runCatching { parseWiktextractJsonLine(line, emit) }
+                    }
+                    line = reader.readLine()
+                }
+            }
+        }
+    }
+
+    internal fun parseWiktextractJsonLine(
+        line: String,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        var word = ""
+        var pos = ""
+        var reading = ""
+        val glossLines = mutableListOf<String>()
+
+        JsonReader(StringReader(line)).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                when (reader.nextName()) {
+                    "word" -> word = nextStringOrEmpty(reader)
+                    "pos" -> pos = nextStringOrEmpty(reader)
+                    "sounds" -> {
+                        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                reader.beginObject()
+                                while (reader.hasNext()) {
+                                    when (reader.nextName()) {
+                                        "ipa" -> {
+                                            val v = nextStringOrEmpty(reader)
+                                            if (reading.isBlank() && v.isNotBlank()) reading = v
+                                        }
+                                        "roman" -> {
+                                            val v = nextStringOrEmpty(reader)
+                                            if (reading.isBlank() && v.isNotBlank()) reading = v
+                                        }
+                                        else -> reader.skipValue()
+                                    }
+                                }
+                                reader.endObject()
+                            }
+                            reader.endArray()
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    "senses" -> {
+                        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                readWiktextractSense(reader, glossLines)
+                            }
+                            reader.endArray()
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+        }
+
+        if (word.isBlank() || glossLines.isEmpty()) return
+        val capped = glossLines.distinct().take(MAX_WIKTEXTRACT_GLOSSES)
+        val definition =
+            if (capped.size == 1) {
+                capped[0]
+            } else {
+                capped.mapIndexed { idx, g -> "${idx + 1}. $g" }.joinToString("\n")
+            }
+        emit(
+            CatalogImportEntry(
+                lookupKey = word,
+                headword = word,
+                reading = reading,
+                partOfSpeech = pos,
+                definition = definition,
+            ),
+        )
+    }
+
+    private fun readWiktextractSense(
+        reader: JsonReader,
+        glossLines: MutableList<String>,
+    ) {
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() == "glosses" && reader.peek() == JsonToken.BEGIN_ARRAY) {
+                reader.beginArray()
+                val parts = mutableListOf<String>()
+                while (reader.hasNext()) {
+                    val g = nextStringOrEmpty(reader)
+                    if (g.isNotBlank()) parts.add(g)
+                }
+                reader.endArray()
+                if (parts.isNotEmpty()) {
+                    glossLines.add(parts.joinToString(" — "))
+                }
+            } else {
+                reader.skipValue()
+            }
+        }
+        reader.endObject()
+    }
+
+    private fun nextStringOrEmpty(reader: JsonReader): String =
+        if (reader.peek() == JsonToken.STRING) {
+            reader.nextString()
+        } else {
+            reader.skipValue()
+            ""
+        }
 
     internal fun parseJmdictJsonStream(
         input: InputStream,

@@ -19,13 +19,44 @@ class FreeDictionaryParsersTest {
     @Test
     fun catalogItemsUseVerifiedHttpsUrlsAndUniqueIds() {
         val items = FreeDictionaryCatalog.items
-        assertTrue(items.size >= 3)
+        assertTrue(items.size >= 20)
         assertEquals(items.size, items.map { it.id }.toSet().size)
         items.forEach { item ->
             assertTrue("Catalog URL must be HTTPS: ${item.downloadUrl}", item.downloadUrl.startsWith("https://"))
             assertTrue(item.title.isNotBlank())
             assertTrue(item.license.isNotBlank())
+            assertTrue(item.sourceLanguageCode.isNotBlank())
         }
+        val langs = FreeDictionaryCatalog.availableLanguages
+        assertTrue(langs.containsAll(listOf("en", "zh", "ja", "ko", "es", "fr", "de")))
+        assertEquals(items.size, FreeDictionaryCatalog.filterByLanguage(null).size)
+        val zhItems = FreeDictionaryCatalog.filterByLanguage("zh")
+        assertTrue(zhItems.any { it.id == "catalog_cc_cedict" })
+        assertTrue(zhItems.any { it.id == "catalog_cc_canto" })
+        assertTrue(FreeDictionaryCatalog.filterByLanguage("ja").size >= 10)
+    }
+
+    @Test
+    fun parsesCcCantoZipWithJyutpingAndPinyin() {
+        val sample =
+            """
+            # CC-Canto sample
+            一不小心 一不小心 [yi1 bu5 xiao3 xin1] {jat1 bat1 siu2 sam1} /Accidentally/
+            """.trimIndent()
+        val zipFile = tempFolder.newFile("cccanto_sample.zip")
+        ZipOutputStream(zipFile.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("cccanto-webdist.txt"))
+            zip.write(sample.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+
+        val emitted = mutableListOf<CatalogImportEntry>()
+        FreeDictionaryCatalog.parseCedictZip(zipFile) { emitted.add(it) }
+
+        assertEquals(1, emitted.size)
+        assertEquals("一不小心", emitted[0].lookupKey)
+        assertEquals("jat1 bat1 siu2 sam1 · yi1 bu5 xiao3 xin1", emitted[0].reading)
+        assertEquals("Accidentally", emitted[0].definition)
     }
 
     @Test
