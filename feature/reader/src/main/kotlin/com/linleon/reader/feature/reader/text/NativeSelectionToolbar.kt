@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProv
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -63,6 +62,9 @@ import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Underline
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.quietGlassBackground
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -259,17 +261,22 @@ internal fun ReaderSelectionHost(
                     menu.session.close()
                 }
 
+                val glassEnabled = LocalQuietGlassEnabled.current
+                val isDark = LocalReaderIsDark.current
                 Popup(
                     popupPositionProvider = positionProvider,
                     properties = PopupProperties(focusable = false),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = surfaceColor,
-                        contentColor = inkColor,
-                        border = BorderStroke(1.dp, borderColor),
-                        shadowElevation = 10.dp,
-                        tonalElevation = 0.dp,
+                    Box(
+                        modifier =
+                            Modifier.quietGlassBackground(
+                                color = surfaceColor,
+                                isDark = isDark,
+                                shape = RoundedCornerShape(999.dp),
+                                enabled = glassEnabled,
+                                border = BorderStroke(1.dp, borderColor),
+                                shadowElevation = 10.dp,
+                            ),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),

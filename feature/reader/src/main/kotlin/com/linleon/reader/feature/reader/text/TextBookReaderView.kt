@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -48,21 +49,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -79,6 +81,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -120,7 +123,9 @@ import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,7 +134,7 @@ import kotlin.math.floor
 
 /** Controller allowing parent TOC, bookmarks, scrubber, and volume keys to navigate TXT/Markdown books. */
 class TextReaderNavigatorController {
-    internal var jumpToLine: ((Int, Boolean) -> Unit)? = null
+    internal var jumpToLine: ((Int, Int, Boolean) -> Unit)? = null
     internal var jumpToProgression: ((Double) -> Unit)? = null
     internal var stepPage: ((Int) -> Unit)? = null
 
@@ -137,7 +142,15 @@ class TextReaderNavigatorController {
         lineIndex: Int,
         onlyIfOffscreen: Boolean = false,
     ) {
-        jumpToLine?.invoke(lineIndex, onlyIfOffscreen)
+        jumpToLine?.invoke(lineIndex, 0, onlyIfOffscreen)
+    }
+
+    fun goToAnchor(
+        lineIndex: Int,
+        charOffsetInLine: Int,
+        onlyIfOffscreen: Boolean = false,
+    ) {
+        jumpToLine?.invoke(lineIndex, charOffsetInLine.coerceAtLeast(0), onlyIfOffscreen)
     }
 
     fun goToProgression(progression: Double) {
@@ -153,7 +166,7 @@ class TextReaderNavigatorController {
     }
 }
 
-private data class PageMetrics(
+internal data class PageMetrics(
     val widthUnitsPerLine: Double,
     val usableHeightPx: Float,
     val lineHeightPx: Float,
@@ -163,14 +176,278 @@ private data class PageMetrics(
     val chapterTitleBottomMarginLines: Float,
 )
 
-private data class RenderedPage(
+internal fun textPageContentHeightPx(
+    contentHeightPx: Float,
+    lineHeightPx: Float,
+    footerVisible: Boolean,
+): Float {
+    val lineTolerancePx = if (footerVisible) lineHeightPx.coerceAtLeast(16f) else 0f
+    return (contentHeightPx - lineTolerancePx).coerceAtLeast(120f)
+}
+
+internal data class RenderedPage(
     val blocks: List<TextBlock>,
     val firstLineIndex: Int,
     val charOffsetInLine: Int,
     val progression: Double,
 )
 
-/** Inputs corresponding to the current pages, including the synchronous initial layout. */
+private data class ContinuousListSnapshot(
+    val firstVisibleItemIndex: Int,
+    val lastVisibleItemIndex: Int,
+    val firstVisibleItemScrollOffset: Int,
+    val firstVisibleItemSize: Int,
+    val canScrollForward: Boolean,
+    val canScrollBackward: Boolean,
+)
+
+internal fun progressionPageIndex(
+    progression: Double,
+    pageCount: Int,
+): Int {
+    val lastPage = (pageCount - 1).coerceAtLeast(0)
+    return (progression.coerceIn(0.0, 1.0) * lastPage).toInt().coerceIn(0, lastPage)
+}
+
+internal fun textBlockCharacterOffsets(blocks: List<TextBlock>): IntArray {
+    val offsets = IntArray(blocks.size)
+    for (index in 1 until blocks.size) {
+        if (blocks[index].lineIndex == blocks[index - 1].lineIndex) {
+            offsets[index] = offsets[index - 1] + extractExcerptFull(blocks[index - 1]).length
+        }
+    }
+    return offsets
+}
+
+internal fun resolveTextBlockIndexForAnchor(
+    blocks: List<TextBlock>,
+    lineIndex: Int,
+    charOffsetInLine: Int,
+    characterOffsets: IntArray,
+): Int {
+    if (blocks.isEmpty()) return 0
+
+    var low = 0
+    var high = blocks.size
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (blocks[middle].lineIndex < lineIndex) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if (low == blocks.size || blocks[low].lineIndex != lineIndex) return low.coerceAtMost(blocks.lastIndex)
+
+    val firstForLine = low
+    high = blocks.size
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (blocks[middle].lineIndex <= lineIndex) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    val endForLine = low
+    low = firstForLine
+    high = endForLine
+    val targetOffset = charOffsetInLine.coerceAtLeast(0)
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (characterOffsets[middle] <= targetOffset) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return (low - 1).coerceAtLeast(firstForLine)
+}
+
+internal fun continuousProgressionBlockIndex(
+    progression: Double,
+    blocks: List<TextBlock>,
+    totalLines: Int,
+    characterOffsets: IntArray,
+): Int {
+    if (blocks.isEmpty()) return 0
+    if (totalLines <= 1) return progressionPageIndex(progression, blocks.size)
+
+    val targetLine = (progression.coerceIn(0.0, 1.0) * (totalLines - 1)).toInt()
+    return resolveTextBlockIndexForAnchor(blocks, targetLine, 0, characterOffsets)
+}
+
+internal fun continuousListLocalProgression(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    firstVisibleItemSize: Int,
+    itemCount: Int,
+): Double {
+    if (itemCount <= 0) return 0.0
+    val withinItem =
+        if (firstVisibleItemSize > 0) {
+            firstVisibleItemScrollOffset.coerceAtLeast(0).toDouble() / firstVisibleItemSize
+        } else {
+            0.0
+        }
+    return ((firstVisibleItemIndex.coerceAtLeast(0) + withinItem) / itemCount).coerceIn(0.0, 1.0)
+}
+
+internal fun continuousScrollReachedDocumentEnd(
+    textWindow: TextBookWindow?,
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean,
+): Boolean {
+    if (canScrollForward || textWindow?.hasMoreAfter == true) return false
+    return canScrollBackward || textWindow?.hasMoreBefore == true
+}
+
+internal fun shouldRestoreContinuousDocumentEnd(
+    totalProgression: Double?,
+    textWindow: TextBookWindow?,
+): Boolean = totalProgression != null && totalProgression >= 1.0 && textWindow?.hasMoreAfter != true
+
+internal fun continuousWindowLocalProgression(
+    progression: Double,
+    textWindow: TextBookWindow,
+): Double? {
+    val clamped = progression.coerceIn(0.0, 1.0)
+    if (clamped >= 1.0 && !textWindow.hasMoreAfter) return 1.0
+    val fileSize = textWindow.fileSizeBytes.coerceAtLeast(1L).toDouble()
+    val targetByte = clamped * fileSize
+    val startByte = textWindow.startByteOffset.toDouble()
+    val endByte = textWindow.endByteOffset.toDouble()
+    if (targetByte < startByte || targetByte >= endByte) return null
+    return ((targetByte - startByte) / (endByte - startByte).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+}
+
+internal fun continuousWindowProgression(
+    localProgression: Double,
+    textWindow: TextBookWindow?,
+    reachedDocumentEnd: Boolean,
+): Double {
+    if (reachedDocumentEnd) return 1.0
+    val clampedLocal = localProgression.coerceIn(0.0, 1.0)
+    if (textWindow == null || textWindow.totalLines > 1) return clampedLocal
+    val fileSize = textWindow.fileSizeBytes.coerceAtLeast(1L).toDouble()
+    val startProgression = textWindow.startByteOffset.toDouble() / fileSize
+    val windowProgression =
+        (textWindow.endByteOffset - textWindow.startByteOffset).coerceAtLeast(0L).toDouble() / fileSize
+    return (startProgression + clampedLocal * windowProgression).coerceIn(0.0, 1.0)
+}
+
+private suspend fun LazyListState.scrollToDocumentEnd(lastItemIndex: Int) {
+    if (lastItemIndex < 0) return
+    scrollToItem(lastItemIndex)
+    val lastItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == lastItemIndex } ?: return
+    val viewportSize = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+    val bottomScrollOffset = (lastItem.size - viewportSize).coerceAtLeast(0)
+    if (bottomScrollOffset > 0) scrollToItem(lastItemIndex, bottomScrollOffset)
+}
+
+internal fun pagedTextPageLabel(
+    pageIndex: Int,
+    pageCount: Int,
+    textWindow: TextBookWindow?,
+): String {
+    val safePageCount = pageCount.coerceAtLeast(1)
+    val safePageIndex = pageIndex.coerceIn(0, safePageCount - 1)
+    if (textWindow == null ||
+        (textWindow.startChunk == 0 && textWindow.endChunkInclusive >= textWindow.totalChunks - 1)
+    ) {
+        return "${safePageIndex + 1} / $safePageCount"
+    }
+
+    val windowBytes = (textWindow.endByteOffset - textWindow.startByteOffset).coerceAtLeast(1L)
+    val bytesBeforeWindow = textWindow.startByteOffset.coerceAtLeast(0L)
+    val estimatedPagesBeforeWindow = (bytesBeforeWindow.toDouble() / windowBytes * safePageCount).toLong()
+    val estimatedTotalPages =
+        (textWindow.fileSizeBytes.coerceAtLeast(1L).toDouble() / windowBytes * safePageCount)
+            .toLong()
+            .coerceAtLeast(1L)
+    val pagesBeforeWindow = estimatedPagesBeforeWindow.coerceAtMost(estimatedTotalPages)
+    val pageWithinWindow = (safePageIndex + 1L).coerceAtMost(estimatedTotalPages - pagesBeforeWindow)
+    val estimatedCurrentPage = (pagesBeforeWindow + pageWithinWindow).coerceAtLeast(1L)
+    return "$estimatedCurrentPage / ~$estimatedTotalPages"
+}
+
+/** Filters initial and programmatic repagination settlements out of saved reading anchors. */
+internal class PageAnchorUpdateGate(
+    initialSettledPage: Int,
+    private val preserveInitialPage: Boolean,
+) {
+    private var lastSettledPage = initialSettledPage
+    private var initialEmission = true
+    private var pendingReflowPage: Int? = null
+    private var preserveReflowAnchor = true
+
+    fun expectReflowTarget(
+        page: Int,
+        preserveAnchor: Boolean,
+    ) {
+        pendingReflowPage = page
+        preserveReflowAnchor = preserveAnchor
+    }
+
+    fun clearExpectedReflowTarget() {
+        pendingReflowPage = null
+    }
+
+    fun shouldUpdateAnchor(settledPage: Int): Boolean {
+        if (initialEmission) {
+            initialEmission = false
+            lastSettledPage = settledPage
+            return !preserveInitialPage
+        }
+
+        val reflowPage = pendingReflowPage
+        if (reflowPage != null) {
+            lastSettledPage = settledPage
+            if (settledPage == reflowPage) {
+                pendingReflowPage = null
+                return !preserveReflowAnchor
+            }
+            return false
+        }
+
+        if (settledPage == lastSettledPage) return false
+        lastSettledPage = settledPage
+        return true
+    }
+}
+
+internal data class PageTurnLayerTransform(
+    val translationXFraction: Float,
+    val rotationYDegrees: Float,
+    val alpha: Float,
+)
+
+internal fun pageTurnLayerTransform(
+    pageOffset: Float,
+    use3dFlip: Boolean,
+): PageTurnLayerTransform {
+    if (!use3dFlip) {
+        return PageTurnLayerTransform(
+            translationXFraction = 0f,
+            rotationYDegrees = 0f,
+            alpha = 1f,
+        )
+    }
+    if (kotlin.math.abs(pageOffset) >= 1f) {
+        return PageTurnLayerTransform(
+            translationXFraction = 0f,
+            rotationYDegrees = 0f,
+            alpha = 0f,
+        )
+    }
+    return PageTurnLayerTransform(
+        translationXFraction = pageOffset,
+        rotationYDegrees = if (pageOffset > 0f) -180f * pageOffset else 0f,
+        alpha = 1f,
+    )
+}
+
+/** Inputs corresponding to the current pages, including the asynchronous initial pagination. */
 private class PaginationInput(
     var blocks: List<TextBlock>,
     var metrics: PageMetrics,
@@ -217,7 +494,13 @@ fun TextBookReaderView(
     ttsFontScaleMultiplier: Float = 1f,
     onTtsPinchFontScale: ((Float) -> Unit)? = null,
     onUserScrollDuringTts: (() -> Unit)? = null,
+    isStageSettled: Boolean = true,
 ) {
+    val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
+    SideEffect {
+        if (isStageSettled) stageHasSettled[0] = true
+    }
+    val adjacentPagesEnabled = isStageSettled || stageHasSettled[0]
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(context, settings.chineseScriptMode) {
         if (settings.chineseScriptMode != com.linleon.reader.model.ChineseScriptMode.ORIGINAL) {
@@ -568,11 +851,19 @@ fun TextBookReaderView(
                     val safeHeightPx = readerInsets.getTop(density) + readerInsets.getBottom(density)
                     val contentWidthPx = (constraints.maxWidth - safeWidthPx - horizontalPadPx * 2f).coerceAtLeast(120f)
                     val contentHeightPx = (constraints.maxHeight - safeHeightPx - verticalPadPx * 2f - footerReservePx).coerceAtLeast(120f)
+                    val measuredLineHeightPx = with(density) { lineHeightSp.sp.toPx() }.coerceAtLeast(16f)
+                    val pageContentHeightPx =
+                        textPageContentHeightPx(
+                            contentHeightPx = contentHeightPx,
+                            lineHeightPx = measuredLineHeightPx,
+                            footerVisible = settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive,
+                        )
 
                     val metrics =
                         remember(
                             contentWidthPx,
-                            contentHeightPx,
+                            pageContentHeightPx,
+                            measuredLineHeightPx,
                             baseFontSizeSp,
                             lineHeightSp,
                             gapPx,
@@ -590,13 +881,11 @@ fun TextBookReaderView(
                                     ).size.width
                                     .toFloat()
                                     .coerceAtLeast(baseFontSizeSp)
-                            val measuredLineHeight =
-                                with(density) { lineHeightSp.sp.toPx() }.coerceAtLeast(16f)
                             val cjkCharsPerLine = (contentWidthPx / cjkWidth).toDouble().coerceAtLeast(8.0)
                             PageMetrics(
                                 widthUnitsPerLine = cjkCharsPerLine,
-                                usableHeightPx = contentHeightPx,
-                                lineHeightPx = measuredLineHeight,
+                                usableHeightPx = pageContentHeightPx,
+                                lineHeightPx = measuredLineHeightPx,
                                 paragraphGapPx = gapPx,
                                 headingSizeScale = settings.sanitizedHeadingSizeScale,
                                 chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
@@ -604,8 +893,8 @@ fun TextBookReaderView(
                             )
                         }
 
-                    var anchorLine by remember {
-                        mutableStateOf(
+                    var anchorLine by rememberSaveable(initialLocator?.href, textWindow?.startLineIndex) {
+                        mutableIntStateOf(
                             initialLocator
                                 ?.href
                                 ?.takeIf { it.startsWith("line:") }
@@ -615,69 +904,179 @@ fun TextBookReaderView(
                                 ?: 0,
                         )
                     }
-                    var anchorCharOffset by remember { mutableStateOf(0) }
-                    var pendingJumpLine by remember { mutableStateOf<Int?>(null) }
-
-                    var pages by remember {
-                        mutableStateOf(
-                            paginateBlocksForViewport(analyzedBook.blocks, metrics),
-                        )
+                    var anchorCharOffset by rememberSaveable(initialLocator?.href, initialLocator?.position, textWindow?.startLineIndex) {
+                        mutableIntStateOf(initialLocator?.position ?: 0)
                     }
+                    var pendingJumpLine by remember { mutableStateOf<Int?>(null) }
+                    var pendingJumpCharOffset by remember { mutableIntStateOf(0) }
+                    var pendingJumpProgression by remember { mutableStateOf<Double?>(null) }
+
+                    var pages by remember { mutableStateOf(emptyList<RenderedPage>()) }
+                    var pageLayoutReady by remember { mutableStateOf(false) }
+                    var explicitInitialJump by remember { mutableStateOf(false) }
                     val paginationInput = remember { PaginationInput(analyzedBook.blocks, metrics) }
                     val pagerState =
                         rememberPagerState(
-                            initialPage =
-                                resolvePageForLocator(pages, initialLocator)
-                                    .coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
+                            initialPage = 0,
                             pageCount = { pages.size.coerceAtLeast(1) },
                         )
+                    val anchorUpdateGate =
+                        remember(pagerState, pageLayoutReady, explicitInitialJump) {
+                            PageAnchorUpdateGate(
+                                initialSettledPage = pagerState.settledPage,
+                                preserveInitialPage = initialLocator != null && !explicitInitialJump,
+                            )
+                        }
 
                     LaunchedEffect(analyzedBook.blocks, metrics) {
-                        // The first pages were already calculated above for the pager's
-                        // initial position. Reuse them while these inputs still match.
+                        val wasInitialLayout = !pageLayoutReady
                         val repaginated =
-                            if (paginationInput.blocks === analyzedBook.blocks && paginationInput.metrics == metrics) {
+                            if (pages.isNotEmpty() &&
+                                paginationInput.blocks === analyzedBook.blocks &&
+                                paginationInput.metrics == metrics
+                            ) {
                                 pages
                             } else {
                                 withContext(Dispatchers.Default) {
                                     paginateBlocksForViewport(analyzedBook.blocks, metrics)
                                 }
                             }
-                        val targetLine = pendingJumpLine ?: anchorLine
-                        val targetChar = if (pendingJumpLine != null) 0 else anchorCharOffset
+                        val requestedProgression = pendingJumpProgression
+                        val requestedLine =
+                            pendingJumpLine
+                                ?: if (
+                                    requestedProgression != null &&
+                                    textWindow != null &&
+                                    textWindow.totalLines > 1
+                                ) {
+                                    (requestedProgression * (textWindow.totalLines - 1).coerceAtLeast(1)).toInt()
+                                } else {
+                                    null
+                                }
+                        if (requestedLine != null &&
+                            textWindow != null &&
+                            requestedLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive
+                        ) {
+                            if (requestedProgression != null) {
+                                onRequestWindowForProgression?.invoke(requestedProgression)
+                            } else {
+                                onRequestWindowForLine?.invoke(requestedLine)
+                            }
+                            return@LaunchedEffect
+                        }
+                        val targetLine = requestedLine ?: anchorLine
+                        val targetChar = if (pendingJumpLine != null) pendingJumpCharOffset else anchorCharOffset
                         val targetPage =
-                            resolvePageForAnchor(repaginated, targetLine, targetChar)
-                                .coerceIn(0, (repaginated.size - 1).coerceAtLeast(0))
+                            when {
+                                requestedLine != null -> resolvePageForAnchor(repaginated, targetLine, targetChar)
+                                requestedProgression != null ->
+                                    progressionPageIndex(requestedProgression, repaginated.size)
+                                wasInitialLayout -> resolvePageForLocator(repaginated, initialLocator)
+                                else -> resolvePageForAnchor(repaginated, targetLine, targetChar)
+                            }.coerceIn(0, (repaginated.size - 1).coerceAtLeast(0))
+                        val isExplicitJump = pendingJumpLine != null || pendingJumpProgression != null
+                        val shouldScroll = pagerState.currentPage != targetPage
+                        if (pagerState.settledPage != targetPage) {
+                            anchorUpdateGate.expectReflowTarget(targetPage, preserveAnchor = !isExplicitJump)
+                        } else {
+                            anchorUpdateGate.clearExpectedReflowTarget()
+                        }
                         pages = repaginated
                         paginationInput.blocks = analyzedBook.blocks
                         paginationInput.metrics = metrics
-                        if (pendingJumpLine != null) {
-                            anchorLine = targetLine
-                            anchorCharOffset = 0
+                        if (isExplicitJump) {
+                            val targetPageData = repaginated[targetPage]
+                            anchorLine = if (requestedProgression != null) targetPageData.firstLineIndex else targetLine
+                            anchorCharOffset = if (pendingJumpLine != null) targetChar else targetPageData.charOffsetInLine
                             pendingJumpLine = null
+                            pendingJumpCharOffset = 0
+                            pendingJumpProgression = null
                         }
-                        if (pagerState.currentPage != targetPage) {
+                        if (shouldScroll) {
                             pagerState.scrollToPage(targetPage)
                         }
+                        val queuedLine = pendingJumpLine
+                        val queuedProgression = pendingJumpProgression
+                        if (queuedLine != null || queuedProgression != null) {
+                            val queuedCharOffset = if (queuedLine != null) pendingJumpCharOffset else 0
+                            val queuedTextLine =
+                                queuedLine
+                                    ?: if (
+                                        queuedProgression != null &&
+                                        textWindow != null &&
+                                        textWindow.totalLines > 1
+                                    ) {
+                                        (queuedProgression * (textWindow.totalLines - 1).coerceAtLeast(1)).toInt()
+                                    } else {
+                                        null
+                                    }
+                            if (queuedTextLine != null &&
+                                textWindow != null &&
+                                queuedTextLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive
+                            ) {
+                                if (queuedProgression != null) {
+                                    onRequestWindowForProgression?.invoke(queuedProgression)
+                                } else {
+                                    onRequestWindowForLine?.invoke(queuedTextLine)
+                                }
+                                return@LaunchedEffect
+                            }
+                            val queuedTargetPage =
+                                when {
+                                    queuedTextLine != null -> resolvePageForAnchor(repaginated, queuedTextLine, queuedCharOffset)
+                                    queuedProgression != null ->
+                                        progressionPageIndex(queuedProgression, repaginated.size)
+                                    else -> pagerState.currentPage
+                                }.coerceIn(0, (repaginated.size - 1).coerceAtLeast(0))
+                            if (pagerState.settledPage != queuedTargetPage) {
+                                anchorUpdateGate.expectReflowTarget(queuedTargetPage, preserveAnchor = false)
+                            }
+                            if (pagerState.currentPage != queuedTargetPage) {
+                                pagerState.scrollToPage(queuedTargetPage)
+                            }
+                            val queuedPage = repaginated[queuedTargetPage]
+                            anchorLine = queuedTextLine ?: queuedPage.firstLineIndex
+                            anchorCharOffset = if (queuedLine != null) queuedCharOffset else queuedPage.charOffsetInLine
+                            pendingJumpLine = null
+                            pendingJumpCharOffset = 0
+                            pendingJumpProgression = null
+                        }
+                        pageLayoutReady = true
                     }
 
-                    LaunchedEffect(controller, pages, textWindow) {
-                        controller.jumpToLine = { line, _ ->
-                            if (textWindow != null && line !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
+                    LaunchedEffect(controller, pages, textWindow, pageLayoutReady) {
+                        controller.jumpToLine = { line, charOffset, _ ->
+                            if (!pageLayoutReady) {
                                 pendingJumpLine = line
+                                pendingJumpCharOffset = charOffset
+                                pendingJumpProgression = null
+                                explicitInitialJump = true
                                 anchorLine = line
-                                anchorCharOffset = 0
+                                anchorCharOffset = charOffset
+                            } else if (textWindow != null && line !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
+                                pendingJumpLine = line
+                                pendingJumpCharOffset = charOffset
+                                anchorLine = line
+                                anchorCharOffset = charOffset
                                 onRequestWindowForLine?.invoke(line)
                             } else {
-                                val target = resolvePageForAnchor(pages, line, 0).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                                val target = resolvePageForAnchor(pages, line, charOffset).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
                                 anchorLine = line
-                                anchorCharOffset = 0
+                                anchorCharOffset = charOffset
                                 scope.launch { pagerState.scrollToPage(target) }
                             }
                         }
                         controller.jumpToProgression = { prog ->
                             val clamped = prog.coerceIn(0.0, 1.0)
-                            if (textWindow != null) {
+                            if (!pageLayoutReady) {
+                                pendingJumpProgression = clamped
+                                pendingJumpLine = null
+                                explicitInitialJump = true
+                                if (textWindow != null && textWindow.totalLines > 1) {
+                                    anchorLine = (clamped * (textWindow.totalLines - 1).coerceAtLeast(1)).toInt()
+                                    anchorCharOffset = 0
+                                }
+                            } else if (textWindow != null && textWindow.totalLines > 1) {
                                 val targetLine = (clamped * (textWindow.totalLines - 1).coerceAtLeast(1)).toInt()
                                 if (targetLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
                                     pendingJumpLine = targetLine
@@ -691,7 +1090,7 @@ fun TextBookReaderView(
                                     scope.launch { pagerState.scrollToPage(target) }
                                 }
                             } else {
-                                val target = (clamped * (pages.size - 1)).toInt().coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                                val target = progressionPageIndex(clamped, pages.size)
                                 scope.launch { pagerState.scrollToPage(target) }
                             }
                         }
@@ -725,10 +1124,12 @@ fun TextBookReaderView(
                         }
                     }
 
-                    LaunchedEffect(pagerState, pages, textWindow) {
+                    LaunchedEffect(pagerState, pages, textWindow, pageLayoutReady) {
+                        if (!pageLayoutReady) return@LaunchedEffect
                         snapshotFlow { pagerState.settledPage }
                             .distinctUntilChanged()
                             .collect { pageIdx ->
+                                if (!anchorUpdateGate.shouldUpdateAnchor(pageIdx)) return@collect
                                 val page = pages.getOrNull(pageIdx) ?: return@collect
                                 anchorLine = page.firstLineIndex
                                 anchorCharOffset = page.charOffsetInLine
@@ -759,6 +1160,7 @@ fun TextBookReaderView(
                                         title = headingTitle,
                                         progression = page.progression,
                                         totalProgression = totalProg,
+                                        position = page.charOffsetInLine,
                                         highlightText = firstBlock?.let(::extractExcerpt),
                                     ),
                                 )
@@ -774,8 +1176,9 @@ fun TextBookReaderView(
                     }
 
                     val haptic = LocalHapticFeedback.current
-                    var lastHapticPage by remember { mutableStateOf(pagerState.settledPage) }
-                    LaunchedEffect(pagerState) {
+                    LaunchedEffect(pagerState, pageLayoutReady) {
+                        if (!pageLayoutReady) return@LaunchedEffect
+                        var lastHapticPage = pagerState.settledPage
                         snapshotFlow { pagerState.settledPage }
                             .distinctUntilChanged()
                             .collect { settled ->
@@ -799,9 +1202,19 @@ fun TextBookReaderView(
 
                     HorizontalPager(
                         state = pagerState,
-                        beyondViewportPageCount = 1,
-                        modifier = Modifier.fillMaxSize(),
+                        beyondViewportPageCount = if (adjacentPagesEnabled) 1 else 0,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .readerBackgroundTexture(
+                                    baseColor = palette.backgroundColor,
+                                    texture = settings.backgroundTexture,
+                                    intensity = settings.sanitizedTextureIntensity,
+                                    isDark = palette.isDark,
+                                    customTexture = settings.activeCustomTexture,
+                                ),
                     ) { pageIdx ->
+                        if (!pageLayoutReady) return@HorizontalPager
                         val page = pages.getOrNull(pageIdx) ?: return@HorizontalPager
                         val offsetProvider: () -> Float = {
                             if (use3dFlip) {
@@ -840,20 +1253,7 @@ fun TextBookReaderView(
                                     com.linleon.reader.model.FooterTimeFormat.OFF
                                 },
                             )
-                        val pageLabel =
-                            if (textWindow != null) {
-                                val windowLines =
-                                    (textWindow.endLineIndexExclusive - textWindow.startLineIndex).coerceAtLeast(1)
-                                val avgLinesPerPage =
-                                    (windowLines.toFloat() / pages.size.coerceAtLeast(1)).coerceAtLeast(1f)
-                                val estTotalPages =
-                                    (textWindow.totalLines / avgLinesPerPage).toInt().coerceAtLeast(1)
-                                val estCurrentPage =
-                                    ((page.firstLineIndex / avgLinesPerPage).toInt() + 1).coerceIn(1, estTotalPages)
-                                "$estCurrentPage / $estTotalPages"
-                            } else {
-                                "${pageIdx + 1} / ${pages.size}"
-                            }
+                        val pageLabel = pagedTextPageLabel(pageIdx, pages.size, textWindow)
                         val footerRight =
                             buildFooterMetricText(
                                 showProgress = settings.showFooterProgress,
@@ -869,19 +1269,22 @@ fun TextBookReaderView(
                                 Modifier
                                     .fillMaxSize()
                                     .zIndex(if (isTurningFront) 1f else 0f)
-                                    .graphicsLayer {
+                                    .then(
+                                        if (pageIdx == pagerState.currentPage) {
+                                            Modifier
+                                        } else {
+                                            Modifier.clearAndSetSemantics {}
+                                        },
+                                    ).graphicsLayer {
                                         if (use3dFlip) {
                                             val pageOffset = offsetProvider()
                                             clip = false
                                             cameraDistance = PAGE_TURN_CAMERA_DISTANCE_MULT * density.density
                                             transformOrigin = TransformOrigin(0f, 0.5f)
-                                            if (pageOffset in -1f..1f) {
-                                                translationX = size.width * pageOffset
-                                                rotationY = if (pageOffset > 0f) -180f * pageOffset else 0f
-                                                alpha = 1f
-                                            } else {
-                                                alpha = 0f
-                                            }
+                                            val turn = pageTurnLayerTransform(pageOffset, use3dFlip = true)
+                                            translationX = size.width * turn.translationXFraction
+                                            rotationY = turn.rotationYDegrees
+                                            alpha = turn.alpha
                                         }
                                     },
                         ) {
@@ -1042,28 +1445,96 @@ fun TextBookReaderView(
                 }
             } else {
                 val blocks = analyzedBook.blocks
+                val blockCharacterOffsets = remember(blocks) { textBlockCharacterOffsets(blocks) }
                 val initialIndex =
-                    remember(initialLocator?.href, initialLocator?.totalProgression) {
-                        resolveInitialBlockIndex(blocks, initialLocator)
+                    remember(blocks, initialLocator?.href, initialLocator?.position, initialLocator?.totalProgression) {
+                        resolveInitialBlockIndex(blocks, initialLocator, blockCharacterOffsets)
                     }
                 val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
                 var scrollAnchorLine by remember {
                     mutableStateOf(blocks.getOrNull(initialIndex)?.lineIndex ?: textWindow?.startLineIndex ?: 0)
                 }
+                var scrollAnchorCharOffset by remember {
+                    mutableIntStateOf(blockCharacterOffsets.getOrElse(initialIndex) { 0 })
+                }
                 var pendingScrollLine by remember { mutableStateOf<Int?>(null) }
+                var pendingScrollCharOffset by remember { mutableIntStateOf(0) }
+                var pendingScrollProgression by remember { mutableStateOf<Double?>(null) }
                 var currentScrollChapter by remember { mutableStateOf("") }
                 var currentScrollProg by remember { mutableStateOf(0.0) }
+                val restoreAtDocumentEnd =
+                    remember {
+                        shouldRestoreContinuousDocumentEnd(initialLocator?.totalProgression, textWindow)
+                    }
                 val windowBaseKey = textWindow?.startLineIndex ?: 0
                 val accentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
                 val codeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
 
+                LaunchedEffect(listState, restoreAtDocumentEnd) {
+                    if (restoreAtDocumentEnd) listState.scrollToDocumentEnd(blocks.lastIndex)
+                }
+
                 // Keep exact reading position when sliding chunk windows or jumping to distant lines.
-                LaunchedEffect(blocks, pendingScrollLine) {
+                LaunchedEffect(
+                    blocks,
+                    textWindow,
+                    pendingScrollLine,
+                    pendingScrollCharOffset,
+                    pendingScrollProgression,
+                    scrollAnchorLine,
+                    scrollAnchorCharOffset,
+                ) {
+                    val requestedProgression = pendingScrollProgression
+                    if (requestedProgression != null && textWindow != null) {
+                        val targetIdx =
+                            if (textWindow.totalLines <= 1) {
+                                val localProgression = continuousWindowLocalProgression(requestedProgression, textWindow)
+                                if (localProgression == null) {
+                                    onRequestWindowForProgression?.invoke(requestedProgression)
+                                    return@LaunchedEffect
+                                }
+                                progressionPageIndex(localProgression, blocks.size)
+                            } else {
+                                val targetLine =
+                                    (requestedProgression * (textWindow.totalLines - 1).coerceAtLeast(1)).toInt()
+                                if (targetLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
+                                    onRequestWindowForProgression?.invoke(requestedProgression)
+                                    return@LaunchedEffect
+                                }
+                                scrollAnchorLine = targetLine
+                                scrollAnchorCharOffset = 0
+                                continuousProgressionBlockIndex(
+                                    requestedProgression,
+                                    blocks,
+                                    textWindow.totalLines,
+                                    blockCharacterOffsets,
+                                )
+                            }
+                        val targetBlock = blocks.getOrNull(targetIdx)
+                        if (textWindow.totalLines <= 1) {
+                            scrollAnchorLine = targetBlock?.lineIndex ?: scrollAnchorLine
+                            scrollAnchorCharOffset = blockCharacterOffsets.getOrElse(targetIdx) { 0 }
+                        }
+                        if (requestedProgression >= 1.0 && !textWindow.hasMoreAfter) {
+                            listState.scrollToDocumentEnd(blocks.lastIndex)
+                        } else {
+                            listState.scrollToItem(targetIdx)
+                        }
+                        pendingScrollProgression = null
+                        pendingScrollLine = null
+                        pendingScrollCharOffset = 0
+                        return@LaunchedEffect
+                    }
                     val targetLine = pendingScrollLine ?: scrollAnchorLine
-                    val targetIdx = blocks.indexOfFirst { it.lineIndex >= targetLine }.coerceAtLeast(0)
+                    val targetCharOffset =
+                        if (pendingScrollLine != null) pendingScrollCharOffset else scrollAnchorCharOffset
+                    val targetIdx =
+                        resolveTextBlockIndexForAnchor(blocks, targetLine, targetCharOffset, blockCharacterOffsets)
                     if (pendingScrollLine != null) {
                         scrollAnchorLine = targetLine
+                        scrollAnchorCharOffset = targetCharOffset
                         pendingScrollLine = null
+                        pendingScrollCharOffset = 0
                         listState.scrollToItem(targetIdx)
                     } else if (textWindow != null && kotlin.math.abs(listState.firstVisibleItemIndex - targetIdx) > 1) {
                         listState.scrollToItem(targetIdx)
@@ -1071,18 +1542,25 @@ fun TextBookReaderView(
                 }
 
                 LaunchedEffect(controller, blocks, textWindow) {
-                    controller.jumpToLine = { line, onlyIfOffscreen ->
+                    controller.jumpToLine = { line, charOffset, onlyIfOffscreen ->
+                        pendingScrollProgression = null
                         if (textWindow != null && line !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
                             pendingScrollLine = line
+                            pendingScrollCharOffset = charOffset
                             scrollAnchorLine = line
+                            scrollAnchorCharOffset = charOffset
                             onRequestWindowForLine?.invoke(line)
                         } else {
-                            val targetIdx = blocks.indexOfFirst { it.lineIndex >= line }.coerceAtLeast(0)
+                            pendingScrollLine = null
+                            pendingScrollCharOffset = 0
+                            val targetIdx =
+                                resolveTextBlockIndexForAnchor(blocks, line, charOffset, blockCharacterOffsets)
                             val alreadyVisible =
                                 onlyIfOffscreen &&
                                     listState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
                             if (!alreadyVisible) {
                                 scrollAnchorLine = line
+                                scrollAnchorCharOffset = charOffset
                                 scope.launch { listState.scrollToItem(targetIdx) }
                             }
                         }
@@ -1090,19 +1568,25 @@ fun TextBookReaderView(
                     controller.jumpToProgression = { prog ->
                         val clamped = prog.coerceIn(0.0, 1.0)
                         if (textWindow != null) {
-                            val targetLine = (clamped * (textWindow.totalLines - 1).coerceAtLeast(1)).toInt()
-                            if (targetLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
-                                pendingScrollLine = targetLine
-                                scrollAnchorLine = targetLine
-                                onRequestWindowForProgression?.invoke(clamped)
-                            } else {
-                                val targetIdx = blocks.indexOfFirst { it.lineIndex >= targetLine }.coerceAtLeast(0)
-                                scrollAnchorLine = targetLine
-                                scope.launch { listState.scrollToItem(targetIdx) }
-                            }
+                            pendingScrollLine = null
+                            pendingScrollCharOffset = 0
+                            pendingScrollProgression = clamped
                         } else {
-                            val targetIdx = (clamped * (blocks.size - 1)).toInt().coerceIn(0, (blocks.size - 1).coerceAtLeast(0))
-                            scope.launch { listState.scrollToItem(targetIdx) }
+                            pendingScrollLine = null
+                            pendingScrollCharOffset = 0
+                            pendingScrollProgression = null
+                            val targetIdx =
+                                continuousProgressionBlockIndex(clamped, blocks, 1, blockCharacterOffsets)
+                            val targetBlock = blocks.getOrNull(targetIdx)
+                            scrollAnchorLine = targetBlock?.lineIndex ?: scrollAnchorLine
+                            scrollAnchorCharOffset = blockCharacterOffsets.getOrElse(targetIdx) { 0 }
+                            scope.launch {
+                                if (clamped >= 1.0) {
+                                    listState.scrollToDocumentEnd(blocks.lastIndex)
+                                } else {
+                                    listState.scrollToItem(targetIdx)
+                                }
+                            }
                         }
                     }
                     controller.stepPage = { delta ->
@@ -1120,25 +1604,42 @@ fun TextBookReaderView(
                 LaunchedEffect(listState, blocks, textWindow) {
                     snapshotFlow {
                         val first = listState.firstVisibleItemIndex
-                        val last =
-                            listState.layoutInfo.visibleItemsInfo
-                                .lastOrNull()
-                                ?.index ?: first
-                        first to last
+                        val visibleItems = listState.layoutInfo.visibleItemsInfo
+                        ContinuousListSnapshot(
+                            firstVisibleItemIndex = first,
+                            lastVisibleItemIndex = visibleItems.lastOrNull()?.index ?: first,
+                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                            firstVisibleItemSize = visibleItems.firstOrNull { it.index == first }?.size ?: 0,
+                            canScrollForward = listState.canScrollForward,
+                            canScrollBackward = listState.canScrollBackward,
+                        )
                     }.distinctUntilChanged()
-                        .collect { (idx, lastIdx) ->
+                        .collect { snapshot ->
+                            val idx = snapshot.firstVisibleItemIndex
+                            val lastIdx = snapshot.lastVisibleItemIndex
                             val block = blocks.getOrNull(idx) ?: return@collect
                             val endBlock = blocks.getOrNull(lastIdx) ?: block
                             scrollAnchorLine = block.lineIndex
+                            scrollAnchorCharOffset = blockCharacterOffsets.getOrElse(idx) { 0 }
                             latestOnVisibleRange?.invoke(block.lineIndex, endBlock.lineIndex)
-                            val totalProg =
+                            val localProg =
                                 if (textWindow != null && textWindow.totalLines > 1) {
                                     (block.lineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
-                                } else if (blocks.size <= 1) {
-                                    0.0
                                 } else {
-                                    idx.toDouble() / (blocks.size - 1)
+                                    continuousListLocalProgression(
+                                        idx,
+                                        snapshot.firstVisibleItemScrollOffset,
+                                        snapshot.firstVisibleItemSize,
+                                        blocks.size,
+                                    )
                                 }
+                            val reachedDocumentEnd =
+                                continuousScrollReachedDocumentEnd(
+                                    textWindow,
+                                    snapshot.canScrollForward,
+                                    snapshot.canScrollBackward,
+                                )
+                            val totalProg = continuousWindowProgression(localProg, textWindow, reachedDocumentEnd)
                             val headingTitle =
                                 analyzedBook.headings
                                     .lastOrNull { it.lineIndex <= block.lineIndex }
@@ -1153,6 +1654,7 @@ fun TextBookReaderView(
                                     title = headingTitle.ifBlank { null },
                                     progression = block.progression,
                                     totalProgression = totalProg,
+                                    position = blockCharacterOffsets.getOrElse(idx) { 0 }.takeIf { it > 0 },
                                     highlightText = extractExcerpt(block),
                                 ),
                             )
@@ -1248,7 +1750,16 @@ fun TextBookReaderView(
                         val clockLabel = rememberFormattedClock(settings.footerTimeFormat)
                         val scrollPageLabel =
                             if (textWindow != null) {
-                                val estTotalPages = (textWindow.totalLines / 28).coerceAtLeast(1)
+                                val estTotalPages =
+                                    if (textWindow.totalLines <= 1) {
+                                        val windowBytes =
+                                            (textWindow.endByteOffset - textWindow.startByteOffset).coerceAtLeast(1L)
+                                        ceil(textWindow.fileSizeBytes.toDouble() / windowBytes * blocks.size)
+                                            .toInt()
+                                            .coerceAtLeast(1)
+                                    } else {
+                                        (textWindow.totalLines / 28).coerceAtLeast(1)
+                                    }
                                 val estCurrentPage =
                                     ((currentScrollProg * estTotalPages).toInt() + 1).coerceIn(1, estTotalPages)
                                 "$estCurrentPage / $estTotalPages"
@@ -1489,12 +2000,16 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val annotated =
-                remember(displayText, annotations, highlightBgColor) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
+                remember(displayText, annotations) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations)
                 }
             val ttsRange =
                 remember(annotated.text, block.lineIndex, activeTtsSentence) {
                     findTtsHighlightRange(annotated.text, block.lineIndex, activeTtsSentence)
+                }
+            val highlightSpans =
+                remember(annotated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
+                    buildBlockHighlightSpans(annotated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
                 }
             val bodyLineHeightDp =
                 with(LocalDensity.current) {
@@ -1521,7 +2036,7 @@ private fun SingleBlockView(
                         .padding(
                             top = bodyLineHeightDp * chapterTitleTopMarginLines,
                             bottom = bodyLineHeightDp * chapterTitleBottomMarginLines,
-                        ).drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
+                        ).drawRoundedHighlights(measuredLayout, highlightSpans)
                         .onGloballyPositioned { coords ->
                             val origin = coords.positionInRoot()
                             measuredOrigin = origin
@@ -1543,12 +2058,16 @@ private fun SingleBlockView(
                     }
                 }
             val decorated =
-                remember(baseAnnotated, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor)
+                remember(baseAnnotated, annotations, accentColor) {
+                    applyInlineAnnotations(baseAnnotated, annotations)
                 }
             val ttsRange =
                 remember(decorated.text, block.lineIndex, activeTtsSentence) {
                     findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
+                }
+            val highlightSpans =
+                remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
+                    buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
                 }
             Text(
                 text = decorated,
@@ -1561,7 +2080,7 @@ private fun SingleBlockView(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
+                        .drawRoundedHighlights(measuredLayout, highlightSpans)
                         .onGloballyPositioned { coords ->
                             val origin = coords.positionInRoot()
                             measuredOrigin = origin
@@ -1576,12 +2095,16 @@ private fun SingleBlockView(
                 }
             val parsed = remember(displayText) { parseInlineMarkdown(displayText, accentColor) }
             val decorated =
-                remember(parsed.annotated, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor)
+                remember(parsed.annotated, annotations, accentColor) {
+                    applyInlineAnnotations(parsed.annotated, annotations)
                 }
             val ttsRange =
                 remember(decorated.text, block.lineIndex, activeTtsSentence) {
                     findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
+                }
+            val highlightSpans =
+                remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
+                    buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
                 }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
@@ -1599,7 +2122,7 @@ private fun SingleBlockView(
                     modifier =
                         Modifier
                             .weight(1f)
-                            .drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
+                            .drawRoundedHighlights(measuredLayout, highlightSpans)
                             .onGloballyPositioned { coords ->
                                 val origin = coords.positionInRoot()
                                 measuredOrigin = origin
@@ -1634,12 +2157,16 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val decorated =
-                remember(displayText, annotations, highlightBgColor) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
+                remember(displayText, annotations) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations)
                 }
             val ttsRange =
                 remember(decorated.text, block.lineIndex, activeTtsSentence) {
                     findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
+                }
+            val highlightSpans =
+                remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
+                    buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
                 }
             Text(
                 text = decorated,
@@ -1653,7 +2180,7 @@ private fun SingleBlockView(
                     Modifier
                         .fillMaxWidth()
                         .padding(start = 14.dp)
-                        .drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
+                        .drawRoundedHighlights(measuredLayout, highlightSpans)
                         .onGloballyPositioned { coords ->
                             val origin = coords.positionInRoot()
                             measuredOrigin = origin
@@ -1703,13 +2230,18 @@ private fun extractExcerptFull(block: TextBlock): String =
 private fun applyInlineAnnotations(
     source: AnnotatedString,
     annotations: List<TextInlineAnnotation>,
-    highlightBgColor: Color,
 ): AnnotatedString {
     if (annotations.isEmpty()) return source
     val raw = source.text
     return buildAnnotatedString {
         append(source)
         for (ann in annotations) {
+            if (ann.kind != AnnotationKind.UNDERLINE &&
+                ann.kind != AnnotationKind.HIGHLIGHT_UNDERLINE &&
+                ann.kind != AnnotationKind.NOTE
+            ) {
+                continue
+            }
             val snippet = ann.text.trim()
             if (snippet.isEmpty()) continue
             var from = 0
@@ -1717,34 +2249,11 @@ private fun applyInlineAnnotations(
                 val start = raw.indexOf(snippet, startIndex = from, ignoreCase = false)
                 if (start < 0) break
                 val end = (start + snippet.length).coerceAtMost(raw.length)
-                when (ann.kind) {
-                    AnnotationKind.HIGHLIGHT -> addStyle(SpanStyle(background = highlightBgColor), start, end)
-                    AnnotationKind.UNDERLINE ->
-                        addStyle(
-                            SpanStyle(textDecoration = TextDecoration.Underline),
-                            start,
-                            end,
-                        )
-                    AnnotationKind.HIGHLIGHT_UNDERLINE ->
-                        addStyle(
-                            SpanStyle(
-                                background = highlightBgColor,
-                                textDecoration = TextDecoration.Underline,
-                            ),
-                            start,
-                            end,
-                        )
-                    AnnotationKind.NOTE ->
-                        addStyle(
-                            SpanStyle(
-                                background = highlightBgColor.copy(alpha = 0.55f),
-                                textDecoration = TextDecoration.Underline,
-                            ),
-                            start,
-                            end,
-                        )
-                    AnnotationKind.BOOKMARK -> Unit
-                }
+                addStyle(
+                    SpanStyle(textDecoration = TextDecoration.Underline),
+                    start,
+                    end,
+                )
                 from = end
             }
         }
@@ -1756,7 +2265,7 @@ private fun applyInlineAnnotations(
  * and splits paragraphs at exact line boundaries so there are no giant blank bottom gaps.
  * Tracks `charOffsetInLine` on every page so font changes and chunk window shifts preserve exact position.
  */
-private fun paginateBlocksForViewport(
+internal suspend fun paginateBlocksForViewport(
     blocks: List<TextBlock>,
     metrics: PageMetrics,
 ): List<RenderedPage> {
@@ -1766,6 +2275,9 @@ private fun paginateBlocksForViewport(
     var currentStartCharOffset = 0
     var usedHeight = 0f
     val maxHeight = metrics.usableHeightPx
+    var offsetLineIndex: Int? = null
+    var nextCharOffsetForLine = 0
+    val coroutineContext = currentCoroutineContext()
 
     fun flushPage() {
         if (current.isNotEmpty()) {
@@ -1777,7 +2289,15 @@ private fun paginateBlocksForViewport(
         }
     }
 
-    for (block in blocks) {
+    val blockIterator = blocks.iterator()
+    while (blockIterator.hasNext()) {
+        coroutineContext.ensureActive()
+        val block = blockIterator.next()
+        if (offsetLineIndex != block.lineIndex) {
+            offsetLineIndex = block.lineIndex
+            nextCharOffsetForLine = 0
+        }
+        val blockCharOffset = nextCharOffsetForLine
         val gap = if (current.isEmpty()) 0f else metrics.paragraphGapPx
         if (block is TextBlock.Paragraph) {
             var remaining = block.text
@@ -1795,7 +2315,7 @@ private fun paginateBlocksForViewport(
                         } else {
                             block.copy(index = block.index * 100 + subIdx, text = remaining)
                         }
-                    if (current.isEmpty()) currentStartCharOffset = consumedChars
+                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
                     usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + totalNeededLines * metrics.lineHeightPx
                     current += piece
                     remaining = ""
@@ -1804,7 +2324,7 @@ private fun paginateBlocksForViewport(
                     val head = remaining.substring(0, cut).trimEnd()
                     val tail = remaining.substring(cut).trimStart()
                     if (head.isNotEmpty()) {
-                        if (current.isEmpty()) currentStartCharOffset = consumedChars
+                        if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
                         current += block.copy(index = block.index * 100 + subIdx, text = head)
                     }
                     flushPage()
@@ -1815,7 +2335,7 @@ private fun paginateBlocksForViewport(
                     flushPage()
                     val fullPageLines = floor((maxHeight / metrics.lineHeightPx).toDouble()).toInt().coerceAtLeast(1)
                     if (totalNeededLines <= fullPageLines) {
-                        currentStartCharOffset = consumedChars
+                        currentStartCharOffset = blockCharOffset + consumedChars
                         current += block.copy(index = block.index * 100 + subIdx, text = remaining)
                         usedHeight = totalNeededLines * metrics.lineHeightPx
                         remaining = ""
@@ -1824,7 +2344,7 @@ private fun paginateBlocksForViewport(
                         val head = remaining.substring(0, cut).trimEnd()
                         val tail = remaining.substring(cut).trimStart()
                         if (head.isNotEmpty()) {
-                            currentStartCharOffset = consumedChars
+                            currentStartCharOffset = blockCharOffset + consumedChars
                             current += block.copy(index = block.index * 100 + subIdx, text = head)
                         }
                         flushPage()
@@ -1839,10 +2359,19 @@ private fun paginateBlocksForViewport(
             if (current.isNotEmpty() && usedHeight + gap + blockHeight > maxHeight) {
                 flushPage()
             }
-            if (current.isEmpty()) currentStartCharOffset = 0
+            if (current.isEmpty()) currentStartCharOffset = blockCharOffset
             usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + blockHeight
             current += block
         }
+        nextCharOffsetForLine +=
+            when (block) {
+                is TextBlock.Heading -> block.text.length
+                is TextBlock.Paragraph -> block.text.length
+                is TextBlock.ListItem -> block.text.length
+                is TextBlock.BlockQuote -> block.text.length
+                is TextBlock.CodeBlock -> block.code.length
+                is TextBlock.ThematicBreak -> 0
+            }
     }
     flushPage()
     return pages.ifEmpty { listOf(RenderedPage(emptyList(), 0, 0, 0.0)) }
@@ -2018,7 +2547,7 @@ internal fun groupHeadingWithFollowingBlock(blocks: List<TextBlock>): List<List<
     return groups
 }
 
-private fun resolvePageForAnchor(
+internal fun resolvePageForAnchor(
     pages: List<RenderedPage>,
     lineIndex: Int,
     charOffsetInLine: Int,
@@ -2036,33 +2565,33 @@ private fun resolvePageForAnchor(
     return best
 }
 
-private fun resolvePageForLocator(
+internal fun resolvePageForLocator(
     pages: List<RenderedPage>,
     locator: LocatorData?,
 ): Int {
     if (pages.isEmpty() || locator == null) return 0
     if (locator.href.startsWith("line:")) {
         val line = locator.href.removePrefix("line:").toIntOrNull()
-        if (line != null) return resolvePageForAnchor(pages, line, 0)
+        if (line != null) return resolvePageForAnchor(pages, line, locator.position ?: 0)
     }
     val prog = locator.totalProgression ?: locator.progression ?: 0.0
     return (prog * (pages.size - 1)).toInt().coerceIn(0, pages.lastIndex)
 }
 
-private fun resolveInitialBlockIndex(
+internal fun resolveInitialBlockIndex(
     blocks: List<TextBlock>,
     locator: LocatorData?,
+    characterOffsets: IntArray = textBlockCharacterOffsets(blocks),
 ): Int {
     if (blocks.isEmpty() || locator == null) return 0
     if (locator.href.startsWith("line:")) {
         val line = locator.href.removePrefix("line:").toIntOrNull()
         if (line != null) {
-            val found = blocks.indexOfFirst { it.lineIndex >= line }
-            if (found >= 0) return found
+            return resolveTextBlockIndexForAnchor(blocks, line, locator.position ?: 0, characterOffsets)
         }
     }
     val prog = locator.totalProgression ?: locator.progression ?: 0.0
-    return (prog * (blocks.size - 1)).toInt().coerceIn(0, blocks.lastIndex)
+    return progressionPageIndex(prog, blocks.size)
 }
 
 private fun extractExcerpt(block: TextBlock): String =
@@ -2112,60 +2641,87 @@ private fun findTtsHighlightRange(
     return if (endIdx >= startIdx) startIdx..endIdx else null
 }
 
-private fun Modifier.drawRoundedTtsHighlight(
+private data class BlockHighlightSpan(
+    val range: IntRange,
+    val color: Color,
+)
+
+private fun buildBlockHighlightSpans(
+    rawText: String,
+    annotations: List<TextInlineAnnotation>,
+    highlightBgColor: Color,
+    ttsRange: IntRange?,
+    ttsHighlightBgColor: Color,
+): List<BlockHighlightSpan> {
+    if (annotations.isEmpty() && ttsRange == null) return emptyList()
+    val noteBgColor = highlightBgColor.copy(alpha = 0.55f)
+    val highlightRanges = mutableListOf<IntRange>()
+    val noteRanges = mutableListOf<IntRange>()
+    for (ann in annotations) {
+        val target =
+            when (ann.kind) {
+                AnnotationKind.HIGHLIGHT, AnnotationKind.HIGHLIGHT_UNDERLINE -> highlightRanges
+                AnnotationKind.NOTE -> noteRanges
+                AnnotationKind.UNDERLINE, AnnotationKind.BOOKMARK -> null
+            } ?: continue
+        val snippet = ann.text.trim()
+        if (snippet.isEmpty()) continue
+        var from = 0
+        while (true) {
+            val start = rawText.indexOf(snippet, startIndex = from, ignoreCase = false)
+            if (start < 0) break
+            val endInclusive = (start + snippet.length - 1).coerceAtMost(rawText.lastIndex)
+            if (endInclusive >= start) {
+                target += start..endInclusive
+            }
+            from = endInclusive + 1
+        }
+    }
+    val spans = ArrayList<BlockHighlightSpan>(highlightRanges.size + noteRanges.size + 1)
+    for (merged in mergeOverlappingRanges(noteRanges)) {
+        spans += BlockHighlightSpan(range = merged, color = noteBgColor)
+    }
+    for (merged in mergeOverlappingRanges(highlightRanges)) {
+        spans += BlockHighlightSpan(range = merged, color = highlightBgColor)
+    }
+    if (ttsRange != null && !ttsRange.isEmpty()) {
+        spans += BlockHighlightSpan(range = ttsRange, color = ttsHighlightBgColor)
+    }
+    return spans
+}
+
+private fun Modifier.drawRoundedHighlights(
     layout: TextLayoutResult?,
-    range: IntRange?,
-    color: Color,
+    highlights: List<BlockHighlightSpan>,
 ): Modifier =
-    if (layout == null || range == null) {
+    if (layout == null || highlights.isEmpty()) {
         this
     } else {
         drawBehind {
-            val textLen = layout.layoutInput.text.length
-            if (textLen <= 0) return@drawBehind
-            val safeStart = range.first.coerceIn(0, textLen - 1)
-            val safeEnd = range.last.coerceIn(safeStart, textLen - 1)
-            val startLine = layout.getLineForOffset(safeStart)
-            val endLine = layout.getLineForOffset(safeEnd)
-            val padH = 6.dp.toPx()
-            val padV = 2.5.dp.toPx()
-            val radius = CornerRadius(9.dp.toPx(), 9.dp.toPx())
-            val borderColor = color.copy(alpha = (color.alpha * 1.45f).coerceAtMost(0.55f))
-            val borderStroke =
-                androidx.compose.ui.graphics.drawscope
-                    .Stroke(width = 0.85.dp.toPx())
-            for (line in startLine..endLine) {
-                val lineStart = maxOf(safeStart, layout.getLineStart(line))
-                val lineEndExclusive = layout.getLineEnd(line, visibleEnd = true)
-                val lineEnd = minOf(safeEnd, (lineEndExclusive - 1).coerceAtLeast(lineStart))
-                if (lineEnd < lineStart) continue
-                var minLeft = Float.MAX_VALUE
-                var maxRight = Float.MIN_VALUE
-                for (ch in lineStart..lineEnd) {
-                    val box = layout.getBoundingBox(ch)
-                    if (box.left < minLeft) minLeft = box.left
-                    if (box.right > maxRight) maxRight = box.right
-                }
-                if (minLeft < maxRight) {
-                    val top = (layout.getLineTop(line) - padV).coerceAtLeast(0f)
-                    val bottom = layout.getLineBottom(line) + padV
-                    val left = (minLeft - padH).coerceAtLeast(0f)
-                    val right = (maxRight + padH).coerceAtMost(size.width)
-                    val rectSize = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f))
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(left, top),
-                        size = rectSize,
-                        cornerRadius = radius,
+            val padH = 5.dp.toPx()
+            val padV = 1.5.dp.toPx()
+            val cornerRadiusPx = 7.dp.toPx()
+            val edgeSnapPx = 2.5.dp.toPx()
+            val verticalJoinPx = 4.dp.toPx()
+            for (span in highlights) {
+                val boxes =
+                    extractHighlightLineBoxes(
+                        layout = layout,
+                        range = span.range,
+                        padH = padH,
+                        maxWidth = size.width,
                     )
-                    drawRoundRect(
-                        color = borderColor,
-                        topLeft = Offset(left, top),
-                        size = rectSize,
-                        cornerRadius = radius,
-                        style = borderStroke,
+                if (boxes.isEmpty()) continue
+                val path =
+                    buildRoundedHighlightPath(
+                        rawBoxes = boxes,
+                        cornerRadiusPx = cornerRadiusPx,
+                        padV = padV,
+                        minTop = 0f,
+                        edgeSnapTolerancePx = edgeSnapPx,
+                        verticalJoinTolerancePx = verticalJoinPx,
                     )
-                }
+                drawPath(path = path, color = span.color)
             }
         }
     }

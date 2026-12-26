@@ -1,0 +1,119 @@
+package com.linleon.reader.feature.reader
+
+import com.linleon.reader.model.BookId
+import com.linleon.reader.model.Bookmark
+import com.linleon.reader.model.LocatorData
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReaderUiStateBookmarkIdentityTest {
+    @Test
+    fun differentKnownOffsetsOnSameLongLineAreNotTheSameBookmark() {
+        val saved = pageBookmark(position = 5_800)
+        val current = textLocator(2_000_000)
+
+        assertTrue(current.position!! - 5_800 > CHUNK_CHARACTERS)
+        assertTrue(current.position!! + CHUNK_CHARACTERS <= DOCUMENT_CHARACTERS)
+        assertNull(singleLineState(current, saved).findPageBookmark())
+    }
+
+    @Test
+    fun adjacentKnownOffsetsWithNearProgressionAreNotTheSameBookmark() {
+        val saved = pageBookmark(position = 5_800)
+        val current = textLocator(7_000)
+        val progressionDifference = current.progression!! - textLocator(5_800).progression!!
+
+        assertEquals(CHUNK_CHARACTERS, current.position!! - 5_800)
+        assertTrue(progressionDifference > 0.0 && progressionDifference < 0.001)
+        assertNull(singleLineState(current, saved).findPageBookmark())
+    }
+
+    @Test
+    fun sameKnownOffsetStillMatchesForExactToggle() {
+        val saved = pageBookmark(position = 2_000_000)
+
+        assertSame(saved, singleLineState(textLocator(2_000_000), saved).findPageBookmark())
+    }
+
+    @Test
+    fun multilineVisibleRangeStillMatchesLegacyLineOnlyBookmark() {
+        val legacy = pageBookmark(position = null, line = 2)
+        val state =
+            ReaderUiState(
+                currentLocator = textLocator(position = 1_200, line = 1),
+                bookmarks = listOf(legacy),
+                visibleStartLine = 1,
+                visibleEndLine = 3,
+            )
+
+        assertSame(legacy, state.findPageBookmark())
+    }
+
+    @Test
+    fun nonTextBookmarkMatchingKeepsProgressionBehavior() {
+        val saved =
+            Bookmark(
+                id = "epub-bookmark",
+                bookId = BookId("bookmark-identity-test"),
+                locatorJson =
+                    LocatorData(
+                        href = "chapter1.xhtml",
+                        type = "application/xhtml+xml",
+                        progression = 0.4,
+                        position = 5_800,
+                    ).toJson(),
+            )
+        val current =
+            LocatorData(
+                href = "chapter1.xhtml",
+                type = "application/xhtml+xml",
+                progression = 0.4005,
+                position = 7_000,
+            )
+
+        assertSame(saved, ReaderUiState(currentLocator = current, bookmarks = listOf(saved)).findPageBookmark())
+    }
+
+    private fun singleLineState(
+        current: LocatorData,
+        saved: Bookmark,
+    ): ReaderUiState =
+        ReaderUiState(
+            currentLocator = current,
+            bookmarks = listOf(saved),
+            visibleStartLine = 0,
+            visibleEndLine = 0,
+        )
+
+    private fun pageBookmark(
+        position: Int?,
+        line: Int = 0,
+    ): Bookmark =
+        Bookmark(
+            id = "bookmark-$line-$position",
+            bookId = BookId("bookmark-identity-test"),
+            locatorJson = textLocator(position ?: 0, line).copy(position = position).toJson(),
+        )
+
+    private fun textLocator(
+        position: Int,
+        line: Int = 0,
+    ): LocatorData {
+        val progression = position.toDouble() / DOCUMENT_CHARACTERS
+        return LocatorData(
+            href = "line:$line",
+            type = "text/plain",
+            progression = progression,
+            totalProgression = progression,
+            position = position,
+        )
+    }
+
+    private companion object {
+        const val CHUNK_CHARACTERS = 1_200
+        const val DOCUMENT_CHARACTERS = 4 * 1024 * 1024
+    }
+}

@@ -99,6 +99,7 @@ class DataStoreReaderSettingsRepository(
             lightTextHex = prefs[KEY_LIGHT_TEXT]?.takeIf { ReaderSettings.isValidHexColor(it) },
             darkBackgroundHex = prefs[KEY_DARK_BG]?.takeIf { ReaderSettings.isValidHexColor(it) },
             darkTextHex = prefs[KEY_DARK_TEXT]?.takeIf { ReaderSettings.isValidHexColor(it) },
+            oledPureBlack = prefs[KEY_OLED_PURE_BLACK] ?: defaults.oledPureBlack,
             backgroundTexture =
                 prefs[KEY_BG_TEXTURE]
                     ?.let { runCatching { BackgroundTexture.valueOf(it) }.getOrNull() }
@@ -277,6 +278,19 @@ class DataStoreReaderSettingsRepository(
             showReaderBottomTabBar = prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] ?: defaults.showReaderBottomTabBar,
             showFloatingLightingControl =
                 prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] ?: defaults.showFloatingLightingControl,
+            readerOverlayBlurEnabled =
+                prefs[KEY_READER_OVERLAY_BLUR_ENABLED] ?: defaults.readerOverlayBlurEnabled,
+            ttsOverlayBlurEnabled =
+                prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] ?: defaults.ttsOverlayBlurEnabled,
+            ttsPlayerDimLevel =
+                (prefs[KEY_TTS_PLAYER_DIM_LEVEL] ?: defaults.ttsPlayerDimLevel)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL),
+            ttsPlayerTransparency =
+                (prefs[KEY_TTS_PLAYER_TRANSPARENCY] ?: defaults.ttsPlayerTransparency)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY),
+            ttsPlayerBlurRadiusDp =
+                (prefs[KEY_TTS_PLAYER_BLUR_RADIUS_DP] ?: defaults.ttsPlayerBlurRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP),
             readerBottomBarItems =
                 prefs[KEY_READER_BOTTOM_BAR_ITEMS]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -339,6 +353,7 @@ class DataStoreReaderSettingsRepository(
                     ?: defaults.appThemeMode,
             accentColorHex = prefs[KEY_ACCENT_COLOR_HEX]?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
+            trackReadingStats = prefs[KEY_TRACK_READING_STATS] ?: defaults.trackReadingStats,
             scanAutostart = prefs[KEY_SCAN_AUTOSTART] ?: defaults.scanAutostart,
             scanEverywhereOnDevice = prefs[KEY_SCAN_EVERYWHERE] ?: defaults.scanEverywhereOnDevice,
             scanInDownloads = prefs[KEY_SCAN_DOWNLOADS] ?: defaults.scanInDownloads,
@@ -413,6 +428,7 @@ class DataStoreReaderSettingsRepository(
                 ?.takeIf { ReaderSettings.isValidHexColor(it) }
                 ?.uppercase()
                 .orEmpty()
+        prefs[KEY_OLED_PURE_BLACK] = settings.oledPureBlack
         prefs[KEY_BG_TEXTURE] = settings.backgroundTexture.name
         prefs[KEY_BG_TEXTURE_INTENSITY] = settings.sanitizedTextureIntensity
         prefs[KEY_BG_TEXTURE_SCROLL_WITH_TEXT] = settings.scrollBackgroundTextureWithText
@@ -484,6 +500,11 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] = settings.showFloatingLightingControl
+        prefs[KEY_READER_OVERLAY_BLUR_ENABLED] = settings.readerOverlayBlurEnabled
+        prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsOverlayBlurEnabled
+        prefs[KEY_TTS_PLAYER_DIM_LEVEL] = settings.sanitizedTtsPlayerDimLevel
+        prefs[KEY_TTS_PLAYER_TRANSPARENCY] = settings.sanitizedTtsPlayerTransparency
+        prefs[KEY_TTS_PLAYER_BLUR_RADIUS_DP] = settings.sanitizedTtsPlayerBlurRadiusDp
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
@@ -516,6 +537,7 @@ class DataStoreReaderSettingsRepository(
                 ?.uppercase()
                 .orEmpty()
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
+        prefs[KEY_TRACK_READING_STATS] = settings.trackReadingStats
         prefs[KEY_SCAN_AUTOSTART] = settings.scanAutostart
         prefs[KEY_SCAN_EVERYWHERE] = settings.scanEverywhereOnDevice
         prefs[KEY_SCAN_DOWNLOADS] = settings.scanInDownloads
@@ -549,6 +571,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LIGHT_TEXT = stringPreferencesKey("reader_light_text")
         private val KEY_DARK_BG = stringPreferencesKey("reader_dark_bg")
         private val KEY_DARK_TEXT = stringPreferencesKey("reader_dark_text")
+        private val KEY_OLED_PURE_BLACK = booleanPreferencesKey("reader_oled_pure_black")
         private val KEY_BG_TEXTURE = stringPreferencesKey("bg_texture")
         private val KEY_BG_TEXTURE_INTENSITY = floatPreferencesKey("bg_texture_intensity")
         private val KEY_BG_TEXTURE_SCROLL_WITH_TEXT = booleanPreferencesKey("bg_texture_scroll_with_text")
@@ -612,6 +635,11 @@ class DataStoreReaderSettingsRepository(
         private const val UNSET_LIST_ITEMS = "__UNSET__"
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_SHOW_FLOATING_LIGHTING_CONTROL = booleanPreferencesKey("show_floating_lighting_control")
+        private val KEY_READER_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("reader_overlay_blur_enabled")
+        private val KEY_TTS_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("tts_overlay_blur_enabled")
+        private val KEY_TTS_PLAYER_DIM_LEVEL = floatPreferencesKey("tts_player_dim_level")
+        private val KEY_TTS_PLAYER_TRANSPARENCY = floatPreferencesKey("tts_player_transparency")
+        private val KEY_TTS_PLAYER_BLUR_RADIUS_DP = floatPreferencesKey("tts_player_blur_radius_dp")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
@@ -640,6 +668,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         private val KEY_ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        private val KEY_TRACK_READING_STATS = booleanPreferencesKey("track_reading_stats")
         private val KEY_SCAN_AUTOSTART = booleanPreferencesKey("scan_autostart")
         private val KEY_SCAN_EVERYWHERE = booleanPreferencesKey("scan_everywhere")
         private val KEY_SCAN_DOWNLOADS = booleanPreferencesKey("scan_downloads")
@@ -694,6 +723,7 @@ class DataStoreReaderSettingsRepository(
                     preset.name,
                     ReaderSettings.normalizeHexColor(preset.backgroundHex, "#FFFFFF"),
                     ReaderSettings.normalizeHexColor(preset.textHex, "#1A1A1A"),
+                    preset.illustrationId.orEmpty(),
                 ).joinToString(FONT_FIELD_SEP) { it.replace(FONT_FIELD_SEP, " ").replace(FONT_RECORD_SEP, " ") }
             }
 
@@ -709,6 +739,7 @@ class DataStoreReaderSettingsRepository(
                         name = parts[1],
                         backgroundHex = ReaderSettings.normalizeHexColor(parts[2], "#FFFFFF"),
                         textHex = ReaderSettings.normalizeHexColor(parts[3], "#1A1A1A"),
+                        illustrationId = parts.getOrNull(PRESET_FIELD_COUNT)?.trim()?.takeIf { it.isNotEmpty() },
                     )
                 }
             }

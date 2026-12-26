@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.abs
@@ -592,7 +592,8 @@ internal fun ReaderLayoutGhostBar(
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    QuietGlassSurface(
+        chrome = chrome,
         modifier =
             modifier
                 .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)

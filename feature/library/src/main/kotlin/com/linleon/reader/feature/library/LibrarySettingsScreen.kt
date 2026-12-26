@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,10 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +55,7 @@ import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
+import kotlinx.coroutines.launch
 import com.linleon.reader.core.ui.R as UiR
 
 private data class PreviewEntry(
@@ -84,11 +85,13 @@ fun LibrarySettingsScreen(
             accent = MaterialTheme.colorScheme.primary,
         )
 
-    var previewViewMode by remember { mutableStateOf(LibraryViewMode.GRID) }
+    val viewModes = remember { listOf(LibraryViewMode.GRID, LibraryViewMode.LIST, LibraryViewMode.SPINE_SHELF) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { viewModes.size })
+    val scope = rememberCoroutineScope()
+    val previewViewMode = viewModes[pagerState.currentPage]
     val editingList = previewViewMode == LibraryViewMode.LIST
     val editingShelf = previewViewMode == LibraryViewMode.SPINE_SHELF
     val activeDisplayMode = settings.effectiveLibraryDisplayMode(isList = editingList)
-    val activeItems = settings.effectiveLibraryItems(isList = editingList)
     val activeFrameMode = settings.effectiveLibraryFrameMode(isList = editingList)
     val activeVisuals = resolveLibraryCardVisuals(settings, isList = editingList)
     val fixedCols = settings.sanitizedLibraryGridColumns
@@ -282,12 +285,6 @@ fun LibrarySettingsScreen(
 
             SettingsSectionLabel(stringResource(UiR.string.library_settings_display_section), chrome)
             QuietGroupCard(chrome = chrome) {
-                val viewModes =
-                    listOf(
-                        LibraryViewMode.GRID,
-                        LibraryViewMode.LIST,
-                        LibraryViewMode.SPINE_SHELF,
-                    )
                 QuietUnderlineTabs(
                     labels =
                         listOf(
@@ -295,260 +292,278 @@ fun LibrarySettingsScreen(
                             stringResource(UiR.string.settings_library_list),
                             stringResource(UiR.string.settings_library_shelf),
                         ),
-                    selectedIndex = viewModes.indexOf(previewViewMode).coerceAtLeast(0),
-                    onSelect = { idx -> previewViewMode = viewModes[idx] },
+                    selectedIndex = pagerState.currentPage,
+                    onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
                     chrome = chrome,
                 )
-                if (editingShelf) {
-                    val spineWidths =
-                        listOf(
-                            LibrarySpineWidth.COMPACT,
-                            LibrarySpineWidth.MEDIUM,
-                            LibrarySpineWidth.WIDE,
-                        )
-                    QuietSegmentedRow(
-                        title = stringResource(UiR.string.library_settings_spine_width),
-                        items =
-                            listOf(
-                                stringResource(UiR.string.library_spine_width_compact),
-                                stringResource(UiR.string.library_spine_width_medium),
-                                stringResource(UiR.string.library_spine_width_wide),
-                            ),
-                        selectedIndex = spineWidths.indexOf(settings.librarySpineWidth).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            onUpdateSettings { it.copy(librarySpineWidth = spineWidths[idx]) }
-                        },
-                        chrome = chrome,
-                    )
-                    QuietHairlineDivider(chrome)
-                    QuietSwitchRow(
-                        title = stringResource(UiR.string.library_settings_spine_ribbons),
-                        subtitle = stringResource(UiR.string.library_settings_spine_ribbons_sub),
-                        checked = settings.librarySpineShowRibbons,
-                        onCheckedChange = { enabled ->
-                            onUpdateSettings { it.copy(librarySpineShowRibbons = enabled) }
-                        },
-                        chrome = chrome,
-                    )
-                    QuietHairlineDivider(chrome)
-                    QuietSwitchRow(
-                        title = stringResource(UiR.string.library_settings_spine_format),
-                        subtitle = stringResource(UiR.string.library_settings_spine_format_sub),
-                        checked = settings.librarySpineShowFormat,
-                        onCheckedChange = { enabled ->
-                            onUpdateSettings { it.copy(librarySpineShowFormat = enabled) }
-                        },
-                        chrome = chrome,
-                    )
-                    QuietHairlineDivider(chrome)
-                    QuietSwitchRow(
-                        title = stringResource(UiR.string.library_settings_spine_progress),
-                        subtitle = stringResource(UiR.string.library_settings_spine_progress_sub),
-                        checked = settings.librarySpineShowProgress,
-                        onCheckedChange = { enabled ->
-                            onUpdateSettings { it.copy(librarySpineShowProgress = enabled) }
-                        },
-                        chrome = chrome,
-                    )
-                } else {
-                    val showListInheritHint = editingList && settings.libraryListDisplayMode == null && settings.libraryListItems == null
-                    if (showListInheritHint) {
-                        Text(
-                            text = stringResource(UiR.string.settings_library_list_matching_grid),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
-                    }
-                    if (!editingList) {
-                        val colOptions = listOf(0, 2, 3, 4)
-                        QuietSegmentedRow(
-                            title = stringResource(UiR.string.library_settings_grid_columns),
-                            items =
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) { page ->
+                    val pageMode = viewModes[page]
+                    val pageEditingList = pageMode == LibraryViewMode.LIST
+                    val pageEditingShelf = pageMode == LibraryViewMode.SPINE_SHELF
+                    val pageDisplayMode = settings.effectiveLibraryDisplayMode(isList = pageEditingList)
+                    val pageItems = settings.effectiveLibraryItems(isList = pageEditingList)
+                    val pageFrameMode = settings.effectiveLibraryFrameMode(isList = pageEditingList)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (pageEditingShelf) {
+                            val spineWidths =
                                 listOf(
-                                    stringResource(UiR.string.label_auto),
-                                    "2",
-                                    "3",
-                                    "4",
-                                ),
-                            selectedIndex = colOptions.indexOf(fixedCols).coerceAtLeast(0),
-                            onSelect = { idx ->
-                                val cols = colOptions[idx]
-                                onUpdateSettings { it.copy(libraryGridColumns = cols) }
-                            },
-                            chrome = chrome,
-                        )
-                    }
-                    if (!editingList || showListInheritHint) {
-                        QuietHairlineDivider(chrome)
-                    }
-                    val displayModes =
-                        listOf(
-                            LibraryCardDisplayMode.CUSTOM,
-                            LibraryCardDisplayMode.TITLE_ONLY,
-                            LibraryCardDisplayMode.COVER_ONLY,
-                        )
-                    QuietSegmentedRow(
-                        title = stringResource(UiR.string.settings_library_display),
-                        items =
-                            listOf(
-                                stringResource(UiR.string.settings_library_display_custom),
-                                stringResource(UiR.string.settings_library_display_title_only),
-                                stringResource(UiR.string.settings_library_display_cover_only),
-                            ),
-                        selectedIndex = displayModes.indexOf(activeDisplayMode).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            val nextMode = displayModes[idx]
-                            onUpdateSettings { current ->
-                                if (editingList) {
-                                    current.copy(libraryListDisplayMode = nextMode)
-                                } else {
-                                    current.copy(
-                                        libraryCardDisplayMode = nextMode,
-                                        libraryTitleOnly = nextMode == LibraryCardDisplayMode.TITLE_ONLY,
+                                    LibrarySpineWidth.COMPACT,
+                                    LibrarySpineWidth.MEDIUM,
+                                    LibrarySpineWidth.WIDE,
+                                )
+                            QuietSegmentedRow(
+                                title = stringResource(UiR.string.library_settings_spine_width),
+                                items =
+                                    listOf(
+                                        stringResource(UiR.string.library_spine_width_compact),
+                                        stringResource(UiR.string.library_spine_width_medium),
+                                        stringResource(UiR.string.library_spine_width_wide),
+                                    ),
+                                selectedIndex = spineWidths.indexOf(settings.librarySpineWidth).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    onUpdateSettings { it.copy(librarySpineWidth = spineWidths[idx]) }
+                                },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            QuietSwitchRow(
+                                title = stringResource(UiR.string.library_settings_spine_ribbons),
+                                subtitle = stringResource(UiR.string.library_settings_spine_ribbons_sub),
+                                checked = settings.librarySpineShowRibbons,
+                                onCheckedChange = { enabled ->
+                                    onUpdateSettings { it.copy(librarySpineShowRibbons = enabled) }
+                                },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            QuietSwitchRow(
+                                title = stringResource(UiR.string.library_settings_spine_format),
+                                subtitle = stringResource(UiR.string.library_settings_spine_format_sub),
+                                checked = settings.librarySpineShowFormat,
+                                onCheckedChange = { enabled ->
+                                    onUpdateSettings { it.copy(librarySpineShowFormat = enabled) }
+                                },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            QuietSwitchRow(
+                                title = stringResource(UiR.string.library_settings_spine_progress),
+                                subtitle = stringResource(UiR.string.library_settings_spine_progress_sub),
+                                checked = settings.librarySpineShowProgress,
+                                onCheckedChange = { enabled ->
+                                    onUpdateSettings { it.copy(librarySpineShowProgress = enabled) }
+                                },
+                                chrome = chrome,
+                            )
+                        } else {
+                            val showListInheritHint =
+                                pageEditingList && settings.libraryListDisplayMode == null && settings.libraryListItems == null
+                            if (showListInheritHint) {
+                                Text(
+                                    text = stringResource(UiR.string.settings_library_list_matching_grid),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                )
+                            }
+                            if (!pageEditingList) {
+                                val colOptions = listOf(0, 2, 3, 4)
+                                QuietSegmentedRow(
+                                    title = stringResource(UiR.string.library_settings_grid_columns),
+                                    items =
+                                        listOf(
+                                            stringResource(UiR.string.label_auto),
+                                            "2",
+                                            "3",
+                                            "4",
+                                        ),
+                                    selectedIndex = colOptions.indexOf(fixedCols).coerceAtLeast(0),
+                                    onSelect = { idx ->
+                                        val cols = colOptions[idx]
+                                        onUpdateSettings { it.copy(libraryGridColumns = cols) }
+                                    },
+                                    chrome = chrome,
+                                )
+                            }
+                            if (!pageEditingList || showListInheritHint) {
+                                QuietHairlineDivider(chrome)
+                            }
+                            val displayModes =
+                                listOf(
+                                    LibraryCardDisplayMode.CUSTOM,
+                                    LibraryCardDisplayMode.TITLE_ONLY,
+                                    LibraryCardDisplayMode.COVER_ONLY,
+                                )
+                            QuietSegmentedRow(
+                                title = stringResource(UiR.string.settings_library_display),
+                                items =
+                                    listOf(
+                                        stringResource(UiR.string.settings_library_display_custom),
+                                        stringResource(UiR.string.settings_library_display_title_only),
+                                        stringResource(UiR.string.settings_library_display_cover_only),
+                                    ),
+                                selectedIndex = displayModes.indexOf(pageDisplayMode).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    val nextMode = displayModes[idx]
+                                    onUpdateSettings { current ->
+                                        if (pageEditingList) {
+                                            current.copy(libraryListDisplayMode = nextMode)
+                                        } else {
+                                            current.copy(
+                                                libraryCardDisplayMode = nextMode,
+                                                libraryTitleOnly = nextMode == LibraryCardDisplayMode.TITLE_ONLY,
+                                            )
+                                        }
+                                    }
+                                },
+                                chrome = chrome,
+                            )
+                            if (pageDisplayMode == LibraryCardDisplayMode.CUSTOM) {
+                                QuietHairlineDivider(chrome)
+                                Text(
+                                    text = stringResource(UiR.string.settings_library_show_on_cards),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = chrome.ink,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    val cardOptions =
+                                        listOf(
+                                            "title" to stringResource(UiR.string.settings_library_item_title),
+                                            "author" to stringResource(UiR.string.settings_library_item_author),
+                                            "format" to stringResource(UiR.string.settings_library_item_format),
+                                            "status" to stringResource(UiR.string.settings_library_item_status),
+                                            "progress" to stringResource(UiR.string.settings_library_item_progress),
+                                            "read_time" to stringResource(UiR.string.settings_library_item_read_time),
+                                        )
+                                    for ((key, label) in cardOptions) {
+                                        val selected = key in pageItems
+                                        QuietSettingsPill(
+                                            label = label,
+                                            selected = selected,
+                                            chrome = chrome,
+                                            onClick = {
+                                                onUpdateSettings { current ->
+                                                    val base = current.effectiveLibraryItems(isList = pageEditingList)
+                                                    val next = if (key in base) base - key else base + key
+                                                    if (pageEditingList) {
+                                                        current.copy(libraryListItems = next)
+                                                    } else {
+                                                        current.copy(
+                                                            libraryCardItems = next,
+                                                            showLibraryReadProgress = "progress" in next,
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                if ("progress" in pageItems) {
+                                    QuietHairlineDivider(chrome)
+                                    val progressStyles =
+                                        listOf(
+                                            LibraryProgressStyle.BADGE,
+                                            LibraryProgressStyle.BAR,
+                                            LibraryProgressStyle.BOTH,
+                                        )
+                                    QuietSegmentedRow(
+                                        title = stringResource(UiR.string.library_settings_progress_style),
+                                        items =
+                                            listOf(
+                                                stringResource(UiR.string.library_progress_style_badge),
+                                                stringResource(UiR.string.library_progress_style_bar),
+                                                stringResource(UiR.string.library_progress_style_both),
+                                            ),
+                                        selectedIndex = progressStyles.indexOf(settings.libraryProgressStyle).coerceAtLeast(0),
+                                        onSelect = { idx ->
+                                            onUpdateSettings { it.copy(libraryProgressStyle = progressStyles[idx]) }
+                                        },
+                                        chrome = chrome,
                                     )
                                 }
                             }
-                        },
-                        chrome = chrome,
-                    )
-                    if (activeDisplayMode == LibraryCardDisplayMode.CUSTOM) {
-                        QuietHairlineDivider(chrome)
-                        Text(
-                            text = stringResource(UiR.string.settings_library_show_on_cards),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = chrome.ink,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val cardOptions =
-                                listOf(
-                                    "title" to stringResource(UiR.string.settings_library_item_title),
-                                    "author" to stringResource(UiR.string.settings_library_item_author),
-                                    "format" to stringResource(UiR.string.settings_library_item_format),
-                                    "status" to stringResource(UiR.string.settings_library_item_status),
-                                    "progress" to stringResource(UiR.string.settings_library_item_progress),
-                                    "read_time" to stringResource(UiR.string.settings_library_item_read_time),
-                                )
-                            for ((key, label) in cardOptions) {
-                                val selected = key in activeItems
-                                QuietSettingsPill(
-                                    label = label,
-                                    selected = selected,
-                                    chrome = chrome,
-                                    onClick = {
-                                        onUpdateSettings { current ->
-                                            val base = current.effectiveLibraryItems(isList = editingList)
-                                            val next = if (key in base) base - key else base + key
-                                            if (editingList) {
-                                                current.copy(libraryListItems = next)
-                                            } else {
-                                                current.copy(
-                                                    libraryCardItems = next,
-                                                    showLibraryReadProgress = "progress" in next,
-                                                )
-                                            }
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                        if ("progress" in activeItems) {
                             QuietHairlineDivider(chrome)
-                            val progressStyles =
+                            val frameModes =
                                 listOf(
-                                    LibraryProgressStyle.BADGE,
-                                    LibraryProgressStyle.BAR,
-                                    LibraryProgressStyle.BOTH,
+                                    LibraryCardFrameMode.AUTO,
+                                    LibraryCardFrameMode.FRAMELESS,
+                                    LibraryCardFrameMode.CARD,
                                 )
                             QuietSegmentedRow(
-                                title = stringResource(UiR.string.library_settings_progress_style),
+                                title = stringResource(UiR.string.settings_library_card_frame),
                                 items =
                                     listOf(
-                                        stringResource(UiR.string.library_progress_style_badge),
-                                        stringResource(UiR.string.library_progress_style_bar),
-                                        stringResource(UiR.string.library_progress_style_both),
+                                        stringResource(UiR.string.settings_library_frame_auto),
+                                        stringResource(UiR.string.settings_library_frame_frameless),
+                                        stringResource(UiR.string.settings_library_frame_card),
                                     ),
-                                selectedIndex = progressStyles.indexOf(settings.libraryProgressStyle).coerceAtLeast(0),
+                                selectedIndex = frameModes.indexOf(pageFrameMode).coerceAtLeast(0),
                                 onSelect = { idx ->
-                                    onUpdateSettings { it.copy(libraryProgressStyle = progressStyles[idx]) }
+                                    val nextFrame = frameModes[idx]
+                                    onUpdateSettings { current ->
+                                        if (pageEditingList) {
+                                            current.copy(libraryListFrameMode = nextFrame)
+                                        } else {
+                                            current.copy(libraryCardFrameMode = nextFrame)
+                                        }
+                                    }
+                                },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            val ratios =
+                                listOf(
+                                    LibraryCoverRatio.STANDARD,
+                                    LibraryCoverRatio.TALL,
+                                    LibraryCoverRatio.SQUARE,
+                                )
+                            QuietSegmentedRow(
+                                title = stringResource(UiR.string.library_settings_cover_ratio),
+                                items =
+                                    listOf(
+                                        stringResource(UiR.string.library_cover_ratio_standard),
+                                        stringResource(UiR.string.library_cover_ratio_tall),
+                                        stringResource(UiR.string.library_cover_ratio_square),
+                                    ),
+                                selectedIndex = ratios.indexOf(settings.libraryCoverRatio).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    onUpdateSettings { it.copy(libraryCoverRatio = ratios[idx]) }
+                                },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            val cornerPresets = listOf(COVER_RADIUS_SHARP, COVER_RADIUS_SOFT, COVER_RADIUS_ROUNDED)
+                            val selectedCornerIndex =
+                                when {
+                                    settings.sanitizedLibraryCoverRadiusDp <= 4 -> 0
+                                    settings.sanitizedLibraryCoverRadiusDp >= 14 -> 2
+                                    else -> 1
+                                }
+                            QuietSegmentedRow(
+                                title = stringResource(UiR.string.library_settings_cover_corners),
+                                items =
+                                    listOf(
+                                        stringResource(UiR.string.library_cover_corners_sharp),
+                                        stringResource(UiR.string.library_cover_corners_soft),
+                                        stringResource(UiR.string.library_cover_corners_rounded),
+                                    ),
+                                selectedIndex = selectedCornerIndex,
+                                onSelect = { idx ->
+                                    onUpdateSettings { it.copy(libraryCoverRadiusDp = cornerPresets[idx]) }
                                 },
                                 chrome = chrome,
                             )
                         }
                     }
-                    QuietHairlineDivider(chrome)
-                    val frameModes =
-                        listOf(
-                            LibraryCardFrameMode.AUTO,
-                            LibraryCardFrameMode.FRAMELESS,
-                            LibraryCardFrameMode.CARD,
-                        )
-                    QuietSegmentedRow(
-                        title = stringResource(UiR.string.settings_library_card_frame),
-                        items =
-                            listOf(
-                                stringResource(UiR.string.settings_library_frame_auto),
-                                stringResource(UiR.string.settings_library_frame_frameless),
-                                stringResource(UiR.string.settings_library_frame_card),
-                            ),
-                        selectedIndex = frameModes.indexOf(activeFrameMode).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            val nextFrame = frameModes[idx]
-                            onUpdateSettings { current ->
-                                if (editingList) {
-                                    current.copy(libraryListFrameMode = nextFrame)
-                                } else {
-                                    current.copy(libraryCardFrameMode = nextFrame)
-                                }
-                            }
-                        },
-                        chrome = chrome,
-                    )
-                    QuietHairlineDivider(chrome)
-                    val ratios =
-                        listOf(
-                            LibraryCoverRatio.STANDARD,
-                            LibraryCoverRatio.TALL,
-                            LibraryCoverRatio.SQUARE,
-                        )
-                    QuietSegmentedRow(
-                        title = stringResource(UiR.string.library_settings_cover_ratio),
-                        items =
-                            listOf(
-                                stringResource(UiR.string.library_cover_ratio_standard),
-                                stringResource(UiR.string.library_cover_ratio_tall),
-                                stringResource(UiR.string.library_cover_ratio_square),
-                            ),
-                        selectedIndex = ratios.indexOf(settings.libraryCoverRatio).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            onUpdateSettings { it.copy(libraryCoverRatio = ratios[idx]) }
-                        },
-                        chrome = chrome,
-                    )
-                    QuietHairlineDivider(chrome)
-                    val cornerPresets = listOf(COVER_RADIUS_SHARP, COVER_RADIUS_SOFT, COVER_RADIUS_ROUNDED)
-                    val selectedCornerIndex =
-                        when {
-                            settings.sanitizedLibraryCoverRadiusDp <= 4 -> 0
-                            settings.sanitizedLibraryCoverRadiusDp >= 14 -> 2
-                            else -> 1
-                        }
-                    QuietSegmentedRow(
-                        title = stringResource(UiR.string.library_settings_cover_corners),
-                        items =
-                            listOf(
-                                stringResource(UiR.string.library_cover_corners_sharp),
-                                stringResource(UiR.string.library_cover_corners_soft),
-                                stringResource(UiR.string.library_cover_corners_rounded),
-                            ),
-                        selectedIndex = selectedCornerIndex,
-                        onSelect = { idx ->
-                            onUpdateSettings { it.copy(libraryCoverRadiusDp = cornerPresets[idx]) }
-                        },
-                        chrome = chrome,
-                    )
                 }
             }
 
@@ -715,10 +730,12 @@ private fun RealBookshelfPreview(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .height(LIVE_PREVIEW_HEIGHT_DP.dp)
                 .clip(shelfShape)
                 .background(MaterialTheme.colorScheme.background)
                 .border(1.dp, chrome.borderSubtle, shelfShape)
                 .padding(10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         when (viewMode) {
             LibraryViewMode.GRID -> {
@@ -786,3 +803,4 @@ private fun RealBookshelfPreview(
 private const val COVER_RADIUS_SHARP = 2
 private const val COVER_RADIUS_SOFT = 10
 private const val COVER_RADIUS_ROUNDED = 16
+private const val LIVE_PREVIEW_HEIGHT_DP = 328

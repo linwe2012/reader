@@ -6,4 +6,4 @@ allow_release = true
 allow_scripts_dir = true
 scripts_dir = "scripts"
 release_cmd = "scripts/release.sh"
-allow = ["./gradlew", "adb", "apksigner", "java", "gh", "git", "python3", "jarsigner", "keytool"]
+allow = ["./gradlew", "adb", "emulator", "avdmanager", "apksigner", "java", "gh", "git", "python3", "jarsigner", "keytool"]

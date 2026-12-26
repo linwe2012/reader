@@ -29,8 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -57,6 +55,10 @@ import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Underline
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
@@ -162,15 +164,15 @@ internal fun NoteEditorBottomSheet(
     var isHighlighted by remember(draft) { mutableStateOf(draft.initialKind.isHighlighted) }
     var isUnderlined by remember(draft) { mutableStateOf(draft.initialKind.isUnderlined) }
     var noteText by remember(draft) { mutableStateOf(draft.initialNote) }
-    val inputContainerColor = if (chrome.isDark) chrome.bg else Color.White.copy(alpha = 0.94f)
-    val inputUnfocusedBorder = chrome.inkMuted.copy(alpha = 0.36f)
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = chrome.surface,
+        containerColor = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
         contentColor = chrome.ink,
         dragHandle = {
+            ApplyGlassWindowBlur(enabled = glassEnabled)
             BottomSheetDefaults.DragHandle(color = chrome.inkMuted.copy(alpha = 0.35f))
         },
     ) {
@@ -247,28 +249,14 @@ internal fun NoteEditorBottomSheet(
                 )
             }
 
-            OutlinedTextField(
+            QuietTextInput(
                 value = noteText,
                 onValueChange = { noteText = it },
-                placeholder = {
-                    Text(
-                        text = stringResource(UiR.string.notes_input_placeholder),
-                        color = chrome.inkMuted.copy(alpha = 0.7f),
-                    )
-                },
+                placeholder = stringResource(UiR.string.notes_input_placeholder),
+                singleLine = false,
                 minLines = 3,
                 maxLines = 7,
-                shape = RoundedCornerShape(14.dp),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = chrome.accent,
-                        unfocusedBorderColor = inputUnfocusedBorder,
-                        focusedTextColor = chrome.ink,
-                        unfocusedTextColor = chrome.ink,
-                        cursorColor = chrome.accent,
-                        focusedContainerColor = inputContainerColor,
-                        unfocusedContainerColor = inputContainerColor,
-                    ),
+                chrome = chrome,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -534,16 +522,20 @@ internal fun TextSelectionActionDialog(
             }
         }
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = chrome.surface,
-        title = { Text(stringResource(UiR.string.annotation_selection), color = chrome.ink) },
+        containerColor = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
+        title = {
+            ApplyGlassWindowBlur(enabled = glassEnabled)
+            Text(stringResource(UiR.string.annotation_selection), color = chrome.ink)
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
+                QuietTextInput(
                     value = fieldValue,
                     onValueChange = { next ->
                         // Keep text read-only while letting the user drag selection handles freely.
@@ -557,8 +549,10 @@ internal fun TextSelectionActionDialog(
                                     ),
                             )
                     },
-                    label = { Text(stringResource(UiR.string.annotation_drag_hint), color = chrome.inkMuted) },
+                    label = stringResource(UiR.string.annotation_drag_hint),
+                    singleLine = false,
                     maxLines = 5,
+                    chrome = chrome,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (sentences.size > 1) {

@@ -51,7 +51,7 @@ import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
-import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -167,6 +167,9 @@ fun AboutScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = chrome.accent,
                             )
+                        }
+                        if (updateState.isDebugBuild) {
+                            DebugBuildBadge()
                         }
                         if (hasUpdate) {
                             UpdateReminderBadge(chrome = chrome)
@@ -369,12 +372,10 @@ fun AboutScreen(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .quietPressHighlight(
+                                        .quietCardRowHighlight(
                                             chrome = chrome,
                                             onClick = { onOpenUpdateUrl(update.htmlUrl) },
-                                            bleedHorizontal = 8.dp,
-                                            bleedVertical = 4.dp,
-                                        ).padding(horizontal = 8.dp, vertical = 6.dp),
+                                        ).padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
@@ -416,7 +417,12 @@ fun AboutScreen(
                 AboutInfoRow(
                     icon = Lucide.Info,
                     title = stringResource(UiR.string.about_version_label),
-                    subtitle = "v${updateState.currentVersion}", // i18n-ignore
+                    subtitle =
+                        if (updateState.isDebugBuild) {
+                            "v${updateState.currentVersion} · Debug" // i18n-ignore
+                        } else {
+                            "v${updateState.currentVersion}" // i18n-ignore
+                        },
                     chrome = chrome,
                 )
             }

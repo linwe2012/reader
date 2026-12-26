@@ -67,6 +67,9 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.ErrorStateView
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.quietGlassBackground
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ComicArchiveExtractor
 import com.linleon.reader.model.LocatorData
@@ -134,14 +137,19 @@ fun ComicDirectionTogglePill(
 ) {
     val toggleCd = stringResource(UiR.string.comic_direction_toggle_cd)
     val label = stringResource(if (isRtl) UiR.string.comic_direction_rtl else UiR.string.comic_direction_ltr)
-    Surface(
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val isDark = LocalReaderIsDark.current
+    Box(
         modifier =
             modifier
-                .semantics { contentDescription = toggleCd }
+                .quietGlassBackground(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = TOGGLE_PILL_ALPHA),
+                    isDark = isDark,
+                    shape = RoundedCornerShape(999.dp),
+                    enabled = glassEnabled,
+                    shadowElevation = 4.dp,
+                ).semantics { contentDescription = toggleCd }
                 .clickable(onClick = onToggle),
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = TOGGLE_PILL_ALPHA),
-        tonalElevation = 2.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

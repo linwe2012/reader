@@ -2,9 +2,10 @@ package com.linleon.reader.feature.reader.lookup
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,10 +57,17 @@ import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.quietGlassBorderColor
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
+import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryHit
+import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
 import com.linleon.reader.model.CustomDictionaryRegistry
 import com.linleon.reader.model.DictionaryMatch
 import java.util.Locale
@@ -97,8 +107,10 @@ fun TextLookupDialog(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
+    val externalState by ExternalDictionaryStore.state.collectAsStateWithLifecycle()
     LaunchedEffect(context) {
         CustomDictionaryStore.preload(context)
+        ExternalDictionaryStore.preload(context)
     }
 
     val openedDictionaryMsg = stringResource(UiR.string.lookup_opened_dictionary)
@@ -128,6 +140,20 @@ fun TextLookupDialog(
     var onlineConsent by remember(trimmedQuery) { mutableStateOf(false) }
     var resultMessage by remember(trimmedQuery) { mutableStateOf<String?>(null) }
 
+    var externalHits by remember(trimmedQuery) { mutableStateOf<List<ExternalDictionaryHit>>(emptyList()) }
+    var isExternalSearching by remember(trimmedQuery) { mutableStateOf(false) }
+
+    LaunchedEffect(trimmedQuery, externalState.installed, externalState.disabledIds) {
+        if (trimmedQuery.isEmpty() || externalState.installed.isEmpty()) {
+            externalHits = emptyList()
+            isExternalSearching = false
+        } else {
+            isExternalSearching = true
+            externalHits = ExternalDictionaryStore.lookupAll(context, trimmedQuery)
+            isExternalSearching = false
+        }
+    }
+
     val dictionaryMatch =
         remember(trimmedQuery, registryState.isLoaded, registryState.entryCount, registryState.aliasCount) {
             if (registryState.isLoaded && trimmedQuery.isNotEmpty()) {
@@ -136,40 +162,44 @@ fun TextLookupDialog(
                 null
             }
         }
+    val hasAnyDirectMatch = dictionaryMatch != null || externalHits.isNotEmpty()
     val suggestedMatches =
         remember(
-            dictionaryMatch,
+            hasAnyDirectMatch,
             trimmedQuery,
             registryState.isLoaded,
             registryState.entryCount,
             registryState.aliasCount,
         ) {
-            if (dictionaryMatch == null && registryState.isLoaded && trimmedQuery.isNotEmpty()) {
+            if (!hasAnyDirectMatch && registryState.isLoaded && trimmedQuery.isNotEmpty()) {
                 findBundledGoTerms(trimmedQuery)
             } else {
                 emptyList()
             }
         }
     val wordChips =
-        remember(dictionaryMatch, trimmedQuery) {
-            if (dictionaryMatch == null && trimmedQuery.isNotEmpty()) {
+        remember(hasAnyDirectMatch, trimmedQuery) {
+            if (!hasAnyDirectMatch && trimmedQuery.isNotEmpty()) {
                 WordSegmentation.extractWordChips(trimmedQuery)
             } else {
                 emptyList()
             }
         }
     val isDictionaryLoading =
-        trimmedQuery.isNotEmpty() && !registryState.isLoaded && registryState.lastError == null
+        trimmedQuery.isNotEmpty() &&
+            ((!registryState.isLoaded && registryState.lastError == null) || isExternalSearching)
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled)
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = chrome.surface,
+            color = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
             contentColor = chrome.ink,
-            border = BorderStroke(1.dp, chrome.border),
+            border = BorderStroke(1.dp, quietGlassBorderColor(isDark = chrome.isDark, fallback = chrome.border, enabled = glassEnabled)),
             tonalElevation = 0.dp,
             shadowElevation = 18.dp,
             modifier =
@@ -223,87 +253,102 @@ fun TextLookupDialog(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp),
                 ) {
-                    // Bundled dictionary result / suggestion / quiet miss hint
-                    when {
-                        dictionaryMatch != null -> {
-                            DictionaryEntryCard(
-                                match = dictionaryMatch,
-                                languageTag = targetLanguage.code,
+                    // Bundled custom dictionary card
+                    if (dictionaryMatch != null) {
+                        DictionaryEntryCard(
+                            match = dictionaryMatch,
+                            languageTag = targetLanguage.code,
+                        )
+                    }
+
+                    // Installed MDict & Free Catalog offline dictionary hits
+                    if (externalHits.isNotEmpty()) {
+                        externalHits.forEach { hit ->
+                            ExternalDictionaryHitCard(
+                                hit = hit,
+                                chrome = chrome,
+                                onSelectCrossRef = { target -> query = target },
                             )
                         }
-                        suggestedMatches.isNotEmpty() || wordChips.isNotEmpty() -> {
-                            if (suggestedMatches.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    for (suggested in suggestedMatches) {
-                                        val suggestedLabel = suggested.entry.title.resolve(targetLanguage.code)
-                                        Surface(
-                                            onClick = { query = suggested.matchedAlias },
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = chrome.accentSoft,
-                                        ) {
-                                            Text(
-                                                text = stringResource(UiR.string.lookup_go_term_suggestion, suggestedLabel),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = chrome.accent,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (wordChips.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = stringResource(UiR.string.lookup_words),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = chrome.inkMuted,
-                                        modifier = Modifier.padding(start = 2.dp),
-                                    )
+                    }
+
+                    // Suggestions, segmentation chips, loading, or quiet miss hint when no direct hit
+                    if (!hasAnyDirectMatch) {
+                        when {
+                            suggestedMatches.isNotEmpty() || wordChips.isNotEmpty() -> {
+                                if (suggestedMatches.isNotEmpty()) {
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        for (word in wordChips) {
+                                        for (suggested in suggestedMatches) {
+                                            val suggestedLabel = suggested.entry.title.resolve(targetLanguage.code)
                                             Surface(
-                                                onClick = { query = word },
-                                                shape = CircleShape,
-                                                color = chrome.groupBg,
+                                                onClick = { query = suggested.matchedAlias },
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = chrome.accentSoft,
                                             ) {
                                                 Text(
-                                                    text = word,
+                                                    text = stringResource(UiR.string.lookup_go_term_suggestion, suggestedLabel),
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = chrome.ink,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = chrome.accent,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                                 )
                                             }
                                         }
                                     }
                                 }
+                                if (wordChips.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = stringResource(UiR.string.lookup_words),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = chrome.inkMuted,
+                                            modifier = Modifier.padding(start = 2.dp),
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            for (word in wordChips) {
+                                                Surface(
+                                                    onClick = { query = word },
+                                                    shape = CircleShape,
+                                                    color = chrome.groupBg,
+                                                ) {
+                                                    Text(
+                                                        text = word,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = chrome.ink,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        }
-                        isDictionaryLoading -> {
-                            Text(
-                                text = stringResource(UiR.string.lookup_loading_dictionary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.inkMuted,
-                                modifier = Modifier.padding(horizontal = 2.dp),
-                            )
-                        }
-                        trimmedQuery.isNotEmpty() -> {
-                            Text(
-                                text = stringResource(UiR.string.lookup_no_match),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.inkMuted,
-                                modifier = Modifier.padding(horizontal = 2.dp),
-                            )
+                            isDictionaryLoading -> {
+                                Text(
+                                    text = stringResource(UiR.string.lookup_loading_dictionary),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                )
+                            }
+                            trimmedQuery.isNotEmpty() -> {
+                                Text(
+                                    text = stringResource(UiR.string.lookup_no_match),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                )
+                            }
                         }
                     }
 
@@ -314,7 +359,7 @@ fun TextLookupDialog(
                     ) {
                         LookupActionTile(
                             label =
-                                if (dictionaryMatch != null) {
+                                if (hasAnyDirectMatch) {
                                     stringResource(UiR.string.lookup_external_dictionary)
                                 } else {
                                     stringResource(UiR.string.lookup_define_offline)
@@ -452,6 +497,139 @@ fun TextLookupDialog(
                             color = chrome.inkMuted,
                             modifier = Modifier.padding(horizontal = 2.dp),
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExternalDictionaryHitCard(
+    hit: ExternalDictionaryHit,
+    chrome: QuietChromeTokens,
+    onSelectCrossRef: (String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = chrome.groupBg,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = hit.headword,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (hit.partOfSpeech.isNotBlank()) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .background(chrome.accentSoft)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = hit.partOfSpeech,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.accent,
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(chrome.card)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = hit.dictionaryTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (hit.reading.isNotBlank()) {
+                Text(
+                    text = hit.reading,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.accent,
+                )
+            }
+
+            if (hit.definitionText.isNotBlank()) {
+                Text(
+                    text = hit.definitionText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.ink,
+                )
+            }
+
+            if (hit.inlineImages.isNotEmpty()) {
+                hit.inlineImages.forEach { bytes ->
+                    val bitmap =
+                        remember(bytes) {
+                            runCatching {
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 180.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                        )
+                    }
+                }
+            }
+
+            if (hit.crossReferences.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(UiR.string.lookup_cross_refs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        hit.crossReferences.forEach { target ->
+                            Surface(
+                                onClick = { onSelectCrossRef(target) },
+                                shape = CircleShape,
+                                color = chrome.accentSoft,
+                            ) {
+                                Text(
+                                    text = target,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = chrome.accent,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

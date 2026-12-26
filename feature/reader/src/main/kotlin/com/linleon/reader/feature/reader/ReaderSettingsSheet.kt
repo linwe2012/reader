@@ -3,16 +3,10 @@ package com.linleon.reader.feature.reader
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,9 +18,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,8 +33,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -51,45 +51,71 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsControllerCompat
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
-import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.quietCardRowHighlight
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -106,6 +132,7 @@ import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
@@ -122,16 +149,17 @@ fun ReaderStyleDrawerContent(
     sampleText: String,
     keepScreenOnRemainingSeconds: Int,
     onExtendKeepScreenOn: () -> Unit,
-    onCancelKeepScreenOn: () -> Unit,
+    onSetKeepScreenOnMinutes: (Int) -> Unit = {},
+    onCancelKeepScreenOn: (Boolean) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
     onOpenThemeStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
+    previewRevealFraction: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
     val tabs =
         listOf(
             stringResource(UiR.string.reader_tab_theme),
@@ -139,45 +167,42 @@ fun ReaderStyleDrawerContent(
             stringResource(UiR.string.reader_tab_layout),
             stringResource(UiR.string.reader_tab_nav),
         )
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val scope = rememberCoroutineScope()
 
     Column(modifier = modifier.fillMaxWidth()) {
         QuietUnderlineTabs(
             labels = tabs,
-            selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
+            selectedIndex = pagerState.currentPage,
+            onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
             chrome = chrome,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
-        AnimatedContent(
-            targetState = selectedTab,
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier.fillMaxWidth().weight(1f),
-            transitionSpec = {
-                val direction = if (targetState >= initialState) 1 else -1
-                val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
-                (
-                    slideInHorizontally(animationSpec = slideSpec) { fullWidth ->
-                        direction * (fullWidth * 0.45f).roundToInt()
-                    } + fadeIn(animationSpec = tween(durationMillis = 200))
-                ) togetherWith
-                    (
-                        slideOutHorizontally(animationSpec = slideSpec) { fullWidth ->
-                            -direction * (fullWidth * 0.35f).roundToInt()
-                        } + fadeOut(animationSpec = tween(durationMillis = 150))
-                    ) using SizeTransform(clip = true)
-            },
-            label = "reader style sub-tab",
+            verticalAlignment = Alignment.Top,
         ) { tab ->
             Column(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (tab) {
                     0 -> ReaderThemeTabContent(settings, chrome, onUpdateSettings, onOpenThemeStudio)
-                    1 -> FontTabContent(settings, chrome, isFixedLayout, sampleText, onUpdateSettings, onPickCustomFont)
+                    1 ->
+                        FontTabContent(
+                            settings = settings,
+                            chrome = chrome,
+                            isFixedLayout = isFixedLayout,
+                            sampleText = sampleText,
+                            previewRevealFraction = previewRevealFraction,
+                            onUpdateSettings = onUpdateSettings,
+                            onPickCustomFont = onPickCustomFont,
+                        )
                     2 -> LayoutTabContent(settings, chrome, isFixedLayout, onUpdateSettings, onLayoutDragChange)
                     else ->
                         NavigationTabContent(
@@ -185,6 +210,7 @@ fun ReaderStyleDrawerContent(
                             chrome = chrome,
                             keepScreenOnRemainingSeconds = keepScreenOnRemainingSeconds,
                             onExtendKeepScreenOn = onExtendKeepScreenOn,
+                            onSetKeepScreenOnMinutes = onSetKeepScreenOnMinutes,
                             onCancelKeepScreenOn = onCancelKeepScreenOn,
                             onUpdateSettings = onUpdateSettings,
                             onOpenGestureStudio = onOpenGestureStudio,
@@ -204,7 +230,8 @@ fun ReaderSettingsSheet(
     sampleText: String,
     keepScreenOnRemainingSeconds: Int,
     onExtendKeepScreenOn: () -> Unit,
-    onCancelKeepScreenOn: () -> Unit,
+    onSetKeepScreenOnMinutes: (Int) -> Unit = {},
+    onCancelKeepScreenOn: (Boolean) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
     onDismiss: () -> Unit,
@@ -245,8 +272,13 @@ fun ReaderSettingsSheet(
             val availableHeightPx = with(density) { availableHeight.toPx() }
             val targetHeight = availableHeight * if (expanded) 0.90f else 0.56f
             val sheetHeight by animateDpAsState(targetHeight, label = "reader settings sheet height")
+            val previewRevealFraction by animateFloatAsState(
+                targetValue = if (expanded) 1f else 0f,
+                label = "reader settings preview reveal",
+            )
             val dragThreshold = with(density) { 64.dp.toPx() }
-            Surface(
+            QuietGlassSurface(
+                chrome = chrome,
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -302,9 +334,11 @@ fun ReaderSettingsSheet(
                         sampleText = sampleText,
                         keepScreenOnRemainingSeconds = keepScreenOnRemainingSeconds,
                         onExtendKeepScreenOn = onExtendKeepScreenOn,
+                        onSetKeepScreenOnMinutes = onSetKeepScreenOnMinutes,
                         onCancelKeepScreenOn = onCancelKeepScreenOn,
                         onUpdateSettings = onUpdateSettings,
                         onPickCustomFont = onPickCustomFont,
+                        previewRevealFraction = previewRevealFraction,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -319,6 +353,7 @@ private fun FontTabContent(
     chrome: QuietChromeTokens,
     isFixedLayout: Boolean,
     sampleText: String,
+    previewRevealFraction: Float = 0f,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
 ) {
@@ -389,149 +424,262 @@ private fun FontTabContent(
     val displayWeight =
         ((draftFontWeight / WEIGHT_STEP).roundToInt() * WEIGHT_STEP)
             .coerceIn(ReaderSettings.MIN_FONT_WEIGHT, ReaderSettings.MAX_FONT_WEIGHT)
+    val clampedReveal = previewRevealFraction.coerceIn(0f, 1f)
 
-    // Live book sample preview in active paper + texture + ink + font
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .readerBackgroundTexture(
-                    baseColor = palette.backgroundColor,
-                    texture = settings.backgroundTexture,
-                    intensity = settings.sanitizedTextureIntensity,
-                    isDark = palette.isDark,
-                    customTexture = settings.activeCustomTexture,
-                ).border(1.dp, chrome.border, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Text(
-            text = sampleText.ifBlank { stringResource(UiR.string.reader_font_preview_sample) },
-            color = palette.textColor,
-            fontFamily = previewFontFamily,
-            fontWeight = FontWeight(displayWeight),
-            fontSize = (SAMPLE_BASE_SP * draftFontScale).coerceIn(12f, 28f).sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    if (missingSelected) {
-        Text(
-            text = stringResource(UiR.string.reader_imported_font_missing),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
-
-    // Horizontal Font Cards + Import Card
-    QuietGroupCard(chrome = chrome) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(UiR.string.reader_typeface), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-            Text(settings.fontFamily, style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
-        }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(curatedVisibleFonts, key = { it.id }) { font ->
-                val isSelected =
-                    if (font.isCustom) {
-                        settings.customFontId == font.customFontId
-                    } else {
-                        settings.customFontId == null && settings.fontFamily == font.displayName
-                    }
-                val itemCustom =
-                    remember(settings.customFonts, font.customFontId) {
-                        settings.customFonts.firstOrNull { it.id == font.customFontId }
-                    }
-                val itemFontFamily =
-                    remember(font.displayName, itemCustom) {
-                        SystemFontCatalog.resolveComposeFontFamily(font.displayName, itemCustom)
-                    }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) chrome.card else Color.Transparent,
-                    border =
-                        BorderStroke(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) chrome.accent else chrome.borderSubtle,
-                        ),
+    // Group animated preview + Typeface card together so collapsing preview adds zero spacing jump.
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (clampedReveal > PREVIEW_REVEAL_EPSILON) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val scaledHeight = (placeable.height * clampedReveal).roundToInt()
+                            layout(placeable.width, scaledHeight) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }.graphicsLayer { alpha = clampedReveal }
+                        .padding(bottom = 10.dp),
+            ) {
+                Box(
                     modifier =
                         Modifier
-                            .width(86.dp)
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                onUpdateSettings {
-                                    if (font.isCustom && font.available) {
-                                        it.copy(
-                                            fontFamily = font.displayName,
-                                            customFontId = font.customFontId,
-                                            publisherStyles = false,
-                                        )
-                                    } else {
-                                        it.copy(
-                                            fontFamily = if (font.available) font.displayName else "System Serif",
-                                            customFontId = null,
-                                            publisherStyles = false,
-                                        )
-                                    }
+                            .readerBackgroundTexture(
+                                baseColor = palette.backgroundColor,
+                                texture = settings.backgroundTexture,
+                                intensity = settings.sanitizedTextureIntensity,
+                                isDark = palette.isDark,
+                                customTexture = settings.activeCustomTexture,
+                            ).border(1.dp, chrome.border, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = sampleText.ifBlank { stringResource(UiR.string.reader_font_preview_sample) },
+                        color = palette.textColor,
+                        fontFamily = previewFontFamily,
+                        fontWeight = FontWeight(displayWeight),
+                        fontSize = (SAMPLE_BASE_SP * draftFontScale).coerceIn(12f, 28f).sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (missingSelected) {
+            Text(
+                text = stringResource(UiR.string.reader_imported_font_missing),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        // Horizontal Font Cards + Import Card (clean on sheet canvas)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(UiR.string.reader_typeface), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+                Text(settings.fontFamily, style = MaterialTheme.typography.labelMedium, color = chrome.inkMuted)
+            }
+            val typefaceListState = rememberLazyListState()
+            val showLeftFade by remember { derivedStateOf { typefaceListState.canScrollBackward } }
+            val showRightFade by remember { derivedStateOf { typefaceListState.canScrollForward } }
+            val leftFadeAlpha by animateFloatAsState(
+                targetValue = if (showLeftFade) 1f else 0f,
+                animationSpec = tween(durationMillis = EDGE_FADE_ANIM_MS),
+                label = "typeface left edge fade",
+            )
+            val rightFadeAlpha by animateFloatAsState(
+                targetValue = if (showRightFade) 1f else 0f,
+                animationSpec = tween(durationMillis = EDGE_FADE_ANIM_MS),
+                label = "typeface right edge fade",
+            )
+            BoxWithConstraints(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .layout { measurable, constraints ->
+                            val bleedPx = TYPEFACE_RIGHT_BLEED_DP.dp.roundToPx()
+                            val maxW =
+                                if (constraints.hasBoundedWidth) {
+                                    constraints.maxWidth + bleedPx
+                                } else {
+                                    constraints.maxWidth
+                                }
+                            val minW = (constraints.minWidth + bleedPx).coerceAtMost(maxW)
+                            val placeable = measurable.measure(constraints.copy(minWidth = minW, maxWidth = maxW))
+                            layout(width = (placeable.width - bleedPx).coerceAtLeast(0), height = placeable.height) {
+                                placeable.placeRelative(x = 0, y = 0)
+                            }
+                        },
+            ) {
+                val cardGap = TYPEFACE_CARD_GAP_DP.dp
+                val cardWidth =
+                    ((maxWidth - cardGap * 3) / TYPEFACE_PEEK_VISIBLE_CARDS)
+                        .coerceIn(TYPEFACE_CARD_MIN_WIDTH_DP.dp, TYPEFACE_CARD_MAX_WIDTH_DP.dp)
+                LazyRow(
+                    state = typefaceListState,
+                    horizontalArrangement = Arrangement.spacedBy(cardGap),
+                    contentPadding = PaddingValues(end = TYPEFACE_RIGHT_BLEED_DP.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                val fadePx = TYPEFACE_EDGE_FADE_DP.dp.toPx().coerceAtMost(size.width * 0.25f)
+                                if (fadePx > 0f && leftFadeAlpha > PREVIEW_REVEAL_EPSILON) {
+                                    drawRect(
+                                        brush =
+                                            Brush.horizontalGradient(
+                                                colors = listOf(Color.Black.copy(alpha = 1f - leftFadeAlpha), Color.Black),
+                                                startX = 0f,
+                                                endX = fadePx,
+                                            ),
+                                        topLeft = Offset.Zero,
+                                        size = Size(fadePx, size.height),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                                if (fadePx > 0f && rightFadeAlpha > PREVIEW_REVEAL_EPSILON) {
+                                    val startX = size.width - fadePx
+                                    drawRect(
+                                        brush =
+                                            Brush.horizontalGradient(
+                                                colors = listOf(Color.Black, Color.Black.copy(alpha = 1f - rightFadeAlpha)),
+                                                startX = startX,
+                                                endX = size.width,
+                                            ),
+                                        topLeft = Offset(startX, 0f),
+                                        size = Size(fadePx, size.height),
+                                        blendMode = BlendMode.DstIn,
+                                    )
                                 }
                             },
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = "Aa",
-                            fontFamily = itemFontFamily,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = chrome.ink,
-                        )
-                        Text(
-                            text = font.displayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) chrome.ink else chrome.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    items(curatedVisibleFonts, key = { it.id }) { font ->
+                        val isSelected =
+                            if (font.isCustom) {
+                                settings.customFontId == font.customFontId
+                            } else {
+                                settings.customFontId == null && settings.fontFamily == font.displayName
+                            }
+                        val itemCustom =
+                            remember(settings.customFonts, font.customFontId) {
+                                settings.customFonts.firstOrNull { it.id == font.customFontId }
+                            }
+                        val itemFontFamily =
+                            remember(font.displayName, itemCustom) {
+                                SystemFontCatalog.resolveComposeFontFamily(font.displayName, itemCustom)
+                            }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.Transparent,
+                            border =
+                                BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) chrome.accent else chrome.borderSubtle,
+                                ),
+                            modifier =
+                                Modifier
+                                    .width(cardWidth)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onUpdateSettings {
+                                            if (font.isCustom && font.available) {
+                                                it.copy(
+                                                    fontFamily = font.displayName,
+                                                    customFontId = font.customFontId,
+                                                    publisherStyles = false,
+                                                )
+                                            } else {
+                                                it.copy(
+                                                    fontFamily = if (font.available) font.displayName else "System Serif",
+                                                    customFontId = null,
+                                                    publisherStyles = false,
+                                                )
+                                            }
+                                        }
+                                    },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Aa",
+                                    fontFamily = itemFontFamily,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = chrome.ink,
+                                )
+                                Text(
+                                    text = font.displayName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSelected) chrome.ink else chrome.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
-                }
-            }
-            item(key = "manage-fonts-card") {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, chrome.border),
-                    modifier =
-                        Modifier
-                            .width(86.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { showManageFontsDialog = true },
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            Lucide.Plus,
-                            contentDescription = stringResource(UiR.string.reader_add_manage_fonts),
-                            tint = chrome.accent,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = stringResource(UiR.string.action_add),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = chrome.inkMuted,
-                            maxLines = 1,
-                        )
+                    item(key = "manage-fonts-card") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.Transparent,
+                            border = null,
+                            modifier =
+                                Modifier
+                                    .width(cardWidth)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .drawBehind {
+                                        val strokeWidthPx = 1.25.dp.toPx()
+                                        val halfStroke = strokeWidthPx / 2f
+                                        val radiusPx = 14.dp.toPx()
+                                        drawRoundRect(
+                                            color = chrome.inkMuted.copy(alpha = 0.55f),
+                                            topLeft = Offset(halfStroke, halfStroke),
+                                            size = Size(size.width - strokeWidthPx, size.height - strokeWidthPx),
+                                            cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                            style =
+                                                Stroke(
+                                                    width = strokeWidthPx,
+                                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f),
+                                                    cap = StrokeCap.Round,
+                                                ),
+                                        )
+                                    }.clickable { showManageFontsDialog = true },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Lucide.Plus,
+                                    contentDescription = stringResource(UiR.string.reader_add_manage_fonts),
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.action_add),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = chrome.inkMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -596,43 +744,73 @@ private fun FontTabContent(
         )
     }
 
-    // Size & Weight Card
-    QuietGroupCard(chrome = chrome) {
-        QuietSliderLabelRow(stringResource(UiR.string.reader_font_size), "${(draftFontScale * PERCENT_SCALE).roundToInt()}%", chrome)
-        QuietThinSlider(
-            value = draftFontScale,
-            onValueChange = { draftFontScale = it },
-            onValueChangeFinished = {
-                val committed = draftFontScale
-                onUpdateSettings { it.copy(fontSizeScale = committed) }
-            },
-            chrome = chrome,
-            valueRange = ReaderSettings.MIN_FONT_SCALE..ReaderSettings.MAX_FONT_SCALE,
-            defaultValue = ReaderSettings.DEFAULT_FONT_SCALE,
+    // Size & Weight Card (dynamically measured column widths for current locale & font scale)
+    val fontSizeLabel = stringResource(UiR.string.reader_font_size_short)
+    val fontWeightLabel = stringResource(UiR.string.reader_font_weight_short)
+    val compactLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val compactValueStyle = MaterialTheme.typography.labelMedium
+    val sizeCardLabelWidth = rememberMaxTextWidthDp(listOf(fontSizeLabel, fontWeightLabel), compactLabelStyle)
+    val sizeCardValueWidth =
+        rememberMaxTextWidthDp(
+            listOf(
+                "${(ReaderSettings.MAX_FONT_SCALE * PERCENT_SCALE).roundToInt()}%",
+                "${ReaderSettings.MAX_FONT_WEIGHT}",
+            ),
+            compactValueStyle,
         )
-        QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(stringResource(UiR.string.reader_font_weight), "$displayWeight", chrome)
-        QuietThinSlider(
-            value = draftFontWeight,
-            onValueChange = { draftFontWeight = it },
-            onValueChangeFinished = {
-                val committed = ((draftFontWeight / WEIGHT_STEP).roundToInt() * WEIGHT_STEP)
-                onUpdateSettings { it.copy(fontWeight = committed, publisherStyles = false) }
-            },
-            chrome = chrome,
-            valueRange = ReaderSettings.MIN_FONT_WEIGHT.toFloat()..ReaderSettings.MAX_FONT_WEIGHT.toFloat(),
-            defaultValue = ReaderSettings.DEFAULT_FONT_WEIGHT.toFloat(),
-        )
-        QuietHairlineDivider(chrome)
-        QuietSwitchRow(
-            title = stringResource(UiR.string.reader_respect_publisher),
-            checked = settings.publisherStyles,
-            onCheckedChange = { enabled -> onUpdateSettings { it.copy(publisherStyles = enabled) } },
-            chrome = chrome,
-        )
-    }
+    CompactStepperSliderRow(
+        label = fontSizeLabel,
+        valueText = "${(draftFontScale * PERCENT_SCALE).roundToInt()}%",
+        value = draftFontScale,
+        valueRange = ReaderSettings.MIN_FONT_SCALE..ReaderSettings.MAX_FONT_SCALE,
+        defaultValue = ReaderSettings.DEFAULT_FONT_SCALE,
+        step = FONT_SCALE_STEP,
+        onValueChange = { draftFontScale = it },
+        onValueChangeFinished = {
+            val committed = draftFontScale
+            onUpdateSettings { it.copy(fontSizeScale = committed) }
+        },
+        onStepCommit = { next ->
+            draftFontScale = next
+            onUpdateSettings { it.copy(fontSizeScale = next) }
+        },
+        chrome = chrome,
+        labelWidth = sizeCardLabelWidth,
+        valueWidth = sizeCardValueWidth,
+    )
+    CompactStepperSliderRow(
+        label = fontWeightLabel,
+        valueText = "$displayWeight",
+        value = draftFontWeight,
+        valueRange = ReaderSettings.MIN_FONT_WEIGHT.toFloat()..ReaderSettings.MAX_FONT_WEIGHT.toFloat(),
+        defaultValue = ReaderSettings.DEFAULT_FONT_WEIGHT.toFloat(),
+        step = WEIGHT_STEP.toFloat(),
+        onValueChange = { draftFontWeight = it },
+        onValueChangeFinished = {
+            val committed = ((draftFontWeight / WEIGHT_STEP).roundToInt() * WEIGHT_STEP)
+            onUpdateSettings { it.copy(fontWeight = committed, publisherStyles = false) }
+        },
+        onStepCommit = { next ->
+            val snapped =
+                ((next / WEIGHT_STEP).roundToInt() * WEIGHT_STEP)
+                    .coerceIn(ReaderSettings.MIN_FONT_WEIGHT, ReaderSettings.MAX_FONT_WEIGHT)
+            draftFontWeight = snapped.toFloat()
+            onUpdateSettings { it.copy(fontWeight = snapped, publisherStyles = false) }
+        },
+        chrome = chrome,
+        labelWidth = sizeCardLabelWidth,
+        valueWidth = sizeCardValueWidth,
+    )
+    QuietSwitchRow(
+        title = stringResource(UiR.string.reader_respect_publisher),
+        checked = settings.publisherStyles,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(publisherStyles = enabled) } },
+        chrome = chrome,
+        fullBleedInCard = false,
+    )
 
-    // Chapter Headings Card
+    // Collapsible Chapter Headings Card
+    var headingsExpanded by remember { mutableStateOf(false) }
     var draftHeadingScale by remember(settings.sanitizedHeadingSizeScale) {
         mutableFloatStateOf(settings.sanitizedHeadingSizeScale)
     }
@@ -642,60 +820,287 @@ private fun FontTabContent(
     var draftHeadingBottomLines by remember(settings.sanitizedChapterTitleBottomMarginLines) {
         mutableFloatStateOf(settings.sanitizedChapterTitleBottomMarginLines)
     }
+    val boldSummary =
+        stringResource(if (settings.headingBold) UiR.string.reader_heading_bold_short else UiR.string.reader_heading_regular_short)
+    val headingPctSummary = "${(draftHeadingScale * PERCENT_SCALE).roundToInt()}%"
+    val headingTopSummary = stringResource(UiR.string.reader_heading_top_summary, formatMarginLines(draftHeadingTopLines))
+    val headingSizeLabel = stringResource(UiR.string.reader_heading_size_short)
+    val headingTopLabel = stringResource(UiR.string.reader_heading_top_short)
+    val headingBottomLabel = stringResource(UiR.string.reader_heading_bottom_short)
+    val headingCardLabelWidth =
+        rememberMaxTextWidthDp(listOf(headingSizeLabel, headingTopLabel, headingBottomLabel), compactLabelStyle)
+    val sampleLinesValue = stringResource(UiR.string.reader_margin_lines_value, "3.5")
+    val headingCardValueWidth =
+        rememberMaxTextWidthDp(
+            listOf(
+                "${(ReaderSettings.MAX_HEADING_SIZE_SCALE * PERCENT_SCALE).roundToInt()}%",
+                sampleLinesValue,
+            ),
+            compactValueStyle,
+        )
     QuietGroupCard(chrome = chrome) {
-        Text(stringResource(UiR.string.reader_chapter_headings), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        QuietSwitchRow(
-            title = stringResource(UiR.string.reader_bold_headings),
-            checked = settings.headingBold,
-            onCheckedChange = { enabled -> onUpdateSettings { it.copy(headingBold = enabled) } },
-            chrome = chrome,
-        )
-        QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(stringResource(UiR.string.reader_heading_size), "${(draftHeadingScale * PERCENT_SCALE).roundToInt()}%", chrome)
-        QuietThinSlider(
-            value = draftHeadingScale,
-            onValueChange = { draftHeadingScale = it },
-            onValueChangeFinished = {
-                val committed = draftHeadingScale
-                onUpdateSettings { it.copy(headingSizeScale = committed) }
-            },
-            chrome = chrome,
-            valueRange = ReaderSettings.MIN_HEADING_SIZE_SCALE..ReaderSettings.MAX_HEADING_SIZE_SCALE,
-            defaultValue = ReaderSettings.DEFAULT_HEADING_SIZE_SCALE,
-        )
-        QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(
-            stringResource(UiR.string.reader_heading_top_margin),
-            stringResource(UiR.string.reader_margin_lines_value, formatMarginLines(draftHeadingTopLines)),
-            chrome,
-        )
-        QuietThinSlider(
-            value = draftHeadingTopLines,
-            onValueChange = { draftHeadingTopLines = (it * 2f).roundToInt() / 2f },
-            onValueChangeFinished = {
-                val committed = draftHeadingTopLines
-                onUpdateSettings { it.copy(chapterTitleTopMarginLines = committed) }
-            },
-            chrome = chrome,
-            valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_TOP_MARGIN_LINES,
-            defaultValue = ReaderSettings.DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES,
-        )
-        QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(
-            stringResource(UiR.string.reader_heading_bottom_margin),
-            stringResource(UiR.string.reader_margin_lines_value, formatMarginLines(draftHeadingBottomLines)),
-            chrome,
-        )
-        QuietThinSlider(
-            value = draftHeadingBottomLines,
-            onValueChange = { draftHeadingBottomLines = (it * 2f).roundToInt() / 2f },
-            onValueChangeFinished = {
-                val committed = draftHeadingBottomLines
-                onUpdateSettings { it.copy(chapterTitleBottomMarginLines = committed) }
-            },
-            chrome = chrome,
-            valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
-            defaultValue = ReaderSettings.DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .quietCardRowHighlight(
+                        chrome = chrome,
+                        onClick = { headingsExpanded = !headingsExpanded },
+                    ).padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(UiR.string.reader_chapter_headings),
+                style = MaterialTheme.typography.titleSmall,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "$boldSummary · $headingPctSummary · $headingTopSummary",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    imageVector = if (headingsExpanded) Lucide.ChevronUp else Lucide.ChevronDown,
+                    contentDescription = null,
+                    tint = chrome.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        AnimatedVisibility(visible = headingsExpanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.reader_bold_headings),
+                    checked = settings.headingBold,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(headingBold = enabled) } },
+                    chrome = chrome,
+                )
+                CompactStepperSliderRow(
+                    label = headingSizeLabel,
+                    valueText = "${(draftHeadingScale * PERCENT_SCALE).roundToInt()}%",
+                    value = draftHeadingScale,
+                    valueRange = ReaderSettings.MIN_HEADING_SIZE_SCALE..ReaderSettings.MAX_HEADING_SIZE_SCALE,
+                    defaultValue = ReaderSettings.DEFAULT_HEADING_SIZE_SCALE,
+                    step = FONT_SCALE_STEP,
+                    onValueChange = { draftHeadingScale = it },
+                    onValueChangeFinished = {
+                        val committed = draftHeadingScale
+                        onUpdateSettings { it.copy(headingSizeScale = committed) }
+                    },
+                    onStepCommit = { next ->
+                        draftHeadingScale = next
+                        onUpdateSettings { it.copy(headingSizeScale = next) }
+                    },
+                    chrome = chrome,
+                    labelWidth = headingCardLabelWidth,
+                    valueWidth = headingCardValueWidth,
+                )
+                CompactStepperSliderRow(
+                    label = headingTopLabel,
+                    valueText = stringResource(UiR.string.reader_margin_lines_value, formatMarginLines(draftHeadingTopLines)),
+                    value = draftHeadingTopLines,
+                    valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_TOP_MARGIN_LINES,
+                    defaultValue = ReaderSettings.DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES,
+                    step = HEADING_MARGIN_STEP,
+                    onValueChange = { draftHeadingTopLines = (it * 2f).roundToInt() / 2f },
+                    onValueChangeFinished = {
+                        val committed = draftHeadingTopLines
+                        onUpdateSettings { it.copy(chapterTitleTopMarginLines = committed) }
+                    },
+                    onStepCommit = { next ->
+                        val snapped = (next * 2f).roundToInt() / 2f
+                        draftHeadingTopLines = snapped
+                        onUpdateSettings { it.copy(chapterTitleTopMarginLines = snapped) }
+                    },
+                    chrome = chrome,
+                    labelWidth = headingCardLabelWidth,
+                    valueWidth = headingCardValueWidth,
+                )
+                CompactStepperSliderRow(
+                    label = headingBottomLabel,
+                    valueText = stringResource(UiR.string.reader_margin_lines_value, formatMarginLines(draftHeadingBottomLines)),
+                    value = draftHeadingBottomLines,
+                    valueRange = 0f..ReaderSettings.MAX_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
+                    defaultValue = ReaderSettings.DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
+                    step = HEADING_MARGIN_STEP,
+                    onValueChange = { draftHeadingBottomLines = (it * 2f).roundToInt() / 2f },
+                    onValueChangeFinished = {
+                        val committed = draftHeadingBottomLines
+                        onUpdateSettings { it.copy(chapterTitleBottomMarginLines = committed) }
+                    },
+                    onStepCommit = { next ->
+                        val snapped = (next * 2f).roundToInt() / 2f
+                        draftHeadingBottomLines = snapped
+                        onUpdateSettings { it.copy(chapterTitleBottomMarginLines = snapped) }
+                    },
+                    chrome = chrome,
+                    labelWidth = headingCardLabelWidth,
+                    valueWidth = headingCardValueWidth,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberMaxTextWidthDp(
+    texts: List<String>,
+    style: TextStyle,
+): Dp {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(texts, style, density) {
+        val maxPx = texts.maxOfOrNull { textMeasurer.measure(text = it, style = style, maxLines = 1).size.width } ?: 0
+        with(density) { maxPx.toDp() + 2.dp }
+    }
+}
+
+@Composable
+private fun CompactStepperSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    step: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    onStepCommit: (Float) -> Unit,
+    chrome: QuietChromeTokens,
+    labelWidth: Dp,
+    valueWidth: Dp,
+) {
+    val canDecrease = value > valueRange.start + STEP_EPSILON
+    val canIncrease = value < valueRange.endInclusive - STEP_EPSILON
+    val buttonBg = chrome.ink.copy(alpha = if (chrome.isDark) 0.10f else 0.06f)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val singleLineOverhead = labelWidth + valueWidth + (STEPPER_BUTTON_SIZE_DP.dp * 2) + (COMPACT_ROW_GAP_DP.dp * 4)
+        val fitsSingleLine = maxWidth - singleLineOverhead >= MIN_COMPACT_SLIDER_WIDTH_DP.dp
+        if (fitsSingleLine) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(COMPACT_ROW_GAP_DP.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(labelWidth),
+                )
+                CompactStepperButton(
+                    icon = Lucide.Minus,
+                    contentDescription = stringResource(UiR.string.tts_decrease_cd, label),
+                    enabled = canDecrease,
+                    buttonBg = buttonBg,
+                    chrome = chrome,
+                    onClick = { onStepCommit((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                )
+                QuietThinSlider(
+                    value = value,
+                    onValueChange = onValueChange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    chrome = chrome,
+                    valueRange = valueRange,
+                    defaultValue = defaultValue,
+                    modifier = Modifier.weight(1f),
+                )
+                CompactStepperButton(
+                    icon = Lucide.Plus,
+                    contentDescription = stringResource(UiR.string.tts_increase_cd, label),
+                    enabled = canIncrease,
+                    buttonBg = buttonBg,
+                    chrome = chrome,
+                    onClick = { onStepCommit((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                )
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    modifier = Modifier.width(valueWidth),
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                QuietSliderLabelRow(label = label, valueText = valueText, chrome = chrome)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(COMPACT_ROW_GAP_DP.dp),
+                ) {
+                    CompactStepperButton(
+                        icon = Lucide.Minus,
+                        contentDescription = stringResource(UiR.string.tts_decrease_cd, label),
+                        enabled = canDecrease,
+                        buttonBg = buttonBg,
+                        chrome = chrome,
+                        onClick = { onStepCommit((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                    )
+                    QuietThinSlider(
+                        value = value,
+                        onValueChange = onValueChange,
+                        onValueChangeFinished = onValueChangeFinished,
+                        chrome = chrome,
+                        valueRange = valueRange,
+                        defaultValue = defaultValue,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactStepperButton(
+                        icon = Lucide.Plus,
+                        contentDescription = stringResource(UiR.string.tts_increase_cd, label),
+                        enabled = canIncrease,
+                        buttonBg = buttonBg,
+                        chrome = chrome,
+                        onClick = { onStepCommit((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactStepperButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    buttonBg: Color,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(STEPPER_BUTTON_SIZE_DP.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(buttonBg)
+                .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = chrome.ink.copy(alpha = if (enabled) 1f else DISABLED_ICON_ALPHA),
+            modifier = Modifier.size(14.dp),
         )
     }
 }
@@ -1011,7 +1416,8 @@ private fun NavigationTabContent(
     chrome: QuietChromeTokens,
     keepScreenOnRemainingSeconds: Int,
     onExtendKeepScreenOn: () -> Unit,
-    onCancelKeepScreenOn: () -> Unit,
+    onSetKeepScreenOnMinutes: (Int) -> Unit = {},
+    onCancelKeepScreenOn: (Boolean) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
@@ -1103,6 +1509,22 @@ private fun NavigationTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.reader_overlay_blur_title),
+            subtitle = stringResource(UiR.string.reader_overlay_blur_sub),
+            checked = settings.readerOverlayBlurEnabled,
+            onCheckedChange = { enabled -> onUpdateSettings { it.copy(readerOverlayBlurEnabled = enabled) } },
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.tts_overlay_blur_title),
+            subtitle = stringResource(UiR.string.tts_overlay_blur_sub),
+            checked = settings.ttsOverlayBlurEnabled,
+            onCheckedChange = { enabled -> onUpdateSettings { it.copy(ttsOverlayBlurEnabled = enabled) } },
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
         ReaderSettingsNavRow(
             icon = Lucide.SlidersHorizontal,
             title = stringResource(UiR.string.settings_gestures),
@@ -1134,33 +1556,284 @@ private fun NavigationTabContent(
         )
     }
 
+    KeepAwakeControlCard(
+        settings = settings,
+        chrome = chrome,
+        keepScreenOnRemainingSeconds = keepScreenOnRemainingSeconds,
+        onSetKeepScreenOnMinutes = onSetKeepScreenOnMinutes,
+        onCancelKeepScreenOn = onCancelKeepScreenOn,
+        onUpdateSettings = onUpdateSettings,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeepAwakeControlCard(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    keepScreenOnRemainingSeconds: Int,
+    onSetKeepScreenOnMinutes: (Int) -> Unit,
+    onCancelKeepScreenOn: (Boolean) -> Unit,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+) {
+    var showCustomDialog by remember { mutableStateOf(false) }
+    var lastCustomMinutes by remember { mutableStateOf(DEFAULT_CUSTOM_KEEP_AWAKE_MINUTES) }
+
+    val isAlways = settings.keepScreenOnWhileReading
+    val isCustomTimer = !isAlways && keepScreenOnRemainingSeconds > 0
+    val activeMinutes = ((keepScreenOnRemainingSeconds + 59) / 60).coerceAtLeast(1)
+    val selectedIndex =
+        when {
+            isAlways -> 2
+            isCustomTimer -> 1
+            else -> 0
+        }
+    val customSegmentLabel =
+        if (isCustomTimer) {
+            stringResource(UiR.string.reader_keep_awake_minutes_short, activeMinutes)
+        } else {
+            stringResource(UiR.string.reader_keep_awake_custom)
+        }
+
     QuietGroupCard(chrome = chrome) {
-        Text(stringResource(UiR.string.reader_screen_awake_timer), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_keep_awake_title),
+            items =
+                listOf(
+                    stringResource(UiR.string.reader_keep_awake_sys),
+                    customSegmentLabel,
+                    stringResource(UiR.string.reader_keep_awake_always),
+                ),
+            selectedIndex = selectedIndex,
+            onSelect = { idx ->
+                when (idx) {
+                    0 -> {
+                        onUpdateSettings { it.copy(keepScreenOnWhileReading = false) }
+                        onCancelKeepScreenOn(false)
+                    }
+                    1 -> {
+                        if (isCustomTimer) {
+                            lastCustomMinutes = activeMinutes
+                        }
+                        showCustomDialog = true
+                    }
+                    2 -> {
+                        if (keepScreenOnRemainingSeconds > 0) {
+                            onCancelKeepScreenOn(true)
+                        }
+                        onUpdateSettings { it.copy(keepScreenOnWhileReading = true) }
+                    }
+                }
+            },
+            chrome = chrome,
+        )
         Text(
             text =
-                if (keepScreenOnRemainingSeconds > 0) {
-                    stringResource(UiR.string.reader_screen_awake_remaining, formatCountdown(keepScreenOnRemainingSeconds))
-                } else {
-                    stringResource(UiR.string.reader_screen_timeout_system)
+                when {
+                    isAlways -> stringResource(UiR.string.reader_keep_awake_always_desc)
+                    isCustomTimer ->
+                        stringResource(
+                            UiR.string.reader_screen_awake_remaining,
+                            formatCountdown(keepScreenOnRemainingSeconds),
+                        )
+                    else -> stringResource(UiR.string.reader_screen_timeout_system)
                 },
             style = MaterialTheme.typography.bodySmall,
-            color = chrome.inkMuted,
+            color = if (isCustomTimer || isAlways) chrome.accent else chrome.inkMuted,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onExtendKeepScreenOn,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, chrome.border),
+        AnimatedVisibility(visible = isCustomTimer) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(UiR.string.keep_screen_on_10m), color = chrome.ink)
-            }
-            if (keepScreenOnRemainingSeconds > 0) {
-                TextButton(onClick = onCancelKeepScreenOn) {
-                    Text(stringResource(UiR.string.action_cancel), color = chrome.inkMuted)
+                val buttonBg = chrome.ink.copy(alpha = if (chrome.isDark) 0.10f else 0.06f)
+                CompactStepperButton(
+                    icon = Lucide.Minus,
+                    contentDescription = stringResource(UiR.string.tts_decrease_cd, stringResource(UiR.string.reader_keep_awake_title)),
+                    enabled = activeMinutes > 1,
+                    buttonBg = buttonBg,
+                    chrome = chrome,
+                    onClick = {
+                        val next = (activeMinutes - KEEP_AWAKE_QUICK_STEP_MINUTES).coerceAtLeast(1)
+                        lastCustomMinutes = next
+                        onSetKeepScreenOnMinutes(next)
+                    },
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = chrome.card,
+                    border = BorderStroke(1.dp, chrome.border),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                lastCustomMinutes = activeMinutes
+                                showCustomDialog = true
+                            },
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.reader_keep_awake_edit_minutes, activeMinutes),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.ink,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
                 }
+                CompactStepperButton(
+                    icon = Lucide.Plus,
+                    contentDescription = stringResource(UiR.string.tts_increase_cd, stringResource(UiR.string.reader_keep_awake_title)),
+                    enabled = activeMinutes < MAX_CUSTOM_KEEP_AWAKE_MINUTES,
+                    buttonBg = buttonBg,
+                    chrome = chrome,
+                    onClick = {
+                        val next = (activeMinutes + KEEP_AWAKE_QUICK_STEP_MINUTES).coerceAtMost(MAX_CUSTOM_KEEP_AWAKE_MINUTES)
+                        lastCustomMinutes = next
+                        onSetKeepScreenOnMinutes(next)
+                    },
+                )
             }
         }
     }
+
+    if (showCustomDialog) {
+        CustomKeepAwakeMinutesDialog(
+            initialMinutes = if (isCustomTimer) activeMinutes else lastCustomMinutes,
+            chrome = chrome,
+            onDismiss = { showCustomDialog = false },
+            onConfirm = { minutes ->
+                lastCustomMinutes = minutes
+                showCustomDialog = false
+                onUpdateSettings { it.copy(keepScreenOnWhileReading = false) }
+                onSetKeepScreenOnMinutes(minutes)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CustomKeepAwakeMinutesDialog(
+    initialMinutes: Int,
+    chrome: QuietChromeTokens,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var minutesText by remember(initialMinutes) { mutableStateOf(initialMinutes.toString()) }
+    val parsedMinutes = minutesText.trim().toIntOrNull()
+    val isValid = parsedMinutes != null && parsedMinutes in 1..MAX_CUSTOM_KEEP_AWAKE_MINUTES
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val buttonBg = chrome.ink.copy(alpha = if (chrome.isDark) 0.10f else 0.06f)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
+        title = {
+            ApplyGlassWindowBlur(enabled = glassEnabled)
+            Text(stringResource(UiR.string.reader_keep_awake_custom_dialog_title), color = chrome.ink)
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.reader_keep_awake_custom_dialog_hint, MAX_CUSTOM_KEEP_AWAKE_MINUTES),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CompactStepperButton(
+                        icon = Lucide.Minus,
+                        contentDescription = stringResource(UiR.string.tts_decrease_cd, stringResource(UiR.string.reader_keep_awake_title)),
+                        enabled = (parsedMinutes ?: 1) > 1,
+                        buttonBg = buttonBg,
+                        chrome = chrome,
+                        onClick = {
+                            val cur = (parsedMinutes ?: initialMinutes).coerceIn(1, MAX_CUSTOM_KEEP_AWAKE_MINUTES)
+                            minutesText = (cur - 1).coerceAtLeast(1).toString()
+                        },
+                    )
+                    QuietTextInput(
+                        value = minutesText,
+                        onValueChange = { raw ->
+                            val digitsOnly = raw.filter { it.isDigit() }.take(3)
+                            minutesText = digitsOnly
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        chrome = chrome,
+                        trailingContent = {
+                            Text(
+                                text = stringResource(UiR.string.reader_keep_awake_min_unit),
+                                color = chrome.inkMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactStepperButton(
+                        icon = Lucide.Plus,
+                        contentDescription = stringResource(UiR.string.tts_increase_cd, stringResource(UiR.string.reader_keep_awake_title)),
+                        enabled = (parsedMinutes ?: 0) < MAX_CUSTOM_KEEP_AWAKE_MINUTES,
+                        buttonBg = buttonBg,
+                        chrome = chrome,
+                        onClick = {
+                            val cur = (parsedMinutes ?: 0).coerceIn(0, MAX_CUSTOM_KEEP_AWAKE_MINUTES)
+                            minutesText = (cur + 1).coerceAtMost(MAX_CUSTOM_KEEP_AWAKE_MINUTES).toString()
+                        },
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CUSTOM_KEEP_AWAKE_PRESETS.forEach { preset ->
+                        val selected = parsedMinutes == preset
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) chrome.accentSoft else chrome.card,
+                            border = BorderStroke(1.dp, if (selected) chrome.accent else chrome.borderSubtle),
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { minutesText = preset.toString() },
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.reader_keep_awake_minutes_short, preset),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) chrome.accent else chrome.ink,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = isValid,
+                onClick = { parsedMinutes?.let(onConfirm) },
+            ) {
+                Text(
+                    text = stringResource(UiR.string.action_apply),
+                    color = if (isValid) chrome.accent else chrome.inkMuted,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(UiR.string.action_cancel), color = chrome.inkMuted)
+            }
+        },
+    )
 }
 
 @Composable
@@ -1175,12 +1848,10 @@ private fun ReaderSettingsNavRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .quietPressHighlight(
+                .quietCardRowHighlight(
                     chrome = chrome,
                     onClick = onClick,
-                    bleedHorizontal = 8.dp,
-                    bleedVertical = 4.dp,
-                ).padding(horizontal = 8.dp, vertical = 6.dp),
+                ).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1554,10 +2225,14 @@ private fun ManageFontsDialog(
             settings.curatedFontFamilies.map { it.lowercase() }.toSet()
         }
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = chrome.surface,
-        title = { Text(stringResource(UiR.string.reader_manage_fonts), color = chrome.ink) },
+        containerColor = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
+        title = {
+            ApplyGlassWindowBlur(enabled = glassEnabled)
+            Text(stringResource(UiR.string.reader_manage_fonts), color = chrome.ink)
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -1684,6 +2359,25 @@ internal fun formatCountdown(seconds: Int): String = "${seconds / 60}:${(seconds
 private const val PERCENT_SCALE = 100f
 private const val WEIGHT_STEP = 100
 private const val SAMPLE_BASE_SP = 15f
+private const val PREVIEW_REVEAL_EPSILON = 0.001f
+private const val FONT_SCALE_STEP = 0.05f
+private const val HEADING_MARGIN_STEP = 0.5f
+private const val STEP_EPSILON = 0.0001f
+private const val DISABLED_ICON_ALPHA = 0.35f
+private const val STEPPER_BUTTON_SIZE_DP = 32
+private const val COMPACT_ROW_GAP_DP = 8
+private const val MIN_COMPACT_SLIDER_WIDTH_DP = 96
+private const val TYPEFACE_PEEK_VISIBLE_CARDS = 3.7f
+private const val TYPEFACE_CARD_GAP_DP = 8
+private const val TYPEFACE_CARD_MIN_WIDTH_DP = 76
+private const val TYPEFACE_CARD_MAX_WIDTH_DP = 112
+private const val TYPEFACE_RIGHT_BLEED_DP = 16
+private const val TYPEFACE_EDGE_FADE_DP = 28
+private const val EDGE_FADE_ANIM_MS = 180
+private const val DEFAULT_CUSTOM_KEEP_AWAKE_MINUTES = 15
+private const val KEEP_AWAKE_QUICK_STEP_MINUTES = 5
+private const val MAX_CUSTOM_KEEP_AWAKE_MINUTES = 720
+private val CUSTOM_KEEP_AWAKE_PRESETS = listOf(5, 10, 15, 30, 60)
 private const val DEFAULT_SAMPLE_TEXT = "The quick brown fox jumps over the lazy dog. 0123456789"
 
 private tailrec fun Context.findReaderActivity(): Activity? =

@@ -673,6 +673,10 @@ private fun buildTtsHighlightScript(
     return """
         (function() {
           try {
+            var oldSvgs = document.querySelectorAll('svg[data-reader-tts="1"]');
+            for (var s = 0; s < oldSvgs.length; s++) {
+              if (oldSvgs[s].parentNode) oldSvgs[s].parentNode.removeChild(oldSvgs[s]);
+            }
             var marks = document.querySelectorAll('mark[data-reader-tts="1"]');
             for (var i = 0; i < marks.length; i++) {
               var m = marks[i];
@@ -698,17 +702,162 @@ private fun buildTtsHighlightScript(
                 var range = document.createRange();
                 range.setStart(node, idx);
                 range.setEnd(node, endIdx);
-                var mark = document.createElement('mark');
-                mark.setAttribute('data-reader-tts', '1');
-                mark.style.backgroundColor = $bgJson;
-                mark.style.color = 'inherit';
-                mark.style.borderRadius = '6px';
-                mark.style.padding = '1px 3px';
-                mark.style.boxDecorationBreak = 'clone';
-                mark.style.webkitBoxDecorationBreak = 'clone';
-                range.surroundContents(mark);
-                if ($scrollIntoView && mark.scrollIntoView) {
-                  mark.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                if ($scrollIntoView && node.parentElement && node.parentElement.scrollIntoView) {
+                  var br = range.getBoundingClientRect();
+                  if (br && (br.top < 0 || br.bottom > window.innerHeight)) {
+                    node.parentElement.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                  }
+                }
+                var sx = window.scrollX || document.documentElement.scrollLeft || 0;
+                var sy = window.scrollY || document.documentElement.scrollTop || 0;
+                var padH = 4, padV = 1.5, radius = 7, edgeSnap = 2.5, eps = 0.01, kappa = 0.55228475;
+                var clientRects = range.getClientRects();
+                var raw = [];
+                for (var rIdx = 0; rIdx < clientRects.length; rIdx++) {
+                  var cr = clientRects[rIdx];
+                  if (cr.width > 0.5 && cr.height > 0.5) {
+                    raw.push({
+                      left: cr.left + sx - padH,
+                      top: cr.top + sy,
+                      right: cr.right + sx + padH,
+                      bottom: cr.bottom + sy
+                    });
+                  }
+                }
+                if (!raw.length) break;
+                raw.sort(function(a, b) { return (a.top - b.top) || (a.left - b.left); });
+                var lines = [];
+                for (var li = 0; li < raw.length; li++) {
+                  var b = raw[li];
+                  var prev = lines.length ? lines[lines.length - 1] : null;
+                  if (prev) {
+                    var ov = Math.min(prev.bottom, b.bottom) - Math.max(prev.top, b.top);
+                    var mh = Math.min(prev.bottom - prev.top, b.bottom - b.top);
+                    if (ov > mh * 0.5) {
+                      prev.left = Math.min(prev.left, b.left);
+                      prev.top = Math.min(prev.top, b.top);
+                      prev.right = Math.max(prev.right, b.right);
+                      prev.bottom = Math.max(prev.bottom, b.bottom);
+                      continue;
+                    }
+                  }
+                  lines.push({ left: b.left, top: b.top, right: b.right, bottom: b.bottom });
+                }
+                var groups = [];
+                for (var gi = 0; gi < lines.length; gi++) {
+                  var cur = lines[gi];
+                  var grp = groups.length ? groups[groups.length - 1] : null;
+                  var last = grp ? grp[grp.length - 1] : null;
+                  var vTol = last ? Math.max(6, (last.bottom - last.top) * 0.45) : 6;
+                  if (last && (cur.top - last.bottom) <= vTol && (Math.min(last.right, cur.right) - Math.max(last.left, cur.left)) >= 1) {
+                    grp.push(cur);
+                  } else {
+                    groups.push([cur]);
+                  }
+                }
+                var dParts = [];
+                for (var g = 0; g < groups.length; g++) {
+                  var gr = groups[g];
+                  gr[0].top -= padV;
+                  gr[gr.length - 1].bottom += padV;
+                  for (var k = 0; k < gr.length - 1; k++) {
+                    var seamY = (gr[k].bottom + gr[k + 1].top) * 0.5;
+                    gr[k].bottom = seamY;
+                    gr[k + 1].top = seamY;
+                  }
+                  for (var rs = 0; rs < gr.length; ) {
+                    var re = rs, minL = gr[rs].left;
+                    while (re + 1 < gr.length && Math.abs(gr[re + 1].left - gr[re].left) <= edgeSnap) {
+                      re++;
+                      if (gr[re].left < minL) minL = gr[re].left;
+                    }
+                    if (re > rs) { for (var u = rs; u <= re; u++) gr[u].left = minL; }
+                    rs = re + 1;
+                  }
+                  for (var rs2 = 0; rs2 < gr.length; ) {
+                    var re2 = rs2, maxR = gr[rs2].right;
+                    while (re2 + 1 < gr.length && Math.abs(gr[re2 + 1].right - gr[re2].right) <= edgeSnap) {
+                      re2++;
+                      if (gr[re2].right > maxR) maxR = gr[re2].right;
+                    }
+                    if (re2 > rs2) { for (var u2 = rs2; u2 <= re2; u2++) gr[u2].right = maxR; }
+                    rs2 = re2 + 1;
+                  }
+                  var pts = [];
+                  for (var p1 = 0; p1 < gr.length; p1++) {
+                    pts.push({ x: gr[p1].left, y: gr[p1].top });
+                    pts.push({ x: gr[p1].left, y: gr[p1].bottom });
+                  }
+                  for (var p2 = gr.length - 1; p2 >= 0; p2--) {
+                    pts.push({ x: gr[p2].right, y: gr[p2].bottom });
+                    pts.push({ x: gr[p2].right, y: gr[p2].top });
+                  }
+                  var changed = true;
+                  while (changed && pts.length >= 3) {
+                    changed = false;
+                    var dd = [];
+                    for (var q = 0; q < pts.length; q++) {
+                      var pr = dd.length ? dd[dd.length - 1] : null;
+                      if (!pr || Math.abs(pts[q].x - pr.x) > eps || Math.abs(pts[q].y - pr.y) > eps) {
+                        dd.push(pts[q]);
+                      } else { changed = true; }
+                    }
+                    while (dd.length >= 2 && Math.abs(dd[0].x - dd[dd.length - 1].x) <= eps && Math.abs(dd[0].y - dd[dd.length - 1].y) <= eps) {
+                      dd.pop();
+                      changed = true;
+                    }
+                    pts = dd;
+                    if (pts.length < 3) break;
+                    var simp = [];
+                    for (var q2 = 0; q2 < pts.length; q2++) {
+                      var pv = pts[(q2 - 1 + pts.length) % pts.length];
+                      var ct = pts[q2];
+                      var nx = pts[(q2 + 1) % pts.length];
+                      var sxEq = Math.abs(pv.x - ct.x) <= eps && Math.abs(ct.x - nx.x) <= eps;
+                      var syEq = Math.abs(pv.y - ct.y) <= eps && Math.abs(ct.y - nx.y) <= eps;
+                      if (sxEq || syEq) { changed = true; } else { simp.push(ct); }
+                    }
+                    pts = simp;
+                  }
+                  if (pts.length < 4) continue;
+                  for (var v = 0; v < pts.length; v++) {
+                    var vp = pts[(v - 1 + pts.length) % pts.length];
+                    var vc = pts[v];
+                    var vn = pts[(v + 1) % pts.length];
+                    var dx1 = vp.x - vc.x, dy1 = vp.y - vc.y, l1 = Math.hypot(dx1, dy1);
+                    var dx2 = vn.x - vc.x, dy2 = vn.y - vc.y, l2 = Math.hypot(dx2, dy2);
+                    if (l1 <= eps || l2 <= eps) continue;
+                    var crR = Math.min(radius, l1 * 0.5, l2 * 0.5);
+                    var ix = vc.x + (dx1 / l1) * crR, iy = vc.y + (dy1 / l1) * crR;
+                    var ox = vc.x + (dx2 / l2) * crR, oy = vc.y + (dy2 / l2) * crR;
+                    dParts.push((v === 0 ? 'M ' : 'L ') + ix.toFixed(2) + ' ' + iy.toFixed(2));
+                    if (crR > eps) {
+                      var c1x = ix + (vc.x - ix) * kappa, c1y = iy + (vc.y - iy) * kappa;
+                      var c2x = ox + (vc.x - ox) * kappa, c2y = oy + (vc.y - oy) * kappa;
+                      dParts.push('C ' + c1x.toFixed(2) + ' ' + c1y.toFixed(2) + ' ' + c2x.toFixed(2) + ' ' + c2y.toFixed(2) + ' ' + ox.toFixed(2) + ' ' + oy.toFixed(2));
+                    } else {
+                      dParts.push('L ' + vc.x.toFixed(2) + ' ' + vc.y.toFixed(2));
+                    }
+                  }
+                  dParts.push('Z');
+                }
+                if (dParts.length) {
+                  var svgNS = 'http://www.w3.org/2000/svg';
+                  var svg = document.createElementNS(svgNS, 'svg');
+                  svg.setAttribute('data-reader-tts', '1');
+                  svg.style.position = 'absolute';
+                  svg.style.left = '0';
+                  svg.style.top = '0';
+                  svg.style.width = '1px';
+                  svg.style.height = '1px';
+                  svg.style.overflow = 'visible';
+                  svg.style.pointerEvents = 'none';
+                  svg.style.zIndex = '2147483640';
+                  var pathEl = document.createElementNS(svgNS, 'path');
+                  pathEl.setAttribute('d', dParts.join(' '));
+                  pathEl.setAttribute('fill', $bgJson);
+                  svg.appendChild(pathEl);
+                  document.body.appendChild(svg);
                 }
                 break;
               }

@@ -397,10 +397,12 @@ object ReaderThemeResolver {
                     }
                 }
             }
+        val effectiveBgHex =
+            if (isDark && settings.oledPureBlack) OLED_BG_HEX else bgHex
         return ReaderSurfacePalette(
-            backgroundColor = parseHexColor(bgHex),
+            backgroundColor = parseHexColor(effectiveBgHex),
             textColor = parseHexColor(textHex),
-            backgroundHex = bgHex,
+            backgroundHex = effectiveBgHex,
             textHex = textHex,
             isDark = isDark,
         )

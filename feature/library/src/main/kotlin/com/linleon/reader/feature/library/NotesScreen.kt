@@ -32,8 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -66,6 +64,7 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -492,8 +491,6 @@ private fun LibraryNoteEditSheet(
     var isHighlighted by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.isHighlighted(currentKind)) }
     var isUnderlined by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.isUnderlined(currentKind)) }
     var noteText by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.noteOf(bookmark)) }
-    val inputContainerColor = if (chrome.isDark) chrome.bg else Color.White.copy(alpha = 0.94f)
-    val inputUnfocusedBorder = chrome.inkMuted.copy(alpha = 0.36f)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -575,28 +572,14 @@ private fun LibraryNoteEditSheet(
                     modifier = Modifier.weight(1f),
                 )
             }
-            OutlinedTextField(
+            QuietTextInput(
                 value = noteText,
                 onValueChange = { noteText = it },
-                placeholder = {
-                    Text(
-                        text = stringResource(UiR.string.notes_input_placeholder),
-                        color = chrome.inkMuted.copy(alpha = 0.7f),
-                    )
-                },
+                placeholder = stringResource(UiR.string.notes_input_placeholder),
+                singleLine = false,
                 minLines = 3,
                 maxLines = 7,
-                shape = RoundedCornerShape(14.dp),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = chrome.accent,
-                        unfocusedBorderColor = inputUnfocusedBorder,
-                        focusedTextColor = chrome.ink,
-                        unfocusedTextColor = chrome.ink,
-                        cursorColor = chrome.accent,
-                        focusedContainerColor = inputContainerColor,
-                        unfocusedContainerColor = inputContainerColor,
-                    ),
+                chrome = chrome,
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(

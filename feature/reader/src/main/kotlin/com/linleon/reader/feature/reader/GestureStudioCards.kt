@@ -32,6 +32,7 @@ import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -311,12 +312,10 @@ private fun GestureBindingRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .quietPressHighlight(
+                .quietCardRowHighlight(
                     chrome = chrome,
                     onClick = onClick,
-                    bleedHorizontal = 8.dp,
-                    bleedVertical = 2.dp,
-                ).padding(horizontal = 8.dp, vertical = 8.dp),
+                ).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

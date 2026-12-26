@@ -433,6 +433,7 @@ class RoomAppDataBackupManager(
             .put("lightTextHex", s.lightTextHex ?: JSONObject.NULL)
             .put("darkBackgroundHex", s.darkBackgroundHex ?: JSONObject.NULL)
             .put("darkTextHex", s.darkTextHex ?: JSONObject.NULL)
+            .put("oledPureBlack", s.oledPureBlack)
             .put("backgroundTexture", s.backgroundTexture.name)
             .put("backgroundTextureIntensity", s.backgroundTextureIntensity.toDouble())
             .put("scrollBackgroundTextureWithText", s.scrollBackgroundTextureWithText)
@@ -499,6 +500,11 @@ class RoomAppDataBackupManager(
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
             .put("showFloatingLightingControl", s.showFloatingLightingControl)
+            .put("readerOverlayBlurEnabled", s.readerOverlayBlurEnabled)
+            .put("ttsOverlayBlurEnabled", s.ttsOverlayBlurEnabled)
+            .put("ttsPlayerDimLevel", s.sanitizedTtsPlayerDimLevel.toDouble())
+            .put("ttsPlayerTransparency", s.sanitizedTtsPlayerTransparency.toDouble())
+            .put("ttsPlayerBlurRadiusDp", s.sanitizedTtsPlayerBlurRadiusDp.toDouble())
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
             .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
@@ -526,6 +532,7 @@ class RoomAppDataBackupManager(
             .put("appThemeMode", s.appThemeMode.name)
             .put("accentColorHex", s.accentColorHex ?: JSONObject.NULL)
             .put("autoCheckUpdates", s.autoCheckUpdates)
+            .put("trackReadingStats", s.trackReadingStats)
             .put("scanAutostart", s.scanAutostart)
             .put("scanEverywhereOnDevice", s.scanEverywhereOnDevice)
             .put("scanInDownloads", s.scanInDownloads)
@@ -557,6 +564,7 @@ class RoomAppDataBackupManager(
             darkBackgroundHex =
                 o.optStringOrNull("darkBackgroundHex")?.takeIf { ReaderSettings.isValidHexColor(it) } ?: base.darkBackgroundHex,
             darkTextHex = o.optStringOrNull("darkTextHex")?.takeIf { ReaderSettings.isValidHexColor(it) } ?: base.darkTextHex,
+            oledPureBlack = o.optBoolean("oledPureBlack", base.oledPureBlack),
             backgroundTexture = o.optEnum("backgroundTexture", base.backgroundTexture),
             backgroundTextureIntensity = o.optFloat("backgroundTextureIntensity", base.backgroundTextureIntensity),
             scrollBackgroundTextureWithText = o.optBoolean("scrollBackgroundTextureWithText", base.scrollBackgroundTextureWithText),
@@ -676,6 +684,22 @@ class RoomAppDataBackupManager(
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),
             showFloatingLightingControl =
                 o.optBoolean("showFloatingLightingControl", base.showFloatingLightingControl),
+            readerOverlayBlurEnabled =
+                o.optBoolean("readerOverlayBlurEnabled", base.readerOverlayBlurEnabled),
+            ttsOverlayBlurEnabled =
+                o.optBoolean("ttsOverlayBlurEnabled", base.ttsOverlayBlurEnabled),
+            ttsPlayerDimLevel =
+                o
+                    .optFloat("ttsPlayerDimLevel", base.ttsPlayerDimLevel)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL),
+            ttsPlayerTransparency =
+                o
+                    .optFloat("ttsPlayerTransparency", base.ttsPlayerTransparency)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY),
+            ttsPlayerBlurRadiusDp =
+                o
+                    .optFloat("ttsPlayerBlurRadiusDp", base.ttsPlayerBlurRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP),
             readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
             readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,
@@ -711,6 +735,7 @@ class RoomAppDataBackupManager(
             appThemeMode = o.optEnum("appThemeMode", base.appThemeMode),
             accentColorHex = o.optStringOrNull("accentColorHex")?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = o.optBoolean("autoCheckUpdates", base.autoCheckUpdates),
+            trackReadingStats = o.optBoolean("trackReadingStats", base.trackReadingStats),
             scanAutostart = o.optBoolean("scanAutostart", base.scanAutostart),
             scanEverywhereOnDevice = o.optBoolean("scanEverywhereOnDevice", base.scanEverywhereOnDevice),
             scanInDownloads = o.optBoolean("scanInDownloads", base.scanInDownloads),
@@ -737,7 +762,8 @@ class RoomAppDataBackupManager(
                         .put("id", p.id)
                         .put("name", p.name)
                         .put("backgroundHex", p.backgroundHex)
-                        .put("textHex", p.textHex),
+                        .put("textHex", p.textHex)
+                        .put("illustrationId", p.illustrationId ?: JSONObject.NULL),
                 )
             }
         }
@@ -753,6 +779,7 @@ class RoomAppDataBackupManager(
                         name = o.optString("name"),
                         backgroundHex = o.optString("backgroundHex", "#FFFFFF"),
                         textHex = o.optString("textHex", "#1A1A1A"),
+                        illustrationId = o.optStringOrNull("illustrationId"),
                     ),
                 )
             }

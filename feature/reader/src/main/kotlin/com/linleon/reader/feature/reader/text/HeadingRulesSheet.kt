@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,11 +45,17 @@ import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
+import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.quietGlassBorderColor
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.localizedSubtitle
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.DetectedHeading
@@ -93,6 +98,8 @@ fun HeadingRulesSheet(
         remember(rawText, format, fallbackFileName, draft) {
             TextBookAnalyzer.preview(rawText, format, fallbackFileName, draft)
         }
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val isDark = chrome?.isDark ?: LocalReaderIsDark.current
     val surfaceColor = chrome?.surface ?: MaterialTheme.colorScheme.surface
     val inkColor = chrome?.ink ?: MaterialTheme.colorScheme.onSurface
     val mutedColor = chrome?.inkMuted ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -106,6 +113,7 @@ fun HeadingRulesSheet(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled)
         Surface(
             modifier =
                 modifier
@@ -113,9 +121,9 @@ fun HeadingRulesSheet(
                     .padding(horizontal = 16.dp, vertical = 24.dp)
                     .heightIn(max = MAX_MODAL_HEIGHT_DP.dp),
             shape = RoundedCornerShape(24.dp),
-            color = surfaceColor,
+            color = quietGlassContainerColor(surfaceColor, isDark = isDark, enabled = glassEnabled),
             contentColor = inkColor,
-            border = BorderStroke(1.dp, borderColor),
+            border = BorderStroke(1.dp, quietGlassBorderColor(isDark = isDark, fallback = borderColor, enabled = glassEnabled)),
             tonalElevation = 0.dp,
             shadowElevation = 18.dp,
         ) {
@@ -443,18 +451,14 @@ private fun HeadingRulesControls(
                         )
                     }
                 }
-                OutlinedTextField(
+                QuietTextInput(
                     value = draft.customRegex,
                     onValueChange = { onDraftChange(draft.copy(customRegex = it, preset = HeadingPreset.CUSTOM)) },
-                    label = { Text(stringResource(UiR.string.headings_regex_label)) },
+                    label = stringResource(UiR.string.headings_regex_label),
                     isError = !preview.isValid,
-                    supportingText = {
-                        val err = preview.errorMessage
-                        if (!err.isNullOrBlank()) {
-                            Text(err, color = MaterialTheme.colorScheme.error)
-                        }
-                    },
+                    supportingText = preview.errorMessage,
                     singleLine = true,
+                    chrome = chrome,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -485,18 +489,14 @@ private fun HeadingRulesControls(
                     }
                 }
                 if (draft.preset == HeadingPreset.CUSTOM) {
-                    OutlinedTextField(
+                    QuietTextInput(
                         value = draft.customRegex,
                         onValueChange = { onDraftChange(draft.copy(customRegex = it)) },
-                        label = { Text(stringResource(UiR.string.headings_custom_regex)) },
+                        label = stringResource(UiR.string.headings_custom_regex),
                         isError = !preview.isValid,
-                        supportingText = {
-                            val err = preview.errorMessage
-                            if (!err.isNullOrBlank()) {
-                                Text(err, color = MaterialTheme.colorScheme.error)
-                            }
-                        },
+                        supportingText = preview.errorMessage,
                         singleLine = true,
+                        chrome = chrome,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

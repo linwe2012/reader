@@ -47,16 +47,25 @@ fun QuietPopupMenu(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val glassEnabled = LocalQuietGlassEnabled.current
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         shape = RoundedCornerShape(16.dp),
-        containerColor = chrome.surface,
+        containerColor =
+            quietGlassContainerColor(
+                baseColor = chrome.surface,
+                isDark = chrome.isDark,
+                enabled = glassEnabled,
+            ),
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, chrome.border),
+        border = BorderStroke(1.dp, quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled)),
         modifier = modifier.widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH),
-        content = content,
+        content = {
+            ApplyGlassWindowBlur(enabled = glassEnabled)
+            content()
+        },
     )
 }
 

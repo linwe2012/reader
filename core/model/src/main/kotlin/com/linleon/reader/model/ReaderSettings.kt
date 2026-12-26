@@ -174,6 +174,7 @@ data class CustomThemePreset(
     val name: String,
     val backgroundHex: String,
     val textHex: String,
+    val illustrationId: String? = null,
 )
 
 /** User-imported background texture paired with automatically generated light and dark variants. */
@@ -196,6 +197,7 @@ data class ReaderSettings(
     val lightTextHex: String? = null,
     val darkBackgroundHex: String? = null,
     val darkTextHex: String? = null,
+    val oledPureBlack: Boolean = false,
     val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
     val backgroundTextureIntensity: Float = DEFAULT_TEXTURE_INTENSITY,
     val scrollBackgroundTextureWithText: Boolean = false,
@@ -260,6 +262,11 @@ data class ReaderSettings(
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val showReaderBottomTabBar: Boolean = true,
     val showFloatingLightingControl: Boolean = false,
+    val readerOverlayBlurEnabled: Boolean = false,
+    val ttsOverlayBlurEnabled: Boolean = true,
+    val ttsPlayerDimLevel: Float = DEFAULT_TTS_PLAYER_DIM_LEVEL,
+    val ttsPlayerTransparency: Float = DEFAULT_TTS_PLAYER_TRANSPARENCY,
+    val ttsPlayerBlurRadiusDp: Float = DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
     val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
     val readerMenuOrder: List<String> = emptyList(),
@@ -288,6 +295,7 @@ data class ReaderSettings(
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val accentColorHex: String? = null,
     val autoCheckUpdates: Boolean = false,
+    val trackReadingStats: Boolean = true,
     val scanAutostart: Boolean = false,
     val scanEverywhereOnDevice: Boolean = false,
     val scanInDownloads: Boolean = true,
@@ -341,6 +349,15 @@ data class ReaderSettings(
 
     val sanitizedExtraDimLevel: Float
         get() = extraDimLevel.coerceIn(MIN_EXTRA_DIM_LEVEL, MAX_EXTRA_DIM_LEVEL)
+
+    val sanitizedTtsPlayerDimLevel: Float
+        get() = ttsPlayerDimLevel.coerceIn(MIN_TTS_PLAYER_DIM_LEVEL, MAX_TTS_PLAYER_DIM_LEVEL)
+
+    val sanitizedTtsPlayerTransparency: Float
+        get() = ttsPlayerTransparency.coerceIn(MIN_TTS_PLAYER_TRANSPARENCY, MAX_TTS_PLAYER_TRANSPARENCY)
+
+    val sanitizedTtsPlayerBlurRadiusDp: Float
+        get() = ttsPlayerBlurRadiusDp.coerceIn(MIN_TTS_PLAYER_BLUR_RADIUS_DP, MAX_TTS_PLAYER_BLUR_RADIUS_DP)
 
     val sanitizedLibraryGridColumns: Int
         get() = if (libraryGridColumns in MIN_LIBRARY_GRID_COLUMNS..MAX_LIBRARY_GRID_COLUMNS) libraryGridColumns else 0
@@ -431,6 +448,18 @@ data class ReaderSettings(
         const val MIN_EXTRA_DIM_LEVEL = 0.05f
         const val MAX_EXTRA_DIM_LEVEL = 0.80f
         const val DEFAULT_EXTRA_DIM_LEVEL = 0.35f
+
+        const val MIN_TTS_PLAYER_DIM_LEVEL = 0.0f
+        const val MAX_TTS_PLAYER_DIM_LEVEL = 0.75f
+        const val DEFAULT_TTS_PLAYER_DIM_LEVEL = 0.25f
+
+        const val MIN_TTS_PLAYER_TRANSPARENCY = 0.0f
+        const val MAX_TTS_PLAYER_TRANSPARENCY = 0.80f
+        const val DEFAULT_TTS_PLAYER_TRANSPARENCY = 0.20f
+
+        const val MIN_TTS_PLAYER_BLUR_RADIUS_DP = 0f
+        const val MAX_TTS_PLAYER_BLUR_RADIUS_DP = 40f
+        const val DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP = 22f
 
         const val MIN_LIBRARY_GRID_COLUMNS = 2
         const val MAX_LIBRARY_GRID_COLUMNS = 4

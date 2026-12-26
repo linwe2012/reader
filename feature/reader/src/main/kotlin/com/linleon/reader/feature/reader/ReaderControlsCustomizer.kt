@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -54,6 +53,11 @@ import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.quietGlassBorderColor
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.core.ui.R as UiR
@@ -293,72 +297,68 @@ internal fun ReaderPopoverPanel(
     maxHeight: Dp,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    surfaceAlpha: Float? = null,
+    blurRadius: Dp = 22.dp,
     content: @Composable () -> Unit,
 ) {
-    Box(
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val effectiveSurfaceColor =
+        if (surfaceAlpha != null) chrome.surface.copy(alpha = surfaceAlpha) else chrome.surface
+    QuietGlassSurface(
+        chrome = chrome,
         modifier =
             modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.28f))
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .heightIn(min = 240.dp, max = maxHeight)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
-                ),
-        contentAlignment = Alignment.Center,
+                ) {},
+        shape = RoundedCornerShape(22.dp),
+        color = effectiveSurfaceColor,
+        contentColor = chrome.ink,
+        border = BorderStroke(1.dp, chrome.border),
+        tonalElevation = 0.dp,
+        shadowElevation = 18.dp,
+        lightAlpha = surfaceAlpha ?: 0.72f,
+        darkAlpha = surfaceAlpha ?: 0.68f,
+        blurRadius = blurRadius,
     ) {
-        Surface(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp)
-                    .heightIn(min = 240.dp, max = maxHeight)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {},
-            shape = RoundedCornerShape(22.dp),
-            color = chrome.surface,
-            contentColor = chrome.ink,
-            border = BorderStroke(1.dp, chrome.border),
-            tonalElevation = 0.dp,
-            shadowElevation = 18.dp,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = chrome.ink,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Lucide.X,
+                        contentDescription = stringResource(UiR.string.action_close),
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(19.dp),
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            Lucide.X,
-                            contentDescription = stringResource(UiR.string.action_close),
-                            tint = chrome.inkMuted,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
                 }
-                HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .background(chrome.surface)
-                            .padding(bottom = 12.dp),
-                ) {
-                    content()
-                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .then(if (glassEnabled || surfaceAlpha != null) Modifier else Modifier.background(chrome.surface))
+                        .padding(bottom = 12.dp),
+            ) {
+                content()
             }
         }
     }
@@ -374,19 +374,21 @@ internal fun CustomizeReaderControlsDialog(
     onDismiss: () -> Unit,
     onOpenGestureStudio: () -> Unit = {},
 ) {
+    val glassEnabled = LocalQuietGlassEnabled.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled)
         Surface(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = chrome.surface,
+            color = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
             contentColor = chrome.ink,
-            border = BorderStroke(1.dp, chrome.border),
+            border = BorderStroke(1.dp, quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled)),
             tonalElevation = 0.dp,
             shadowElevation = 18.dp,
         ) {

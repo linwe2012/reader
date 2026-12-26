@@ -2,15 +2,17 @@ package com.linleon.reader.feature.reader
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,16 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,10 +43,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,33 +65,28 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietAmbientThemeCard
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSwitchRow
-import com.linleon.reader.core.ui.components.QuietThemeSwatchCapsules
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.theme.CustomTextureStore
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
-import com.linleon.reader.core.ui.theme.QuietThemePreset
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.core.ui.theme.localizedLabel
-import com.linleon.reader.core.ui.theme.localizedName
-import com.linleon.reader.core.ui.theme.localizedSubtitle
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.CustomBackgroundTexture
-import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
@@ -101,11 +105,8 @@ internal fun ReaderThemeTabContent(
     val appDark = LocalReaderIsDark.current
     val active = remember(settings, appDark) { ReaderThemeResolver.resolve(settings, appDark) }
     val activeMode = remember(settings) { ReaderThemeResolver.effectiveThemeMode(settings) }
-    val defaultThemeName = stringResource(UiR.string.reader_theme_default_name)
-    var editorOpen by remember { mutableStateOf(false) }
-    var draftName by remember { mutableStateOf(defaultThemeName) }
-    var draftPaper by remember(active.backgroundHex) { mutableStateOf(active.backgroundHex) }
-    var draftInk by remember(active.textHex) { mutableStateOf(active.textHex) }
+    val darkPair = remember(settings) { ReaderThemeResolver.resolvedDarkPair(settings) }
+    val underlyingBgHex = if (active.isDark) darkPair.first else active.backgroundHex
 
     val modeOptions = listOf(AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.SYSTEM)
     val modeLabels =
@@ -148,50 +149,159 @@ internal fun ReaderThemeTabContent(
             chrome = chrome,
         )
 
-        // Curated 3-swatch capsule rows adapted to the active Light/Dark polarity (no night flashbang)
-        QuietReaderPalettes.readingPresets.forEach { preset ->
-            val bgHex = preset.backgroundHexFor(active.isDark)
-            val textHex = preset.textHexFor(active.isDark)
-            val accentHex = preset.accentHexFor(active.isDark)
-            val selected =
-                settings.activeCustomPresetId == null &&
-                    active.backgroundHex.equals(bgHex, ignoreCase = true) &&
-                    active.textHex.equals(textHex, ignoreCase = true)
-            QuietThemePresetRow(
-                preset = preset,
-                bgHex = bgHex,
-                accentHex = accentHex,
-                textHex = textHex,
-                selected = selected,
-                chrome = chrome,
-                onClick = {
-                    onUpdateSettings { current ->
-                        val mode = ReaderThemeResolver.effectiveThemeMode(current)
-                        val lightPair = ReaderThemeResolver.resolvedLightPair(current)
-                        val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
-                        val recommendedTexture = preset.recommendedTexture
-                        val applyRecommendedTexture =
-                            recommendedTexture != null && current.backgroundTexture == BackgroundTexture.NONE
-                        current.copy(
-                            readerThemeMode = mode,
-                            followSystemTheme = mode == AppThemeMode.SYSTEM,
-                            themePreset = ReaderThemePreset.CUSTOM,
-                            customBackgroundHex = bgHex,
-                            customTextHex = textHex,
-                            lightBackgroundHex = if (active.isDark) lightPair.first else bgHex,
-                            lightTextHex = if (active.isDark) lightPair.second else textHex,
-                            darkBackgroundHex = if (active.isDark) bgHex else darkPair.first,
-                            darkTextHex = if (active.isDark) textHex else darkPair.second,
-                            accentColorHex = accentHex,
-                            backgroundTexture =
-                                if (applyRecommendedTexture) recommendedTexture else current.backgroundTexture,
-                            backgroundTextureIntensity =
-                                if (applyRecommendedTexture) WARM_NIGHT_TEXTURE_INTENSITY else current.backgroundTextureIntensity,
-                            activeCustomPresetId = null,
-                        )
-                    }
-                },
-            )
+        // Horizontal scrollable visual theme cards (all 7 curated presets + matching custom themes)
+        val matchingSavedPresets =
+            remember(settings.savedThemePresets, active.isDark) {
+                settings.savedThemePresets.filter { saved ->
+                    ReaderThemeResolver.isHexDark(saved.backgroundHex) == active.isDark
+                }
+            }
+        val themeListState = rememberLazyListState()
+        val showThemeLeftFade by remember { derivedStateOf { themeListState.canScrollBackward } }
+        val showThemeRightFade by remember { derivedStateOf { themeListState.canScrollForward } }
+        val themeLeftFadeAlpha by animateFloatAsState(
+            targetValue = if (showThemeLeftFade) 1f else 0f,
+            animationSpec = tween(durationMillis = TEXTURE_EDGE_FADE_ANIM_MS),
+            label = "reader theme left edge fade",
+        )
+        val themeRightFadeAlpha by animateFloatAsState(
+            targetValue = if (showThemeRightFade) 1f else 0f,
+            animationSpec = tween(durationMillis = TEXTURE_EDGE_FADE_ANIM_MS),
+            label = "reader theme right edge fade",
+        )
+        LazyRow(
+            state = themeListState,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(end = TEXTURE_RIGHT_BLEED_DP.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .layout { measurable, constraints ->
+                        val bleedPx = TEXTURE_RIGHT_BLEED_DP.dp.roundToPx()
+                        val maxW =
+                            if (constraints.hasBoundedWidth) {
+                                constraints.maxWidth + bleedPx
+                            } else {
+                                constraints.maxWidth
+                            }
+                        val minW = (constraints.minWidth + bleedPx).coerceAtMost(maxW)
+                        val placeable = measurable.measure(constraints.copy(minWidth = minW, maxWidth = maxW))
+                        layout(width = (placeable.width - bleedPx).coerceAtLeast(0), height = placeable.height) {
+                            placeable.placeRelative(x = 0, y = 0)
+                        }
+                    }.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        val fadePx = TEXTURE_EDGE_FADE_DP.dp.toPx().coerceAtMost(size.width * TEXTURE_EDGE_FADE_MAX_RATIO)
+                        if (fadePx > 0f && themeLeftFadeAlpha > TEXTURE_EDGE_FADE_EPSILON) {
+                            drawRect(
+                                brush =
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Black.copy(alpha = 1f - themeLeftFadeAlpha), Color.Black),
+                                        startX = 0f,
+                                        endX = fadePx,
+                                    ),
+                                topLeft = Offset.Zero,
+                                size = Size(fadePx, size.height),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                        if (fadePx > 0f && themeRightFadeAlpha > TEXTURE_EDGE_FADE_EPSILON) {
+                            val startX = size.width - fadePx
+                            drawRect(
+                                brush =
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Black, Color.Black.copy(alpha = 1f - themeRightFadeAlpha)),
+                                        startX = startX,
+                                        endX = size.width,
+                                    ),
+                                topLeft = Offset(startX, 0f),
+                                size = Size(fadePx, size.height),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    },
+        ) {
+            items(QuietReaderPalettes.readingPresets, key = { it.id }) { preset ->
+                val bgHex = preset.backgroundHexFor(active.isDark)
+                val textHex = preset.textHexFor(active.isDark)
+                val accentHex = preset.accentHexFor(active.isDark)
+                val selected =
+                    settings.activeCustomPresetId == null &&
+                        underlyingBgHex.equals(bgHex, ignoreCase = true) &&
+                        active.textHex.equals(textHex, ignoreCase = true)
+                QuietAmbientThemeCard(
+                    preset = preset,
+                    bgHex = bgHex,
+                    accentHex = accentHex,
+                    inkHex = textHex,
+                    selected = selected,
+                    chrome = chrome,
+                    onClick = {
+                        onUpdateSettings { current ->
+                            val mode = ReaderThemeResolver.effectiveThemeMode(current)
+                            val lightPair = ReaderThemeResolver.resolvedLightPair(current)
+                            val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
+                            val recommendedTexture = preset.recommendedTexture
+                            val applyRecommendedTexture =
+                                recommendedTexture != null && current.backgroundTexture == BackgroundTexture.NONE
+                            current.copy(
+                                readerThemeMode = mode,
+                                followSystemTheme = mode == AppThemeMode.SYSTEM,
+                                themePreset = ReaderThemePreset.CUSTOM,
+                                customBackgroundHex = bgHex,
+                                customTextHex = textHex,
+                                lightBackgroundHex = if (active.isDark) lightPair.first else bgHex,
+                                lightTextHex = if (active.isDark) lightPair.second else textHex,
+                                darkBackgroundHex = if (active.isDark) bgHex else darkPair.first,
+                                darkTextHex = if (active.isDark) textHex else darkPair.second,
+                                accentColorHex = accentHex,
+                                backgroundTexture =
+                                    if (applyRecommendedTexture) recommendedTexture else current.backgroundTexture,
+                                backgroundTextureIntensity =
+                                    if (applyRecommendedTexture) WARM_NIGHT_TEXTURE_INTENSITY else current.backgroundTextureIntensity,
+                                activeCustomPresetId = null,
+                            )
+                        }
+                    },
+                    modifier = Modifier.width(THEME_CARD_WIDTH_DP.dp),
+                )
+            }
+            items(matchingSavedPresets, key = { "saved_${it.id}" }) { saved ->
+                val derivedAccentHex =
+                    QuietReaderPalettes.mixHexColors(saved.textHex, saved.backgroundHex, CUSTOM_ACCENT_MIX_FRACTION)
+                QuietAmbientThemeCard(
+                    title = saved.name,
+                    subtitle = "${saved.backgroundHex} · ${saved.textHex}",
+                    illustrationId = saved.illustrationId ?: "custom:${saved.id}",
+                    bgHex = saved.backgroundHex,
+                    accentHex = derivedAccentHex,
+                    inkHex = saved.textHex,
+                    selected = settings.activeCustomPresetId == saved.id,
+                    chrome = chrome,
+                    onClick = {
+                        onUpdateSettings { current ->
+                            val mode = ReaderThemeResolver.effectiveThemeMode(current)
+                            val lightPair = ReaderThemeResolver.resolvedLightPair(current)
+                            val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
+                            val savedDark = ReaderThemeResolver.isHexDark(saved.backgroundHex)
+                            current.copy(
+                                readerThemeMode = mode,
+                                followSystemTheme = mode == AppThemeMode.SYSTEM,
+                                themePreset = ReaderThemePreset.CUSTOM,
+                                customBackgroundHex = saved.backgroundHex,
+                                customTextHex = saved.textHex,
+                                lightBackgroundHex = if (savedDark) lightPair.first else saved.backgroundHex,
+                                lightTextHex = if (savedDark) lightPair.second else saved.textHex,
+                                darkBackgroundHex = if (savedDark) saved.backgroundHex else darkPair.first,
+                                darkTextHex = if (savedDark) saved.textHex else darkPair.second,
+                                activeCustomPresetId = saved.id,
+                            )
+                        }
+                    },
+                    modifier = Modifier.width(THEME_CARD_WIDTH_DP.dp),
+                )
+            }
         }
 
         // Customize button -> opens dedicated Theme Customization Studio (Back returns to Reader)
@@ -235,167 +345,16 @@ internal fun ReaderThemeTabContent(
             )
         }
 
-        // Quick utility pills: OLED Black, matching-polarity saved presets, inline hex
-        val matchingSavedPresets =
-            remember(settings.savedThemePresets, active.isDark) {
-                settings.savedThemePresets.filter { saved ->
-                    ReaderThemeResolver.isHexDark(saved.backgroundHex) == active.isDark
-                }
-            }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            QuietChoicePill(
-                label = stringResource(UiR.string.theme_tab_oled_black),
-                selected =
-                    active.isDark &&
-                        active.backgroundHex.equals(ReaderThemeResolver.OLED_BG_HEX, ignoreCase = true),
+        // OLED Pure Black modifier toggle (applies pure black background in dark mode without changing ink/accent)
+        QuietGroupCard(chrome = chrome) {
+            QuietSwitchRow(
+                title = stringResource(UiR.string.theme_tab_oled_black),
+                subtitle = stringResource(UiR.string.theme_tab_oled_black_sub),
+                checked = settings.oledPureBlack,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { current -> current.copy(oledPureBlack = enabled) }
+                },
                 chrome = chrome,
-                onClick = {
-                    onUpdateSettings { current ->
-                        val mode = ReaderThemeResolver.effectiveThemeMode(current)
-                        val nextMode = if (mode == AppThemeMode.LIGHT) AppThemeMode.DARK else mode
-                        val lightPair = ReaderThemeResolver.resolvedLightPair(current)
-                        current.copy(
-                            readerThemeMode = nextMode,
-                            followSystemTheme = nextMode == AppThemeMode.SYSTEM,
-                            themePreset = ReaderThemePreset.OLED_TRUE_BLACK,
-                            customBackgroundHex = ReaderThemeResolver.OLED_BG_HEX,
-                            customTextHex = ReaderThemeResolver.OLED_TEXT_HEX,
-                            lightBackgroundHex = lightPair.first,
-                            lightTextHex = lightPair.second,
-                            darkBackgroundHex = ReaderThemeResolver.OLED_BG_HEX,
-                            darkTextHex = ReaderThemeResolver.OLED_TEXT_HEX,
-                            activeCustomPresetId = null,
-                        )
-                    }
-                },
-            )
-            matchingSavedPresets.forEach { saved ->
-                QuietChoicePill(
-                    label = saved.name,
-                    selected = settings.activeCustomPresetId == saved.id,
-                    chrome = chrome,
-                    onClick = {
-                        onUpdateSettings { current ->
-                            val mode = ReaderThemeResolver.effectiveThemeMode(current)
-                            val lightPair = ReaderThemeResolver.resolvedLightPair(current)
-                            val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
-                            val savedDark = ReaderThemeResolver.isHexDark(saved.backgroundHex)
-                            current.copy(
-                                readerThemeMode = mode,
-                                followSystemTheme = mode == AppThemeMode.SYSTEM,
-                                themePreset = ReaderThemePreset.CUSTOM,
-                                customBackgroundHex = saved.backgroundHex,
-                                customTextHex = saved.textHex,
-                                lightBackgroundHex = if (savedDark) lightPair.first else saved.backgroundHex,
-                                lightTextHex = if (savedDark) lightPair.second else saved.textHex,
-                                darkBackgroundHex = if (savedDark) saved.backgroundHex else darkPair.first,
-                                darkTextHex = if (savedDark) saved.textHex else darkPair.second,
-                                activeCustomPresetId = saved.id,
-                            )
-                        }
-                    },
-                )
-            }
-            QuietChoicePill(
-                label = stringResource(if (editorOpen) UiR.string.theme_tab_close_hex else UiR.string.theme_tab_quick_hex),
-                selected = editorOpen,
-                chrome = chrome,
-                onClick = {
-                    draftPaper = active.backgroundHex
-                    draftInk = active.textHex
-                    editorOpen = !editorOpen
-                },
-            )
-        }
-
-        if (editorOpen) {
-            CustomThemeInlineEditor(
-                draftName = draftName,
-                draftPaper = draftPaper,
-                draftInk = draftInk,
-                activeCustomPresetId = settings.activeCustomPresetId,
-                chrome = chrome,
-                onNameChange = { draftName = it },
-                onPaperChange = { draftPaper = it },
-                onInkChange = { draftInk = it },
-                onApply = {
-                    onUpdateSettings { current ->
-                        val bg = draftPaper.uppercase()
-                        val fg = draftInk.uppercase()
-                        val bgDark = ReaderThemeResolver.isHexDark(bg)
-                        val mode = ReaderThemeResolver.effectiveThemeMode(current)
-                        val nextMode =
-                            if (bgDark == active.isDark) {
-                                mode
-                            } else if (bgDark) {
-                                AppThemeMode.DARK
-                            } else {
-                                AppThemeMode.LIGHT
-                            }
-                        val lightPair = ReaderThemeResolver.resolvedLightPair(current)
-                        val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
-                        current.copy(
-                            readerThemeMode = nextMode,
-                            followSystemTheme = nextMode == AppThemeMode.SYSTEM,
-                            themePreset = ReaderThemePreset.CUSTOM,
-                            customBackgroundHex = bg,
-                            customTextHex = fg,
-                            lightBackgroundHex = if (bgDark) lightPair.first else bg,
-                            lightTextHex = if (bgDark) lightPair.second else fg,
-                            darkBackgroundHex = if (bgDark) bg else darkPair.first,
-                            darkTextHex = if (bgDark) fg else darkPair.second,
-                            activeCustomPresetId = null,
-                        )
-                    }
-                },
-                onSave = {
-                    val item =
-                        CustomThemePreset(
-                            UUID.randomUUID().toString(),
-                            draftName.trim().ifBlank { defaultThemeName },
-                            draftPaper.uppercase(),
-                            draftInk.uppercase(),
-                        )
-                    onUpdateSettings { current ->
-                        val bgDark = ReaderThemeResolver.isHexDark(item.backgroundHex)
-                        val mode = ReaderThemeResolver.effectiveThemeMode(current)
-                        val nextMode =
-                            if (bgDark == active.isDark) {
-                                mode
-                            } else if (bgDark) {
-                                AppThemeMode.DARK
-                            } else {
-                                AppThemeMode.LIGHT
-                            }
-                        val lightPair = ReaderThemeResolver.resolvedLightPair(current)
-                        val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
-                        current.copy(
-                            readerThemeMode = nextMode,
-                            followSystemTheme = nextMode == AppThemeMode.SYSTEM,
-                            themePreset = ReaderThemePreset.CUSTOM,
-                            customBackgroundHex = item.backgroundHex,
-                            customTextHex = item.textHex,
-                            lightBackgroundHex = if (bgDark) lightPair.first else item.backgroundHex,
-                            lightTextHex = if (bgDark) lightPair.second else item.textHex,
-                            darkBackgroundHex = if (bgDark) item.backgroundHex else darkPair.first,
-                            darkTextHex = if (bgDark) item.textHex else darkPair.second,
-                            savedThemePresets = current.savedThemePresets + item,
-                            activeCustomPresetId = item.id,
-                        )
-                    }
-                    editorOpen = false
-                },
-                onDelete = {
-                    onUpdateSettings {
-                        it.copy(
-                            savedThemePresets = it.savedThemePresets.filterNot { item -> item.id == settings.activeCustomPresetId },
-                            activeCustomPresetId = null,
-                        )
-                    }
-                },
             )
         }
 
@@ -446,7 +405,72 @@ internal fun ReaderThemeTabContent(
                     color = chrome.inkMuted,
                 )
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            val textureListState = rememberLazyListState()
+            val showLeftFade by remember { derivedStateOf { textureListState.canScrollBackward } }
+            val showRightFade by remember { derivedStateOf { textureListState.canScrollForward } }
+            val leftFadeAlpha by animateFloatAsState(
+                targetValue = if (showLeftFade) 1f else 0f,
+                animationSpec = tween(durationMillis = TEXTURE_EDGE_FADE_ANIM_MS),
+                label = "reader texture left edge fade",
+            )
+            val rightFadeAlpha by animateFloatAsState(
+                targetValue = if (showRightFade) 1f else 0f,
+                animationSpec = tween(durationMillis = TEXTURE_EDGE_FADE_ANIM_MS),
+                label = "reader texture right edge fade",
+            )
+            LazyRow(
+                state = textureListState,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(end = TEXTURE_RIGHT_BLEED_DP.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .layout { measurable, constraints ->
+                            val bleedPx = TEXTURE_RIGHT_BLEED_DP.dp.roundToPx()
+                            val maxW =
+                                if (constraints.hasBoundedWidth) {
+                                    constraints.maxWidth + bleedPx
+                                } else {
+                                    constraints.maxWidth
+                                }
+                            val minW = (constraints.minWidth + bleedPx).coerceAtMost(maxW)
+                            val placeable = measurable.measure(constraints.copy(minWidth = minW, maxWidth = maxW))
+                            layout(width = (placeable.width - bleedPx).coerceAtLeast(0), height = placeable.height) {
+                                placeable.placeRelative(x = 0, y = 0)
+                            }
+                        }.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            val fadePx = TEXTURE_EDGE_FADE_DP.dp.toPx().coerceAtMost(size.width * TEXTURE_EDGE_FADE_MAX_RATIO)
+                            if (fadePx > 0f && leftFadeAlpha > TEXTURE_EDGE_FADE_EPSILON) {
+                                drawRect(
+                                    brush =
+                                        Brush.horizontalGradient(
+                                            colors = listOf(Color.Black.copy(alpha = 1f - leftFadeAlpha), Color.Black),
+                                            startX = 0f,
+                                            endX = fadePx,
+                                        ),
+                                    topLeft = Offset.Zero,
+                                    size = Size(fadePx, size.height),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                            if (fadePx > 0f && rightFadeAlpha > TEXTURE_EDGE_FADE_EPSILON) {
+                                val startX = size.width - fadePx
+                                drawRect(
+                                    brush =
+                                        Brush.horizontalGradient(
+                                            colors = listOf(Color.Black, Color.Black.copy(alpha = 1f - rightFadeAlpha)),
+                                            startX = startX,
+                                            endX = size.width,
+                                        ),
+                                    topLeft = Offset(startX, 0f),
+                                    size = Size(fadePx, size.height),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        },
+            ) {
                 items(builtInTextures) { texture ->
                     val selected = settings.backgroundTexture == texture
                     Surface(
@@ -762,115 +786,6 @@ internal fun QuietLightingPanel(
 }
 
 @Composable
-private fun QuietThemePresetRow(
-    preset: QuietThemePreset,
-    bgHex: String,
-    accentHex: String,
-    textHex: String,
-    selected: Boolean,
-    chrome: QuietChromeTokens,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (selected) chrome.card else chrome.groupBg)
-                .then(
-                    if (selected) {
-                        Modifier.border(1.5.dp, chrome.accent, shape)
-                    } else {
-                        Modifier
-                    },
-                ).clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = preset.localizedName(),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = chrome.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = preset.localizedSubtitle(),
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        QuietThemeSwatchCapsules(
-            bgHex = bgHex,
-            accentHex = accentHex,
-            inkHex = textHex,
-            borderColor = chrome.border,
-        )
-    }
-}
-
-@Composable
-private fun CustomThemeInlineEditor(
-    draftName: String,
-    draftPaper: String,
-    draftInk: String,
-    activeCustomPresetId: String?,
-    chrome: QuietChromeTokens,
-    onNameChange: (String) -> Unit,
-    onPaperChange: (String) -> Unit,
-    onInkChange: (String) -> Unit,
-    onApply: () -> Unit,
-    onSave: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val validDraft = ReaderSettings.isValidHexColor(draftPaper) && ReaderSettings.isValidHexColor(draftInk)
-    QuietGroupCard(chrome = chrome) {
-        Text(stringResource(UiR.string.theme_tab_custom_colors), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        OutlinedTextField(
-            value = draftName,
-            onValueChange = onNameChange,
-            label = { Text(stringResource(UiR.string.reader_theme_name)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = draftPaper,
-                onValueChange = onPaperChange,
-                label = { Text(stringResource(UiR.string.theme_studio_paper)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = draftInk,
-                onValueChange = onInkChange,
-                label = { Text(stringResource(UiR.string.theme_studio_ink)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-            TextButton(enabled = validDraft, onClick = onApply) { Text(stringResource(UiR.string.reader_theme_apply), color = chrome.ink) }
-            TextButton(enabled = validDraft, onClick = onSave) { Text(stringResource(UiR.string.reader_theme_save), color = chrome.accent) }
-            if (activeCustomPresetId != null) {
-                TextButton(
-                    onClick = onDelete,
-                ) { Text(stringResource(UiR.string.reader_theme_delete), color = MaterialTheme.colorScheme.error) }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CustomTextureSplitChip(
     texture: CustomBackgroundTexture,
     selected: Boolean,
@@ -978,3 +893,10 @@ private fun CustomTextureSplitChip(
 private const val PERCENT_SCALE = 100f
 private const val DEFAULT_BRIGHTNESS = 0.5f
 private const val WARM_NIGHT_TEXTURE_INTENSITY = 0.38f
+private const val TEXTURE_RIGHT_BLEED_DP = 14
+private const val TEXTURE_EDGE_FADE_DP = 28
+private const val TEXTURE_EDGE_FADE_MAX_RATIO = 0.25f
+private const val TEXTURE_EDGE_FADE_EPSILON = 0.001f
+private const val TEXTURE_EDGE_FADE_ANIM_MS = 180
+private const val THEME_CARD_WIDTH_DP = 144
+private const val CUSTOM_ACCENT_MIX_FRACTION = 0.42f

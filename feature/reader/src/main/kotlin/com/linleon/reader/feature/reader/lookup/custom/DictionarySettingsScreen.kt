@@ -1,5 +1,8 @@
 package com.linleon.reader.feature.reader.lookup.custom
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,9 +26,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,26 +51,45 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Upload
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
+import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryFormat
+import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
+import com.linleon.reader.feature.reader.lookup.mdict.FreeDictionaryCatalog
+import com.linleon.reader.feature.reader.lookup.mdict.InstalledExternalDictionary
 import com.linleon.reader.model.DictionaryPackSummary
 import kotlinx.coroutines.launch
 import com.linleon.reader.core.ui.R as UiR
 
+private sealed interface PendingDictionaryDelete {
+    data class CustomPack(
+        val pack: DictionaryPackSummary,
+    ) : PendingDictionaryDelete
+
+    data class ExternalDict(
+        val dict: InstalledExternalDictionary,
+    ) : PendingDictionaryDelete
+}
+
 /**
- * Dictionary Management settings screen for inspecting built-in and user-imported custom
- * dictionary packs (`.json` / `.json.gz`), toggling each pack on/off, importing new packs,
- * and removing imported packs.
+ * Dictionary Management settings screen for inspecting built-in, user-imported custom packs
+ * (`.json` / `.json.gz`), clean-room MDict v2.0 dictionaries (`.mdx` / `.mdd`), and the in-app
+ * Free Dictionary Catalog (CC-CEDICT, Open English WordNet).
  */
 @Composable
 fun DictionarySettingsScreen(
@@ -79,7 +104,8 @@ fun DictionarySettingsScreen(
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
     val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
-    var pendingDeletePack by remember { mutableStateOf<DictionaryPackSummary?>(null) }
+    val externalState by ExternalDictionaryStore.state.collectAsStateWithLifecycle()
+    var pendingDelete by remember { mutableStateOf<PendingDictionaryDelete?>(null) }
 
     val chrome =
         QuietReaderPalettes.deriveChrome(
@@ -90,13 +116,18 @@ fun DictionarySettingsScreen(
 
     LaunchedEffect(context) {
         CustomDictionaryStore.preload(context)
+        ExternalDictionaryStore.preload(context)
     }
     LaunchedEffect(disabledPackIds) {
         CustomDictionaryStore.setDisabledPackIds(disabledPackIds)
+        ExternalDictionaryStore.setDisabledIds(disabledPackIds)
     }
 
     val importSuccessTemplate = stringResource(UiR.string.dict_import_success)
     val importErrorTemplate = stringResource(UiR.string.dict_import_failed)
+    val mddAttachedTemplate = stringResource(UiR.string.dict_mdd_attached)
+    val downloadSuccessTemplate = stringResource(UiR.string.dict_catalog_download_success)
+    val downloadErrorTemplate = stringResource(UiR.string.dict_catalog_download_failed)
     val removedMessage = stringResource(UiR.string.dict_removed)
 
     val importLauncher =
@@ -105,24 +136,56 @@ fun DictionarySettingsScreen(
         ) { uri ->
             if (uri != null) {
                 scope.launch {
-                    val result =
-                        runCatching {
-                            context.contentResolver.openInputStream(uri)?.use { stream ->
-                                CustomDictionaryStore.importPackFromStream(context, stream).getOrThrow()
-                            } ?: error("Unable to open selected file")
-                        }
-                    result
-                        .onSuccess { pack ->
-                            snackbarHostState.showSnackbar(
-                                importSuccessTemplate.format(pack.name.resolve(languageTag), pack.entries.size),
-                            )
-                        }.onFailure { err ->
-                            snackbarHostState.showSnackbar(
-                                importErrorTemplate.format(err.message ?: err::class.simpleName.orEmpty()),
-                            )
-                        }
+                    val displayName = resolveDocumentDisplayName(context, uri)
+                    val lower = displayName.lowercase()
+                    if (lower.endsWith(".mdx") || lower.endsWith(".mdd")) {
+                        val result =
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.use { stream ->
+                                    ExternalDictionaryStore
+                                        .importMdictFromStream(context, displayName, stream)
+                                        .getOrThrow()
+                                } ?: error("Unable to open selected file")
+                            }
+                        result
+                            .onSuccess { dict ->
+                                val msg =
+                                    if (lower.endsWith(".mdd")) {
+                                        mddAttachedTemplate.format(dict.title)
+                                    } else {
+                                        importSuccessTemplate.format(dict.title, dict.entryCount)
+                                    }
+                                snackbarHostState.showSnackbar(msg)
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar(
+                                    importErrorTemplate.format(err.message ?: err::class.simpleName.orEmpty()),
+                                )
+                            }
+                    } else {
+                        val result =
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.use { stream ->
+                                    CustomDictionaryStore.importPackFromStream(context, stream).getOrThrow()
+                                } ?: error("Unable to open selected file")
+                            }
+                        result
+                            .onSuccess { pack ->
+                                snackbarHostState.showSnackbar(
+                                    importSuccessTemplate.format(pack.name.resolve(languageTag), pack.entries.size),
+                                )
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar(
+                                    importErrorTemplate.format(err.message ?: err::class.simpleName.orEmpty()),
+                                )
+                            }
+                    }
                 }
             }
+        }
+
+    val installedExternalIds =
+        remember(externalState.installed) {
+            externalState.installed.map { it.id }.toSet()
         }
 
     Scaffold(
@@ -177,8 +240,15 @@ fun DictionarySettingsScreen(
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        val total = registryState.packs.size
-                        val active = registryState.packs.count { it.packId !in disabledPackIds }
+                        val total = registryState.packs.size + externalState.installed.size
+                        val active =
+                            registryState.packs.count { it.packId !in disabledPackIds } +
+                                externalState.installed.count { it.id !in disabledPackIds }
+                        val totalEntries =
+                            registryState.entryCount +
+                                externalState.installed
+                                    .filterNot { it.id in disabledPackIds }
+                                    .sumOf { it.entryCount }
                         Text(
                             text = stringResource(UiR.string.dict_active_summary, active, total),
                             style = MaterialTheme.typography.titleSmall,
@@ -189,7 +259,7 @@ fun DictionarySettingsScreen(
                             text =
                                 stringResource(
                                     UiR.string.dict_entries_aliases_summary,
-                                    registryState.entryCount,
+                                    totalEntries,
                                     registryState.aliasCount,
                                 ),
                             style = MaterialTheme.typography.bodySmall,
@@ -217,7 +287,7 @@ fun DictionarySettingsScreen(
                 }
             }
 
-            // Installed dictionaries
+            // Installed dictionaries (bundled/imported JSON + MDict + downloaded catalog)
             Text(
                 text = stringResource(UiR.string.dict_installed_section),
                 style = MaterialTheme.typography.labelMedium,
@@ -227,7 +297,8 @@ fun DictionarySettingsScreen(
             )
 
             QuietGroupCard(chrome = chrome) {
-                if (registryState.packs.isEmpty()) {
+                val hasAny = registryState.packs.isNotEmpty() || externalState.installed.isNotEmpty()
+                if (!hasAny) {
                     Text(
                         text = stringResource(UiR.string.dict_empty),
                         style = MaterialTheme.typography.bodyMedium,
@@ -235,11 +306,94 @@ fun DictionarySettingsScreen(
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 } else {
-                    registryState.packs.forEachIndexed { index, pack ->
-                        if (index > 0) QuietHairlineDivider(chrome)
+                    var renderedRows = 0
+                    registryState.packs.forEach { pack ->
+                        if (renderedRows > 0) QuietHairlineDivider(chrome)
+                        renderedRows += 1
                         val isEnabled = pack.packId !in disabledPackIds
+                        InstalledDictionaryRow(
+                            title = pack.name.resolve(languageTag),
+                            badgeLabel =
+                                stringResource(
+                                    if (pack.isBundled) {
+                                        UiR.string.dict_badge_bundled
+                                    } else {
+                                        UiR.string.dict_badge_imported
+                                    },
+                                ),
+                            badgeAccent = pack.isBundled,
+                            metaLine = stringResource(UiR.string.dict_pack_meta, pack.domain, pack.entryCount),
+                            isEnabled = isEnabled,
+                            canDelete = !pack.isBundled,
+                            chrome = chrome,
+                            onDelete = { pendingDelete = PendingDictionaryDelete.CustomPack(pack) },
+                            onToggle = { checked -> onTogglePackEnabled(pack.packId, checked) },
+                        )
+                    }
+                    externalState.installed.forEach { dict ->
+                        if (renderedRows > 0) QuietHairlineDivider(chrome)
+                        renderedRows += 1
+                        val isEnabled = dict.id !in disabledPackIds
+                        val badgeLabel =
+                            when (dict.format) {
+                                ExternalDictionaryFormat.MDICT ->
+                                    stringResource(
+                                        if (dict.hasMdd) {
+                                            UiR.string.dict_badge_mdict_mdd
+                                        } else {
+                                            UiR.string.dict_badge_mdict
+                                        },
+                                    )
+                                ExternalDictionaryFormat.CATALOG_SQLITE ->
+                                    stringResource(UiR.string.dict_badge_catalog)
+                            }
+                        val metaPrefix =
+                            if (dict.languagePair.isNotBlank()) {
+                                "${dict.languagePair} · ${formatSizeMb(dict.fileSizeBytes)}"
+                            } else {
+                                formatSizeMb(dict.fileSizeBytes)
+                            }
+                        InstalledDictionaryRow(
+                            title = dict.title,
+                            badgeLabel = badgeLabel,
+                            badgeAccent = dict.format == ExternalDictionaryFormat.MDICT,
+                            metaLine = stringResource(UiR.string.dict_pack_meta, metaPrefix, dict.entryCount),
+                            isEnabled = isEnabled,
+                            canDelete = true,
+                            chrome = chrome,
+                            onDelete = { pendingDelete = PendingDictionaryDelete.ExternalDict(dict) },
+                            onToggle = { checked -> onTogglePackEnabled(dict.id, checked) },
+                        )
+                    }
+                }
+            }
+
+            // Free Dictionary Catalog
+            Text(
+                text = stringResource(UiR.string.dict_catalog_section),
+                style = MaterialTheme.typography.labelMedium,
+                color = chrome.inkMuted,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+
+            QuietGroupCard(chrome = chrome) {
+                Text(
+                    text = stringResource(UiR.string.dict_catalog_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                FreeDictionaryCatalog.items.forEachIndexed { index, item ->
+                    if (index > 0) QuietHairlineDivider(chrome)
+                    val isInstalled = item.id in installedExternalIds
+                    val progress = externalState.activeDownloads[item.id]
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -249,10 +403,10 @@ fun DictionarySettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = pack.name.resolve(languageTag),
+                                        text = item.title,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (isEnabled) chrome.ink else chrome.inkMuted,
+                                        color = chrome.ink,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
@@ -260,53 +414,152 @@ fun DictionarySettingsScreen(
                                     Box(
                                         modifier =
                                             Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (pack.isBundled) chrome.accentSoft else chrome.card)
-                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                .clip(CircleShape)
+                                                .background(chrome.accentSoft)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp),
                                     ) {
                                         Text(
-                                            text =
-                                                stringResource(
-                                                    if (pack.isBundled) {
-                                                        UiR.string.dict_badge_bundled
-                                                    } else {
-                                                        UiR.string.dict_badge_imported
-                                                    },
-                                                ),
+                                            text = item.languagePair,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (pack.isBundled) chrome.accent else chrome.inkMuted,
+                                            color = chrome.accent,
                                         )
                                     }
                                 }
                                 Text(
-                                    text =
-                                        stringResource(
-                                            UiR.string.dict_pack_meta,
-                                            pack.domain,
-                                            pack.entryCount,
-                                        ),
+                                    text = item.subtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = chrome.inkMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${item.approximateEntriesLabel} · ${item.approximateSizeLabel} · ${item.license}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = chrome.inkMuted.copy(alpha = 0.85f),
                                 )
                             }
-                            if (!pack.isBundled) {
-                                IconButton(
-                                    onClick = { pendingDeletePack = pack },
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Icon(
-                                        Lucide.Trash2,
-                                        contentDescription = stringResource(UiR.string.action_remove),
-                                        tint = chrome.inkMuted,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+
+                            when {
+                                progress != null -> {
+                                    IconButton(
+                                        onClick = { ExternalDictionaryStore.cancelDownload(item.id) },
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Icon(
+                                            Lucide.X,
+                                            contentDescription = stringResource(UiR.string.action_cancel),
+                                            tint = chrome.inkMuted,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                isInstalled -> {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(chrome.accentSoft)
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                Lucide.Check,
+                                                contentDescription = null,
+                                                tint = chrome.accent,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(UiR.string.dict_catalog_installed),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = chrome.accent,
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    Surface(
+                                        onClick = {
+                                            ExternalDictionaryStore.downloadCatalogDictionary(
+                                                context = context,
+                                                item = item,
+                                                onComplete = { result ->
+                                                    scope.launch {
+                                                        result
+                                                            .onSuccess { dict ->
+                                                                snackbarHostState.showSnackbar(
+                                                                    downloadSuccessTemplate.format(
+                                                                        dict.title,
+                                                                        dict.entryCount,
+                                                                    ),
+                                                                )
+                                                            }.onFailure { err ->
+                                                                snackbarHostState.showSnackbar(
+                                                                    downloadErrorTemplate.format(
+                                                                        err.message ?: err::class.simpleName.orEmpty(),
+                                                                    ),
+                                                                )
+                                                            }
+                                                    }
+                                                },
+                                            )
+                                        },
+                                        shape = CircleShape,
+                                        color = chrome.accentSoft,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(
+                                                Lucide.Download,
+                                                contentDescription = null,
+                                                tint = chrome.accent,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(UiR.string.dict_catalog_download),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = chrome.accent,
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            QuietSoftSwitch(
-                                checked = isEnabled,
-                                onCheckedChange = { checked -> onTogglePackEnabled(pack.packId, checked) },
-                                chrome = chrome,
+                        }
+
+                        if (progress != null) {
+                            val statusText =
+                                when (progress.phase) {
+                                    CatalogDownloadPhase.DOWNLOADING ->
+                                        stringResource(UiR.string.dict_catalog_downloading, progress.detail)
+                                    CatalogDownloadPhase.INDEXING ->
+                                        stringResource(UiR.string.dict_catalog_indexing, progress.detail)
+                                }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.accent,
                             )
+                            if (progress.phase == CatalogDownloadPhase.DOWNLOADING && progress.fraction > 0f) {
+                                LinearProgressIndicator(
+                                    progress = { progress.fraction },
+                                    color = chrome.accent,
+                                    trackColor = chrome.accentSoft,
+                                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = chrome.accent,
+                                    trackColor = chrome.accentSoft,
+                                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                )
+                            }
                         }
                     }
                 }
@@ -329,25 +582,40 @@ fun DictionarySettingsScreen(
         }
     }
 
-    val toDelete = pendingDeletePack
+    val toDelete = pendingDelete
     if (toDelete != null) {
+        val displayTitle =
+            when (toDelete) {
+                is PendingDictionaryDelete.CustomPack -> toDelete.pack.name.resolve(languageTag)
+                is PendingDictionaryDelete.ExternalDict -> toDelete.dict.title
+            }
+        val bodyText =
+            when (toDelete) {
+                is PendingDictionaryDelete.CustomPack ->
+                    stringResource(UiR.string.dict_remove_body, displayTitle)
+                is PendingDictionaryDelete.ExternalDict ->
+                    stringResource(UiR.string.dict_remove_external_body, displayTitle)
+            }
         AlertDialog(
-            onDismissRequest = { pendingDeletePack = null },
+            onDismissRequest = { pendingDelete = null },
             containerColor = chrome.surface,
             title = { Text(stringResource(UiR.string.dict_remove_title), color = chrome.ink) },
-            text = {
-                Text(
-                    text = stringResource(UiR.string.dict_remove_body, toDelete.name.resolve(languageTag)),
-                    color = chrome.inkMuted,
-                )
-            },
+            text = { Text(text = bodyText, color = chrome.inkMuted) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingDeletePack = null
+                        pendingDelete = null
                         scope.launch {
-                            CustomDictionaryStore.deleteImportedPack(context, toDelete.packId)
-                            onTogglePackEnabled(toDelete.packId, true)
+                            when (toDelete) {
+                                is PendingDictionaryDelete.CustomPack -> {
+                                    CustomDictionaryStore.deleteImportedPack(context, toDelete.pack.packId)
+                                    onTogglePackEnabled(toDelete.pack.packId, true)
+                                }
+                                is PendingDictionaryDelete.ExternalDict -> {
+                                    ExternalDictionaryStore.deleteDictionary(context, toDelete.dict.id)
+                                    onTogglePackEnabled(toDelete.dict.id, true)
+                                }
+                            }
                             snackbarHostState.showSnackbar(removedMessage)
                         }
                     },
@@ -356,10 +624,113 @@ fun DictionarySettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeletePack = null }) {
+                TextButton(onClick = { pendingDelete = null }) {
                     Text(stringResource(UiR.string.action_cancel), color = chrome.inkMuted)
                 }
             },
         )
     }
 }
+
+@Composable
+private fun InstalledDictionaryRow(
+    title: String,
+    badgeLabel: String,
+    badgeAccent: Boolean,
+    metaLine: String,
+    isEnabled: Boolean,
+    canDelete: Boolean,
+    chrome: com.linleon.reader.core.ui.theme.QuietChromeTokens,
+    onDelete: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietCardRowHighlight(
+                    chrome = chrome,
+                    onClick = { onToggle(!isEnabled) },
+                ).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isEnabled) chrome.ink else chrome.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (badgeAccent) chrome.accentSoft else chrome.card)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = badgeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (badgeAccent) chrome.accent else chrome.inkMuted,
+                    )
+                }
+            }
+            Text(
+                text = metaLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+        }
+        if (canDelete) {
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    Lucide.Trash2,
+                    contentDescription = stringResource(UiR.string.action_remove),
+                    tint = chrome.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        QuietSoftSwitch(
+            checked = isEnabled,
+            onCheckedChange = onToggle,
+            chrome = chrome,
+        )
+    }
+}
+
+private fun resolveDocumentDisplayName(
+    context: Context,
+    uri: Uri,
+): String {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val name = c.getString(idx)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/') ?: "dictionary"
+}
+
+private fun formatSizeMb(bytes: Long): String =
+    if (bytes < 1024L * 1024L) {
+        "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+    } else {
+        "%.1f MB".format(bytes / (1024f * 1024f))
+    }

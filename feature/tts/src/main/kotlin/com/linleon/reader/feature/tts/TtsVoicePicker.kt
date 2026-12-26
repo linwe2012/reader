@@ -46,10 +46,14 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.quietGlassBorderColor
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.TtsPlaybackState
@@ -322,17 +326,19 @@ internal fun TtsVoicePickerDialog(
                 }.toList()
         }
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled)
         Surface(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp),
             shape = RoundedCornerShape(22.dp),
-            color = chrome.surface,
+            color = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
             contentColor = chrome.ink,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
@@ -341,8 +347,11 @@ internal fun TtsVoicePickerDialog(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .border(1.dp, chrome.border, RoundedCornerShape(22.dp))
-                        .padding(16.dp),
+                        .border(
+                            1.dp,
+                            quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled),
+                            RoundedCornerShape(22.dp),
+                        ).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(

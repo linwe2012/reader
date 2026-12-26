@@ -51,19 +51,21 @@ fun ConvertToUtf8Dialog(
             accent = MaterialTheme.colorScheme.primary,
         )
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     Dialog(
         onDismissRequest = { if (!isConverting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled)
         Surface(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = chrome.surface,
+            color = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
             contentColor = chrome.ink,
-            border = BorderStroke(1.dp, chrome.border),
+            border = BorderStroke(1.dp, quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled)),
             tonalElevation = 0.dp,
             shadowElevation = 18.dp,
         ) {
@@ -183,19 +185,21 @@ fun WhyConvertUtf8Dialog(
             accent = MaterialTheme.colorScheme.primary,
         )
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled)
         Surface(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = chrome.surface,
+            color = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
             contentColor = chrome.ink,
-            border = BorderStroke(1.dp, chrome.border),
+            border = BorderStroke(1.dp, quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled)),
             tonalElevation = 0.dp,
             shadowElevation = 18.dp,
         ) {

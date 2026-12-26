@@ -66,8 +66,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -84,7 +89,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -99,19 +106,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -120,9 +138,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronUp
+import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Info
@@ -132,7 +152,6 @@ import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
@@ -142,19 +161,26 @@ import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
+import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenuItem
-import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
+import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
+import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -220,7 +246,8 @@ data class ReaderScreenCallbacks(
     val onRunAiPattern: (HeadingRuleConfig, (String?) -> Unit) -> Unit = { _, _ -> },
     val onOpenLocalAiSettings: () -> Unit = {},
     val onExtendKeepScreenOn: () -> Unit = {},
-    val onCancelKeepScreenOn: () -> Unit = {},
+    val onSetKeepScreenOnMinutes: (Int) -> Unit = {},
+    val onCancelKeepScreenOn: (Boolean) -> Unit = {},
     val onOpenLookup: (String) -> Unit = {},
     val onDismissLookup: () -> Unit = {},
     val onSetCollectionsVisible: (Boolean) -> Unit,
@@ -261,6 +288,7 @@ fun ReaderScreen(
             .TtsUiState(),
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)? = null,
     isOpeningTransition: Boolean = false,
+    isStageSettled: Boolean = true,
     isForegroundOnTop: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -525,7 +553,7 @@ fun ReaderScreen(
                 val decoded = LocatorCodec.decode(bookmark.locatorJson)
                 val line = decoded?.href?.removePrefix("line:")?.toIntOrNull()
                 if (line != null) {
-                    textNavigatorController.goToLine(line)
+                    textNavigatorController.goToAnchor(line, decoded.position ?: 0)
                 } else {
                     textNavigatorController.goToProgression(bookmark.progression)
                 }
@@ -637,7 +665,6 @@ fun ReaderScreen(
         when (action) {
             ReaderAction.NONE -> Unit
             ReaderAction.PREVIOUS_PAGE -> {
-                if (state.showOverlay) callbacks.onToggleOverlay()
                 when {
                     isComicBook -> comicNavigatorController.goBackward()
                     isTextBook -> textNavigatorController.goBackward()
@@ -645,7 +672,6 @@ fun ReaderScreen(
                 }
             }
             ReaderAction.NEXT_PAGE -> {
-                if (state.showOverlay) callbacks.onToggleOverlay()
                 when {
                     isComicBook -> comicNavigatorController.goForward()
                     isTextBook -> textNavigatorController.goForward()
@@ -782,907 +808,955 @@ fun ReaderScreen(
                 .background(palette.backgroundColor),
     ) {
         val screenHeight = maxHeight
-        when {
-            state.isLoading && isOpeningTransition ->
-                OpeningPagePaperPlaceholder(
-                    backgroundColor = palette.backgroundColor,
-                    inkColor = palette.textColor,
-                    settings = state.settings,
-                    isDark = palette.isDark,
+        val backdropState = rememberQuietGlassBackdropState()
+        val readerGlassEnabled = state.settings.readerOverlayBlurEnabled
+        val ttsGlassEnabled = readerGlassEnabled || state.settings.ttsOverlayBlurEnabled
+        val isOledDark =
+            palette.isDark &&
+                (
+                    state.settings.oledPureBlack ||
+                        state.settings.themePreset == ReaderThemePreset.OLED_TRUE_BLACK ||
+                        palette.backgroundHex.equals("#000000", ignoreCase = true)
                 )
-            state.isLoading -> LoadingStateView(stringResource(UiR.string.reader_opening_publication))
-            state.book != null && state.book.downloadState != DownloadState.LOCAL -> {
-                RemoteDownloadGateView(
-                    book = state.book,
-                    onBack = callbacks.onBack,
-                    onDownload = callbacks.onDownloadBook,
-                    onPause = callbacks.onPauseDownload,
-                    onCancel = callbacks.onCancelDownload,
-                )
-            }
-            state.errorMessage != null ->
-                ErrorStateView(
-                    message = state.errorMessage,
-                    retryLabel = stringResource(UiR.string.reader_back_to_library),
-                    onRetry = callbacks.onBack,
-                )
-            isComicBook -> {
-                ComicBookReaderView(
-                    archiveFile = state.comicArchivePath?.let(::File),
-                    pages = state.comicPages,
-                    loadFailed = state.comicLoadFailed,
-                    format = book.format,
-                    settings = state.settings,
-                    initialLocator = state.currentLocator,
-                    controller = comicNavigatorController,
-                    isRtl = comicRtl,
-                    onLocatorChanged = ::handleReaderLocatorChanged,
-                    onToggleOverlay = callbacks.onToggleOverlay,
-                    onReaderAction = ::executeReaderAction,
-                    onBack = callbacks.onBack,
-                    backgroundColor = palette.backgroundColor,
-                    showFooterCounter =
-                        state.settings.showFooterBar &&
-                            !state.showOverlay &&
-                            !state.focusModeEnabled,
-                    modifier = Modifier.fillMaxSize(),
+        val ttsPlayerChrome =
+            remember(chrome, isOledDark, state.settings.sanitizedTtsPlayerDimLevel) {
+                resolveTtsPlayerChrome(
+                    chrome = chrome,
+                    isOledDark = isOledDark,
+                    dimLevel = state.settings.sanitizedTtsPlayerDimLevel,
                 )
             }
-            isTextBook -> {
-                TextBookReaderView(
-                    analyzedBook = analyzedTextBook,
-                    format = book.format,
-                    settings = state.settings,
-                    initialLocator = state.currentLocator,
-                    controller = textNavigatorController,
-                    onLocatorChanged = ::handleReaderLocatorChanged,
-                    onToggleOverlay = callbacks.onToggleOverlay,
-                    onBrightnessDelta = { delta ->
-                        callbacks.onUpdateSettings { current ->
-                            val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
-                            current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
-                        }
-                    },
-                    onSelectionLookup = callbacks.onOpenLookup,
-                    textWindow = state.textWindow,
-                    onRequestWindowForLine = callbacks.onRequestWindowForLine,
-                    onRequestWindowForProgression = callbacks.onRequestWindowForProgression,
-                    onRequestWindowShift = callbacks.onRequestWindowShift,
-                    focusModeEnabled = state.focusModeEnabled,
-                    onExitFocusMode = { callbacks.onSetFocusMode(false) },
-                    bookmarkRibbonActive =
-                        !state.showOverlay &&
-                            !state.focusModeEnabled &&
-                            (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
-                    annotations = inlineAnnotations,
-                    onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
-                    onAddAnnotation = { kind, line, text ->
-                        callbacks.onAddTextAnnotation(kind, line, text, "")
-                    },
-                    onOpenNoteForSelection = { line, text ->
-                        pendingNoteLocator = null
-                        noteDraft =
-                            NoteEditorDraft(
-                                selectedText = text,
-                                lineIndex = line,
-                                initialKind = AnnotationKind.HIGHLIGHT,
-                            )
-                    },
-                    onReaderAction = ::executeReaderAction,
-                    onEdgeDragDelta = ::handleEdgeDragDelta,
-                    isTtsPlayerActive = isTtsPlayerActive,
-                    activeTtsSentence = activeTtsSentence,
-                    onTtsTapSentence = { lineIdx, text ->
-                        if (!isTtsPlayerActive) return@TextBookReaderView
-                        ttsAutoFollow = true
-                        callbacks.onTtsTapSentence(lineIdx, null, text)
-                    },
-                    ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
-                    ttsFontScaleMultiplier = animatedTtsFontScale,
-                    onTtsPinchFontScale = { factor ->
-                        ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
-                    },
-                    onUserScrollDuringTts = {
-                        if (ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 400L) {
-                            ttsAutoFollow = false
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            openedPublication != null && book != null -> {
-                ReaderNavigatorHost(
-                    openedPublication = openedPublication,
-                    format = book.format,
-                    initialLocator = state.currentLocator,
-                    settings = state.settings,
-                    controller = navigatorController,
-                    onLocatorChanged = ::handleReaderLocatorChanged,
-                    onToggleOverlay = callbacks.onToggleOverlay,
-                    onBrightnessDelta = { delta ->
-                        handleEdgeDragDelta(EdgeDragAction.BRIGHTNESS, delta)
-                    },
-                    onReaderAction = ::executeReaderAction,
-                    onEdgeDragDelta = ::handleEdgeDragDelta,
-                    isTtsPlayerActive = isTtsPlayerActive,
-                    activeTtsSentence = activeTtsSentence,
-                    ttsHighlightHex = ttsHighlightHex,
-                    onTtsTapSentence = { href, text ->
-                        if (!isTtsPlayerActive) return@ReaderNavigatorHost
-                        ttsAutoFollow = true
-                        callbacks.onTtsTapSentence(null, href, text)
-                    },
-                    ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
-                    ttsFontScaleMultiplier = animatedTtsFontScale,
-                    onTtsPinchFontScale = { factor ->
-                        ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
-                    },
-                    autoScrollToHighlight = ttsAutoFollow,
-                    annotations = state.bookmarks,
-                    onSelectionLookup = callbacks.onOpenLookup,
-                    onAddReadiumAnnotation = { kind, locator, text ->
-                        callbacks.onAddReadiumAnnotation(kind, locator, text, "")
-                    },
-                    onOpenNoteForReadiumSelection = { locator, text ->
-                        pendingNoteLocator = locator
-                        noteDraft =
-                            NoteEditorDraft(
-                                selectedText = text,
-                                lineIndex = 0,
-                                initialKind = AnnotationKind.HIGHLIGHT,
-                            )
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-
-        // Subtle reading status bar at the bottom for EPUB/PDF when enabled in Navigation settings
-        if (
-            !isTextBook &&
-            openedPublication != null &&
-            state.settings.showFooterBar &&
-            !state.focusModeEnabled &&
-            !isTtsPlayerActive &&
-            (
-                state.settings.showFooterProgressBar ||
-                    state.settings.showFooterSeparator ||
-                    state.settings.showFooterBattery ||
-                    state.settings.footerTimeFormat != com.linleon.reader.model.FooterTimeFormat.OFF
-            )
+        val ttsSurfaceAlpha =
+            (1f - state.settings.sanitizedTtsPlayerTransparency)
+                .coerceIn(TTS_PLAYER_MIN_SURFACE_ALPHA, 1f)
+        val ttsBlurRadius = state.settings.sanitizedTtsPlayerBlurRadiusDp.dp
+        CompositionLocalProvider(
+            LocalQuietGlassEnabled provides readerGlassEnabled,
+            LocalQuietGlassBackdrop provides backdropState,
         ) {
-            val fraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
-            val batteryPercent = rememberBatteryPercent(state.settings.showFooterBattery)
-            val clockLabel = rememberFormattedClock(state.settings.footerTimeFormat)
-            Column(
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                        .padding(horizontal = state.settings.sanitizedHorizontalMarginDp.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (state.settings.showFooterSeparator) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(0.75.dp)
-                                .background(palette.textColor.copy(alpha = 0.16f)),
-                    )
-                }
-                if (state.settings.showFooterProgressBar) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(2.5.dp)
-                                .clip(CircleShape)
-                                .background(palette.textColor.copy(alpha = 0.14f)),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth(fraction.coerceAtLeast(0.005f))
-                                    .height(2.5.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.textColor.copy(alpha = 0.45f)),
-                        )
-                    }
-                }
-                if (batteryPercent != null || clockLabel.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.align(Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (batteryPercent != null) {
-                            BatteryLevelIcon(
-                                percent = batteryPercent,
-                                tint = palette.textColor.copy(alpha = 0.55f),
-                            )
-                        }
-                        if (clockLabel.isNotBlank()) {
-                            Text(
-                                text = clockLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textColor.copy(alpha = 0.55f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Compact TTS mini-player bar replacing the bottom footer in player mode
-        AnimatedVisibility(
-            visible = isTtsPlayerActive && hasReadableContent && !state.showOverlay && !state.focusModeEnabled,
-            enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
-            exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            val miniChapterLabel =
-                state.currentLocator?.title?.takeIf { it.isNotBlank() }
-                    ?: state.book?.effectiveTitle.orEmpty()
-            val miniPercent = (state.currentProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-            val miniBattery = rememberBatteryPercent(state.settings.showFooterBattery)
-            val miniClock = rememberFormattedClock(state.settings.footerTimeFormat)
-            ReaderTtsMiniPlayerBar(
-                ttsState = ttsState,
-                chrome = chrome,
-                chapterLabel = miniChapterLabel,
-                progressLabel = "$miniPercent%",
-                progressionFraction = state.currentProgression.toFloat().coerceIn(0f, 1f),
-                batteryPercent = miniBattery,
-                clockLabel = miniClock,
-                ttsFontScaleMultiplier = ttsFontScaleMultiplier,
-                onResetFontScale = { ttsFontScaleMultiplier = 1f },
-                showBackToPlaying = !ttsAutoFollow && activeTtsSentence != null,
-                onBackToPlaying = ::jumpToActiveTtsSentence,
-                onPlayPause = callbacks.onTtsPlayPause,
-                onSkipPrevious = callbacks.onTtsSkipPrevious,
-                onSkipNext = callbacks.onTtsSkipNext,
-                onStop = callbacks.onTtsStop,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-        }
-
-        // Borderless floating pill to jump back to pre-search reading location while reading
-        AnimatedVisibility(
-            visible =
-                searchReturnState.canReturn &&
-                    hasReadableContent &&
-                    !state.showOverlay &&
-                    !state.focusModeEnabled &&
-                    !isTtsPlayerActive,
-            enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
-            exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            val anchor = searchReturnState.anchor
-            if (anchor != null) {
-                val originPct = (anchor.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                Surface(
-                    shape = CircleShape,
-                    color = chrome.surface.copy(alpha = 0.96f),
-                    contentColor = chrome.ink,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 6.dp,
+            CompositionLocalProvider(LocalQuietGlassBackdrop provides null) {
+                Box(
                     modifier =
                         Modifier
-                            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                            .padding(bottom = 24.dp),
+                            .fillMaxSize()
+                            .captureQuietGlassBackdrop(
+                                state = backdropState,
+                                enabled = readerGlassEnabled || ttsGlassEnabled,
+                            ),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                    ) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .clip(CircleShape)
-                                    .clickable { returnToPreSearchLocation() }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Lucide.RotateCcw,
-                                contentDescription = null,
-                                tint = chrome.accent,
-                                modifier = Modifier.size(14.dp),
+                    when {
+                        state.isLoading && isOpeningTransition ->
+                            OpeningPagePaperPlaceholder(
+                                backgroundColor = palette.backgroundColor,
+                                inkColor = palette.textColor,
+                                settings = state.settings,
+                                isDark = palette.isDark,
                             )
-                            Text(
-                                text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = chrome.accent,
-                                maxLines = 1,
+                        state.isLoading -> LoadingStateView(stringResource(UiR.string.reader_opening_publication))
+                        state.book != null && state.book.downloadState != DownloadState.LOCAL -> {
+                            RemoteDownloadGateView(
+                                book = state.book,
+                                onBack = callbacks.onBack,
+                                onDownload = callbacks.onDownloadBook,
+                                onPause = callbacks.onPauseDownload,
+                                onCancel = callbacks.onCancelDownload,
                             )
                         }
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .clickable { searchReturnState = searchReturnState.clear() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Lucide.X,
-                                contentDescription = stringResource(UiR.string.reader_search_dismiss_return),
-                                tint = chrome.inkMuted,
-                                modifier = Modifier.size(14.dp),
+                        state.errorMessage != null ->
+                            ErrorStateView(
+                                message = state.errorMessage,
+                                retryLabel = stringResource(UiR.string.reader_back_to_library),
+                                onRetry = callbacks.onBack,
+                            )
+                        isComicBook -> {
+                            ComicBookReaderView(
+                                archiveFile = state.comicArchivePath?.let(::File),
+                                pages = state.comicPages,
+                                loadFailed = state.comicLoadFailed,
+                                format = book.format,
+                                settings = state.settings,
+                                initialLocator = state.currentLocator,
+                                controller = comicNavigatorController,
+                                isRtl = comicRtl,
+                                onLocatorChanged = ::handleReaderLocatorChanged,
+                                onToggleOverlay = callbacks.onToggleOverlay,
+                                onReaderAction = ::executeReaderAction,
+                                onBack = callbacks.onBack,
+                                backgroundColor = palette.backgroundColor,
+                                showFooterCounter =
+                                    state.settings.showFooterBar &&
+                                        !state.showOverlay &&
+                                        !state.focusModeEnabled,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        isTextBook -> {
+                            TextBookReaderView(
+                                analyzedBook = analyzedTextBook,
+                                format = book.format,
+                                settings = state.settings,
+                                initialLocator = state.currentLocator,
+                                controller = textNavigatorController,
+                                isStageSettled = isStageSettled,
+                                onLocatorChanged = ::handleReaderLocatorChanged,
+                                onToggleOverlay = callbacks.onToggleOverlay,
+                                onBrightnessDelta = { delta ->
+                                    callbacks.onUpdateSettings { current ->
+                                        val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
+                                        current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
+                                    }
+                                },
+                                onSelectionLookup = callbacks.onOpenLookup,
+                                textWindow = state.textWindow,
+                                onRequestWindowForLine = callbacks.onRequestWindowForLine,
+                                onRequestWindowForProgression = callbacks.onRequestWindowForProgression,
+                                onRequestWindowShift = callbacks.onRequestWindowShift,
+                                focusModeEnabled = state.focusModeEnabled,
+                                onExitFocusMode = { callbacks.onSetFocusMode(false) },
+                                bookmarkRibbonActive =
+                                    !state.showOverlay &&
+                                        !state.focusModeEnabled &&
+                                        (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
+                                annotations = inlineAnnotations,
+                                onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
+                                onAddAnnotation = { kind, line, text ->
+                                    callbacks.onAddTextAnnotation(kind, line, text, "")
+                                },
+                                onOpenNoteForSelection = { line, text ->
+                                    pendingNoteLocator = null
+                                    noteDraft =
+                                        NoteEditorDraft(
+                                            selectedText = text,
+                                            lineIndex = line,
+                                            initialKind = AnnotationKind.HIGHLIGHT,
+                                        )
+                                },
+                                onReaderAction = ::executeReaderAction,
+                                onEdgeDragDelta = ::handleEdgeDragDelta,
+                                isTtsPlayerActive = isTtsPlayerActive,
+                                activeTtsSentence = activeTtsSentence,
+                                onTtsTapSentence = { lineIdx, text ->
+                                    if (!isTtsPlayerActive) return@TextBookReaderView
+                                    ttsAutoFollow = true
+                                    callbacks.onTtsTapSentence(lineIdx, null, text)
+                                },
+                                ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
+                                ttsFontScaleMultiplier = animatedTtsFontScale,
+                                onTtsPinchFontScale = { factor ->
+                                    ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
+                                },
+                                onUserScrollDuringTts = {
+                                    if (ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 400L) {
+                                        ttsAutoFollow = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        openedPublication != null && book != null -> {
+                            ReaderNavigatorHost(
+                                openedPublication = openedPublication,
+                                format = book.format,
+                                initialLocator = state.currentLocator,
+                                settings = state.settings,
+                                controller = navigatorController,
+                                onLocatorChanged = ::handleReaderLocatorChanged,
+                                onToggleOverlay = callbacks.onToggleOverlay,
+                                onBrightnessDelta = { delta ->
+                                    handleEdgeDragDelta(EdgeDragAction.BRIGHTNESS, delta)
+                                },
+                                onReaderAction = ::executeReaderAction,
+                                onEdgeDragDelta = ::handleEdgeDragDelta,
+                                isTtsPlayerActive = isTtsPlayerActive,
+                                activeTtsSentence = activeTtsSentence,
+                                ttsHighlightHex = ttsHighlightHex,
+                                onTtsTapSentence = { href, text ->
+                                    if (!isTtsPlayerActive) return@ReaderNavigatorHost
+                                    ttsAutoFollow = true
+                                    callbacks.onTtsTapSentence(null, href, text)
+                                },
+                                ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
+                                ttsFontScaleMultiplier = animatedTtsFontScale,
+                                onTtsPinchFontScale = { factor ->
+                                    ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
+                                },
+                                autoScrollToHighlight = ttsAutoFollow,
+                                annotations = state.bookmarks,
+                                onSelectionLookup = callbacks.onOpenLookup,
+                                onAddReadiumAnnotation = { kind, locator, text ->
+                                    callbacks.onAddReadiumAnnotation(kind, locator, text, "")
+                                },
+                                onOpenNoteForReadiumSelection = { locator, text ->
+                                    pendingNoteLocator = locator
+                                    noteDraft =
+                                        NoteEditorDraft(
+                                            selectedText = text,
+                                            lineIndex = 0,
+                                            initialKind = AnnotationKind.HIGHLIGHT,
+                                        )
+                                },
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
                 }
             }
-        }
 
-        // Kindle-style top-right bookmark ribbon (solid when bookmarked, empty outline for 5-line scroll undo)
-        val showBookmarkRibbon =
-            hasReadableContent &&
-                !state.showOverlay &&
+            // Subtle reading status bar at the bottom for EPUB/PDF when enabled in Navigation settings
+            if (
+                !isTextBook &&
+                openedPublication != null &&
+                state.settings.showFooterBar &&
                 !state.focusModeEnabled &&
-                (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null)
-        if (showBookmarkRibbon) {
-            val topGuardDp =
-                state.settings
-                    .effectiveGestureConfig(state.settings.readingMode)
-                    .topEdgeGuardDp.dp
-            val ribbonInsetModifier =
-                if (state.settings.fullScreenMode) {
-                    Modifier.padding(top = topGuardDp, end = BOOKMARK_RIBBON_END_DP.dp)
-                } else {
-                    Modifier
-                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                        .padding(top = topGuardDp, end = BOOKMARK_RIBBON_END_DP.dp)
-                }
-            KindleBookmarkRibbon(
-                filled = state.isCurrentPositionBookmarked,
-                fillColor = chrome.accent.copy(alpha = 0.90f),
-                outlineColor = palette.textColor.copy(alpha = 0.58f),
-                onClick = callbacks.onToggleBookmark,
-                modifier = Modifier.align(Alignment.TopEnd).then(ribbonInsetModifier),
-            )
-        }
-
-        // Intercept all page-turn tap zones while overlay is open so tapping anywhere on the page closes the overlay.
-        if (state.showOverlay && hasReadableContent) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
+                !isTtsPlayerActive &&
+                (
+                    state.settings.showFooterProgressBar ||
+                        state.settings.showFooterSeparator ||
+                        state.settings.showFooterBattery ||
+                        state.settings.footerTimeFormat != com.linleon.reader.model.FooterTimeFormat.OFF
+                )
+            ) {
+                val fraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
+                val batteryPercent = rememberBatteryPercent(state.settings.showFooterBattery)
+                val clockLabel = rememberFormattedClock(state.settings.footerTimeFormat)
+                Column(
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                            .padding(horizontal = state.settings.sanitizedHorizontalMarginDp.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (state.settings.showFooterSeparator) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(0.75.dp)
+                                    .background(palette.textColor.copy(alpha = 0.16f)),
+                        )
+                    }
+                    if (state.settings.showFooterProgressBar) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.textColor.copy(alpha = 0.14f)),
                         ) {
-                            callbacks.onToggleOverlay()
-                        },
-            )
-        }
-
-        // RTL manga / LTR comic direction toggle pill docked below top bar when overlay is open.
-        if (
-            isComicBook &&
-            state.showOverlay &&
-            state.settings.readingMode == ReadingMode.PAGINATED_HORIZONTAL &&
-            state.comicPages.isNotEmpty()
-        ) {
-            ComicDirectionTogglePill(
-                isRtl = comicRtl,
-                onToggle = { comicRtl = !comicRtl },
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                        .padding(top = 68.dp, end = 16.dp),
-            )
-        }
-
-        // Harmonized Quiet Reader Top Overlay Bar (smooth slide + fade, visibility-independent insets)
-        AnimatedVisibility(
-            visible = state.showOverlay,
-            enter =
-                slideInVertically(
-                    animationSpec = tween(240, easing = HudSlideEasing),
-                    initialOffsetY = { -it },
-                ) + fadeIn(animationSpec = tween(220)),
-            exit =
-                slideOutVertically(
-                    animationSpec = tween(240, easing = HudSlideEasing),
-                    targetOffsetY = { -it },
-                ) + fadeOut(animationSpec = tween(220)),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            QuietReaderTopOverlayBar(
-                title = state.book?.effectiveTitle ?: stringResource(UiR.string.reader_title_default),
-                chrome = chrome,
-                isBookmarked = state.isCurrentPositionBookmarked,
-                isDarkPaper = palette.isDark,
-                hasRemoteSource = state.book?.sourceProfileId != null,
-                topControls = topControls,
-                overflowControls = overflowControls,
-                showOverflowMenu = showOverflowMenu,
-                onShowOverflowChange = { showOverflowMenu = it },
-                onBack = callbacks.onBack,
-                onTriggerTopControl = { item -> triggerControl(item, openPanelAsPopover = true) },
-                onTriggerOverflowControl = { item -> triggerControl(item, openPanelAsPopover = true) },
-                onFlipDayNight = {
-                    callbacks.onUpdateSettings { current ->
-                        val targetMode = if (palette.isDark) AppThemeMode.LIGHT else AppThemeMode.DARK
-                        val (lightBg, lightInk) = ReaderThemeResolver.resolvedLightPair(current)
-                        val (darkBg, darkInk) = ReaderThemeResolver.resolvedDarkPair(current)
-                        val (activeBg, activeInk) = if (targetMode == AppThemeMode.DARK) darkBg to darkInk else lightBg to lightInk
-                        current.copy(
-                            themePreset = ReaderThemePreset.CUSTOM,
-                            readerThemeMode = targetMode,
-                            followSystemTheme = false,
-                            customBackgroundHex = activeBg,
-                            customTextHex = activeInk,
-                            lightBackgroundHex = lightBg,
-                            lightTextHex = lightInk,
-                            darkBackgroundHex = darkBg,
-                            darkTextHex = darkInk,
-                        )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(fraction.coerceAtLeast(0.005f))
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.textColor.copy(alpha = 0.45f)),
+                            )
+                        }
                     }
-                },
-                extraDimExpanded = extraDimExpanded,
-                extraDimEnabled = state.settings.extraDimEnabled,
-                extraDimLevel = state.settings.sanitizedExtraDimLevel,
-                onOpenExtraDim = {
-                    searchExpanded = false
-                    extraDimExpanded = true
-                    if (!state.settings.extraDimEnabled) {
-                        callbacks.onUpdateSettings { it.copy(extraDimEnabled = true) }
-                    }
-                },
-                onExtraDimChange = { enabled, level ->
-                    callbacks.onUpdateSettings {
-                        it.copy(
-                            extraDimEnabled = enabled,
-                            extraDimLevel = level.coerceIn(ReaderSettings.MIN_EXTRA_DIM_LEVEL, ReaderSettings.MAX_EXTRA_DIM_LEVEL),
-                        )
-                    }
-                },
-                onCloseExtraDim = { extraDimExpanded = false },
-                onOpenCustomizeControls = { showCustomizeControls = true },
-                onRedownload = callbacks.onDownloadBook,
-                onOpenSettings = callbacks.onOpenSettings,
-                onOpenNotes = callbacks.onOpenNotes,
-                onOpenBookDetail = callbacks.onOpenBookDetail,
-                needsUtf8Conversion = state.needsUtf8Conversion,
-                detectedTextCharset = state.detectedTextCharset,
-                onRequestConvertUtf8 = { showConvertUtf8Dialog = true },
-                onRequestWhyUtf8 = { showWhyUtf8Dialog = true },
-                searchExpanded = searchExpanded,
-                searchQuery = state.searchQuery,
-                searchMatches = state.searchMatches,
-                isSearching = state.isSearching,
-                searchHasMore = state.searchHasMore,
-                activeSearchIdx = activeSearchIdx,
-                canReturnToOrigin = searchReturnState.canReturn,
-                originProgression = searchReturnState.anchor?.progression ?: 0.0,
-                onReturnToOrigin = ::returnToPreSearchLocation,
-                onSearchQueryChange = { q ->
-                    activeSearchIdx = 0
-                    callbacks.onSearchQueryChanged(q)
-                },
-                onCloseSearch = {
-                    searchExpanded = false
-                    activeSearchIdx = 0
-                    callbacks.onClearSearch()
-                    searchReturnState = searchReturnState.onSearchClosed()
-                },
-                onStepSearch = { delta ->
-                    val matches = state.searchMatches
-                    if (matches.isNotEmpty()) {
-                        val nextIdx = (activeSearchIdx + delta + matches.size) % matches.size
-                        activeSearchIdx = nextIdx
-                        jumpToSearchMatch(matches[nextIdx])
-                    }
-                },
-                onSelectSearchMatch = { idx, match ->
-                    activeSearchIdx = idx
-                    jumpToSearchMatch(match)
-                },
-                onLookupSearchQuery = {
-                    val q = state.searchQuery.trim()
-                    searchExpanded = false
-                    callbacks.onOpenLookup(q)
-                },
-                modifier =
-                    Modifier.graphicsLayer {
-                        alpha = hudGhostAlpha
-                        translationY = -hudGhostShiftPx
-                    },
-            )
-        }
-
-        // Bottom Drawer (smooth slide + fade; full customizable tab bar OR minimal progress-only drawer)
-        AnimatedVisibility(
-            visible = state.showOverlay && hasReadableContent,
-            enter =
-                slideInVertically(
-                    animationSpec = tween(240, easing = HudSlideEasing),
-                    initialOffsetY = { it },
-                ) + fadeIn(animationSpec = tween(220)),
-            exit =
-                slideOutVertically(
-                    animationSpec = tween(240, easing = HudSlideEasing),
-                    targetOffsetY = { it },
-                ) + fadeOut(animationSpec = tween(220)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            QuietReaderBottomDrawer(
-                state = state,
-                chrome = chrome,
-                screenHeight = screenHeight,
-                activeTab = activeDrawerTab,
-                detent = drawerDetent,
-                showBottomTabBar = state.settings.showReaderBottomTabBar,
-                bottomControls = bottomControls,
-                isBookmarked = state.isCurrentPositionBookmarked,
-                onTriggerBottomControl = { item -> triggerControl(item, openPanelAsPopover = false) },
-                onDetentChange = { next ->
-                    drawerDetent = next
-                    if (next == DrawerDetent.COLLAPSED && activeDrawerTab != ReaderDrawerTab.CHAPTERS) {
-                        activeDrawerTab = ReaderDrawerTab.CHAPTERS
-                    }
-                },
-                onSeekProgression = { fraction ->
-                    when {
-                        isComicBook -> comicNavigatorController.goToProgression(fraction.toDouble())
-                        isTextBook -> textNavigatorController.goToProgression(fraction.toDouble())
-                        openedPublication != null -> {
-                            val order = openedPublication.publication.readingOrder
-                            if (order.isNotEmpty()) {
-                                val targetIndex =
-                                    (fraction * (order.size - 1)).roundToInt().coerceIn(0, order.lastIndex)
-                                navigatorController.goToHref(
-                                    href = order[targetIndex].href.toString(),
-                                    publication = openedPublication,
-                                    animated = false,
+                    if (batteryPercent != null || clockLabel.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.align(Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (batteryPercent != null) {
+                                BatteryLevelIcon(
+                                    percent = batteryPercent,
+                                    tint = palette.textColor.copy(alpha = 0.55f),
+                                )
+                            }
+                            if (clockLabel.isNotBlank()) {
+                                Text(
+                                    text = clockLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textColor.copy(alpha = 0.55f),
                                 )
                             }
                         }
                     }
-                },
-                onSelectToc = ::selectTocItem,
-                onSelectBookmark = ::selectBookmarkItem,
-                onEditBookmark = { bm ->
-                    val line =
-                        LocatorCodec
-                            .decode(bm.locatorJson)
-                            ?.href
-                            ?.takeIf { it.startsWith("line:") }
-                            ?.removePrefix("line:")
-                            ?.toIntOrNull()
-                            ?: 0
-                    pendingNoteLocator = null
-                    noteDraft =
-                        NoteEditorDraft(
-                            selectedText = bm.excerpt,
-                            lineIndex = line,
-                            initialKind = BookmarkAnnotationCodec.kindOf(bm),
-                            initialNote = BookmarkAnnotationCodec.noteOf(bm),
-                            editingBookmark = bm,
-                        )
-                },
-                onDeleteBookmark = callbacks.onDeleteBookmark,
-                onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
-                onCancelKeepScreenOn = callbacks.onCancelKeepScreenOn,
-                onUpdateSettings = callbacks.onUpdateSettings,
-                onPickCustomFont = callbacks.onPickCustomFont,
-                onOpenThemeStudio = callbacks.onOpenThemeStudio,
-                onOpenGestureStudio = callbacks.onOpenGestureStudio,
-                onOpenCustomizeControls = { showCustomizeControls = true },
-                onLayoutDragChange = handleLayoutDragChange,
-                isTtsPlayerActive = isTtsPlayerActive,
-                ttsState = ttsState,
-                onTtsPlayPause = callbacks.onTtsPlayPause,
-                onTtsSkipPrevious = callbacks.onTtsSkipPrevious,
-                onTtsSkipNext = callbacks.onTtsSkipNext,
-                onTtsStop = callbacks.onTtsStop,
-                voiceDrawerContent = voiceDrawerContent,
-                modifier =
-                    Modifier.graphicsLayer {
-                        alpha = hudGhostAlpha
-                        translationY = hudGhostShiftPx
-                    },
-            )
-        }
-
-        // Floating Popover Panel when a tool is launched from Top Bar or ⋯ Menu (e.g. when bottom tab bar is hidden)
-        val popoverTab = activePopover
-        if (popoverTab != null && hasReadableContent) {
-            val popoverTitle =
-                when (popoverTab) {
-                    ReaderDrawerTab.CHAPTERS -> stringResource(UiR.string.reader_nav_contents)
-                    ReaderDrawerTab.STYLE -> stringResource(UiR.string.reader_nav_appearance)
-                    ReaderDrawerTab.LIGHTING -> stringResource(UiR.string.reader_control_lighting)
-                    ReaderDrawerTab.VOICE -> stringResource(UiR.string.read_aloud)
                 }
-            ReaderPopoverPanel(
-                title = popoverTitle,
-                chrome = chrome,
-                maxHeight = (screenHeight * POPOVER_MAX_HEIGHT_RATIO).coerceAtLeast(320.dp),
-                onDismiss = { activePopover = null },
-                modifier =
-                    Modifier.graphicsLayer {
-                        alpha = hudGhostAlpha
-                        translationY = hudGhostShiftPx
-                    },
+            }
+
+            // Compact TTS mini-player bar replacing the bottom footer in player mode
+            AnimatedVisibility(
+                visible = isTtsPlayerActive && hasReadableContent && !state.showOverlay && !state.focusModeEnabled,
+                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+                modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                when (popoverTab) {
-                    ReaderDrawerTab.CHAPTERS -> {
-                        QuietChaptersDrawerPanel(
-                            tocItems = state.tocItems,
-                            bookmarks = state.bookmarks,
-                            currentLocator = state.currentLocator,
-                            activeChapterTitle =
-                                state.currentLocator?.title?.takeIf { it.isNotBlank() }
-                                    ?: stringResource(UiR.string.reader_reading_progress),
-                            isExpanded = true,
-                            chrome = chrome,
-                            onSelectToc = ::selectTocItem,
-                            onSelectBookmark = ::selectBookmarkItem,
-                            onEditBookmark = { bm ->
-                                val line =
-                                    LocatorCodec
-                                        .decode(bm.locatorJson)
-                                        ?.href
-                                        ?.takeIf { it.startsWith("line:") }
-                                        ?.removePrefix("line:")
-                                        ?.toIntOrNull()
-                                        ?: 0
-                                pendingNoteLocator = null
-                                noteDraft =
-                                    NoteEditorDraft(
-                                        selectedText = bm.excerpt,
-                                        lineIndex = line,
-                                        initialKind = BookmarkAnnotationCodec.kindOf(bm),
-                                        initialNote = BookmarkAnnotationCodec.noteOf(bm),
-                                        editingBookmark = bm,
-                                    )
-                            },
-                            onDeleteBookmark = callbacks.onDeleteBookmark,
-                            modifier = Modifier.fillMaxWidth().height((screenHeight * 0.52f).coerceIn(260.dp, 460.dp)),
-                        )
-                    }
-                    ReaderDrawerTab.STYLE -> {
-                        ReaderStyleDrawerContent(
-                            settings = state.settings,
-                            chrome = chrome,
-                            isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
-                            sampleText = state.samplePreviewText,
-                            keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
-                            onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
-                            onCancelKeepScreenOn = callbacks.onCancelKeepScreenOn,
-                            onUpdateSettings = callbacks.onUpdateSettings,
-                            onPickCustomFont = callbacks.onPickCustomFont,
-                            onOpenThemeStudio = {
-                                activePopover = null
-                                callbacks.onOpenThemeStudio()
-                            },
-                            onOpenGestureStudio = {
-                                activePopover = null
-                                callbacks.onOpenGestureStudio()
-                            },
-                            onOpenCustomizeControls = {
-                                activePopover = null
-                                showCustomizeControls = true
-                            },
-                            onLayoutDragChange = handleLayoutDragChange,
-                            modifier = Modifier.fillMaxWidth().height((screenHeight * 0.56f).coerceIn(300.dp, 520.dp)),
-                        )
-                    }
-                    ReaderDrawerTab.LIGHTING -> {
-                        QuietLightingPanel(
-                            settings = state.settings,
-                            chrome = chrome,
-                            onUpdateSettings = callbacks.onUpdateSettings,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    ReaderDrawerTab.VOICE -> {
-                        Box(modifier = Modifier.fillMaxWidth().height((screenHeight * 0.54f).coerceIn(280.dp, 500.dp))) {
-                            voiceDrawerContent?.invoke(chrome)
+                val miniChapterLabel =
+                    state.currentLocator?.title?.takeIf { it.isNotBlank() }
+                        ?: state.book?.effectiveTitle.orEmpty()
+                val miniPercent = (state.currentProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                val miniBattery = rememberBatteryPercent(state.settings.showFooterBattery)
+                val miniClock = rememberFormattedClock(state.settings.footerTimeFormat)
+                CompositionLocalProvider(LocalQuietGlassEnabled provides ttsGlassEnabled) {
+                    ReaderTtsMiniPlayerBar(
+                        ttsState = ttsState,
+                        chrome = chrome,
+                        isOledDark = isOledDark,
+                        dimLevel = state.settings.sanitizedTtsPlayerDimLevel,
+                        transparency = state.settings.sanitizedTtsPlayerTransparency,
+                        blurRadius = ttsBlurRadius,
+                        chapterLabel = miniChapterLabel,
+                        progressLabel = "$miniPercent%",
+                        progressionFraction = state.currentProgression.toFloat().coerceIn(0f, 1f),
+                        batteryPercent = miniBattery,
+                        clockLabel = miniClock,
+                        ttsFontScaleMultiplier = ttsFontScaleMultiplier,
+                        onResetFontScale = { ttsFontScaleMultiplier = 1f },
+                        showBackToPlaying = !ttsAutoFollow && activeTtsSentence != null,
+                        onBackToPlaying = ::jumpToActiveTtsSentence,
+                        onPlayPause = callbacks.onTtsPlayPause,
+                        onSkipPrevious = callbacks.onTtsSkipPrevious,
+                        onSkipNext = callbacks.onTtsSkipNext,
+                        onStop = callbacks.onTtsStop,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // Borderless floating pill to jump back to pre-search reading location while reading
+            AnimatedVisibility(
+                visible =
+                    searchReturnState.canReturn &&
+                        hasReadableContent &&
+                        !state.showOverlay &&
+                        !state.focusModeEnabled &&
+                        !isTtsPlayerActive,
+                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val anchor = searchReturnState.anchor
+                if (anchor != null) {
+                    val originPct = (anchor.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                    QuietGlassSurface(
+                        chrome = chrome,
+                        shape = CircleShape,
+                        color = chrome.surface.copy(alpha = 0.96f),
+                        contentColor = chrome.ink,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 6.dp,
+                        modifier =
+                            Modifier
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                                .padding(bottom = 24.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        ) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .clickable { returnToPreSearchLocation() }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                CrosshairTargetIcon(
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chrome.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .clickable { searchReturnState = searchReturnState.clear() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.X,
+                                    contentDescription = stringResource(UiR.string.reader_search_dismiss_return),
+                                    tint = chrome.inkMuted,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // Floating iPhone-style vertical lighting capsules on the left edge when controls are visible.
-        if (state.settings.showFloatingLightingControl &&
-            state.showOverlay &&
-            hasReadableContent &&
-            !state.focusModeEnabled
-        ) {
-            FloatingLightingControl(
-                settings = state.settings,
-                chrome = chrome,
-                expanded = floatingLightExpanded,
-                onExpandedChange = { floatingLightExpanded = it },
-                onUpdateSettings = callbacks.onUpdateSettings,
-                modifier = Modifier.align(Alignment.CenterStart),
-            )
-        }
-
-        if (showCustomizeControls) {
-            CustomizeReaderControlsDialog(
-                settings = state.settings,
-                chrome = chrome,
-                isTextBook = isTextBook,
-                onUpdateSettings = callbacks.onUpdateSettings,
-                onDismiss = { showCustomizeControls = false },
-                onOpenGestureStudio = {
-                    showCustomizeControls = false
-                    callbacks.onOpenGestureStudio()
-                },
-            )
-        }
-
-        if (state.showHeadingRulesSheet && isTextBook && headingRuleConfig != null) {
-            HeadingRulesSheet(
-                rawText = state.rawText,
-                format = book.format,
-                fallbackFileName = book.title,
-                initialConfig = headingRuleConfig,
-                hasManualTitleOverride = !book.titleOverride.isNullOrBlank(),
-                llmResult = state.llmSuggestionResult,
-                onApplyConfig = callbacks.onApplyHeadingConfig,
-                onApplySuggestedTitle = callbacks.onApplySuggestedTitle,
-                onUndo = callbacks.onUndoHeadingConfig,
-                onRunLocalLlm = callbacks.onRunLocalLlm,
-                onDismiss = { callbacks.onSetHeadingRulesVisible(false) },
-                chrome = chrome,
-                aiAvailability = state.aiAvailability,
-                aiPatternStatus = state.aiPatternStatus,
-                onRunAiPattern = callbacks.onRunAiPattern,
-                onOpenLocalAiSettings = {
-                    callbacks.onSetHeadingRulesVisible(false)
-                    callbacks.onOpenLocalAiSettings()
-                },
-            )
-        }
-
-        if (state.showCollectionsDialog && state.book != null) {
-            QuickCollectionsDialog(
-                currentIds = state.book.collectionIds,
-                collections = state.collections,
-                onDismiss = { callbacks.onSetCollectionsVisible(false) },
-                onSave = callbacks.onSaveCollections,
-            )
-        }
-
-        val activeNoteDraft = noteDraft
-        if (activeNoteDraft != null) {
-            NoteEditorBottomSheet(
-                draft = activeNoteDraft,
-                chrome = chrome,
-                onDismiss = {
-                    noteDraft = null
-                    pendingNoteLocator = null
-                },
-                onSave = { kind, noteText ->
-                    val existing = activeNoteDraft.editingBookmark
-                    val readiumLocator = pendingNoteLocator
-                    if (existing != null) {
-                        callbacks.onUpdateAnnotation(existing, kind, noteText)
-                    } else if (readiumLocator != null) {
-                        callbacks.onAddReadiumAnnotation(
-                            kind,
-                            readiumLocator,
-                            activeNoteDraft.selectedText,
-                            noteText,
-                        )
+            // Kindle-style top-right bookmark ribbon (solid when bookmarked, empty outline for 5-line scroll undo)
+            val showBookmarkRibbon =
+                hasReadableContent &&
+                    !state.showOverlay &&
+                    !state.focusModeEnabled &&
+                    (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null)
+            if (showBookmarkRibbon) {
+                val topGuardDp =
+                    state.settings
+                        .effectiveGestureConfig(state.settings.readingMode)
+                        .topEdgeGuardDp.dp
+                val ribbonInsetModifier =
+                    if (state.settings.fullScreenMode) {
+                        Modifier.padding(top = topGuardDp, end = BOOKMARK_RIBBON_END_DP.dp)
                     } else {
-                        callbacks.onAddTextAnnotation(
-                            kind,
-                            activeNoteDraft.lineIndex,
-                            activeNoteDraft.selectedText,
-                            noteText,
-                        )
+                        Modifier
+                            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                            .padding(top = topGuardDp, end = BOOKMARK_RIBBON_END_DP.dp)
                     }
-                    noteDraft = null
-                    pendingNoteLocator = null
-                },
-                onDelete =
-                    activeNoteDraft.editingBookmark?.let { existing ->
-                        {
-                            callbacks.onDeleteBookmark(existing.id)
-                            noteDraft = null
+                KindleBookmarkRibbon(
+                    filled = state.isCurrentPositionBookmarked,
+                    fillColor = chrome.accent.copy(alpha = 0.90f),
+                    outlineColor = palette.textColor.copy(alpha = 0.58f),
+                    onClick = callbacks.onToggleBookmark,
+                    modifier = Modifier.align(Alignment.TopEnd).then(ribbonInsetModifier),
+                )
+            }
+
+            // RTL manga / LTR comic direction toggle pill docked below top bar when overlay is open.
+            if (
+                isComicBook &&
+                state.showOverlay &&
+                state.settings.readingMode == ReadingMode.PAGINATED_HORIZONTAL &&
+                state.comicPages.isNotEmpty()
+            ) {
+                ComicDirectionTogglePill(
+                    isRtl = comicRtl,
+                    onToggle = { comicRtl = !comicRtl },
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                            .padding(top = 68.dp, end = 16.dp),
+                )
+            }
+
+            // Harmonized Quiet Reader Top Overlay Bar (smooth slide + fade, visibility-independent insets)
+            AnimatedVisibility(
+                visible = state.showOverlay,
+                enter =
+                    slideInVertically(
+                        animationSpec = tween(240, easing = HudSlideEasing),
+                        initialOffsetY = { -it },
+                    ) + fadeIn(animationSpec = tween(220)),
+                exit =
+                    slideOutVertically(
+                        animationSpec = tween(240, easing = HudSlideEasing),
+                        targetOffsetY = { -it },
+                    ) + fadeOut(animationSpec = tween(220)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                QuietReaderTopOverlayBar(
+                    title = state.book?.effectiveTitle ?: stringResource(UiR.string.reader_title_default),
+                    chrome = chrome,
+                    isBookmarked = state.isCurrentPositionBookmarked,
+                    isDarkPaper = palette.isDark,
+                    hasRemoteSource = state.book?.sourceProfileId != null,
+                    topControls = topControls,
+                    overflowControls = overflowControls,
+                    showOverflowMenu = showOverflowMenu,
+                    onShowOverflowChange = { showOverflowMenu = it },
+                    onBack = callbacks.onBack,
+                    onTriggerTopControl = { item -> triggerControl(item, openPanelAsPopover = true) },
+                    onTriggerOverflowControl = { item -> triggerControl(item, openPanelAsPopover = true) },
+                    onFlipDayNight = {
+                        callbacks.onUpdateSettings { current ->
+                            val targetMode = if (palette.isDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                            val (lightBg, lightInk) = ReaderThemeResolver.resolvedLightPair(current)
+                            val (darkBg, darkInk) = ReaderThemeResolver.resolvedDarkPair(current)
+                            val (activeBg, activeInk) = if (targetMode == AppThemeMode.DARK) darkBg to darkInk else lightBg to lightInk
+                            current.copy(
+                                themePreset = ReaderThemePreset.CUSTOM,
+                                readerThemeMode = targetMode,
+                                followSystemTheme = false,
+                                customBackgroundHex = activeBg,
+                                customTextHex = activeInk,
+                                lightBackgroundHex = lightBg,
+                                lightTextHex = lightInk,
+                                darkBackgroundHex = darkBg,
+                                darkTextHex = darkInk,
+                            )
+                        }
+                    },
+                    extraDimExpanded = extraDimExpanded,
+                    extraDimEnabled = state.settings.extraDimEnabled,
+                    extraDimLevel = state.settings.sanitizedExtraDimLevel,
+                    onOpenExtraDim = {
+                        searchExpanded = false
+                        extraDimExpanded = true
+                        if (!state.settings.extraDimEnabled) {
+                            callbacks.onUpdateSettings { it.copy(extraDimEnabled = true) }
+                        }
+                    },
+                    onExtraDimChange = { enabled, level ->
+                        callbacks.onUpdateSettings {
+                            it.copy(
+                                extraDimEnabled = enabled,
+                                extraDimLevel = level.coerceIn(ReaderSettings.MIN_EXTRA_DIM_LEVEL, ReaderSettings.MAX_EXTRA_DIM_LEVEL),
+                            )
+                        }
+                    },
+                    onCloseExtraDim = { extraDimExpanded = false },
+                    onOpenCustomizeControls = { showCustomizeControls = true },
+                    onRedownload = callbacks.onDownloadBook,
+                    onOpenSettings = callbacks.onOpenSettings,
+                    onOpenNotes = callbacks.onOpenNotes,
+                    onOpenBookDetail = callbacks.onOpenBookDetail,
+                    needsUtf8Conversion = state.needsUtf8Conversion,
+                    detectedTextCharset = state.detectedTextCharset,
+                    onRequestConvertUtf8 = { showConvertUtf8Dialog = true },
+                    onRequestWhyUtf8 = { showWhyUtf8Dialog = true },
+                    searchExpanded = searchExpanded,
+                    searchQuery = state.searchQuery,
+                    searchMatches = state.searchMatches,
+                    isSearching = state.isSearching,
+                    searchHasMore = state.searchHasMore,
+                    activeSearchIdx = activeSearchIdx,
+                    canReturnToOrigin = searchReturnState.canReturn,
+                    originProgression = searchReturnState.anchor?.progression ?: 0.0,
+                    onReturnToOrigin = ::returnToPreSearchLocation,
+                    onSearchQueryChange = { q ->
+                        activeSearchIdx = 0
+                        callbacks.onSearchQueryChanged(q)
+                    },
+                    onCloseSearch = {
+                        searchExpanded = false
+                        activeSearchIdx = 0
+                        callbacks.onClearSearch()
+                        searchReturnState = searchReturnState.onSearchClosed()
+                    },
+                    onStepSearch = { delta ->
+                        val matches = state.searchMatches
+                        if (matches.isNotEmpty()) {
+                            val nextIdx = (activeSearchIdx + delta + matches.size) % matches.size
+                            activeSearchIdx = nextIdx
+                            jumpToSearchMatch(matches[nextIdx])
+                        }
+                    },
+                    onSelectSearchMatch = { idx, match ->
+                        activeSearchIdx = idx
+                        jumpToSearchMatch(match)
+                    },
+                    onLookupSearchQuery = {
+                        val q = state.searchQuery.trim()
+                        searchExpanded = false
+                        callbacks.onOpenLookup(q)
+                    },
+                    modifier =
+                        Modifier.graphicsLayer {
+                            alpha = hudGhostAlpha
+                            translationY = -hudGhostShiftPx
+                        },
+                )
+            }
+
+            // Bottom Drawer (smooth slide + fade; full customizable tab bar OR minimal progress-only drawer)
+            AnimatedVisibility(
+                visible = state.showOverlay && hasReadableContent,
+                enter =
+                    slideInVertically(
+                        animationSpec = tween(240, easing = HudSlideEasing),
+                        initialOffsetY = { it },
+                    ) + fadeIn(animationSpec = tween(220)),
+                exit =
+                    slideOutVertically(
+                        animationSpec = tween(240, easing = HudSlideEasing),
+                        targetOffsetY = { it },
+                    ) + fadeOut(animationSpec = tween(220)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val isVoiceDrawer = activeDrawerTab == ReaderDrawerTab.VOICE
+                val drawerGlassEnabled = if (isVoiceDrawer) ttsGlassEnabled else readerGlassEnabled
+                CompositionLocalProvider(LocalQuietGlassEnabled provides drawerGlassEnabled) {
+                    QuietReaderBottomDrawer(
+                        state = state,
+                        chrome = if (isVoiceDrawer) ttsPlayerChrome else chrome,
+                        screenHeight = screenHeight,
+                        activeTab = activeDrawerTab,
+                        detent = drawerDetent,
+                        showBottomTabBar = state.settings.showReaderBottomTabBar,
+                        bottomControls = bottomControls,
+                        isBookmarked = state.isCurrentPositionBookmarked,
+                        onTriggerBottomControl = { item -> triggerControl(item, openPanelAsPopover = false) },
+                        onDetentChange = { next ->
+                            drawerDetent = next
+                            if (next == DrawerDetent.COLLAPSED && activeDrawerTab != ReaderDrawerTab.CHAPTERS) {
+                                activeDrawerTab = ReaderDrawerTab.CHAPTERS
+                            }
+                        },
+                        onSeekProgression = { fraction ->
+                            when {
+                                isComicBook -> comicNavigatorController.goToProgression(fraction.toDouble())
+                                isTextBook -> textNavigatorController.goToProgression(fraction.toDouble())
+                                openedPublication != null -> {
+                                    val order = openedPublication.publication.readingOrder
+                                    if (order.isNotEmpty()) {
+                                        val targetIndex =
+                                            (fraction * (order.size - 1)).roundToInt().coerceIn(0, order.lastIndex)
+                                        navigatorController.goToHref(
+                                            href = order[targetIndex].href.toString(),
+                                            publication = openedPublication,
+                                            animated = false,
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        onSelectToc = ::selectTocItem,
+                        onSelectBookmark = ::selectBookmarkItem,
+                        onEditBookmark = { bm ->
+                            val line =
+                                LocatorCodec
+                                    .decode(bm.locatorJson)
+                                    ?.href
+                                    ?.takeIf { it.startsWith("line:") }
+                                    ?.removePrefix("line:")
+                                    ?.toIntOrNull()
+                                    ?: 0
                             pendingNoteLocator = null
+                            noteDraft =
+                                NoteEditorDraft(
+                                    selectedText = bm.excerpt,
+                                    lineIndex = line,
+                                    initialKind = BookmarkAnnotationCodec.kindOf(bm),
+                                    initialNote = BookmarkAnnotationCodec.noteOf(bm),
+                                    editingBookmark = bm,
+                                )
+                        },
+                        onDeleteBookmark = callbacks.onDeleteBookmark,
+                        onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
+                        onSetKeepScreenOnMinutes = callbacks.onSetKeepScreenOnMinutes,
+                        onCancelKeepScreenOn = callbacks.onCancelKeepScreenOn,
+                        onUpdateSettings = callbacks.onUpdateSettings,
+                        onPickCustomFont = callbacks.onPickCustomFont,
+                        onOpenThemeStudio = callbacks.onOpenThemeStudio,
+                        onOpenGestureStudio = callbacks.onOpenGestureStudio,
+                        onOpenCustomizeControls = { showCustomizeControls = true },
+                        onLayoutDragChange = handleLayoutDragChange,
+                        isTtsPlayerActive = isTtsPlayerActive,
+                        ttsState = ttsState,
+                        onTtsPlayPause = callbacks.onTtsPlayPause,
+                        onTtsSkipPrevious = callbacks.onTtsSkipPrevious,
+                        onTtsSkipNext = callbacks.onTtsSkipNext,
+                        onTtsStop = callbacks.onTtsStop,
+                        voiceDrawerContent = voiceDrawerContent,
+                        surfaceAlpha = if (isVoiceDrawer) ttsSurfaceAlpha else null,
+                        blurRadius = if (isVoiceDrawer) ttsBlurRadius else 22.dp,
+                        modifier =
+                            Modifier.graphicsLayer {
+                                alpha = hudGhostAlpha
+                                translationY = hudGhostShiftPx
+                            },
+                    )
+                }
+            }
+
+            // Floating Popover Panel when a tool is launched from Top Bar or ⋯ Menu (e.g. when bottom tab bar is hidden)
+            val popoverTab = activePopover
+            if (popoverTab != null && hasReadableContent) {
+                val popoverTitle =
+                    when (popoverTab) {
+                        ReaderDrawerTab.CHAPTERS -> stringResource(UiR.string.reader_nav_contents)
+                        ReaderDrawerTab.STYLE -> stringResource(UiR.string.reader_nav_appearance)
+                        ReaderDrawerTab.LIGHTING -> stringResource(UiR.string.reader_control_lighting)
+                        ReaderDrawerTab.VOICE -> stringResource(UiR.string.read_aloud)
+                    }
+                val isVoicePopover = popoverTab == ReaderDrawerTab.VOICE
+                val popoverGlassEnabled = if (isVoicePopover) ttsGlassEnabled else readerGlassEnabled
+                val popoverChrome = if (isVoicePopover) ttsPlayerChrome else chrome
+                CompositionLocalProvider(LocalQuietGlassEnabled provides popoverGlassEnabled) {
+                    ReaderPopoverPanel(
+                        title = popoverTitle,
+                        chrome = popoverChrome,
+                        surfaceAlpha = if (isVoicePopover) ttsSurfaceAlpha else null,
+                        blurRadius = if (isVoicePopover) ttsBlurRadius else 22.dp,
+                        maxHeight = (screenHeight * POPOVER_MAX_HEIGHT_RATIO).coerceAtLeast(320.dp),
+                        onDismiss = { activePopover = null },
+                        modifier =
+                            Modifier
+                                .align(Alignment.Center)
+                                .graphicsLayer {
+                                    alpha = hudGhostAlpha
+                                    translationY = hudGhostShiftPx
+                                },
+                    ) {
+                        when (popoverTab) {
+                            ReaderDrawerTab.CHAPTERS -> {
+                                QuietChaptersDrawerPanel(
+                                    tocItems = state.tocItems,
+                                    bookmarks = state.bookmarks,
+                                    currentLocator = state.currentLocator,
+                                    currentProgression = state.currentProgression,
+                                    activeChapterTitle =
+                                        state.currentLocator?.title?.takeIf { it.isNotBlank() }
+                                            ?: stringResource(UiR.string.reader_reading_progress),
+                                    isExpanded = true,
+                                    chrome = chrome,
+                                    onSelectToc = ::selectTocItem,
+                                    onSelectBookmark = ::selectBookmarkItem,
+                                    onEditBookmark = { bm ->
+                                        val line =
+                                            LocatorCodec
+                                                .decode(bm.locatorJson)
+                                                ?.href
+                                                ?.takeIf { it.startsWith("line:") }
+                                                ?.removePrefix("line:")
+                                                ?.toIntOrNull()
+                                                ?: 0
+                                        pendingNoteLocator = null
+                                        noteDraft =
+                                            NoteEditorDraft(
+                                                selectedText = bm.excerpt,
+                                                lineIndex = line,
+                                                initialKind = BookmarkAnnotationCodec.kindOf(bm),
+                                                initialNote = BookmarkAnnotationCodec.noteOf(bm),
+                                                editingBookmark = bm,
+                                            )
+                                    },
+                                    onDeleteBookmark = callbacks.onDeleteBookmark,
+                                    modifier = Modifier.fillMaxWidth().height((screenHeight * 0.52f).coerceIn(260.dp, 460.dp)),
+                                )
+                            }
+                            ReaderDrawerTab.STYLE -> {
+                                ReaderStyleDrawerContent(
+                                    settings = state.settings,
+                                    chrome = chrome,
+                                    isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
+                                    sampleText = state.samplePreviewText,
+                                    keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
+                                    onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
+                                    onSetKeepScreenOnMinutes = callbacks.onSetKeepScreenOnMinutes,
+                                    onCancelKeepScreenOn = callbacks.onCancelKeepScreenOn,
+                                    onUpdateSettings = callbacks.onUpdateSettings,
+                                    onPickCustomFont = callbacks.onPickCustomFont,
+                                    onOpenThemeStudio = {
+                                        activePopover = null
+                                        callbacks.onOpenThemeStudio()
+                                    },
+                                    onOpenGestureStudio = {
+                                        activePopover = null
+                                        callbacks.onOpenGestureStudio()
+                                    },
+                                    onOpenCustomizeControls = {
+                                        activePopover = null
+                                        showCustomizeControls = true
+                                    },
+                                    onLayoutDragChange = handleLayoutDragChange,
+                                    modifier = Modifier.fillMaxWidth().height((screenHeight * 0.56f).coerceIn(300.dp, 520.dp)),
+                                )
+                            }
+                            ReaderDrawerTab.LIGHTING -> {
+                                QuietLightingPanel(
+                                    settings = state.settings,
+                                    chrome = chrome,
+                                    onUpdateSettings = callbacks.onUpdateSettings,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            ReaderDrawerTab.VOICE -> {
+                                Box(modifier = Modifier.fillMaxWidth().height((screenHeight * 0.54f).coerceIn(280.dp, 500.dp))) {
+                                    voiceDrawerContent?.invoke(popoverChrome)
+                                }
+                            }
                         }
-                    },
-            )
-        }
+                    }
+                }
+            }
 
-        state.lookupText?.let { initial ->
-            TextLookupDialog(
-                initialText = initial,
-                onDismiss = callbacks.onDismissLookup,
-            )
-        }
-
-        state.zoomedImageUrl?.let { path ->
-            ZoomableImageDialog(
-                imagePath = path,
-                onDismiss = callbacks.onDismissZoomImage,
-            )
-        }
-
-        if (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) {
-            ConvertToUtf8Dialog(
-                bookTitle = state.book.effectiveTitle,
-                sourceCharsetName = state.detectedTextCharset,
-                isConverting = state.isConvertingToUtf8,
-                onDismiss = { showConvertUtf8Dialog = false },
-                onShowWhy = { showWhyUtf8Dialog = true },
-                onConfirmConvert = {
-                    showConvertUtf8Dialog = false
-                    callbacks.onConvertToUtf8()
-                },
-            )
-        }
-
-        if (showWhyUtf8Dialog) {
-            WhyConvertUtf8Dialog(
-                onDismiss = { showWhyUtf8Dialog = false },
-                onConvertNow =
-                    if (state.needsUtf8Conversion) {
-                        {
-                            showWhyUtf8Dialog = false
-                            showConvertUtf8Dialog = false
-                            callbacks.onConvertToUtf8()
-                        }
-                    } else {
-                        null
-                    },
-            )
-        }
-
-        AnimatedVisibility(
-            visible = isGhostingLayout && hasReadableContent,
-            enter = fadeIn(animationSpec = tween(150)),
-            exit = fadeOut(animationSpec = tween(180)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            lastLayoutDrag?.let { drag ->
-                ReaderLayoutLiveGuides(
-                    activeDrag = drag,
+            // Floating iPhone-style vertical lighting capsules on the left edge when controls are visible.
+            if (state.settings.showFloatingLightingControl &&
+                state.showOverlay &&
+                hasReadableContent &&
+                !state.focusModeEnabled
+            ) {
+                FloatingLightingControl(
                     settings = state.settings,
                     chrome = chrome,
+                    expanded = floatingLightExpanded,
+                    onExpandedChange = { floatingLightExpanded = it },
+                    onUpdateSettings = callbacks.onUpdateSettings,
+                    modifier = Modifier.align(Alignment.CenterStart),
                 )
             }
-        }
 
-        AnimatedVisibility(
-            visible = isGhostingLayout && hasReadableContent,
-            enter = fadeIn(animationSpec = tween(150)),
-            exit = fadeOut(animationSpec = tween(180)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            lastLayoutDrag?.let { drag ->
-                ReaderLayoutGhostBar(
-                    activeDrag = drag,
+            if (showCustomizeControls) {
+                CustomizeReaderControlsDialog(
+                    settings = state.settings,
                     chrome = chrome,
+                    isTextBook = isTextBook,
+                    onUpdateSettings = callbacks.onUpdateSettings,
+                    onDismiss = { showCustomizeControls = false },
+                    onOpenGestureStudio = {
+                        showCustomizeControls = false
+                        callbacks.onOpenGestureStudio()
+                    },
                 )
             }
-        }
 
-        QuietSnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-        )
+            if (state.showHeadingRulesSheet && isTextBook && headingRuleConfig != null) {
+                HeadingRulesSheet(
+                    rawText = state.rawText,
+                    format = book.format,
+                    fallbackFileName = book.title,
+                    initialConfig = headingRuleConfig,
+                    hasManualTitleOverride = !book.titleOverride.isNullOrBlank(),
+                    llmResult = state.llmSuggestionResult,
+                    onApplyConfig = callbacks.onApplyHeadingConfig,
+                    onApplySuggestedTitle = callbacks.onApplySuggestedTitle,
+                    onUndo = callbacks.onUndoHeadingConfig,
+                    onRunLocalLlm = callbacks.onRunLocalLlm,
+                    onDismiss = { callbacks.onSetHeadingRulesVisible(false) },
+                    chrome = chrome,
+                    aiAvailability = state.aiAvailability,
+                    aiPatternStatus = state.aiPatternStatus,
+                    onRunAiPattern = callbacks.onRunAiPattern,
+                    onOpenLocalAiSettings = {
+                        callbacks.onSetHeadingRulesVisible(false)
+                        callbacks.onOpenLocalAiSettings()
+                    },
+                )
+            }
+
+            if (state.showCollectionsDialog && state.book != null) {
+                QuickCollectionsDialog(
+                    currentIds = state.book.collectionIds,
+                    collections = state.collections,
+                    onDismiss = { callbacks.onSetCollectionsVisible(false) },
+                    onSave = callbacks.onSaveCollections,
+                )
+            }
+
+            val activeNoteDraft = noteDraft
+            if (activeNoteDraft != null) {
+                NoteEditorBottomSheet(
+                    draft = activeNoteDraft,
+                    chrome = chrome,
+                    onDismiss = {
+                        noteDraft = null
+                        pendingNoteLocator = null
+                    },
+                    onSave = { kind, noteText ->
+                        val existing = activeNoteDraft.editingBookmark
+                        val readiumLocator = pendingNoteLocator
+                        if (existing != null) {
+                            callbacks.onUpdateAnnotation(existing, kind, noteText)
+                        } else if (readiumLocator != null) {
+                            callbacks.onAddReadiumAnnotation(
+                                kind,
+                                readiumLocator,
+                                activeNoteDraft.selectedText,
+                                noteText,
+                            )
+                        } else {
+                            callbacks.onAddTextAnnotation(
+                                kind,
+                                activeNoteDraft.lineIndex,
+                                activeNoteDraft.selectedText,
+                                noteText,
+                            )
+                        }
+                        noteDraft = null
+                        pendingNoteLocator = null
+                    },
+                    onDelete =
+                        activeNoteDraft.editingBookmark?.let { existing ->
+                            {
+                                callbacks.onDeleteBookmark(existing.id)
+                                noteDraft = null
+                                pendingNoteLocator = null
+                            }
+                        },
+                )
+            }
+
+            state.lookupText?.let { initial ->
+                TextLookupDialog(
+                    initialText = initial,
+                    onDismiss = callbacks.onDismissLookup,
+                )
+            }
+
+            state.zoomedImageUrl?.let { path ->
+                ZoomableImageDialog(
+                    imagePath = path,
+                    onDismiss = callbacks.onDismissZoomImage,
+                )
+            }
+
+            if (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) {
+                ConvertToUtf8Dialog(
+                    bookTitle = state.book.effectiveTitle,
+                    sourceCharsetName = state.detectedTextCharset,
+                    isConverting = state.isConvertingToUtf8,
+                    onDismiss = { showConvertUtf8Dialog = false },
+                    onShowWhy = { showWhyUtf8Dialog = true },
+                    onConfirmConvert = {
+                        showConvertUtf8Dialog = false
+                        callbacks.onConvertToUtf8()
+                    },
+                )
+            }
+
+            if (showWhyUtf8Dialog) {
+                WhyConvertUtf8Dialog(
+                    onDismiss = { showWhyUtf8Dialog = false },
+                    onConvertNow =
+                        if (state.needsUtf8Conversion) {
+                            {
+                                showWhyUtf8Dialog = false
+                                showConvertUtf8Dialog = false
+                                callbacks.onConvertToUtf8()
+                            }
+                        } else {
+                            null
+                        },
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isGhostingLayout && hasReadableContent,
+                enter = fadeIn(animationSpec = tween(150)),
+                exit = fadeOut(animationSpec = tween(180)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                lastLayoutDrag?.let { drag ->
+                    ReaderLayoutLiveGuides(
+                        activeDrag = drag,
+                        settings = state.settings,
+                        chrome = chrome,
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isGhostingLayout && hasReadableContent,
+                enter = fadeIn(animationSpec = tween(150)),
+                exit = fadeOut(animationSpec = tween(180)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                lastLayoutDrag?.let { drag ->
+                    ReaderLayoutGhostBar(
+                        activeDrag = drag,
+                        chrome = chrome,
+                    )
+                }
+            }
+
+            QuietSnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            )
+        }
     }
 }
 
@@ -1737,7 +1811,8 @@ private fun QuietReaderTopOverlayBar(
         WindowInsets.statusBarsIgnoringVisibility
             .union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-    Surface(
+    QuietGlassSurface(
+        chrome = chrome,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -1760,29 +1835,61 @@ private fun QuietReaderTopOverlayBar(
                     onClose = onCloseExtraDim,
                 )
             } else if (searchExpanded) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                val focusRequester = remember { FocusRequester() }
+                val keyboardController = LocalSoftwareKeyboardController.current
+                LaunchedEffect(Unit) {
+                    runCatching { focusRequester.requestFocus() }
+                    keyboardController?.show()
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        QuietSearchBox(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = stringResource(UiR.string.reader_search_placeholder),
-                            chrome = chrome,
-                            autoFocus = true,
-                            onSearch = {
-                                if (searchMatches.isNotEmpty()) {
-                                    val targetIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
-                                    onSelectSearchMatch(targetIdx, searchMatches[targetIdx])
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
+                        IconButton(onClick = onCloseSearch) {
+                            Icon(
+                                Lucide.ArrowLeft,
+                                contentDescription = stringResource(UiR.string.search_back_cd),
+                                tint = chrome.ink,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = stringResource(UiR.string.reader_search_placeholder),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = chrome.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = chrome.ink),
+                                cursorBrush = SolidColor(chrome.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions =
+                                    KeyboardActions(
+                                        onSearch = {
+                                            if (searchMatches.isNotEmpty()) {
+                                                val targetIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
+                                                onSelectSearchMatch(targetIdx, searchMatches[targetIdx])
+                                            }
+                                            keyboardController?.hide()
+                                        },
+                                    ),
+                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                            )
+                        }
                         if (searchMatches.isNotEmpty()) {
                             val clampedIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
                             val countSuffix = if (searchHasMore) "+" else ""
@@ -1807,134 +1914,153 @@ private fun QuietReaderTopOverlayBar(
                                 )
                             }
                         }
-                        IconButton(onClick = onCloseSearch, modifier = Modifier.size(34.dp)) {
-                            Icon(Lucide.X, contentDescription = stringResource(UiR.string.library_close_search), tint = chrome.inkMuted)
-                        }
-                    }
-                    if (canReturnToOrigin) {
-                        val originPct = (originProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                        Row(
-                            modifier =
-                                Modifier
-                                    .clip(CircleShape)
-                                    .background(chrome.accentSoft)
-                                    .clickable(onClick = onReturnToOrigin)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Lucide.RotateCcw,
-                                contentDescription = null,
-                                tint = chrome.accent,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = chrome.accent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    if (ReaderTextSearch.isQueryReady(searchQuery)) {
-                        if (isSearching && searchMatches.isEmpty()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                LinearProgressIndicator(
-                                    color = chrome.accent,
-                                    trackColor = chrome.groupBg,
-                                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
-                                )
-                                Text(
-                                    text = stringResource(UiR.string.reader_search_searching),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.inkMuted,
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(
+                                    Lucide.X,
+                                    contentDescription = stringResource(UiR.string.search_clear_all),
+                                    tint = chrome.inkMuted,
                                 )
                             }
-                        } else if (searchMatches.isNotEmpty()) {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().height(210.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                itemsIndexed(searchMatches) { idx, match ->
-                                    val selected = idx == activeSearchIdx
-                                    val pct = (match.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                                    val highlightedSnippet =
-                                        remember(match.snippet, match.matchStart, match.matchEnd, chrome.accent, chrome.accentSoft) {
-                                            buildAnnotatedString {
-                                                append(match.snippet)
-                                                if (match.matchStart in 0 until match.matchEnd && match.matchEnd <= match.snippet.length) {
-                                                    addStyle(
-                                                        SpanStyle(
-                                                            color = chrome.accent,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            background = chrome.accentSoft,
-                                                        ),
-                                                        start = match.matchStart,
-                                                        end = match.matchEnd,
-                                                    )
-                                                }
-                                            }
-                                        }
+                        }
+                    }
+                    if (canReturnToOrigin || ReaderTextSearch.isQueryReady(searchQuery)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (canReturnToOrigin) {
+                                val originPct = (originProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                                Row(
+                                    modifier =
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(chrome.accentSoft)
+                                            .clickable(onClick = onReturnToOrigin)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    CrosshairTargetIcon(
+                                        tint = chrome.accent,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = chrome.accent,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            if (ReaderTextSearch.isQueryReady(searchQuery)) {
+                                if (isSearching && searchMatches.isEmpty()) {
                                     Column(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (selected) chrome.accentSoft else chrome.groupBg)
-                                                .clickable { onSelectSearchMatch(idx, match) }
-                                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = match.chapterTitle.ifBlank { "$pct%" },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = chrome.accent,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                            )
-                                            if (match.chapterTitle.isNotBlank()) {
+                                        LinearProgressIndicator(
+                                            color = chrome.accent,
+                                            trackColor = chrome.groupBg,
+                                            modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
+                                        )
+                                        Text(
+                                            text = stringResource(UiR.string.reader_search_searching),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.inkMuted,
+                                        )
+                                    }
+                                } else if (searchMatches.isNotEmpty()) {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxWidth().height(210.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        itemsIndexed(searchMatches) { idx, match ->
+                                            val selected = idx == activeSearchIdx
+                                            val pct = (match.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                                            val highlightedSnippet =
+                                                remember(
+                                                    match.snippet,
+                                                    match.matchStart,
+                                                    match.matchEnd,
+                                                    chrome.accent,
+                                                    chrome.accentSoft,
+                                                ) {
+                                                    buildAnnotatedString {
+                                                        append(match.snippet)
+                                                        if (match.matchStart in 0 until match.matchEnd &&
+                                                            match.matchEnd <= match.snippet.length
+                                                        ) {
+                                                            addStyle(
+                                                                SpanStyle(
+                                                                    color = chrome.accent,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    background = chrome.accentSoft,
+                                                                ),
+                                                                start = match.matchStart,
+                                                                end = match.matchEnd,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            Column(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(if (selected) chrome.accentSoft else chrome.groupBg)
+                                                        .clickable { onSelectSearchMatch(idx, match) }
+                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = match.chapterTitle.ifBlank { "$pct%" },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = chrome.accent,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                    )
+                                                    if (match.chapterTitle.isNotBlank()) {
+                                                        Text(
+                                                            text = "$pct%",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = chrome.inkMuted,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
+                                                }
                                                 Text(
-                                                    text = "$pct%",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = chrome.inkMuted,
-                                                    maxLines = 1,
+                                                    text = highlightedSnippet,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = chrome.ink,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = highlightedSnippet,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = chrome.ink,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
                                     }
-                                }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(UiR.string.reader_search_no_match),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.inkMuted,
-                                )
-                                TextButton(onClick = onLookupSearchQuery) {
-                                    Text(stringResource(UiR.string.reader_lookup_dictionary), color = chrome.accent)
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(UiR.string.reader_search_no_match),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.inkMuted,
+                                        )
+                                        TextButton(onClick = onLookupSearchQuery) {
+                                            Text(stringResource(UiR.string.reader_lookup_dictionary), color = chrome.accent)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2160,7 +2286,8 @@ private fun QuietReaderBottomDrawer(
     onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
     onExtendKeepScreenOn: () -> Unit,
-    onCancelKeepScreenOn: () -> Unit,
+    onSetKeepScreenOnMinutes: (Int) -> Unit = {},
+    onCancelKeepScreenOn: (Boolean) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
     onOpenThemeStudio: () -> Unit,
@@ -2176,6 +2303,8 @@ private fun QuietReaderBottomDrawer(
     onTtsSkipNext: () -> Unit = {},
     onTtsStop: () -> Unit = {},
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)?,
+    surfaceAlpha: Float? = null,
+    blurRadius: Dp = 22.dp,
     modifier: Modifier = Modifier,
 ) {
     val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.reader_reading_progress)
@@ -2264,6 +2393,12 @@ private fun QuietReaderBottomDrawer(
         }
 
     val currentBodyHeightDp = with(density) { bodyHeightPx.value.coerceAtLeast(collapsedBodyHeightPx).toDp() }
+    val drawerExpandFraction =
+        if (fullBodyHeightPx > halfBodyHeightPx + 1f) {
+            ((bodyHeightPx.value - halfBodyHeightPx) / (fullBodyHeightPx - halfBodyHeightPx)).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
     val drawerTabOrder =
         remember(bottomControls) {
             val fromBar =
@@ -2279,7 +2414,10 @@ private fun QuietReaderBottomDrawer(
             (fromBar + ReaderDrawerTab.entries).distinct()
         }
 
-    Surface(
+    val innerDrawerBg =
+        if (LocalQuietGlassEnabled.current || surfaceAlpha != null) Color.Transparent else chrome.surface
+    QuietGlassSurface(
+        chrome = chrome,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -2288,8 +2426,11 @@ private fun QuietReaderBottomDrawer(
                     indication = null,
                 ) {},
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        color = chrome.surface,
+        color = if (surfaceAlpha != null) chrome.surface.copy(alpha = surfaceAlpha) else chrome.surface,
         contentColor = chrome.ink,
+        lightAlpha = surfaceAlpha ?: 0.72f,
+        darkAlpha = surfaceAlpha ?: 0.68f,
+        blurRadius = blurRadius,
         tonalElevation = 0.dp,
         shadowElevation = 14.dp,
     ) {
@@ -2297,7 +2438,7 @@ private fun QuietReaderBottomDrawer(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .background(chrome.surface)
+                    .background(innerDrawerBg)
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility),
         ) {
             // Interactive top drag handle (drag UP to expand, DOWN to collapse, tap to cycle)
@@ -2338,7 +2479,7 @@ private fun QuietReaderBottomDrawer(
                     Modifier
                         .fillMaxWidth()
                         .height(currentBodyHeightDp)
-                        .background(chrome.surface)
+                        .background(innerDrawerBg)
                         .clipToBounds(),
             ) {
                 AnimatedContent(
@@ -2370,6 +2511,7 @@ private fun QuietReaderBottomDrawer(
                                         tocItems = state.tocItems,
                                         bookmarks = state.bookmarks,
                                         currentLocator = state.currentLocator,
+                                        currentProgression = state.currentProgression,
                                         activeChapterTitle = chapterLabel,
                                         isExpanded = detent != DrawerDetent.COLLAPSED,
                                         chrome = chrome,
@@ -2459,6 +2601,7 @@ private fun QuietReaderBottomDrawer(
                                 sampleText = state.samplePreviewText,
                                 keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                                 onExtendKeepScreenOn = onExtendKeepScreenOn,
+                                onSetKeepScreenOnMinutes = onSetKeepScreenOnMinutes,
                                 onCancelKeepScreenOn = onCancelKeepScreenOn,
                                 onUpdateSettings = onUpdateSettings,
                                 onPickCustomFont = onPickCustomFont,
@@ -2466,11 +2609,12 @@ private fun QuietReaderBottomDrawer(
                                 onOpenGestureStudio = onOpenGestureStudio,
                                 onOpenCustomizeControls = onOpenCustomizeControls,
                                 onLayoutDragChange = onLayoutDragChange,
+                                previewRevealFraction = drawerExpandFraction,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
                         ReaderDrawerTab.LIGHTING -> {
-                            Box(modifier = Modifier.fillMaxSize().background(chrome.surface)) {
+                            Box(modifier = Modifier.fillMaxSize().background(innerDrawerBg)) {
                                 QuietLightingPanel(
                                     settings = state.settings,
                                     chrome = chrome,
@@ -2480,7 +2624,7 @@ private fun QuietReaderBottomDrawer(
                             }
                         }
                         ReaderDrawerTab.VOICE -> {
-                            Box(modifier = Modifier.fillMaxSize().background(chrome.surface)) {
+                            Box(modifier = Modifier.fillMaxSize().background(innerDrawerBg)) {
                                 voiceDrawerContent?.invoke(chrome)
                             }
                         }
@@ -2645,11 +2789,64 @@ private fun resolveActiveChapterIndex(
     return -1
 }
 
+internal enum class BookmarkSortOrder { TIME, CHAPTER }
+
+internal fun resolveBookmarkChapterIndex(
+    bookmark: Bookmark,
+    tocItems: List<TocItem>,
+): Int {
+    val decoded = LocatorCodec.decode(bookmark.locatorJson)
+    val displayChapter = BookmarkAnnotationCodec.displayChapter(bookmark)
+    return resolveActiveChapterIndex(tocItems, decoded, displayChapter)
+}
+
+internal fun sortBookmarks(
+    bookmarks: List<Bookmark>,
+    tocItems: List<TocItem>,
+    sortOrder: BookmarkSortOrder,
+): List<Bookmark> =
+    when (sortOrder) {
+        BookmarkSortOrder.TIME -> bookmarks.sortedByDescending { it.createdAtEpochMs }
+        BookmarkSortOrder.CHAPTER ->
+            bookmarks.sortedWith(
+                compareBy<Bookmark> { bm ->
+                    val ch = resolveBookmarkChapterIndex(bm, tocItems)
+                    if (ch >= 0) ch else Int.MAX_VALUE
+                }.thenBy { it.progression }
+                    .thenBy { bm ->
+                        val decoded = LocatorCodec.decode(bm.locatorJson)
+                        decoded?.href?.removePrefix("line:")?.toIntOrNull() ?: decoded?.position ?: Int.MAX_VALUE
+                    }.thenBy { it.createdAtEpochMs },
+            )
+    }
+
+internal fun findNearestBookmarkIndex(
+    sortedBookmarks: List<Bookmark>,
+    tocItems: List<TocItem>,
+    activeChapterIndex: Int,
+    currentProgression: Double,
+): Int {
+    if (sortedBookmarks.isEmpty()) return -1
+    val chapterIndices = sortedBookmarks.map { resolveBookmarkChapterIndex(it, tocItems) }
+    val useChapterDistance = activeChapterIndex >= 0 && chapterIndices.any { it >= 0 }
+    return sortedBookmarks.indices.minWithOrNull(
+        compareBy<Int> { idx ->
+            if (useChapterDistance) {
+                val ch = chapterIndices[idx]
+                if (ch >= 0) kotlin.math.abs(ch - activeChapterIndex) else Int.MAX_VALUE
+            } else {
+                0
+            }
+        }.thenBy { idx -> kotlin.math.abs(sortedBookmarks[idx].progression - currentProgression) },
+    ) ?: -1
+}
+
 @Composable
 private fun QuietChaptersDrawerPanel(
     tocItems: List<TocItem>,
     bookmarks: List<Bookmark>,
     currentLocator: LocatorData?,
+    currentProgression: Double,
     activeChapterTitle: String,
     isExpanded: Boolean,
     chrome: QuietChromeTokens,
@@ -2659,149 +2856,422 @@ private fun QuietChaptersDrawerPanel(
     onDeleteBookmark: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var mode by remember { mutableIntStateOf(0) }
+    val pageCount = if (bookmarks.isNotEmpty()) 2 else 1
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+    val currentPage = pagerState.currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+    var bookmarkSortOrder by rememberSaveable { mutableStateOf(BookmarkSortOrder.TIME) }
     val activeChapterIndex =
         remember(tocItems, currentLocator?.href, activeChapterTitle) {
             resolveActiveChapterIndex(tocItems, currentLocator, activeChapterTitle)
         }
-    val listState = rememberLazyListState()
+    val sortedBookmarks =
+        remember(bookmarks, tocItems, bookmarkSortOrder) {
+            sortBookmarks(bookmarks, tocItems, bookmarkSortOrder)
+        }
+    val nearestBookmarkIndex =
+        remember(sortedBookmarks, tocItems, activeChapterIndex, currentProgression) {
+            findNearestBookmarkIndex(sortedBookmarks, tocItems, activeChapterIndex, currentProgression)
+        }
+    val chaptersListState = rememberLazyListState()
+    val bookmarksListState = rememberLazyListState()
+    val isCurrentChapterVisible by remember(activeChapterIndex) {
+        derivedStateOf {
+            if (activeChapterIndex < 0) {
+                true
+            } else {
+                val visible = chaptersListState.layoutInfo.visibleItemsInfo
+                visible.isEmpty() || visible.any { it.index == activeChapterIndex }
+            }
+        }
+    }
+    val isNearestBookmarkVisible by remember(nearestBookmarkIndex, bookmarkSortOrder) {
+        derivedStateOf {
+            if (bookmarkSortOrder != BookmarkSortOrder.CHAPTER || nearestBookmarkIndex < 0) {
+                true
+            } else {
+                val visible = bookmarksListState.layoutInfo.visibleItemsInfo
+                visible.isEmpty() || visible.any { it.index == nearestBookmarkIndex }
+            }
+        }
+    }
+    val showLocateButton =
+        when (currentPage) {
+            0 -> activeChapterIndex >= 0 && !isCurrentChapterVisible
+            1 -> bookmarkSortOrder == BookmarkSortOrder.CHAPTER && nearestBookmarkIndex >= 0 && !isNearestBookmarkVisible
+            else -> false
+        }
 
     // Auto-locate to the chapter currently being read when expanding Contents.
-    LaunchedEffect(isExpanded, activeChapterIndex, mode) {
-        if (isExpanded && mode == 0 && activeChapterIndex >= 0) {
-            listState.scrollToItem((activeChapterIndex - 2).coerceAtLeast(0))
+    LaunchedEffect(isExpanded, activeChapterIndex, currentPage) {
+        if (isExpanded && currentPage == 0 && activeChapterIndex >= 0) {
+            chaptersListState.scrollToItem((activeChapterIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0))
         }
     }
 
+    val chaptersBg = if (LocalQuietGlassEnabled.current) Color.Transparent else chrome.surface
     Column(
-        modifier = modifier.background(chrome.surface).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.background(chaptersBg).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (bookmarks.isNotEmpty()) {
-            QuietUnderlineTabs(
-                labels =
-                    listOf(
-                        stringResource(UiR.string.reader_tab_chapters_count, tocItems.size),
-                        stringResource(UiR.string.reader_tab_bookmarks_count, bookmarks.size),
-                    ),
-                selectedIndex = mode,
-                onSelect = { mode = it },
-                chrome = chrome,
-            )
-        }
-        LazyColumn(
-            state = listState,
+        ChaptersDrawerHeader(
+            tocCount = tocItems.size,
+            bookmarkCount = bookmarks.size,
+            currentPage = currentPage,
+            showLocateButton = showLocateButton,
+            bookmarkSortOrder = bookmarkSortOrder,
+            chrome = chrome,
+            onSelectTab = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+            onLocate = {
+                scope.launch {
+                    if (currentPage == 0 && activeChapterIndex >= 0) {
+                        chaptersListState.animateScrollToItem((activeChapterIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0))
+                    } else if (currentPage == 1 && nearestBookmarkIndex >= 0) {
+                        bookmarksListState.animateScrollToItem((nearestBookmarkIndex - CHAPTER_LOCATE_SCROLL_OFFSET).coerceAtLeast(0))
+                    }
+                }
+            },
+            onToggleBookmarkSort = {
+                bookmarkSortOrder =
+                    if (bookmarkSortOrder == BookmarkSortOrder.TIME) {
+                        BookmarkSortOrder.CHAPTER
+                    } else {
+                        BookmarkSortOrder.TIME
+                    }
+            },
+        )
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = bookmarks.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (mode == 0) {
-                itemsIndexed(tocItems) { index, item ->
-                    val isCurrent = index == activeChapterIndex
-                    val shape = RoundedCornerShape(12.dp)
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(if (isCurrent) chrome.card else chrome.groupBg)
-                                .then(
-                                    if (isCurrent) {
-                                        Modifier.border(1.25.dp, chrome.accent, shape)
-                                    } else {
-                                        Modifier
-                                    },
-                                ).clickable { onSelectToc(item) }
-                                .padding(
-                                    start = (14 + item.level * TOC_INDENT_DP).dp,
-                                    end = 14.dp,
-                                    top = 11.dp,
-                                    bottom = 11.dp,
-                                ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                            color = chrome.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.Top,
+        ) { page ->
+            if (page == 0) {
+                LazyColumn(
+                    state = chaptersListState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(tocItems) { index, item ->
+                        ChapterListRow(
+                            item = item,
+                            isCurrent = index == activeChapterIndex,
+                            showDivider = index < tocItems.lastIndex,
+                            chrome = chrome,
+                            onClick = { onSelectToc(item) },
                         )
                     }
                 }
             } else {
-                items(bookmarks, key = { it.id }) { bookmark ->
-                    val shape = RoundedCornerShape(12.dp)
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(chrome.groupBg)
-                                .clickable { onSelectBookmark(bookmark) }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                LazyColumn(
+                    state = bookmarksListState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(sortedBookmarks, key = { _, bm -> bm.id }) { index, bookmark ->
+                        BookmarkListRow(
+                            bookmark = bookmark,
+                            isHighlighted = bookmarkSortOrder == BookmarkSortOrder.CHAPTER && index == nearestBookmarkIndex,
+                            showDivider = index < sortedBookmarks.lastIndex,
+                            chrome = chrome,
+                            onClick = { onSelectBookmark(bookmark) },
+                            onEdit = { onEditBookmark(bookmark) },
+                            onDelete = { onDeleteBookmark(bookmark.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChaptersDrawerHeader(
+    tocCount: Int,
+    bookmarkCount: Int,
+    currentPage: Int,
+    showLocateButton: Boolean,
+    bookmarkSortOrder: BookmarkSortOrder,
+    chrome: QuietChromeTokens,
+    onSelectTab: (Int) -> Unit,
+    onLocate: () -> Unit,
+    onToggleBookmarkSort: () -> Unit,
+) {
+    val locateCd =
+        stringResource(
+            if (currentPage == 0) {
+                UiR.string.reader_locate_current_chapter_cd
+            } else {
+                UiR.string.reader_locate_nearest_bookmark_cd
+            },
+        )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (bookmarkCount > 0) {
+                QuietUnderlineTabs(
+                    labels =
+                        listOf(
+                            stringResource(UiR.string.reader_tab_chapters_count, tocCount),
+                            stringResource(UiR.string.reader_tab_bookmarks_count, bookmarkCount),
+                        ),
+                    selectedIndex = currentPage,
+                    onSelect = onSelectTab,
+                    chrome = chrome,
+                    showBottomDivider = false,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.reader_tab_chapters_count, tocCount),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            // Fixed-width trailing icon slots so Chapters / Bookmarks tabs never shift or resize.
+            Row(
+                modifier = Modifier.padding(bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.size(34.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showLocateButton,
+                        enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f),
+                        exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val annKind = BookmarkAnnotationCodec.kindOf(bookmark)
-                            val annLabel = annKind.localizedLabel()
-                            val titleText =
-                                BookmarkAnnotationCodec
-                                    .displayChapter(bookmark)
-                                    .ifBlank { annLabel }
-                            Text(
-                                text =
-                                    if (annKind == AnnotationKind.BOOKMARK) {
-                                        titleText
-                                    } else {
-                                        "$annLabel · $titleText"
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(34.dp)
+                                    .quietPressHighlight(
+                                        chrome = chrome,
+                                        onClick = onLocate,
+                                        cornerRadius = 10.dp,
+                                    ).semantics {
+                                        contentDescription = locateCd
+                                        role = Role.Button
                                     },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = if (annKind == AnnotationKind.BOOKMARK) chrome.ink else chrome.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (bookmark.excerpt.isNotBlank()) {
-                                Text(
-                                    text = bookmark.excerpt,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.inkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            val noteBody = BookmarkAnnotationCodec.noteOf(bookmark)
-                            if (noteBody.isNotBlank()) {
-                                Text(
-                                    text = noteBody,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.ink,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        IconButton(onClick = { onEditBookmark(bookmark) }) {
-                            Icon(
-                                Lucide.Pencil,
-                                contentDescription = stringResource(UiR.string.notes_edit_title),
-                                tint = chrome.inkMuted,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
-                            Icon(
-                                Lucide.Trash2,
-                                contentDescription = stringResource(UiR.string.reader_delete_bookmark),
-                                tint = chrome.inkMuted,
-                                modifier = Modifier.size(17.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CrosshairTargetIcon(
+                                tint = chrome.accent,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                 }
+                if (bookmarkCount > 0) {
+                    Box(
+                        modifier = Modifier.size(34.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = currentPage == 1,
+                            enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f),
+                            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f),
+                        ) {
+                            val isByChapter = bookmarkSortOrder == BookmarkSortOrder.CHAPTER
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(34.dp)
+                                        .quietPressHighlight(
+                                            chrome = chrome,
+                                            onClick = onToggleBookmarkSort,
+                                            cornerRadius = 10.dp,
+                                        ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isByChapter) Lucide.BookOpen else Lucide.Clock,
+                                    contentDescription =
+                                        stringResource(
+                                            if (isByChapter) {
+                                                UiR.string.reader_bookmarks_sort_by_chapter_cd
+                                            } else {
+                                                UiR.string.reader_bookmarks_sort_by_time_cd
+                                            },
+                                        ),
+                                    tint = if (isByChapter) chrome.accent else chrome.inkMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
+        }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = chrome.ink.copy(alpha = if (chrome.isDark) CHAPTER_HEADER_DIVIDER_ALPHA_DARK else CHAPTER_HEADER_DIVIDER_ALPHA_LIGHT),
+        )
+    }
+}
+
+@Composable
+private fun ChapterListRow(
+    item: TocItem,
+    isCurrent: Boolean,
+    showDivider: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .quietPressHighlight(
+                        chrome = chrome,
+                        onClick = onClick,
+                        cornerRadius = 10.dp,
+                    ).padding(
+                        start = (6 + item.level * TOC_INDENT_DP).dp,
+                        end = 6.dp,
+                        top = 12.dp,
+                        bottom = 12.dp,
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (isCurrent) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(chrome.accent),
+                )
+            }
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isCurrent) chrome.accent else chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = chrome.ink.copy(alpha = if (chrome.isDark) CHAPTER_ROW_DIVIDER_ALPHA_DARK else CHAPTER_ROW_DIVIDER_ALPHA_LIGHT),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookmarkListRow(
+    bookmark: Bookmark,
+    isHighlighted: Boolean,
+    showDivider: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .quietPressHighlight(
+                        chrome = chrome,
+                        onClick = onClick,
+                        cornerRadius = 10.dp,
+                    ).padding(start = 6.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (isHighlighted) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(chrome.accent),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                val annKind = BookmarkAnnotationCodec.kindOf(bookmark)
+                val annLabel = annKind.localizedLabel()
+                val titleText =
+                    BookmarkAnnotationCodec
+                        .displayChapter(bookmark)
+                        .ifBlank { annLabel }
+                Text(
+                    text =
+                        if (annKind == AnnotationKind.BOOKMARK) {
+                            titleText
+                        } else {
+                            "$annLabel · $titleText"
+                        },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isHighlighted || annKind != AnnotationKind.BOOKMARK) chrome.accent else chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (bookmark.excerpt.isNotBlank()) {
+                    Text(
+                        text = bookmark.excerpt,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val noteBody = BookmarkAnnotationCodec.noteOf(bookmark)
+                if (noteBody.isNotBlank()) {
+                    Text(
+                        text = noteBody,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onEdit) {
+                Icon(
+                    Lucide.Pencil,
+                    contentDescription = stringResource(UiR.string.notes_edit_title),
+                    tint = chrome.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Lucide.Trash2,
+                    contentDescription = stringResource(UiR.string.reader_delete_bookmark),
+                    tint = chrome.inkMuted,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = chrome.ink.copy(alpha = if (chrome.isDark) CHAPTER_ROW_DIVIDER_ALPHA_DARK else CHAPTER_ROW_DIVIDER_ALPHA_LIGHT),
+            )
         }
     }
 }
@@ -2888,9 +3358,20 @@ private fun QuickCollectionsDialog(
     onSave: (Set<String>) -> Unit,
 ) {
     var selected by remember(currentIds) { mutableStateOf(currentIds) }
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val isDark = LocalReaderIsDark.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(UiR.string.reader_assign_collections)) },
+        containerColor =
+            quietGlassContainerColor(
+                baseColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                isDark = isDark,
+                enabled = glassEnabled,
+            ),
+        title = {
+            ApplyGlassWindowBlur(enabled = glassEnabled)
+            Text(stringResource(UiR.string.reader_assign_collections))
+        },
         text = {
             if (collections.isEmpty()) {
                 Text(stringResource(UiR.string.reader_no_collections))
@@ -2928,10 +3409,12 @@ private fun ZoomableImageDialog(
             runCatching { BitmapFactory.decodeFile(imagePath)?.asImageBitmap() }.getOrNull()
         }
 
+    val glassEnabled = LocalQuietGlassEnabled.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled)
         Box(
             modifier =
                 Modifier
@@ -3217,10 +3700,44 @@ private fun OpeningPagePaperPlaceholder(
     }
 }
 
+private fun resolveTtsPlayerChrome(
+    chrome: QuietChromeTokens,
+    isOledDark: Boolean,
+    dimLevel: Float,
+): QuietChromeTokens {
+    val clampedDim = dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+    val baseSurface =
+        if (isOledDark) {
+            Color.Black
+        } else {
+            lerp(chrome.surface, Color.Black, clampedDim * TTS_PLAYER_SURFACE_DIM_FACTOR)
+        }
+    val dimmedAccent = lerp(chrome.accent, baseSurface, clampedDim * TTS_PLAYER_ACCENT_DIM_FACTOR)
+    val dimmedInk = lerp(chrome.ink, baseSurface, clampedDim * TTS_PLAYER_INK_DIM_FACTOR)
+    val dimmedInkMuted = lerp(chrome.inkMuted, baseSurface, clampedDim * TTS_PLAYER_MUTED_DIM_FACTOR)
+    val dimmedBorder =
+        if (isOledDark) {
+            lerp(Color.White.copy(alpha = TTS_PLAYER_OLED_BORDER_ALPHA), Color.Black, clampedDim * TTS_PLAYER_BORDER_DIM_FACTOR)
+        } else {
+            lerp(chrome.border, baseSurface, clampedDim * TTS_PLAYER_BORDER_DIM_FACTOR)
+        }
+    return chrome.copy(
+        surface = baseSurface,
+        ink = dimmedInk,
+        inkMuted = dimmedInkMuted,
+        accent = dimmedAccent,
+        border = dimmedBorder,
+    )
+}
+
 @Composable
 private fun ReaderTtsMiniPlayerBar(
     ttsState: com.linleon.reader.model.TtsUiState,
     chrome: QuietChromeTokens,
+    isOledDark: Boolean,
+    dimLevel: Float,
+    transparency: Float,
+    blurRadius: Dp = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP.dp,
     chapterLabel: String,
     progressLabel: String,
     progressionFraction: Float,
@@ -3236,6 +3753,13 @@ private fun ReaderTtsMiniPlayerBar(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val playerChrome =
+        remember(chrome, isOledDark, dimLevel) {
+            resolveTtsPlayerChrome(chrome = chrome, isOledDark = isOledDark, dimLevel = dimLevel)
+        }
+    val surfaceAlpha =
+        (1f - transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY))
+            .coerceIn(TTS_PLAYER_MIN_SURFACE_ALPHA, 1f)
     val showFontReset = kotlin.math.abs(ttsFontScaleMultiplier - 1f) > 0.02f
     val anyFloatingPill = showBackToPlaying || showFontReset
     val animatedProgress by animateFloatAsState(
@@ -3284,12 +3808,16 @@ private fun ReaderTtsMiniPlayerBar(
                             scaleOut(tween(150), targetScale = 0.88f) +
                             shrinkHorizontally(tween(160, easing = FastOutSlowInEasing), shrinkTowards = Alignment.CenterHorizontally),
                 ) {
-                    Surface(
-                        onClick = onBackToPlaying,
+                    QuietGlassSurface(
+                        chrome = playerChrome,
+                        modifier = Modifier.clip(CircleShape).clickable(onClick = onBackToPlaying),
                         shape = CircleShape,
-                        color = chrome.surface.copy(alpha = 0.94f),
-                        border = BorderStroke(0.85.dp, chrome.accent.copy(alpha = 0.42f)),
-                        shadowElevation = 4.dp,
+                        color = playerChrome.surface.copy(alpha = surfaceAlpha),
+                        lightAlpha = surfaceAlpha,
+                        darkAlpha = surfaceAlpha,
+                        blurRadius = blurRadius,
+                        border = BorderStroke(0.85.dp, playerChrome.border),
+                        shadowElevation = TTS_PLAYER_PILL_SHADOW_DP.dp,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
@@ -3297,14 +3825,14 @@ private fun ReaderTtsMiniPlayerBar(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             CrosshairTargetIcon(
-                                tint = chrome.accent,
+                                tint = playerChrome.accent,
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
                                 text = stringResource(UiR.string.tts_back_to_playing),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
-                                color = chrome.accent,
+                                color = playerChrome.ink,
                                 maxLines = 1,
                             )
                         }
@@ -3321,12 +3849,16 @@ private fun ReaderTtsMiniPlayerBar(
                             scaleOut(tween(150), targetScale = 0.88f) +
                             shrinkHorizontally(tween(160, easing = FastOutSlowInEasing), shrinkTowards = Alignment.CenterHorizontally),
                 ) {
-                    Surface(
-                        onClick = onResetFontScale,
+                    QuietGlassSurface(
+                        chrome = playerChrome,
+                        modifier = Modifier.clip(CircleShape).clickable(onClick = onResetFontScale),
                         shape = CircleShape,
-                        color = chrome.surface.copy(alpha = 0.94f),
-                        border = BorderStroke(0.85.dp, chrome.border),
-                        shadowElevation = 4.dp,
+                        color = playerChrome.surface.copy(alpha = surfaceAlpha),
+                        lightAlpha = surfaceAlpha,
+                        darkAlpha = surfaceAlpha,
+                        blurRadius = blurRadius,
+                        border = BorderStroke(0.85.dp, playerChrome.border),
+                        shadowElevation = TTS_PLAYER_PILL_SHADOW_DP.dp,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
@@ -3337,26 +3869,26 @@ private fun ReaderTtsMiniPlayerBar(
                                 text = "Aa", // i18n-ignore
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = chrome.accent,
+                                color = playerChrome.accent,
                                 maxLines = 1,
                             )
                             Text(
                                 text = "${(ttsFontScaleMultiplier * PERCENT_SCALE).roundToInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = chrome.ink,
+                                color = playerChrome.ink,
                                 maxLines = 1,
                             )
                             Text(
                                 text = "·", // i18n-ignore
                                 style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
+                                color = playerChrome.inkMuted,
                                 maxLines = 1,
                             )
                             Text(
                                 text = stringResource(UiR.string.action_reset),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
+                                color = playerChrome.inkMuted,
                                 maxLines = 1,
                             )
                         }
@@ -3365,33 +3897,22 @@ private fun ReaderTtsMiniPlayerBar(
             }
         }
 
-        // Media-player card with integrated top progress bar
-        Surface(
+        // Media-player card with bottom-docked progress bar, dimmed palette, OLED adaptation, and soft elevation shadow
+        QuietGlassSurface(
+            chrome = playerChrome,
             shape = RoundedCornerShape(24.dp),
-            color = chrome.surface.copy(alpha = 0.96f),
-            border = BorderStroke(0.85.dp, chrome.border),
-            shadowElevation = 6.dp,
+            color = playerChrome.surface.copy(alpha = surfaceAlpha),
+            lightAlpha = surfaceAlpha,
+            darkAlpha = surfaceAlpha,
+            blurRadius = blurRadius,
+            border = BorderStroke(0.85.dp, playerChrome.border),
+            shadowElevation = TTS_PLAYER_CARD_SHADOW_DP.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .background(chrome.ink.copy(alpha = 0.10f)),
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth(animatedProgress.coerceAtLeast(0.005f))
-                                .height(2.5.dp)
-                                .background(chrome.accent),
-                    )
-                }
                 ReaderTtsCompactControlsRow(
                     ttsState = ttsState,
-                    chrome = chrome,
+                    chrome = playerChrome,
                     chapterLabel = chapterLabel,
                     progressLabel = progressLabel,
                     batteryPercent = batteryPercent,
@@ -3400,8 +3921,26 @@ private fun ReaderTtsMiniPlayerBar(
                     onSkipPrevious = onSkipPrevious,
                     onSkipNext = onSkipNext,
                     onStop = onStop,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
                 )
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(playerChrome.ink.copy(alpha = 0.14f)),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(animatedProgress.coerceAtLeast(0.005f))
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(playerChrome.accent),
+                    )
+                }
             }
         }
     }
@@ -3517,6 +4056,14 @@ private fun ReaderTtsCompactControlsRow(
                 modifier = Modifier.size(18.dp),
             )
         }
+        val playIconTint =
+            if (chrome.isDark) {
+                chrome.surface
+            } else if (chrome.accent.luminance() > TTS_PLAY_ICON_LUMINANCE_THRESHOLD) {
+                TTS_DARK_PLAY_ICON
+            } else {
+                Color.White
+            }
         Surface(
             onClick = onPlayPause,
             shape = CircleShape,
@@ -3527,7 +4074,7 @@ private fun ReaderTtsCompactControlsRow(
                 Icon(
                     imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
                     contentDescription = stringResource(if (isPlaying) UiR.string.tts_pause_speech else UiR.string.tts_play_speech),
-                    tint = chrome.surface,
+                    tint = playIconTint,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -3557,4 +4104,20 @@ private const val POPOVER_MAX_HEIGHT_RATIO = 0.72f
 private const val DRAG_SNAP_THRESHOLD_DP = 36f
 private const val BOOKMARK_RIBBON_END_DP = 36f
 private const val EXTRA_DIM_OFF_TAIL_START = 0.86f
+private const val TTS_PLAYER_SURFACE_DIM_FACTOR = 0.65f
+private const val TTS_PLAYER_ACCENT_DIM_FACTOR = 0.55f
+private const val TTS_PLAYER_INK_DIM_FACTOR = 0.42f
+private const val TTS_PLAYER_MUTED_DIM_FACTOR = 0.38f
+private const val TTS_PLAYER_BORDER_DIM_FACTOR = 0.40f
+private const val TTS_PLAYER_OLED_BORDER_ALPHA = 0.16f
+private const val TTS_PLAYER_MIN_SURFACE_ALPHA = 0.18f
+private const val TTS_PLAYER_CARD_SHADOW_DP = 14
+private const val TTS_PLAYER_PILL_SHADOW_DP = 8
+private const val CHAPTER_ROW_DIVIDER_ALPHA_DARK = 0.06f
+private const val CHAPTER_ROW_DIVIDER_ALPHA_LIGHT = 0.05f
+private const val CHAPTER_HEADER_DIVIDER_ALPHA_DARK = 0.10f
+private const val CHAPTER_HEADER_DIVIDER_ALPHA_LIGHT = 0.08f
+private const val CHAPTER_LOCATE_SCROLL_OFFSET = 2
+private const val TTS_PLAY_ICON_LUMINANCE_THRESHOLD = 0.45f
+private val TTS_DARK_PLAY_ICON = Color(0xFF1A1714)
 private val HudSlideEasing = CubicBezierEasing(0.22f, 0.85f, 0.30f, 1.0f)

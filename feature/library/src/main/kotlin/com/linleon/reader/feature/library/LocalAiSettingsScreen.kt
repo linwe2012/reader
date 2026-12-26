@@ -60,7 +60,7 @@ import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.ReaderTopBar
-import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.localizedDescription
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -359,13 +359,10 @@ private fun EngineInfoAccordion(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .quietPressHighlight(
+                    .quietCardRowHighlight(
                         chrome = chrome,
                         onClick = onToggle,
-                        cornerRadius = 10.dp,
-                        bleedHorizontal = 6.dp,
-                    ),
+                    ).padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -441,7 +438,7 @@ private fun ModelRow(
                 .fillMaxWidth()
                 .then(
                     if (state.isInstalled) {
-                        Modifier.clickable(onClick = onSelect)
+                        Modifier.quietCardRowHighlight(chrome = chrome, onClick = onSelect)
                     } else {
                         Modifier
                     },

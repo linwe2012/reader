@@ -69,6 +69,7 @@ class LibraryViewModel(
     private val settingsRepository: ReaderSettingsRepository? = null,
     private val updateChecker: AppUpdateChecker? = null,
     private val currentVersion: String = "0.1.0",
+    private val isDebugBuild: Boolean = false,
     private val progressRepository: ReadingProgressRepository? = null,
     private val bookmarkRepository: BookmarkRepository? = null,
 ) : ViewModel() {
@@ -80,7 +81,13 @@ class LibraryViewModel(
     private val folderDialogState = MutableStateFlow(FolderDialogState())
     private val appSettingsState =
         MutableStateFlow(
-            AppSettingsState(updateState = UpdateCheckUiState(currentVersion = currentVersion)),
+            AppSettingsState(
+                updateState =
+                    UpdateCheckUiState(
+                        currentVersion = currentVersion,
+                        isDebugBuild = isDebugBuild,
+                    ),
+            ),
         )
     private var startupUpdateCheckDone = false
     private var startupScanDone = false
@@ -189,7 +196,11 @@ class LibraryViewModel(
             initialValue =
                 LibraryUiState(
                     isLoading = true,
-                    updateState = UpdateCheckUiState(currentVersion = currentVersion),
+                    updateState =
+                        UpdateCheckUiState(
+                            currentVersion = currentVersion,
+                            isDebugBuild = isDebugBuild,
+                        ),
                 ),
         )
 

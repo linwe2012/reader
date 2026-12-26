@@ -320,6 +320,7 @@ fun BookDetailScreen(
                             )
                         },
                         chrome = chrome,
+                        fullBleedInCard = false,
                     )
                 }
 

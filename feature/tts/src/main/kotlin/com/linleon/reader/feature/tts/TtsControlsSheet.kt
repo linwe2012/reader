@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.tts
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -56,9 +57,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Play
@@ -67,11 +70,14 @@ import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
+import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
@@ -103,6 +109,14 @@ fun TtsDrawerContent(
     onSetMultilingualMode: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onSetStripQuotesAndSymbols: (Boolean) -> Unit = {},
+    ttsOverlayBlurEnabled: Boolean = true,
+    onSetTtsOverlayBlurEnabled: ((Boolean) -> Unit)? = null,
+    ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
+    onSetTtsPlayerDimLevel: ((Float) -> Unit)? = null,
+    ttsPlayerTransparency: Float = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
+    onSetTtsPlayerTransparency: ((Float) -> Unit)? = null,
+    ttsPlayerBlurRadiusDp: Float = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
+    onSetTtsPlayerBlurRadiusDp: ((Float) -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
@@ -419,6 +433,7 @@ fun TtsDrawerContent(
             checked = state.stripQuotesAndSymbols,
             onCheckedChange = onSetStripQuotesAndSymbols,
             chrome = chrome,
+            fullBleedInCard = false,
         )
         QuietHairlineDivider(chrome)
         QuietSwitchRow(
@@ -427,21 +442,45 @@ fun TtsDrawerContent(
             checked = state.multilingualMode,
             onCheckedChange = onSetMultilingualMode,
             chrome = chrome,
+            fullBleedInCard = false,
         )
+        if (
+            onSetTtsOverlayBlurEnabled != null ||
+            onSetTtsPlayerDimLevel != null ||
+            onSetTtsPlayerTransparency != null ||
+            onSetTtsPlayerBlurRadiusDp != null
+        ) {
+            QuietHairlineDivider(chrome)
+            TtsDrawerPlayerStyleSection(
+                ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
+                onSetTtsOverlayBlurEnabled = onSetTtsOverlayBlurEnabled,
+                dimLevel = ttsPlayerDimLevel,
+                onSetDimLevel = onSetTtsPlayerDimLevel,
+                transparency = ttsPlayerTransparency,
+                onSetTransparency = onSetTtsPlayerTransparency,
+                blurRadiusDp = ttsPlayerBlurRadiusDp,
+                onSetBlurRadiusDp = onSetTtsPlayerBlurRadiusDp,
+                chrome = chrome,
+            )
+        }
         QuietHairlineDivider(chrome)
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable {
-                        runCatching {
-                            context.startActivity(
-                                Intent("com.android.settings.TTS_SETTINGS")
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    }.padding(vertical = 12.dp),
+                    .quietPressHighlight(
+                        chrome = chrome,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent("com.android.settings.TTS_SETTINGS")
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                        cornerRadius = 10.dp,
+                        bleedHorizontal = 8.dp,
+                    ).padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -468,6 +507,136 @@ fun TtsDrawerContent(
 }
 
 @Composable
+private fun TtsDrawerPlayerStyleSection(
+    ttsOverlayBlurEnabled: Boolean,
+    onSetTtsOverlayBlurEnabled: ((Boolean) -> Unit)?,
+    dimLevel: Float,
+    onSetDimLevel: ((Float) -> Unit)?,
+    transparency: Float,
+    onSetTransparency: ((Float) -> Unit)?,
+    blurRadiusDp: Float,
+    onSetBlurRadiusDp: ((Float) -> Unit)?,
+    chrome: QuietChromeTokens,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val clampedDim =
+        dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+    val clampedTransparency =
+        transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY)
+    val clampedBlur =
+        blurRadiusDp.coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP)
+    val dimPercent = (clampedDim * PERCENT_SCALE).roundToInt()
+    val transparencyPercent = (clampedTransparency * PERCENT_SCALE).roundToInt()
+    val blurRadiusInt = clampedBlur.roundToInt()
+    val blurShort =
+        stringResource(
+            if (ttsOverlayBlurEnabled) UiR.string.tts_player_style_frosted_short else UiR.string.tts_player_style_solid_short,
+        )
+    val blurSummary = if (ttsOverlayBlurEnabled) "$blurShort (${blurRadiusInt}dp)" else blurShort
+    val summary = "$blurSummary · $dimPercent% · $transparencyPercent%"
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .quietPressHighlight(
+                        chrome = chrome,
+                        onClick = { expanded = !expanded },
+                        cornerRadius = 10.dp,
+                        bleedHorizontal = 8.dp,
+                    ).padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(UiR.string.tts_player_style),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelSmall,
+                color = chrome.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = if (expanded) Lucide.ChevronUp else Lucide.ChevronDown,
+                contentDescription = null,
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onSetTtsOverlayBlurEnabled != null) {
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.tts_overlay_blur_title),
+                        subtitle = stringResource(UiR.string.tts_overlay_blur_sub),
+                        checked = ttsOverlayBlurEnabled,
+                        onCheckedChange = onSetTtsOverlayBlurEnabled,
+                        chrome = chrome,
+                        fullBleedInCard = false,
+                    )
+                }
+                if (ttsOverlayBlurEnabled && onSetBlurRadiusDp != null) {
+                    TtsInlineSliderRow(
+                        label = stringResource(UiR.string.tts_player_blur_radius),
+                        value = clampedBlur,
+                        valueText = "${blurRadiusInt}dp",
+                        valueRange =
+                            ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP..ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP,
+                        step = BLUR_RADIUS_STEP,
+                        ticks = BLUR_RADIUS_TICKS,
+                        highlightValue = abs(clampedBlur - ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP) > 0.5f,
+                        chrome = chrome,
+                        onValueChange = onSetBlurRadiusDp,
+                        labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
+                    )
+                }
+                if (onSetDimLevel != null) {
+                    TtsInlineSliderRow(
+                        label = stringResource(UiR.string.tts_player_dimness),
+                        value = clampedDim,
+                        valueText = "$dimPercent%",
+                        valueRange = ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL,
+                        step = SLIDER_STEP,
+                        ticks = DIM_TICKS,
+                        highlightValue = abs(clampedDim - ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL) > 0.01f,
+                        chrome = chrome,
+                        onValueChange = onSetDimLevel,
+                        labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
+                    )
+                }
+                if (onSetTransparency != null) {
+                    TtsInlineSliderRow(
+                        label = stringResource(UiR.string.tts_player_transparency),
+                        value = clampedTransparency,
+                        valueText = "$transparencyPercent%",
+                        valueRange =
+                            ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY..ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY,
+                        step = SLIDER_STEP,
+                        ticks = TRANSPARENCY_TICKS,
+                        highlightValue =
+                            abs(clampedTransparency - ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY) > 0.01f,
+                        chrome = chrome,
+                        onValueChange = onSetTransparency,
+                        labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TtsInlineSliderRow(
     label: String,
     value: Float,
@@ -478,6 +647,7 @@ private fun TtsInlineSliderRow(
     highlightValue: Boolean,
     chrome: QuietChromeTokens,
     onValueChange: (Float) -> Unit,
+    labelWidth: Dp = INLINE_LABEL_WIDTH_DP.dp,
 ) {
     val decDesc = stringResource(UiR.string.tts_decrease_cd, label)
     val incDesc = stringResource(UiR.string.tts_increase_cd, label)
@@ -500,7 +670,7 @@ private fun TtsInlineSliderRow(
             color = chrome.inkMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(INLINE_LABEL_WIDTH_DP.dp),
+            modifier = Modifier.width(labelWidth),
         )
         TtsStepButton(
             isIncrement = false,
@@ -698,21 +868,55 @@ fun TtsControlsSheet(
     onSetVoice: (String) -> Unit = {},
     onSetMultilingualMode: (Boolean) -> Unit = {},
     onSetStripQuotesAndSymbols: (Boolean) -> Unit = {},
+    ttsOverlayBlurEnabled: Boolean = true,
+    onSetTtsOverlayBlurEnabled: ((Boolean) -> Unit)? = null,
+    ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
+    onSetTtsPlayerDimLevel: ((Float) -> Unit)? = null,
+    ttsPlayerTransparency: Float = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
+    onSetTtsPlayerTransparency: ((Float) -> Unit)? = null,
+    ttsPlayerBlurRadiusDp: Float = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
+    onSetTtsPlayerBlurRadiusDp: ((Float) -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
 ) {
-    val chrome =
+    val baseChrome =
         QuietReaderPalettes.deriveChrome(
             bg = MaterialTheme.colorScheme.background,
             ink = MaterialTheme.colorScheme.onBackground,
             accent = MaterialTheme.colorScheme.primary,
         )
-    Surface(
+    val clampedDim =
+        ttsPlayerDimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+    val clampedTransparency =
+        ttsPlayerTransparency.coerceIn(
+            ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY,
+            ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY,
+        )
+    val clampedBlur =
+        ttsPlayerBlurRadiusDp.coerceIn(
+            ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP,
+            ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP,
+        )
+    val dimmedSurface = lerp(baseChrome.surface, Color.Black, clampedDim * 0.65f)
+    val playerChrome =
+        baseChrome.copy(
+            surface = dimmedSurface,
+            ink = lerp(baseChrome.ink, dimmedSurface, clampedDim * 0.42f),
+            inkMuted = lerp(baseChrome.inkMuted, dimmedSurface, clampedDim * 0.38f),
+            accent = lerp(baseChrome.accent, dimmedSurface, clampedDim * 0.55f),
+            border = lerp(baseChrome.border, dimmedSurface, clampedDim * 0.40f),
+        )
+    val surfaceAlpha = (1f - clampedTransparency).coerceIn(0.18f, 1f)
+    QuietGlassSurface(
+        chrome = playerChrome,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        color = chrome.surface,
-        contentColor = chrome.ink,
+        color = playerChrome.surface.copy(alpha = surfaceAlpha),
+        contentColor = playerChrome.ink,
+        lightAlpha = surfaceAlpha,
+        darkAlpha = surfaceAlpha,
+        blurRadius = clampedBlur.dp,
         tonalElevation = 0.dp,
         shadowElevation = 12.dp,
     ) {
@@ -731,11 +935,11 @@ fun TtsControlsSheet(
                         .width(40.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(chrome.inkMuted.copy(alpha = 0.36f)),
+                        .background(playerChrome.inkMuted.copy(alpha = 0.36f)),
             )
             TtsDrawerContent(
                 state = state,
-                chrome = chrome,
+                chrome = playerChrome,
                 chapterTitle = chapterTitle,
                 onPlay = onPlay,
                 onPause = onPause,
@@ -749,6 +953,14 @@ fun TtsControlsSheet(
                 onSetVoice = onSetVoice,
                 onSetMultilingualMode = onSetMultilingualMode,
                 onSetStripQuotesAndSymbols = onSetStripQuotesAndSymbols,
+                ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
+                onSetTtsOverlayBlurEnabled = onSetTtsOverlayBlurEnabled,
+                ttsPlayerDimLevel = ttsPlayerDimLevel,
+                onSetTtsPlayerDimLevel = onSetTtsPlayerDimLevel,
+                ttsPlayerTransparency = ttsPlayerTransparency,
+                onSetTtsPlayerTransparency = onSetTtsPlayerTransparency,
+                ttsPlayerBlurRadiusDp = ttsPlayerBlurRadiusDp,
+                onSetTtsPlayerBlurRadiusDp = onSetTtsPlayerBlurRadiusDp,
                 onSetAndroidEngine = onSetAndroidEngine,
                 onPreviewVoice = onPreviewVoice,
                 onStopPreview = onStopPreview,
@@ -759,7 +971,13 @@ fun TtsControlsSheet(
 
 private val DARK_ON_ACCENT = Color(0xFF1F1C18)
 private const val INLINE_LABEL_WIDTH_DP = 52
+private const val PLAYER_STYLE_LABEL_WIDTH_DP = 88
 private const val VALUE_WIDTH_DP = 44
+private const val PERCENT_SCALE = 100f
 private const val SLIDER_STEP = 0.05f
+private const val BLUR_RADIUS_STEP = 2f
 private val SPEED_TICKS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f)
 private val PITCH_TICKS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+private val DIM_TICKS = listOf(0.0f, 0.25f, 0.50f, 0.75f)
+private val TRANSPARENCY_TICKS = listOf(0.0f, 0.20f, 0.40f, 0.60f, 0.80f)
+private val BLUR_RADIUS_TICKS = listOf(0f, 10f, 20f, 30f, 40f)

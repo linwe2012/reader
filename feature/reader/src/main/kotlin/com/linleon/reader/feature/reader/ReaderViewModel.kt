@@ -118,6 +118,14 @@ data class ReaderUiState(
     fun findPageBookmark(): Bookmark? {
         val current = currentLocator ?: return null
         val pageBookmarks = bookmarks.filter(BookmarkAnnotationCodec::isPageBookmark)
+
+        fun hasDifferentKnownTextOffset(locator: LocatorData): Boolean =
+            current.href.startsWith("line:") &&
+                locator.href == current.href &&
+                current.position != null &&
+                locator.position != null &&
+                current.position != locator.position
+
         val start = visibleStartLine
         val end = visibleEndLine
         if (start != null && end != null) {
@@ -130,13 +138,14 @@ data class ReaderUiState(
                             ?.takeIf { it.startsWith("line:") }
                             ?.removePrefix("line:")
                             ?.toIntOrNull()
-                    line != null && line in start..end
+                    line != null && line in start..end && !hasDifferentKnownTextOffset(decoded)
                 }
             if (lineHit != null) return lineHit
         }
         return pageBookmarks.firstOrNull { bm ->
             val decoded = LocatorCodec.decode(bm.locatorJson)
             decoded != null &&
+                !hasDifferentKnownTextOffset(decoded) &&
                 decoded.href == current.href &&
                 kotlin.math.abs((decoded.progression ?: 0.0) - (current.progression ?: 0.0)) < BOOKMARK_EPSILON
         }
@@ -160,6 +169,7 @@ data class ReaderUiState(
     companion object {
         private const val BOOKMARK_EPSILON = 0.015
         private const val SAMPLE_TEXT_MAX_CHARS = 120
+        private const val LINE_HREF_PREFIX = "line:"
     }
 }
 
@@ -1001,10 +1011,28 @@ class ReaderViewModel(
         startKeepAwakeLoopIfNeeded()
     }
 
-    fun cancelKeepScreenOn() {
+    fun setKeepScreenOnMinutes(minutes: Int) {
+        val clampedMinutes = minutes.coerceIn(1, MAX_KEEP_AWAKE_MINUTES)
+        val seconds = clampedMinutes * SECONDS_PER_MINUTE
+        _uiState.update {
+            it.copy(
+                keepScreenOnRemainingSeconds = seconds,
+                statusMessage = "Keeping screen on for ${formatCountdown(seconds)}",
+            )
+        }
+        startKeepAwakeLoopIfNeeded()
+    }
+
+    fun cancelKeepScreenOn(silent: Boolean = false) {
+        val hadTimer = _uiState.value.keepScreenOnRemainingSeconds > 0
         keepAwakeJob?.cancel()
         keepAwakeJob = null
-        _uiState.update { it.copy(keepScreenOnRemainingSeconds = 0, statusMessage = "Screen timeout restored") }
+        _uiState.update {
+            it.copy(
+                keepScreenOnRemainingSeconds = 0,
+                statusMessage = if (!silent && hadTimer) "Screen timeout restored" else it.statusMessage,
+            )
+        }
     }
 
     private fun startKeepAwakeLoopIfNeeded() {
@@ -1134,6 +1162,14 @@ class ReaderViewModel(
 
     private fun flushReadingTimeNow(nowEpochMs: Long = System.currentTimeMillis()) {
         if (!isReaderForeground) return
+        if (!_uiState.value.settings.trackReadingStats) {
+            lastTimeTickEpochMs = nowEpochMs
+            pendingCharsRead = 0L
+            pendingLinesRead = 0L
+            pendingChaptersRead = 0
+            pendingPagesTurned = 0
+            return
+        }
         val idleMs = nowEpochMs - lastActivityEpochMs
         if (idleMs > READING_IDLE_TIMEOUT_MS) {
             // Do not count time after 5 minutes without scroll or page-turn activity.
@@ -1182,6 +1218,15 @@ class ReaderViewModel(
         locator: LocatorData,
         progression: Double,
     ) {
+        if (!_uiState.value.settings.trackReadingStats) {
+            parseLineIndex(locator.href)?.let { lastStatsLine = it }
+            locator.title
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { lastStatsChapter = it }
+            lastStatsProgression = progression
+            return
+        }
         val newLine = parseLineIndex(locator.href)
         val prevLine = lastStatsLine
         val prevProg = lastStatsProgression
@@ -1926,7 +1971,8 @@ class ReaderViewModel(
         private const val MIN_BRIGHTNESS = 0.01f
         private const val KEEP_AWAKE_STEP_MINUTES = 10
         private const val SECONDS_PER_MINUTE = 60
-        private const val MAX_KEEP_AWAKE_SECONDS = 3 * 60 * 60
+        private const val MAX_KEEP_AWAKE_MINUTES = 720
+        private const val MAX_KEEP_AWAKE_SECONDS = MAX_KEEP_AWAKE_MINUTES * SECONDS_PER_MINUTE
         private const val ONE_SECOND_MS = 1_000L
         private const val READING_TICK_INTERVAL_MS = 15_000L
         private const val READING_IDLE_TIMEOUT_MS = 5 * 60 * 1_000L

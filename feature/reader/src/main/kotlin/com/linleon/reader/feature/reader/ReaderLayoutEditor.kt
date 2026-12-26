@@ -60,10 +60,13 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
@@ -666,10 +669,14 @@ private fun ControlQuickMoveDialog(
             ReaderControlPlacement.MENU -> resolveMenuOnlyControls(settings, isTextBook).map { it.id }
         }
     val idx = zoneIds.indexOf(item.id)
+    val glassEnabled = LocalQuietGlassEnabled.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = chrome.surface,
-        title = { Text(item.localizedLabel(), color = chrome.ink) },
+        containerColor = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
+        title = {
+            ApplyGlassWindowBlur(enabled = glassEnabled)
+            Text(item.localizedLabel(), color = chrome.ink)
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(

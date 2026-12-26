@@ -38,6 +38,7 @@ val SUPPORTED_APP_LANGUAGES: List<Pair<String, String>> =
 /** UI state for the Check for updates section. */
 data class UpdateCheckUiState(
     val currentVersion: String = "0.1.0",
+    val isDebugBuild: Boolean = false,
     val isChecking: Boolean = false,
     val autoCheckEnabled: Boolean = false,
     val availableUpdate: AppUpdateInfo? = null,

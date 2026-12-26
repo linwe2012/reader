@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +76,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.theme.ReaderTheme
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
@@ -101,6 +104,7 @@ import com.linleon.reader.feature.reader.ReaderViewModel
 import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionarySettingsScreen
+import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
@@ -237,6 +241,7 @@ class MainActivity : AppCompatActivity() {
             }
             LaunchedEffect(appSettings.disabledDictionaryPackIds) {
                 CustomDictionaryStore.setDisabledPackIds(appSettings.disabledDictionaryPackIds)
+                ExternalDictionaryStore.setDisabledIds(appSettings.disabledDictionaryPackIds)
             }
             ReaderTheme(
                 darkTheme = isAppDark,
@@ -246,7 +251,7 @@ class MainActivity : AppCompatActivity() {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
                 val appSnackbarHostState = remember { SnackbarHostState() }
-                var autoOpenedLastBook by remember { mutableStateOf(false) }
+                var autoOpenedLastBook by rememberSaveable { mutableStateOf(savedInstanceState != null) }
                 val exportBackupLauncher =
                     rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -504,6 +509,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -537,7 +543,12 @@ class MainActivity : AppCompatActivity() {
                             LaunchedEffect(uiState.isLoading, uiState.readerSettings.openLastBookOnLaunch, uiState.books) {
                                 if (!autoOpenedLastBook && !uiState.isLoading) {
                                     autoOpenedLastBook = true
-                                    if (uiState.readerSettings.openLastBookOnLaunch) {
+                                    if (
+                                        uiState.readerSettings.openLastBookOnLaunch &&
+                                        currentRoute == ROUTE_LIBRARY &&
+                                        activeTab == "library" &&
+                                        !bookStageController.isBookMounted
+                                    ) {
                                         val lastBook =
                                             uiState.books
                                                 .filter {
@@ -697,6 +708,8 @@ class MainActivity : AppCompatActivity() {
                                     onMultiSelectChanged = { isLibraryMultiSelectActive = it },
                                 )
                             } else {
+                                val tabStateHolder = rememberSaveableStateHolder()
+                                val tabContentKey = "$ROUTE_LIBRARY:$activeTab"
                                 val sourcesViewModel: SourcesViewModel =
                                     viewModel(
                                         factory =
@@ -713,182 +726,192 @@ class MainActivity : AppCompatActivity() {
 
                                 androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        when (activeTab) {
-                                            "collections" -> {
-                                                com.linleon.reader.feature.library.CollectionsTabScreen(
-                                                    collections = uiState.collections,
-                                                    books = uiState.books,
-                                                    onSelectCollection = { id ->
-                                                        libraryViewModel.onCollectionSelected(id)
-                                                        activeTab = "library"
-                                                    },
-                                                    onCreateCollection = libraryViewModel::onCreateCollection,
-                                                )
-                                            }
-                                            "sources" -> {
-                                                SourcesScreen(
-                                                    state = sourcesState,
-                                                    showBackButton = false,
-                                                    callbacks =
-                                                        SourcesScreenCallbacks(
-                                                            onBack = {
-                                                                if (!sourcesViewModel.navigateUp()) {
-                                                                    activeTab = "library"
-                                                                }
-                                                            },
-                                                            onSaveProfile = { id, name, type, host, share, user, pass ->
-                                                                sourcesViewModel.saveProfile(
-                                                                    id = id,
-                                                                    name = name,
-                                                                    type = type,
-                                                                    hostOrUrl = host,
-                                                                    shareName = share,
-                                                                    username = user,
-                                                                    password = pass,
-                                                                )
-                                                            },
-                                                            onDeleteProfile = sourcesViewModel::deleteProfile,
-                                                            onOpenProfile = sourcesViewModel::openProfile,
-                                                            onOpenEntry = sourcesViewModel::openEntry,
-                                                            onPauseDownload = sourcesViewModel::pauseDownload,
-                                                            onCancelDownload = sourcesViewModel::cancelDownload,
-                                                            onLoadNextPage = sourcesViewModel::loadNextPage,
-                                                            onSearchQueryChanged = sourcesViewModel::onSearchQueryChanged,
-                                                            onSubmitSearch = sourcesViewModel::submitSearch,
-                                                            onDismissStatus = sourcesViewModel::dismissStatus,
-                                                            onNavigateToBreadcrumb = sourcesViewModel::navigateToBreadcrumb,
-                                                        ),
-                                                )
-                                            }
-                                            "toolbox" -> {
-                                                com.linleon.reader.feature.library.ToolboxScreen(
-                                                    books = uiState.books,
-                                                    showBackButton = false,
-                                                    bookProgressMap = uiState.bookProgressMap,
-                                                    onBack = { activeTab = "library" },
-                                                    onBookConverted = { bookId, path, size ->
-                                                        bookRepository.updateDownloadState(
-                                                            bookId = bookId,
-                                                            state = com.linleon.reader.model.DownloadState.LOCAL,
-                                                            progress = 1f,
-                                                            localFilePath = path,
-                                                            fileSizeBytes = size,
+                                        tabStateHolder.SaveableStateProvider(tabContentKey) {
+                                            when (activeTab) {
+                                                "collections" -> {
+                                                    com.linleon.reader.feature.library.CollectionsTabScreen(
+                                                        collections = uiState.collections,
+                                                        books = uiState.books,
+                                                        onSelectCollection = { id ->
+                                                            libraryViewModel.onCollectionSelected(id)
+                                                            activeTab = "library"
+                                                        },
+                                                        onCreateCollection = libraryViewModel::onCreateCollection,
+                                                    )
+                                                }
+                                                "sources" -> {
+                                                    SourcesScreen(
+                                                        state = sourcesState,
+                                                        showBackButton = false,
+                                                        callbacks =
+                                                            SourcesScreenCallbacks(
+                                                                onBack = {
+                                                                    if (!sourcesViewModel.navigateUp()) {
+                                                                        activeTab = "library"
+                                                                    }
+                                                                },
+                                                                onSaveProfile = { id, name, type, host, share, user, pass ->
+                                                                    sourcesViewModel.saveProfile(
+                                                                        id = id,
+                                                                        name = name,
+                                                                        type = type,
+                                                                        hostOrUrl = host,
+                                                                        shareName = share,
+                                                                        username = user,
+                                                                        password = pass,
+                                                                    )
+                                                                },
+                                                                onDeleteProfile = sourcesViewModel::deleteProfile,
+                                                                onOpenProfile = sourcesViewModel::openProfile,
+                                                                onOpenEntry = sourcesViewModel::openEntry,
+                                                                onPauseDownload = sourcesViewModel::pauseDownload,
+                                                                onCancelDownload = sourcesViewModel::cancelDownload,
+                                                                onLoadNextPage = sourcesViewModel::loadNextPage,
+                                                                onSearchQueryChanged = sourcesViewModel::onSearchQueryChanged,
+                                                                onSubmitSearch = sourcesViewModel::submitSearch,
+                                                                onDismissStatus = sourcesViewModel::dismissStatus,
+                                                                onNavigateToBreadcrumb = sourcesViewModel::navigateToBreadcrumb,
+                                                            ),
+                                                    )
+                                                }
+                                                "toolbox" -> {
+                                                    com.linleon.reader.feature.library.ToolboxScreen(
+                                                        books = uiState.books,
+                                                        showBackButton = false,
+                                                        bookProgressMap = uiState.bookProgressMap,
+                                                        onBack = { activeTab = "library" },
+                                                        onBookConverted = { bookId, path, size ->
+                                                            bookRepository.updateDownloadState(
+                                                                bookId = bookId,
+                                                                state = com.linleon.reader.model.DownloadState.LOCAL,
+                                                                progress = 1f,
+                                                                localFilePath = path,
+                                                                fileSizeBytes = size,
+                                                            )
+                                                        },
+                                                        onImportConvertedEpub = { book ->
+                                                            bookRepository.upsertBookPreservingOverrides(book)
+                                                        },
+                                                        onRemoveDuplicateBook = { bookId ->
+                                                            bookRepository.removeFromLibrary(bookId)
+                                                        },
+                                                    )
+                                                }
+                                                "stats" -> {
+                                                    val allBookmarks by bookmarkRepository
+                                                        .observeAllBookmarks()
+                                                        .collectAsStateWithLifecycle(
+                                                            initialValue = emptyList(),
                                                         )
-                                                    },
-                                                    onImportConvertedEpub = { book ->
-                                                        bookRepository.upsertBookPreservingOverrides(book)
-                                                    },
-                                                    onRemoveDuplicateBook = { bookId ->
-                                                        bookRepository.removeFromLibrary(bookId)
-                                                    },
-                                                )
-                                            }
-                                            "stats" -> {
-                                                val allBookmarks by bookmarkRepository
-                                                    .observeAllBookmarks()
-                                                    .collectAsStateWithLifecycle(
-                                                        initialValue = emptyList(),
+                                                    val allDailyStats by readingStatsRepository
+                                                        .observeAllDailyStats()
+                                                        .collectAsStateWithLifecycle(
+                                                            initialValue = emptyList(),
+                                                        )
+                                                    com.linleon.reader.feature.library.ReadingStatsScreen(
+                                                        books = uiState.books,
+                                                        bookmarks = allBookmarks,
+                                                        bookProgressMap = uiState.bookProgressMap,
+                                                        dailyStats = allDailyStats,
+                                                        coverStyleFor = uiState.readerSettings::coverStyleFor,
+                                                        showBackButton = false,
+                                                        trackingEnabled = uiState.readerSettings.trackReadingStats,
+                                                        onToggleTracking = { enabled ->
+                                                            libraryViewModel.onUpdateScanSettings { it.copy(trackReadingStats = enabled) }
+                                                        },
+                                                        onBack = { activeTab = "library" },
+                                                        onOpenBook = { book ->
+                                                            openBookWithStage(book)
+                                                        },
                                                     )
-                                                val allDailyStats by readingStatsRepository
-                                                    .observeAllDailyStats()
-                                                    .collectAsStateWithLifecycle(
-                                                        initialValue = emptyList(),
-                                                    )
-                                                com.linleon.reader.feature.library.ReadingStatsScreen(
-                                                    books = uiState.books,
-                                                    bookmarks = allBookmarks,
-                                                    bookProgressMap = uiState.bookProgressMap,
-                                                    dailyStats = allDailyStats,
-                                                    coverStyleFor = uiState.readerSettings::coverStyleFor,
-                                                    showBackButton = false,
-                                                    onBack = { activeTab = "library" },
-                                                    onOpenBook = { book ->
-                                                        openBookWithStage(book)
-                                                    },
-                                                )
-                                            }
-                                            "settings" -> {
-                                                SettingsScreen(
-                                                    showBackButton = false,
-                                                    selectedLanguageTag = uiState.appLanguageTag,
-                                                    bookCount = uiState.books.size,
-                                                    folderCount = uiState.folderScanConfigs.size,
-                                                    updateState = uiState.updateState,
-                                                    onBack = { activeTab = "library" },
-                                                    onOpenFileScan = {
-                                                        navController.navigate(ROUTE_FILE_SCAN)
-                                                    },
-                                                    onSelectLanguage = { tag ->
-                                                        libraryViewModel.onSelectAppLanguage(tag)
-                                                        val locales =
-                                                            if (tag.isBlank()) {
-                                                                LocaleListCompat.getEmptyLocaleList()
-                                                            } else {
-                                                                LocaleListCompat.forLanguageTags(tag)
+                                                }
+                                                "settings" -> {
+                                                    SettingsScreen(
+                                                        showBackButton = false,
+                                                        selectedLanguageTag = uiState.appLanguageTag,
+                                                        bookCount = uiState.books.size,
+                                                        folderCount = uiState.folderScanConfigs.size,
+                                                        updateState = uiState.updateState,
+                                                        onBack = { activeTab = "library" },
+                                                        onOpenFileScan = {
+                                                            navController.navigate(ROUTE_FILE_SCAN)
+                                                        },
+                                                        onSelectLanguage = { tag ->
+                                                            libraryViewModel.onSelectAppLanguage(tag)
+                                                            val locales =
+                                                                if (tag.isBlank()) {
+                                                                    LocaleListCompat.getEmptyLocaleList()
+                                                                } else {
+                                                                    LocaleListCompat.forLanguageTags(tag)
+                                                                }
+                                                            AppCompatDelegate.setApplicationLocales(locales)
+                                                        },
+                                                        onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
+                                                        onCheckForUpdates = {
+                                                            libraryViewModel.onCheckForUpdates(
+                                                                silentIfUpToDate = false,
+                                                            )
+                                                        },
+                                                        onOpenUpdateUrl = { url ->
+                                                            runCatching {
+                                                                startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                                                             }
-                                                        AppCompatDelegate.setApplicationLocales(locales)
-                                                    },
-                                                    onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
-                                                    onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
-                                                    onOpenUpdateUrl = { url ->
-                                                        runCatching {
-                                                            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                                                        }
-                                                    },
-                                                    accentColorHex = uiState.readerSettings.accentColorHex,
-                                                    onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
-                                                    settings = uiState.readerSettings,
-                                                    onUpdateSettings = libraryViewModel::onUpdateScanSettings,
-                                                    onOpenTtsSettings = {
-                                                        navController.navigate(ROUTE_TTS_SETTINGS)
-                                                    },
-                                                    onOpenLocalAiSettings = {
-                                                        navController.navigate(ROUTE_LOCAL_AI_SETTINGS)
-                                                    },
-                                                    onOpenThemeStudio = {
-                                                        navController.navigate(ROUTE_THEME_STUDIO)
-                                                    },
-                                                    onOpenLibrarySettings = {
-                                                        navController.navigate(ROUTE_LIBRARY_SETTINGS)
-                                                    },
-                                                    onOpenBackupRestore = {
-                                                        navController.navigate(ROUTE_BACKUP_RESTORE)
-                                                    },
-                                                    onOpenReaderLayoutStudio = {
-                                                        navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
-                                                    },
-                                                    onOpenGestureStudio = {
-                                                        navController.navigate(ROUTE_GESTURE_STUDIO)
-                                                    },
-                                                    onOpenDictionarySettings = {
-                                                        navController.navigate(ROUTE_DICTIONARY_SETTINGS)
-                                                    },
-                                                    onOpenNotes = {
-                                                        navController.navigate(ROUTE_NOTES)
-                                                    },
-                                                    onOpenReadingStats = {
-                                                        navController.navigate(ROUTE_STATS)
-                                                    },
-                                                    onOpenToolbox = {
-                                                        navController.navigate(ROUTE_TOOLBOX)
-                                                    },
-                                                    onOpenAbout = {
-                                                        navController.navigate(ROUTE_ABOUT)
-                                                    },
-                                                    onExportBackup = launchExportBackup,
-                                                    onImportBackup = launchImportBackup,
-                                                )
-                                            }
-                                            else -> {
-                                                LibraryScreen(
-                                                    modifier = Modifier.onPlaced { coverBoundsRegistry.shelfRoot = it },
-                                                    state = uiState,
-                                                    callbacks = libraryCallbacks,
-                                                    isTabMode = true,
-                                                    transitionHooks = libraryTransitionHooks,
-                                                    onRegisterLaunchAnchor = coverBoundsRegistry::register,
-                                                    onMultiSelectChanged = { isLibraryMultiSelectActive = it },
-                                                )
+                                                        },
+                                                        accentColorHex = uiState.readerSettings.accentColorHex,
+                                                        onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
+                                                        settings = uiState.readerSettings,
+                                                        onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                                                        onOpenTtsSettings = {
+                                                            navController.navigate(ROUTE_TTS_SETTINGS)
+                                                        },
+                                                        onOpenLocalAiSettings = {
+                                                            navController.navigate(ROUTE_LOCAL_AI_SETTINGS)
+                                                        },
+                                                        onOpenThemeStudio = {
+                                                            navController.navigate(ROUTE_THEME_STUDIO)
+                                                        },
+                                                        onOpenLibrarySettings = {
+                                                            navController.navigate(ROUTE_LIBRARY_SETTINGS)
+                                                        },
+                                                        onOpenBackupRestore = {
+                                                            navController.navigate(ROUTE_BACKUP_RESTORE)
+                                                        },
+                                                        onOpenReaderLayoutStudio = {
+                                                            navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
+                                                        },
+                                                        onOpenGestureStudio = {
+                                                            navController.navigate(ROUTE_GESTURE_STUDIO)
+                                                        },
+                                                        onOpenDictionarySettings = {
+                                                            navController.navigate(ROUTE_DICTIONARY_SETTINGS)
+                                                        },
+                                                        onOpenNotes = {
+                                                            navController.navigate(ROUTE_NOTES)
+                                                        },
+                                                        onOpenReadingStats = {
+                                                            navController.navigate(ROUTE_STATS)
+                                                        },
+                                                        onOpenToolbox = {
+                                                            navController.navigate(ROUTE_TOOLBOX)
+                                                        },
+                                                        onOpenAbout = {
+                                                            navController.navigate(ROUTE_ABOUT)
+                                                        },
+                                                        onExportBackup = launchExportBackup,
+                                                        onImportBackup = launchImportBackup,
+                                                    )
+                                                }
+                                                else -> {
+                                                    LibraryScreen(
+                                                        modifier = Modifier.onPlaced { coverBoundsRegistry.shelfRoot = it },
+                                                        state = uiState,
+                                                        callbacks = libraryCallbacks,
+                                                        isTabMode = true,
+                                                        transitionHooks = libraryTransitionHooks,
+                                                        onRegisterLaunchAnchor = coverBoundsRegistry::register,
+                                                        onMultiSelectChanged = { isLibraryMultiSelectActive = it },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -927,6 +950,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -1152,6 +1176,12 @@ class MainActivity : AppCompatActivity() {
                                 bookProgressMap = progressMap,
                                 dailyStats = allDailyStats,
                                 coverStyleFor = appSettings::coverStyleFor,
+                                trackingEnabled = appSettings.trackReadingStats,
+                                onToggleTracking = { enabled ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(trackReadingStats = enabled) }
+                                    }
+                                },
                                 onBack = { navController.popBackStack() },
                                 onOpenBook = { book ->
                                     openBookOnStage(book, ROUTE_STATS)
@@ -1179,6 +1209,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -1260,6 +1291,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -1295,6 +1327,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -1331,6 +1364,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -1376,6 +1410,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -1459,6 +1494,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -1611,6 +1647,30 @@ class MainActivity : AppCompatActivity() {
                                         settingsRepository.update { it.copy(ttsDoubleTapToJumpSentence = enabled) }
                                     }
                                 },
+                                ttsOverlayBlurEnabled = appSettings.ttsOverlayBlurEnabled,
+                                onSetTtsOverlayBlurEnabled = { enabled ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(ttsOverlayBlurEnabled = enabled) }
+                                    }
+                                },
+                                ttsPlayerDimLevel = appSettings.sanitizedTtsPlayerDimLevel,
+                                onSetTtsPlayerDimLevel = { dim ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(ttsPlayerDimLevel = dim) }
+                                    }
+                                },
+                                ttsPlayerTransparency = appSettings.sanitizedTtsPlayerTransparency,
+                                onSetTtsPlayerTransparency = { transparency ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(ttsPlayerTransparency = transparency) }
+                                    }
+                                },
+                                ttsPlayerBlurRadiusDp = appSettings.sanitizedTtsPlayerBlurRadiusDp,
+                                onSetTtsPlayerBlurRadiusDp = { blur ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(ttsPlayerBlurRadiusDp = blur) }
+                                    }
+                                },
                                 onSetRate = { rate ->
                                     ttsController.setSpeechRate(rate)
                                     scope.launch {
@@ -1664,6 +1724,7 @@ class MainActivity : AppCompatActivity() {
                                                 settingsRepository = settingsRepository,
                                                 updateChecker = appUpdateChecker,
                                                 currentVersion = BuildConfig.VERSION_NAME,
+                                                isDebugBuild = BuildConfig.DEBUG,
                                                 progressRepository = progressRepository,
                                                 bookmarkRepository = bookmarkRepository,
                                             )
@@ -2148,6 +2209,7 @@ class MainActivity : AppCompatActivity() {
                 comicNavigatorController = comicNavigatorController,
                 ttsState = ttsState,
                 isOpeningTransition = isOpeningTransition,
+                isStageSettled = isStageSettled,
                 isForegroundOnTop = isForegroundOnTop,
                 voiceDrawerContent = { chrome ->
                     TtsDrawerContent(
@@ -2195,6 +2257,22 @@ class MainActivity : AppCompatActivity() {
                             ttsController.setStripQuotesAndSymbols(enabled)
                             readerViewModel.updateSettings { it.copy(ttsStripQuotesAndSymbols = enabled) }
                         },
+                        ttsOverlayBlurEnabled = state.settings.ttsOverlayBlurEnabled,
+                        onSetTtsOverlayBlurEnabled = { enabled ->
+                            readerViewModel.updateSettings { it.copy(ttsOverlayBlurEnabled = enabled) }
+                        },
+                        ttsPlayerDimLevel = state.settings.sanitizedTtsPlayerDimLevel,
+                        onSetTtsPlayerDimLevel = { dim ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerDimLevel = dim) }
+                        },
+                        ttsPlayerTransparency = state.settings.sanitizedTtsPlayerTransparency,
+                        onSetTtsPlayerTransparency = { transparency ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerTransparency = transparency) }
+                        },
+                        ttsPlayerBlurRadiusDp = state.settings.sanitizedTtsPlayerBlurRadiusDp,
+                        onSetTtsPlayerBlurRadiusDp = { blur ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerBlurRadiusDp = blur) }
+                        },
                         onSetAndroidEngine = { pkg ->
                             ttsController.setAndroidEngine(pkg)
                             readerViewModel.updateSettings {
@@ -2236,7 +2314,8 @@ class MainActivity : AppCompatActivity() {
                         onRunAiPattern = readerViewModel::runAiPatternDiscovery,
                         onOpenLocalAiSettings = { navController.navigate(ROUTE_LOCAL_AI_SETTINGS) },
                         onExtendKeepScreenOn = { readerViewModel.extendKeepScreenOn() },
-                        onCancelKeepScreenOn = readerViewModel::cancelKeepScreenOn,
+                        onSetKeepScreenOnMinutes = readerViewModel::setKeepScreenOnMinutes,
+                        onCancelKeepScreenOn = { silent -> readerViewModel.cancelKeepScreenOn(silent) },
                         onOpenLookup = readerViewModel::openLookup,
                         onDismissLookup = readerViewModel::dismissLookup,
                         onSetCollectionsVisible = readerViewModel::setCollectionsDialogVisible,
@@ -2305,65 +2384,86 @@ class MainActivity : AppCompatActivity() {
                                 indication = null,
                             ) { showTtsSheet = false },
                 )
-                TtsControlsSheet(
-                    state = ttsState,
-                    onPlay = {
-                        if (
-                            ttsState.currentSentence == null ||
-                            ttsState.bookId != bookId ||
-                            ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.IDLE ||
-                            ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.ERROR
-                        ) {
-                            readerViewModel.startReadAloud()
-                        } else {
-                            ttsController.play()
-                        }
-                    },
-                    onPause = ttsController::pause,
-                    onStop = ttsController::stop,
-                    onSkipPrevious = ttsController::skipPrevious,
-                    onSkipNext = ttsController::skipNext,
-                    onSetRate = { rate ->
-                        ttsController.setSpeechRate(rate)
-                        readerViewModel.updateSettings { it.copy(ttsSpeechRate = rate) }
-                    },
-                    onSetPitch = { pitch ->
-                        ttsController.setPitch(pitch)
-                        readerViewModel.updateSettings { it.copy(ttsPitch = pitch) }
-                    },
-                    onSetEngine = ttsController::setEngine,
-                    onSetSleepTimer = ttsController::setSleepTimerMinutes,
-                    onInstallPack = { packId ->
-                        scope.launch { ttsController.installVoicePack(packId) }
-                    },
-                    onSetLanguage = { tag ->
-                        ttsController.setLanguage(tag)
-                        readerViewModel.updateSettings { it.copy(ttsLanguageTag = tag, ttsVoiceId = null) }
-                    },
-                    onSetVoice = { voiceId ->
-                        ttsController.setVoice(voiceId)
-                        readerViewModel.updateSettings { it.copy(ttsVoiceId = voiceId.ifBlank { null }) }
-                    },
-                    onSetMultilingualMode = { enabled ->
-                        ttsController.setMultilingualMode(enabled)
-                        readerViewModel.updateSettings { it.copy(ttsMultilingualMode = enabled) }
-                    },
-                    onSetStripQuotesAndSymbols = { enabled ->
-                        ttsController.setStripQuotesAndSymbols(enabled)
-                        readerViewModel.updateSettings { it.copy(ttsStripQuotesAndSymbols = enabled) }
-                    },
-                    onSetAndroidEngine = { pkg ->
-                        ttsController.setAndroidEngine(pkg)
-                        readerViewModel.updateSettings {
-                            it.copy(ttsEnginePackage = pkg?.ifBlank { null }, ttsVoiceId = null)
-                        }
-                    },
-                    onDismiss = { showTtsSheet = false },
-                    chapterTitle = state.currentLocator?.title.orEmpty(),
-                    onPreviewVoice = ttsController::previewVoice,
-                    onStopPreview = ttsController::stop,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                CompositionLocalProvider(
+                    LocalQuietGlassEnabled provides
+                        (state.settings.readerOverlayBlurEnabled || state.settings.ttsOverlayBlurEnabled),
+                ) {
+                    TtsControlsSheet(
+                        state = ttsState,
+                        onPlay = {
+                            if (
+                                ttsState.currentSentence == null ||
+                                ttsState.bookId != bookId ||
+                                ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.IDLE ||
+                                ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.ERROR
+                            ) {
+                                readerViewModel.startReadAloud()
+                            } else {
+                                ttsController.play()
+                            }
+                        },
+                        onPause = ttsController::pause,
+                        onStop = ttsController::stop,
+                        onSkipPrevious = ttsController::skipPrevious,
+                        onSkipNext = ttsController::skipNext,
+                        onSetRate = { rate ->
+                            ttsController.setSpeechRate(rate)
+                            readerViewModel.updateSettings { it.copy(ttsSpeechRate = rate) }
+                        },
+                        onSetPitch = { pitch ->
+                            ttsController.setPitch(pitch)
+                            readerViewModel.updateSettings { it.copy(ttsPitch = pitch) }
+                        },
+                        onSetEngine = ttsController::setEngine,
+                        onSetSleepTimer = ttsController::setSleepTimerMinutes,
+                        onInstallPack = { packId ->
+                            scope.launch { ttsController.installVoicePack(packId) }
+                        },
+                        onSetLanguage = { tag ->
+                            ttsController.setLanguage(tag)
+                            readerViewModel.updateSettings { it.copy(ttsLanguageTag = tag, ttsVoiceId = null) }
+                        },
+                        onSetVoice = { voiceId ->
+                            ttsController.setVoice(voiceId)
+                            readerViewModel.updateSettings { it.copy(ttsVoiceId = voiceId.ifBlank { null }) }
+                        },
+                        onSetMultilingualMode = { enabled ->
+                            ttsController.setMultilingualMode(enabled)
+                            readerViewModel.updateSettings { it.copy(ttsMultilingualMode = enabled) }
+                        },
+                        onSetStripQuotesAndSymbols = { enabled ->
+                            ttsController.setStripQuotesAndSymbols(enabled)
+                            readerViewModel.updateSettings { it.copy(ttsStripQuotesAndSymbols = enabled) }
+                        },
+                        ttsOverlayBlurEnabled = state.settings.ttsOverlayBlurEnabled,
+                        onSetTtsOverlayBlurEnabled = { enabled ->
+                            readerViewModel.updateSettings { it.copy(ttsOverlayBlurEnabled = enabled) }
+                        },
+                        ttsPlayerDimLevel = state.settings.sanitizedTtsPlayerDimLevel,
+                        onSetTtsPlayerDimLevel = { dim ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerDimLevel = dim) }
+                        },
+                        ttsPlayerTransparency = state.settings.sanitizedTtsPlayerTransparency,
+                        onSetTtsPlayerTransparency = { transparency ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerTransparency = transparency) }
+                        },
+                        ttsPlayerBlurRadiusDp = state.settings.sanitizedTtsPlayerBlurRadiusDp,
+                        onSetTtsPlayerBlurRadiusDp = { blur ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerBlurRadiusDp = blur) }
+                        },
+                        onSetAndroidEngine = { pkg ->
+                            ttsController.setAndroidEngine(pkg)
+                            readerViewModel.updateSettings {
+                                it.copy(ttsEnginePackage = pkg?.ifBlank { null }, ttsVoiceId = null)
+                            }
+                        },
+                        onDismiss = { showTtsSheet = false },
+                        chapterTitle = state.currentLocator?.title.orEmpty(),
+                        onPreviewVoice = ttsController::previewVoice,
+                        onStopPreview = ttsController::stop,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
         }
     }

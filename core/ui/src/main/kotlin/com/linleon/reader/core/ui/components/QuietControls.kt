@@ -805,6 +805,34 @@ fun Modifier.quietPressHighlight(
         )
 }
 
+private const val QUIET_CARD_HORIZONTAL_PADDING_DP = 14
+private const val QUIET_CARD_VERTICAL_SPACING_DP = 10
+
+/**
+ * Full-bleed press highlight for clickable rows inside [QuietGroupCard].
+ * Expands the highlight and touch target edge-to-edge horizontally and flush to
+ * adjacent [QuietHairlineDivider]s or the card's top/bottom edges, clipped cleanly
+ * by [QuietGroupCard]'s rounded corners.
+ */
+@Composable
+fun Modifier.quietCardRowHighlight(
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+): Modifier =
+    this
+        .quietPressHighlight(
+            chrome = chrome,
+            onClick = onClick,
+            cornerRadius = 0.dp,
+            enabled = enabled,
+            bleedHorizontal = QUIET_CARD_HORIZONTAL_PADDING_DP.dp,
+            bleedVertical = QUIET_CARD_VERTICAL_SPACING_DP.dp,
+        ).padding(
+            horizontal = QUIET_CARD_HORIZONTAL_PADDING_DP.dp,
+            vertical = QUIET_CARD_VERTICAL_SPACING_DP.dp,
+        )
+
 /**
  * Ultra-low-contrast grouped container (16dp radius, soft groupBg fill, zero harsh border).
  */
@@ -814,14 +842,24 @@ fun QuietGroupCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val cardBg =
+        if (glassEnabled) {
+            chrome.groupBg.copy(alpha = if (chrome.isDark) 0.48f else 0.56f)
+        } else {
+            chrome.groupBg
+        }
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(chrome.groupBg)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+                .background(cardBg)
+                .padding(
+                    horizontal = QUIET_CARD_HORIZONTAL_PADDING_DP.dp,
+                    vertical = QUIET_CARD_VERTICAL_SPACING_DP.dp,
+                ),
+        verticalArrangement = Arrangement.spacedBy(QUIET_CARD_VERTICAL_SPACING_DP.dp),
         content = content,
     )
 }
@@ -849,21 +887,31 @@ fun QuietSwitchRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     enabled: Boolean = true,
+    fullBleedInCard: Boolean = true,
 ) {
-    val clickModifier =
-        if (enabled) {
-            Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onCheckedChange(!checked) }
+    val pressModifier =
+        if (fullBleedInCard) {
+            Modifier.quietCardRowHighlight(
+                chrome = chrome,
+                onClick = { onCheckedChange(!checked) },
+                enabled = enabled,
+            )
         } else {
             Modifier
+                .quietPressHighlight(
+                    chrome = chrome,
+                    onClick = { onCheckedChange(!checked) },
+                    cornerRadius = 12.dp,
+                    enabled = enabled,
+                    bleedHorizontal = 8.dp,
+                    bleedVertical = 4.dp,
+                ).padding(horizontal = 8.dp, vertical = 4.dp)
         }
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .then(clickModifier)
+                .then(pressModifier)
                 .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -900,6 +948,7 @@ fun QuietUnderlineTabs(
     onSelect: (Int) -> Unit,
     chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
+    showBottomDivider: Boolean = true,
 ) {
     val count = labels.size.coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, count - 1)
@@ -961,7 +1010,9 @@ fun QuietUnderlineTabs(
                 }
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+        if (showBottomDivider) {
+            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+        }
     }
 }
 
@@ -1121,6 +1172,7 @@ fun QuietTextInput(
     readOnly: Boolean = false,
     enabled: Boolean = true,
     singleLine: Boolean = true,
+    minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -1140,7 +1192,7 @@ fun QuietTextInput(
             else -> chrome?.groupBg ?: MaterialTheme.colorScheme.surfaceContainerLow
         }
     val containerColor by animateColorAsState(containerTarget, label = "quiet input bg")
-    val shape = RoundedCornerShape(12.dp)
+    val shape = if (singleLine) RoundedCornerShape(50) else RoundedCornerShape(16.dp)
 
     Column(
         modifier = modifier,
@@ -1167,7 +1219,7 @@ fun QuietTextInput(
                     .defaultMinSize(minHeight = 44.dp)
                     .clip(shape)
                     .background(containerColor, shape)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = if (singleLine) 18.dp else 14.dp, vertical = 11.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1181,6 +1233,7 @@ fun QuietTextInput(
                     enabled = enabled,
                     readOnly = readOnly,
                     singleLine = singleLine,
+                    minLines = minLines,
                     maxLines = maxLines,
                     visualTransformation = visualTransformation,
                     keyboardOptions = keyboardOptions,
@@ -1231,6 +1284,7 @@ fun QuietTextInput(
     readOnly: Boolean = false,
     enabled: Boolean = true,
     singleLine: Boolean = true,
+    minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -1250,7 +1304,7 @@ fun QuietTextInput(
             else -> chrome?.groupBg ?: MaterialTheme.colorScheme.surfaceContainerLow
         }
     val containerColor by animateColorAsState(containerTarget, label = "quiet input tfv bg")
-    val shape = RoundedCornerShape(12.dp)
+    val shape = if (singleLine) RoundedCornerShape(50) else RoundedCornerShape(16.dp)
 
     Column(
         modifier = modifier,
@@ -1277,7 +1331,7 @@ fun QuietTextInput(
                     .defaultMinSize(minHeight = 44.dp)
                     .clip(shape)
                     .background(containerColor, shape)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = if (singleLine) 18.dp else 14.dp, vertical = 11.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1291,6 +1345,7 @@ fun QuietTextInput(
                     enabled = enabled,
                     readOnly = readOnly,
                     singleLine = singleLine,
+                    minLines = minLines,
                     maxLines = maxLines,
                     visualTransformation = visualTransformation,
                     keyboardOptions = keyboardOptions,
@@ -1383,6 +1438,7 @@ fun QuietSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    val glassEnabled = LocalQuietGlassEnabled.current
     SnackbarHost(
         hostState = hostState,
         modifier = modifier,
@@ -1391,14 +1447,19 @@ fun QuietSnackbarHost(
         val colorScheme = MaterialTheme.colorScheme
         val containerColor = if (isDark) colorScheme.surfaceContainerHigh else colorScheme.surface
         val contentColor = colorScheme.onSurface
-        Surface(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = containerColor,
-            contentColor = contentColor,
-            tonalElevation = 0.dp,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+        val shape = RoundedCornerShape(14.dp)
+        Box(
+            modifier =
+                Modifier
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .quietGlassBackground(
+                        color = containerColor,
+                        isDark = isDark,
+                        shape = shape,
+                        enabled = glassEnabled,
+                        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                        shadowElevation = 6.dp,
+                    ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

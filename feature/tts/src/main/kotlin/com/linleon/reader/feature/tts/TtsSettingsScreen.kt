@@ -1,6 +1,9 @@
 package com.linleon.reader.feature.tts
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +26,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,8 +55,14 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.SkipBack
+import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
+import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
@@ -57,13 +70,17 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 /**
@@ -88,6 +105,14 @@ fun TtsSettingsScreen(
     onSetStripQuotesAndSymbols: (Boolean) -> Unit = {},
     doubleTapToJumpSentence: Boolean = true,
     onSetDoubleTapToJumpSentence: (Boolean) -> Unit = {},
+    ttsOverlayBlurEnabled: Boolean = true,
+    onSetTtsOverlayBlurEnabled: (Boolean) -> Unit = {},
+    ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
+    onSetTtsPlayerDimLevel: (Float) -> Unit = {},
+    ttsPlayerTransparency: Float = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
+    onSetTtsPlayerTransparency: (Float) -> Unit = {},
+    ttsPlayerBlurRadiusDp: Float = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
+    onSetTtsPlayerBlurRadiusDp: (Float) -> Unit = {},
     onSetAndroidEngine: (String?) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
@@ -329,7 +354,21 @@ fun TtsSettingsScreen(
                 }
             }
 
-            // 2. Speed & Pitch
+            // 2. Player Style
+            TtsSectionLabel(stringResource(UiR.string.tts_player_style), chrome)
+            TtsPlayerStyleCard(
+                ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
+                onSetTtsOverlayBlurEnabled = onSetTtsOverlayBlurEnabled,
+                dimLevel = ttsPlayerDimLevel,
+                onSetDimLevel = onSetTtsPlayerDimLevel,
+                transparency = ttsPlayerTransparency,
+                onSetTransparency = onSetTtsPlayerTransparency,
+                blurRadiusDp = ttsPlayerBlurRadiusDp,
+                onSetBlurRadiusDp = onSetTtsPlayerBlurRadiusDp,
+                chrome = chrome,
+            )
+
+            // 3. Speed & Pitch
             TtsSectionLabel(stringResource(UiR.string.tts_speed_and_pitch), chrome)
             QuietGroupCard(chrome = chrome) {
                 Row(
@@ -548,6 +587,315 @@ private fun EngineOptionRow(
         }
     }
 }
+
+@Composable
+private fun TtsPlayerStyleCard(
+    ttsOverlayBlurEnabled: Boolean,
+    onSetTtsOverlayBlurEnabled: (Boolean) -> Unit,
+    dimLevel: Float,
+    onSetDimLevel: (Float) -> Unit,
+    transparency: Float,
+    onSetTransparency: (Float) -> Unit,
+    blurRadiusDp: Float,
+    onSetBlurRadiusDp: (Float) -> Unit,
+    chrome: QuietChromeTokens,
+) {
+    val clampedDim =
+        dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+    val clampedTransparency =
+        transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY)
+    val clampedBlur =
+        blurRadiusDp.coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP)
+    val dimPercent = (clampedDim * PERCENT_SCALE).roundToInt()
+    val transparencyPercent = (clampedTransparency * PERCENT_SCALE).roundToInt()
+    QuietGroupCard(chrome = chrome) {
+        TtsPlayerStylePreview(
+            ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
+            dimLevel = clampedDim,
+            transparency = clampedTransparency,
+            blurRadiusDp = clampedBlur,
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.tts_overlay_blur_title),
+            subtitle = stringResource(UiR.string.tts_overlay_blur_sub),
+            checked = ttsOverlayBlurEnabled,
+            onCheckedChange = onSetTtsOverlayBlurEnabled,
+            chrome = chrome,
+        )
+        AnimatedVisibility(visible = ttsOverlayBlurEnabled) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                QuietHairlineDivider(chrome)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.tts_player_blur_radius),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.ink,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (abs(clampedBlur - ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP) > 0.5f) {
+                            TextButton(onClick = { onSetBlurRadiusDp(ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP) }) {
+                                Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                            }
+                        }
+                        Text(
+                            text = "${clampedBlur.roundToInt()}dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = chrome.accent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                QuietThinSlider(
+                    value = clampedBlur,
+                    onValueChange = onSetBlurRadiusDp,
+                    chrome = chrome,
+                    valueRange =
+                        ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP..ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP,
+                    defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
+                )
+            }
+        }
+        QuietHairlineDivider(chrome)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(UiR.string.tts_player_dimness),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (abs(clampedDim - ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL) > STYLE_RESET_EPSILON) {
+                    TextButton(onClick = { onSetDimLevel(ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL) }) {
+                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                    }
+                }
+                Text(
+                    text = "$dimPercent%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = chrome.accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        QuietThinSlider(
+            value = clampedDim,
+            onValueChange = onSetDimLevel,
+            chrome = chrome,
+            valueRange = ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL,
+            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
+        )
+        QuietHairlineDivider(chrome)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(UiR.string.tts_player_transparency),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (abs(clampedTransparency - ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY) > STYLE_RESET_EPSILON) {
+                    TextButton(onClick = { onSetTransparency(ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY) }) {
+                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                    }
+                }
+                Text(
+                    text = "$transparencyPercent%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = chrome.accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        QuietThinSlider(
+            value = clampedTransparency,
+            onValueChange = onSetTransparency,
+            chrome = chrome,
+            valueRange = ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY..ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY,
+            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
+        )
+    }
+}
+
+@Composable
+private fun TtsPlayerStylePreview(
+    ttsOverlayBlurEnabled: Boolean,
+    dimLevel: Float,
+    transparency: Float,
+    blurRadiusDp: Float,
+    chrome: QuietChromeTokens,
+) {
+    val backdropState = rememberQuietGlassBackdropState()
+    val dimmedSurface = lerp(chrome.surface, Color.Black, dimLevel * 0.65f)
+    val playerChrome =
+        chrome.copy(
+            surface = dimmedSurface,
+            accent = lerp(chrome.accent, dimmedSurface, dimLevel * 0.55f),
+            ink = lerp(chrome.ink, dimmedSurface, dimLevel * 0.42f),
+            inkMuted = lerp(chrome.inkMuted, dimmedSurface, dimLevel * 0.38f),
+            border = lerp(chrome.border, dimmedSurface, dimLevel * 0.40f),
+        )
+    val surfaceAlpha = (1f - transparency).coerceIn(0.18f, 1f)
+    val accentIconTint = if (playerChrome.accent.luminance() > 0.45f) Color(0xFF1F1C18) else Color.White
+    val previewShape = RoundedCornerShape(14.dp)
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(112.dp)
+                .clip(previewShape)
+                .background(chrome.bg)
+                .border(1.dp, chrome.border, previewShape),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .captureQuietGlassBackdrop(backdropState, enabled = ttsOverlayBlurEnabled)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = "Chapter IV · The Quiet Lantern", // i18n-ignore
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text =
+                        "Light filtered through the frosted glass pane, softening the ink along the margin " +
+                            "as the page turned slowly in the stillness.", // i18n-ignore
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.ink.copy(alpha = 0.70f),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        CompositionLocalProvider(
+            LocalQuietGlassBackdrop provides backdropState,
+            LocalQuietGlassEnabled provides ttsOverlayBlurEnabled,
+        ) {
+            QuietGlassSurface(
+                chrome = playerChrome,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = playerChrome.surface.copy(alpha = surfaceAlpha),
+                contentColor = playerChrome.ink,
+                border = BorderStroke(1.dp, playerChrome.border),
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                lightAlpha = surfaceAlpha,
+                darkAlpha = surfaceAlpha,
+                blurRadius = blurRadiusDp.dp,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.X,
+                            contentDescription = null,
+                            tint = playerChrome.inkMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(UiR.string.tts_voice_read_aloud),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = playerChrome.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "1.00× · 42%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = playerChrome.inkMuted,
+                                maxLines = 1,
+                            )
+                        }
+                        Icon(
+                            imageVector = Lucide.SkipBack,
+                            contentDescription = null,
+                            tint = playerChrome.ink.copy(alpha = 0.85f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = playerChrome.accent,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Lucide.Play,
+                                    contentDescription = null,
+                                    tint = accentIconTint,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Lucide.SkipForward,
+                            contentDescription = null,
+                            tint = playerChrome.ink.copy(alpha = 0.85f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(playerChrome.inkMuted.copy(alpha = 0.22f)),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth(0.42f)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(playerChrome.accent),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val PERCENT_SCALE = 100f
+private const val STYLE_RESET_EPSILON = 0.01f
 
 @Composable
 private fun TtsSectionLabel(

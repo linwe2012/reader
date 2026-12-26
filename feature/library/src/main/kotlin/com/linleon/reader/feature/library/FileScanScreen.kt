@@ -69,7 +69,7 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
-import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -542,7 +542,7 @@ private fun ScanSourceSwitchRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .quietPressHighlight(
+                .quietCardRowHighlight(
                     chrome = chrome,
                     onClick = {
                         if (enabled) {
@@ -551,9 +551,7 @@ private fun ScanSourceSwitchRow(
                             onDisabledClick()
                         }
                     },
-                    bleedHorizontal = 8.dp,
-                    bleedVertical = 4.dp,
-                ).padding(horizontal = 8.dp, vertical = 6.dp)
+                ).padding(vertical = 2.dp)
                 .alpha(if (enabled) 1f else DISABLED_OPTION_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -616,12 +614,10 @@ private fun CustomFoldersCard(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .quietPressHighlight(
+                    .quietCardRowHighlight(
                         chrome = chrome,
                         onClick = onAddFolder,
-                        bleedHorizontal = 8.dp,
-                        bleedVertical = 4.dp,
-                    ).padding(horizontal = 8.dp, vertical = 6.dp),
+                    ).padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -663,12 +659,10 @@ private fun CustomFolderRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .quietPressHighlight(
+                .quietCardRowHighlight(
                     chrome = chrome,
                     onClick = { onToggleEnabled(!enabled) },
-                    bleedHorizontal = 8.dp,
-                    bleedVertical = 4.dp,
-                ).padding(horizontal = 8.dp, vertical = 6.dp),
+                ).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -975,6 +969,7 @@ private fun TxtDiscoveryDialog(
                     checked = draftEnabled,
                     onCheckedChange = { draftEnabled = it },
                     chrome = chrome,
+                    fullBleedInCard = false,
                 )
                 if (draftEnabled) {
                     QuietTextInput(

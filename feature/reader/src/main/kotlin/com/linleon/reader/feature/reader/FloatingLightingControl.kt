@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Sun
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
@@ -99,9 +101,11 @@ internal fun FloatingLightingControl(
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            Surface(
+            val glassEnabled = LocalQuietGlassEnabled.current
+            QuietGlassSurface(
+                chrome = chrome,
                 shape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp),
-                color = chrome.surface.copy(alpha = 0.88f),
+                color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.88f),
                 border = BorderStroke(1.dp, chrome.borderSubtle),
                 shadowElevation = 6.dp,
                 modifier =
@@ -143,15 +147,15 @@ internal fun FloatingLightingControl(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(start = 12.dp),
             ) {
+                val glassEnabled = LocalQuietGlassEnabled.current
                 // Capsule 1: Auto ('A') + Vertical Brightness scrub bar
-                Surface(
+                QuietGlassSurface(
+                    chrome = chrome,
                     shape = RoundedCornerShape(30.dp),
-                    color = chrome.surface.copy(alpha = 0.94f),
+                    color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.94f),
                     border = BorderStroke(1.dp, chrome.border),
-                    modifier =
-                        Modifier
-                            .width(60.dp)
-                            .shadow(12.dp, RoundedCornerShape(30.dp)),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.width(60.dp),
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -211,14 +215,13 @@ internal fun FloatingLightingControl(
                 }
 
                 // Capsule 2: Vertical Extra dim strength bar + Extra dim toggle button
-                Surface(
+                QuietGlassSurface(
+                    chrome = chrome,
                     shape = RoundedCornerShape(30.dp),
-                    color = chrome.surface.copy(alpha = 0.94f),
+                    color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.94f),
                     border = BorderStroke(1.dp, chrome.border),
-                    modifier =
-                        Modifier
-                            .width(60.dp)
-                            .shadow(12.dp, RoundedCornerShape(30.dp)),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.width(60.dp),
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

@@ -91,6 +91,11 @@ class RoomAppDataBackupManagerTest {
                     accentColorHex = "#4C6A5B",
                     chineseScriptMode = ChineseScriptMode.TRADITIONAL_TW,
                     scrollBackgroundTextureWithText = true,
+                    readerOverlayBlurEnabled = true,
+                    ttsOverlayBlurEnabled = true,
+                    ttsPlayerDimLevel = 0.45f,
+                    ttsPlayerTransparency = 0.35f,
+                    ttsPlayerBlurRadiusDp = 32f,
                 )
             }
             sourceDb.collectionDao().upsertCollection(CollectionEntity("col-1", "Favorites", 100L))
@@ -222,6 +227,11 @@ class RoomAppDataBackupManagerTest {
             assertEquals("#4C6A5B", restoredSettings.accentColorHex)
             assertEquals(ChineseScriptMode.TRADITIONAL_TW, restoredSettings.chineseScriptMode)
             assertTrue(restoredSettings.scrollBackgroundTextureWithText)
+            assertTrue(restoredSettings.readerOverlayBlurEnabled)
+            assertTrue(restoredSettings.ttsOverlayBlurEnabled)
+            assertEquals(0.45f, restoredSettings.ttsPlayerDimLevel, 0.001f)
+            assertEquals(0.35f, restoredSettings.ttsPlayerTransparency, 0.001f)
+            assertEquals(32f, restoredSettings.ttsPlayerBlurRadiusDp, 0.001f)
 
             val remappedBook = targetDb.bookDao().getBookById("book-new")
             assertNotNull(remappedBook)

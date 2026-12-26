@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,6 +84,8 @@ fun ReadingStatsScreen(
     onOpenBook: (Book) -> Unit,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
+    trackingEnabled: Boolean = true,
+    onToggleTracking: (Boolean) -> Unit = {},
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -254,6 +257,53 @@ fun ReadingStatsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // Tracking Toggle
+            item(key = "tracking_toggle") {
+                Surface(
+                    onClick = { onToggleTracking(!trackingEnabled) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+                    border = BorderStroke(0.75.dp, borderColor),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.stats_tracking_toggle_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text =
+                                    stringResource(
+                                        if (trackingEnabled) {
+                                            UiR.string.stats_tracking_on_sub
+                                        } else {
+                                            UiR.string.stats_tracking_off_sub
+                                        },
+                                    ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = textSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = trackingEnabled,
+                            onCheckedChange = onToggleTracking,
+                        )
+                    }
+                }
+            }
+
             // Period Selector
             item(key = "period_selector") {
                 Surface(
