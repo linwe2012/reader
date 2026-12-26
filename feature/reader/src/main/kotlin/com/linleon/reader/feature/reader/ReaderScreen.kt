@@ -2450,7 +2450,9 @@ private fun QuietReaderBottomDrawer(
                                 settings = state.settings,
                                 chrome = chrome,
                                 isFixedLayout =
-                                    state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
+                                    state.isFixedLayout ||
+                                        state.book?.format == BookFormat.PDF ||
+                                        state.book?.format?.isComic == true,
                                 sampleText = state.samplePreviewText,
                                 keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                                 onExtendKeepScreenOn = onExtendKeepScreenOn,
