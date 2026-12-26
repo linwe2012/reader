@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -71,7 +72,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -129,6 +129,7 @@ import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
@@ -1274,9 +1275,9 @@ fun ReaderScreen(
             }
         }
 
-        SnackbarHost(
+        QuietSnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
     }
 }

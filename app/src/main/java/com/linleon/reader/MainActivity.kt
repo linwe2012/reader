@@ -7,7 +7,6 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,7 +27,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +74,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.theme.ReaderTheme
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.library.BackupRestoreScreen
@@ -234,6 +237,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
+                val appSnackbarHostState = remember { SnackbarHostState() }
                 var autoOpenedLastBook by remember { mutableStateOf(false) }
                 val exportBackupLauncher =
                     rememberLauncherForActivityResult(
@@ -253,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                                     }.getOrElse { err ->
                                         getString(UiR.string.backup_export_failed, err.message ?: "unknown error")
                                     }
-                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                                appSnackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
                             }
                         }
                     }
@@ -275,7 +279,7 @@ class MainActivity : AppCompatActivity() {
                                     }.getOrElse { err ->
                                         getString(UiR.string.backup_import_failed, err.message ?: "invalid backup file")
                                     }
-                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                                appSnackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
                             }
                         }
                     }
@@ -1654,6 +1658,14 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
+                    QuietSnackbarHost(
+                        hostState = appSnackbarHostState,
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .zIndex(10f),
+                    )
                 }
             }
         }

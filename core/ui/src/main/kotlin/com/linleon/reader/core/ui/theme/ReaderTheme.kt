@@ -106,6 +106,8 @@ private val LightColorScheme: ColorScheme =
         surfaceContainerHighest = Color(0xFFE3DBD0),
         outline = Color(0xFF9A9186),
         outlineVariant = Color(0xFFE0D8CA),
+        inverseSurface = Color(0xFFFAF7F1),
+        inverseOnSurface = Color(0xFF2E2A26),
         error = Color(0xFF9E473D),
         onError = Color(0xFFFAF7F2),
     )
@@ -141,6 +143,8 @@ private val DarkColorScheme: ColorScheme =
         surfaceContainerHighest = Color(0xFF3B444B),
         outline = Color(0xFF63696E),
         outlineVariant = Color(0xFF394147),
+        inverseSurface = Color(0xFF323A40),
+        inverseOnSurface = Color(0xFFEFEAE2),
         error = Color(0xFFD98A80),
         onError = Color(0xFF2B1614),
     )
