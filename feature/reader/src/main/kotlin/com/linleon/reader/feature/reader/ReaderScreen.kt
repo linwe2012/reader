@@ -552,8 +552,8 @@ fun ReaderScreen(
         }
     }
 
-    LaunchedEffect(state.settings.showFloatingLightingControl, state.overlayVisible) {
-        if (!state.settings.showFloatingLightingControl || !state.overlayVisible) {
+    LaunchedEffect(state.settings.showFloatingLightingControl, state.showOverlay) {
+        if (!state.settings.showFloatingLightingControl || !state.showOverlay) {
             floatingLightExpanded = false
         }
     }
@@ -1086,7 +1086,7 @@ fun ReaderScreen(
 
         // Floating iPhone-style vertical lighting capsules on the left edge when controls are visible.
         if (state.settings.showFloatingLightingControl &&
-            state.overlayVisible &&
+            state.showOverlay &&
             hasReadableContent &&
             !state.focusModeEnabled
         ) {
