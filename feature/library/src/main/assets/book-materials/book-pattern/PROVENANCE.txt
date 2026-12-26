@@ -1,0 +1,4 @@
+Book Pattern texture maps by Rob Tuytel
+Source: Poly Haven (https://polyhaven.com/a/book_pattern)
+License: CC0 1.0 Universal (https://polyhaven.com/license)
+Files included: color-1.jpg, color-2.jpg, normal-gl.jpg, ambient-occlusion.jpg

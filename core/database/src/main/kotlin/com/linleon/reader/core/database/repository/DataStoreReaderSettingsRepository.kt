@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BookAnimationSpeed
+import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ColumnMode
@@ -325,6 +326,7 @@ class DataStoreReaderSettingsRepository(
                                 .toSet()
                         }
                     } ?: defaults.disabledDictionaryPackIds,
+            bookCoverStyles = BookCoverStyleCodec.decodeMap(prefs[KEY_BOOK_COVER_STYLES]),
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             appThemeMode =
@@ -490,6 +492,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LOCAL_AI_BACKEND] = settings.localAiBackend.name
         prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID] = settings.selectedLocalAiModelId.orEmpty()
         prefs[KEY_DISABLED_DICTIONARY_PACK_IDS] = settings.disabledDictionaryPackIds.joinToString(",")
+        prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_APP_THEME_MODE] = settings.appThemeMode.name
@@ -608,6 +611,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LOCAL_AI_BACKEND = stringPreferencesKey("local_ai_backend")
         private val KEY_SELECTED_LOCAL_AI_MODEL_ID = stringPreferencesKey("selected_local_ai_model_id")
         private val KEY_DISABLED_DICTIONARY_PACK_IDS = stringPreferencesKey("disabled_dictionary_pack_ids")
+        private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")

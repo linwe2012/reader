@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookCoverColorPresets
+import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LibraryViewMode
 import kotlinx.coroutines.coroutineScope
@@ -92,6 +94,7 @@ fun BookshelfSpineView(
     onBookClick: (Book) -> Unit,
     onBookLongPress: (Book) -> Unit,
     modifier: Modifier = Modifier,
+    bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     spineWidth: LibrarySpineWidth = LibrarySpineWidth.MEDIUM,
     showRibbons: Boolean = true,
     showFormat: Boolean = true,
@@ -218,6 +221,7 @@ fun BookshelfSpineView(
                                     showBookmarkRibbons = showRibbons,
                                     showFormat = showFormat,
                                     isDark = isDark,
+                                    coverStyle = bookCoverStyles[slot.book.id.value] ?: BookCoverStyle(),
                                     onClick = { onBookClick(slot.book) },
                                     onLongClick = { onBookLongPress(slot.book) },
                                     onSpineBoundsChanged = { coords ->
@@ -499,6 +503,7 @@ private fun BookSpineItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    coverStyle: BookCoverStyle = BookCoverStyle(),
     onSpineBoundsChanged: (LayoutCoordinates) -> Unit = {},
 ) {
     // Tactile hover lift (-4dp, +7% brightness) and press micro-bounce (-1dp, 0.985f scale).
@@ -562,6 +567,7 @@ private fun BookSpineItem(
             bookmarkCount = bookmarkCount,
             showBookmarkRibbons = showBookmarkRibbons,
             spineWidth = width,
+            coverStyle = coverStyle,
             modifier = Modifier.fillMaxSize(),
         )
         if (isHovered && !isPressed) {
@@ -590,8 +596,12 @@ fun BookSpineFace(
     bookmarkCount: Int = 0,
     showBookmarkRibbons: Boolean = true,
     spineWidth: Dp = REFERENCE_SPINE_WIDTH_DP.dp,
+    coverStyle: BookCoverStyle = BookCoverStyle(),
 ) {
-    val palette = remember(book.id.value, isDark) { spinePaletteFor(book.id.value, isDark) }
+    val palette =
+        remember(book.id.value, isDark, coverStyle.sanitizedColorHex) {
+            spinePaletteFor(book.id.value, isDark, coverStyle.sanitizedColorHex)
+        }
     val title = book.effectiveTitle
     val isCjk = remember(title) { title.any { it.code in 0x2E80..0x9FFF || it.code in 0x3040..0x30FF } }
 
@@ -1169,7 +1179,24 @@ private data class SpinePalette(
 private fun spinePaletteFor(
     id: String,
     isDark: Boolean,
+    customColorHex: String? = null,
 ): SpinePalette {
+    if (!customColorHex.isNullOrBlank()) {
+        val base =
+            com.linleon.reader.core.ui.theme.QuietReaderPalettes
+                .parseHexColor(customColorHex)
+        val inkHex = BookCoverColorPresets.contrastInkHex(customColorHex)
+        val ink =
+            com.linleon.reader.core.ui.theme.QuietReaderPalettes
+                .parseHexColor(inkHex)
+        val accent =
+            if (ink.luminance() > 0.5f) {
+                Color(0xFFD6C7AE)
+            } else {
+                Color(0xFF4A4037)
+            }
+        return SpinePalette(base = base, ink = ink, accent = accent)
+    }
     val lightSwatches =
         listOf(
             SpinePalette(Color(0xFF4A5862), Color(0xFFF3EFE6), Color(0xFFD6C7AE)), // Slate blue

@@ -821,4 +821,24 @@
     <string name="dict_removed">已移除词典</string>
     <string name="notes_save_action">保存笔记</string>
     <string name="annotation_highlight_underline">高亮并下划线</string>
+    <string name="book_detail_title">书籍详情</string>
+    <string name="book_detail_open">打开书籍</string>
+    <string name="book_detail_cover_section">封面</string>
+    <string name="book_detail_render_mode">渲染方式</string>
+    <string name="book_detail_render_auto">自动</string>
+    <string name="book_detail_render_generated">生成封面</string>
+    <string name="book_detail_render_artwork">原始封面</string>
+    <string name="book_detail_no_artwork_hint">未找到内置封面图，当前显示生成的精装封面。</string>
+    <string name="book_detail_material">材质</string>
+    <string name="book_detail_material_artwork_hint">将渲染方式切换为“生成封面”即可对此书应用所选材质与颜色。</string>
+    <string name="book_detail_material_cloth">装帧布</string>
+    <string name="book_detail_material_weave">编织布</string>
+    <string name="book_detail_material_board">哑光纸板</string>
+    <string name="book_detail_cover_color">封面颜色</string>
+    <string name="book_detail_color_default">默认</string>
+    <string name="book_detail_custom_hex">自定义十六进制颜色</string>
+    <string name="book_detail_metadata_section">元数据</string>
+    <string name="book_detail_refresh">刷新</string>
+    <string name="library_download">下载</string>
+    <string name="library_remove_action">从书库移除</string>
 </resources>

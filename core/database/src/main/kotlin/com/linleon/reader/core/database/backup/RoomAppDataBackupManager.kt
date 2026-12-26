@@ -13,6 +13,7 @@ import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BackupImportSummary
+import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.ColumnMode
@@ -515,6 +516,7 @@ class RoomAppDataBackupManager(
             .put("localAiBackend", s.localAiBackend.name)
             .put("selectedLocalAiModelId", s.selectedLocalAiModelId ?: JSONObject.NULL)
             .put("disabledDictionaryPackIds", JSONArray(s.disabledDictionaryPackIds.toList()))
+            .put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
             .put("customFonts", encodeCustomFonts(s.customFonts))
             .put("appLanguageTag", s.appLanguageTag)
             .put("appThemeMode", s.appThemeMode.name)
@@ -695,6 +697,8 @@ class RoomAppDataBackupManager(
             selectedLocalAiModelId = o.optStringOrNull("selectedLocalAiModelId"),
             disabledDictionaryPackIds =
                 o.optStringList("disabledDictionaryPackIds")?.toSet() ?: base.disabledDictionaryPackIds,
+            bookCoverStyles =
+                o.optStringOrNull("bookCoverStyles")?.let(BookCoverStyleCodec::decodeMap) ?: base.bookCoverStyles,
             customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
             appLanguageTag = o.optString("appLanguageTag", base.appLanguageTag),
             appThemeMode = o.optEnum("appThemeMode", base.appThemeMode),

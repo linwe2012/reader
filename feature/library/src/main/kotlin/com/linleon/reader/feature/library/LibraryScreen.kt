@@ -11,7 +11,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -37,10 +36,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -89,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Cloud
-import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.FilePlus
 import com.composables.icons.lucide.FolderOpen
@@ -100,11 +96,9 @@ import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Plus
-import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.ToolCase
-import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
@@ -116,8 +110,12 @@ import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
+import com.linleon.reader.model.BookCoverColorPresets
+import com.linleon.reader.model.BookCoverRenderMode
+import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.FolderScanConfig
@@ -187,6 +185,7 @@ data class LibraryScreenCallbacks(
     val onOpenSources: () -> Unit,
     val onOpenToolbox: () -> Unit = {},
     val onOpenNotes: () -> Unit = {},
+    val onOpenBookDetail: (Book) -> Unit = {},
     val onSearchTextChanged: (String) -> Unit,
     val onSortOrderChanged: (LibrarySortOrder) -> Unit,
     val onCollectionSelected: (String?) -> Unit,
@@ -216,10 +215,6 @@ fun LibraryScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var showCollectionsPickerDialog by remember { mutableStateOf(false) }
-    var actionMenuBook by remember { mutableStateOf<Book?>(null) }
-    var editMetadataBook by remember { mutableStateOf<Book?>(null) }
-    var assignCollectionsBook by remember { mutableStateOf<Book?>(null) }
-    var confirmRemoveBook by remember { mutableStateOf<Book?>(null) }
 
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
@@ -440,7 +435,7 @@ fun LibraryScreen(
                         callbacks.onRefreshBook(book.id)
                     }
                 },
-                onBookLongPress = { actionMenuBook = it },
+                onBookLongPress = callbacks.onOpenBookDetail,
                 onImportClick = callbacks.onPickFile,
                 onRetry = callbacks.onDismissStatus,
             )
@@ -485,94 +480,6 @@ fun LibraryScreen(
             confirmButton = {
                 TextButton(onClick = { showCollectionsPickerDialog = false }) {
                     Text(stringResource(UiR.string.action_close))
-                }
-            },
-        )
-    }
-
-    actionMenuBook?.let { rawBook ->
-        val book = state.books.firstOrNull { it.id == rawBook.id } ?: rawBook
-        BookActionsDialog(
-            book = book,
-            collections = state.collections,
-            onDismiss = { actionMenuBook = null },
-            onToggleCollection = { collectionId ->
-                val next =
-                    if (collectionId in book.collectionIds) {
-                        book.collectionIds - collectionId
-                    } else {
-                        book.collectionIds + collectionId
-                    }
-                callbacks.onSetCollections(book.id, next)
-            },
-            onCreateCollection = {
-                actionMenuBook = null
-                showCreateCollectionDialog = true
-            },
-            onEdit = {
-                actionMenuBook = null
-                editMetadataBook = book
-            },
-            onAssignCollections = {
-                actionMenuBook = null
-                assignCollectionsBook = book
-            },
-            onRefresh = {
-                actionMenuBook = null
-                callbacks.onRefreshBook(book.id)
-            },
-            onDownload = {
-                actionMenuBook = null
-                callbacks.onDownloadBook(book)
-            },
-            onRemove = {
-                actionMenuBook = null
-                confirmRemoveBook = book
-            },
-        )
-    }
-
-    editMetadataBook?.let { book ->
-        EditMetadataDialog(
-            book = book,
-            onDismiss = { editMetadataBook = null },
-            onSave = { title, author ->
-                editMetadataBook = null
-                callbacks.onSaveMetadata(book.id, title, author)
-            },
-        )
-    }
-
-    assignCollectionsBook?.let { book ->
-        AssignCollectionsDialog(
-            book = book,
-            collections = state.collections,
-            onDismiss = { assignCollectionsBook = null },
-            onSave = { ids ->
-                assignCollectionsBook = null
-                callbacks.onSetCollections(book.id, ids)
-            },
-        )
-    }
-
-    confirmRemoveBook?.let { book ->
-        AlertDialog(
-            onDismissRequest = { confirmRemoveBook = null },
-            title = { Text(stringResource(UiR.string.library_remove_confirm_title)) },
-            text = { Text(stringResource(UiR.string.library_remove_confirm_body, book.effectiveTitle)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmRemoveBook = null
-                        callbacks.onRemoveBook(book.id)
-                    },
-                ) {
-                    Text(stringResource(UiR.string.action_remove))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRemoveBook = null }) {
-                    Text(stringResource(UiR.string.action_cancel))
                 }
             },
         )
@@ -724,6 +631,7 @@ private fun LibraryContentBody(
                                 ),
                             )
                         },
+                        coverStyle = state.readerSettings.coverStyleFor(book.id.value),
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -738,6 +646,7 @@ private fun LibraryContentBody(
                 bookmarkCounts = state.bookmarkCounts,
                 onBookClick = onBookClick,
                 onBookLongPress = onBookLongPress,
+                bookCoverStyles = settings.bookCoverStyles,
                 spineWidth = settings.librarySpineWidth,
                 showRibbons = settings.librarySpineShowRibbons,
                 showFormat = settings.librarySpineShowFormat,
@@ -803,6 +712,7 @@ private fun LibraryContentBody(
                                 ),
                             )
                         },
+                        coverStyle = state.readerSettings.coverStyleFor(book.id.value),
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongPress(book) },
                     )
@@ -954,6 +864,7 @@ internal fun BookGridCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     compactGrid: Boolean = false,
+    coverStyle: BookCoverStyle = BookCoverStyle(),
     hideCoverProvider: () -> Boolean = { false },
     onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
 ) {
@@ -1003,6 +914,7 @@ internal fun BookGridCard(
                 compact = compactGrid && visuals.showTitle,
                 cornerRadius = coverRadius,
                 progressBar = if (showProgressBar) progress.toFloat() else null,
+                coverStyle = coverStyle,
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -1072,6 +984,7 @@ internal fun BookListRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    coverStyle: BookCoverStyle = BookCoverStyle(),
     hideCoverProvider: () -> Boolean = { false },
     titleExitProgressProvider: () -> Float = { 0f },
     onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
@@ -1123,6 +1036,7 @@ internal fun BookListRow(
                 compact = true,
                 cornerRadius = thumbRadius,
                 progressBar = if (showProgressBar) progress.toFloat() else null,
+                coverStyle = coverStyle,
                 modifier =
                     Modifier
                         .size(width = thumbWidth, height = thumbHeight)
@@ -1226,6 +1140,7 @@ fun BookCoverThumbnail(
     compact: Boolean = false,
     cornerRadius: Dp = if (compact) 6.dp else 10.dp,
     progressBar: Float? = null,
+    coverStyle: BookCoverStyle = BookCoverStyle(),
 ) {
     val coverPath = book.effectiveCoverPath
     // Fast in-memory LRU hit avoids main-thread BitmapFactory stalls when returning to Library.
@@ -1246,9 +1161,11 @@ fun BookCoverThumbnail(
     }
     val loadedBitmap = bitmap
     val sheet = book.format == BookFormat.PDF
+    val forceGenerated = coverStyle.renderMode == BookCoverRenderMode.GENERATED
+    val showArtwork = !forceGenerated && (loadedBitmap != null || sheet)
     val paint = MaterialTheme.colorScheme
     Box(modifier = modifier.clip(RoundedCornerShape(cornerRadius))) {
-        if (loadedBitmap != null || sheet) {
+        if (showArtwork) {
             // Keep all four page margins and any original jacket lettering. No foil over artwork.
             Box(
                 modifier =
@@ -1298,7 +1215,7 @@ fun BookCoverThumbnail(
             }
         } else {
             val palette = LocalReaderSemanticColors.current.coverPalette
-            val (paper, ink) =
+            val (defaultPaper, defaultInk) =
                 if (palette.isEmpty()) {
                     paint.primaryContainer to paint.onPrimaryContainer
                 } else {
@@ -1308,7 +1225,23 @@ fun BookCoverThumbnail(
                             .mod(palette.size),
                     ]
                 }
-            ClothboundGeneratedCover(book, paper, ink, compact)
+            val customHex = coverStyle.sanitizedColorHex
+            val (paper, ink) =
+                if (customHex != null) {
+                    val customBg = QuietReaderPalettes.parseHexColor(customHex)
+                    val customInk =
+                        QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(customHex))
+                    customBg to customInk
+                } else {
+                    defaultPaper to defaultInk
+                }
+            ClothboundGeneratedCover(
+                book = book,
+                bgColor = paper,
+                fgColor = ink,
+                compact = compact,
+                material = coverStyle.material,
+            )
         }
         if (progressBar != null) {
             val fraction = progressBar.coerceIn(0f, 1f)
@@ -1565,147 +1498,6 @@ private fun SortDropdownMenu(
 }
 
 @Composable
-private fun BookActionsDialog(
-    book: Book,
-    collections: List<BookCollection>,
-    onDismiss: () -> Unit,
-    onToggleCollection: (String) -> Unit,
-    onCreateCollection: () -> Unit,
-    onEdit: () -> Unit,
-    onAssignCollections: () -> Unit,
-    onRefresh: () -> Unit,
-    onDownload: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                BookCoverThumbnail(
-                    book = book,
-                    compact = true,
-                    modifier =
-                        Modifier
-                            .size(width = 40.dp, height = 56.dp)
-                            .clip(RoundedCornerShape(6.dp)),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = book.effectiveTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (book.effectiveAuthor.isNotBlank()) {
-                        Text(
-                            text = book.effectiveAuthor,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BookFormatBadge(book.format)
-                        book.formattedReadingTime?.let { duration ->
-                            Text(
-                                text = stringResource(UiR.string.library_duration_read, duration),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (collections.isNotEmpty()) {
-                    Text(
-                        text = stringResource(UiR.string.nav_collections),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    ) {
-                        for (collection in collections) {
-                            val selected = collection.id in book.collectionIds
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onToggleCollection(collection.id) },
-                                leadingIcon =
-                                    if (selected) {
-                                        { Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                    } else {
-                                        null
-                                    },
-                                label = { Text(collection.name, maxLines = 1) },
-                            )
-                        }
-                        FilterChip(
-                            selected = false,
-                            onClick = onCreateCollection,
-                            leadingIcon = { Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text(stringResource(UiR.string.action_new)) },
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                ActionDialogRow(
-                    icon = Lucide.Pencil,
-                    label = stringResource(UiR.string.library_edit_metadata),
-                    onClick = onEdit,
-                )
-                ActionDialogRow(
-                    icon = Lucide.FolderPlus,
-                    label =
-                        stringResource(
-                            if (collections.isEmpty()) {
-                                UiR.string.library_create_assign_collections
-                            } else {
-                                UiR.string.library_manage_collections
-                            },
-                        ),
-                    onClick = onAssignCollections,
-                )
-                if (book.isRemote && !book.isLocallyReadable) {
-                    ActionDialogRow(
-                        icon = Lucide.Download,
-                        label = stringResource(UiR.string.library_download_local_copy),
-                        onClick = onDownload,
-                    )
-                } else {
-                    ActionDialogRow(
-                        icon = Lucide.RefreshCw,
-                        label = stringResource(UiR.string.library_refresh_metadata),
-                        onClick = onRefresh,
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                ActionDialogRow(
-                    icon = Lucide.Trash2,
-                    label = stringResource(UiR.string.library_remove_from_library),
-                    isDestructive = true,
-                    onClick = onRemove,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_close)) }
-        },
-    )
-}
-
-@Composable
 private fun ActionDialogRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
@@ -1731,85 +1523,6 @@ private fun ActionDialogRow(
             color = tint,
         )
     }
-}
-
-@Composable
-private fun EditMetadataDialog(
-    book: Book,
-    onDismiss: () -> Unit,
-    onSave: (String?, String?) -> Unit,
-) {
-    var title by remember(book) { mutableStateOf(book.effectiveTitle) }
-    var author by remember(book) { mutableStateOf(book.effectiveAuthor) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(UiR.string.library_edit_metadata)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuietTextInput(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = stringResource(UiR.string.settings_library_item_title),
-                    singleLine = true,
-                )
-                QuietTextInput(
-                    value = author,
-                    onValueChange = { author = it },
-                    label = stringResource(UiR.string.settings_library_item_author),
-                    singleLine = true,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(title, author) }) { Text(stringResource(UiR.string.action_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) }
-        },
-    )
-}
-
-@Composable
-private fun AssignCollectionsDialog(
-    book: Book,
-    collections: List<BookCollection>,
-    onDismiss: () -> Unit,
-    onSave: (Set<String>) -> Unit,
-) {
-    var selected by remember(book) { mutableStateOf(book.collectionIds) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(UiR.string.nav_collections)) },
-        text = {
-            if (collections.isEmpty()) {
-                Text(stringResource(UiR.string.library_assign_collections_empty))
-            } else {
-                Column {
-                    for (collection in collections) {
-                        val checked = collection.id in selected
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { isChecked ->
-                                    selected = if (isChecked) selected + collection.id else selected - collection.id
-                                },
-                            )
-                            Text(collection.name)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(selected) }) { Text(stringResource(UiR.string.action_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) }
-        },
-    )
 }
 
 @Composable

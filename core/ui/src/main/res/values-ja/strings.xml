@@ -815,4 +815,24 @@
     <string name="dict_removed">辞書を削除しました</string>
     <string name="notes_save_action">メモを保存</string>
     <string name="annotation_highlight_underline">ハイライト・下線</string>
+    <string name="book_detail_title">書籍の詳細</string>
+    <string name="book_detail_open">本を開く</string>
+    <string name="book_detail_cover_section">表紙</string>
+    <string name="book_detail_render_mode">表示方式</string>
+    <string name="book_detail_render_auto">自動</string>
+    <string name="book_detail_render_generated">生成表紙</string>
+    <string name="book_detail_render_artwork">元画像</string>
+    <string name="book_detail_no_artwork_hint">埋め込み表紙が見つからないため、生成表紙を表示しています。</string>
+    <string name="book_detail_material">素材</string>
+    <string name="book_detail_material_artwork_hint">この本に素材と色を適用するには、表示方式を「生成表紙」に切り替えてください。</string>
+    <string name="book_detail_material_cloth">ブッククロス</string>
+    <string name="book_detail_material_weave">織り布</string>
+    <string name="book_detail_material_board">マットボード</string>
+    <string name="book_detail_cover_color">表紙の色</string>
+    <string name="book_detail_color_default">デフォルト</string>
+    <string name="book_detail_custom_hex">カスタム HEX カラー</string>
+    <string name="book_detail_metadata_section">メタデータ</string>
+    <string name="book_detail_refresh">更新</string>
+    <string name="library_download">ダウンロード</string>
+    <string name="library_remove_action">ライブラリから削除</string>
 </resources>

@@ -821,4 +821,24 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="dict_removed">Dictionary removed</string>
     <string name="notes_save_action">Save Note</string>
     <string name="annotation_highlight_underline">Highlight &amp; underline</string>
+    <string name="book_detail_title">Book details</string>
+    <string name="book_detail_open">Open book</string>
+    <string name="book_detail_cover_section">Cover</string>
+    <string name="book_detail_render_mode">Rendering</string>
+    <string name="book_detail_render_auto">Auto</string>
+    <string name="book_detail_render_generated">Generated</string>
+    <string name="book_detail_render_artwork">Artwork</string>
+    <string name="book_detail_no_artwork_hint">No embedded cover art found; showing generated hardcover.</string>
+    <string name="book_detail_material">Material</string>
+    <string name="book_detail_material_artwork_hint">Switch Rendering to Generated to apply material and color over this book\'s artwork.</string>
+    <string name="book_detail_material_cloth">Book cloth</string>
+    <string name="book_detail_material_weave">Bindery weave</string>
+    <string name="book_detail_material_board">Matte board</string>
+    <string name="book_detail_cover_color">Cover color</string>
+    <string name="book_detail_color_default">Default</string>
+    <string name="book_detail_custom_hex">Custom hex color</string>
+    <string name="book_detail_metadata_section">Metadata</string>
+    <string name="book_detail_refresh">Refresh</string>
+    <string name="library_download">Download</string>
+    <string name="library_remove_action">Remove from library</string>
 </resources>

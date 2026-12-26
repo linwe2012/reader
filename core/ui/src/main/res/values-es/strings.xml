@@ -821,4 +821,24 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="dict_removed">Diccionario eliminado</string>
     <string name="notes_save_action">Guardar nota</string>
     <string name="annotation_highlight_underline">Resaltar y subrayar</string>
+    <string name="book_detail_title">Detalles del libro</string>
+    <string name="book_detail_open">Abrir libro</string>
+    <string name="book_detail_cover_section">Portada</string>
+    <string name="book_detail_render_mode">Renderizado</string>
+    <string name="book_detail_render_auto">Auto</string>
+    <string name="book_detail_render_generated">Generada</string>
+    <string name="book_detail_render_artwork">Original</string>
+    <string name="book_detail_no_artwork_hint">No hay portada incrustada; se muestra la cubierta generada.</string>
+    <string name="book_detail_material">Material</string>
+    <string name="book_detail_material_artwork_hint">Cambia Renderizado a Generada para aplicar material y color a este libro.</string>
+    <string name="book_detail_material_cloth">Tela de libro</string>
+    <string name="book_detail_material_weave">Tejido</string>
+    <string name="book_detail_material_board">Cartón mate</string>
+    <string name="book_detail_cover_color">Color de portada</string>
+    <string name="book_detail_color_default">Predeterminado</string>
+    <string name="book_detail_custom_hex">Color hexadecimal</string>
+    <string name="book_detail_metadata_section">Metadatos</string>
+    <string name="book_detail_refresh">Actualizar</string>
+    <string name="library_download">Descargar</string>
+    <string name="library_remove_action">Quitar de la biblioteca</string>
 </resources>

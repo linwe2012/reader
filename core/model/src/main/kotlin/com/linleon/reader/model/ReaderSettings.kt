@@ -279,6 +279,7 @@ data class ReaderSettings(
     val localAiBackend: LocalAiBackend = LocalAiBackend.AUTO,
     val selectedLocalAiModelId: String? = null,
     val disabledDictionaryPackIds: Set<String> = emptySet(),
+    val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -371,6 +372,8 @@ data class ReaderSettings(
         } else {
             libraryCardItems
         }
+
+    fun coverStyleFor(bookId: String): BookCoverStyle = bookCoverStyles[bookId] ?: BookCoverStyle()
 
     fun effectiveLibraryFrameMode(isList: Boolean): LibraryCardFrameMode =
         if (isList) {

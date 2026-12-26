@@ -821,4 +821,24 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="dict_removed">Dictionnaire supprimé</string>
     <string name="notes_save_action">Enregistrer la note</string>
     <string name="annotation_highlight_underline">Surligner et souligner</string>
+    <string name="book_detail_title">Détails du livre</string>
+    <string name="book_detail_open">Ouvrir le livre</string>
+    <string name="book_detail_cover_section">Couverture</string>
+    <string name="book_detail_render_mode">Rendu</string>
+    <string name="book_detail_render_auto">Auto</string>
+    <string name="book_detail_render_generated">Générée</string>
+    <string name="book_detail_render_artwork">Originale</string>
+    <string name="book_detail_no_artwork_hint">Aucune couverture intégrée ; affichage de la couverture générée.</string>
+    <string name="book_detail_material">Matériau</string>
+    <string name="book_detail_material_artwork_hint">Passez le rendu sur Générée pour appliquer matériau et couleur à ce livre.</string>
+    <string name="book_detail_material_cloth">Toile</string>
+    <string name="book_detail_material_weave">Tissage</string>
+    <string name="book_detail_material_board">Carton mat</string>
+    <string name="book_detail_cover_color">Couleur de couverture</string>
+    <string name="book_detail_color_default">Par défaut</string>
+    <string name="book_detail_custom_hex">Couleur hexadécimale</string>
+    <string name="book_detail_metadata_section">Métadonnées</string>
+    <string name="book_detail_refresh">Actualiser</string>
+    <string name="library_download">Télécharger</string>
+    <string name="library_remove_action">Retirer de la bibliothèque</string>
 </resources>

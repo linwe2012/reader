@@ -90,6 +90,8 @@ import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookAnimationSpeed
+import com.linleon.reader.model.BookCoverRenderMode
+import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.LibraryViewMode
@@ -566,6 +568,7 @@ fun BookOpenStage(
     backgroundTextureIntensity: Float = ReaderSettings.DEFAULT_TEXTURE_INTENSITY,
     customBackgroundTexture: CustomBackgroundTexture? = null,
     readerIsDark: Boolean = appIsDark,
+    coverStyle: BookCoverStyle = BookCoverStyle(),
     onSeatDownHaptic: () -> Unit = {},
     onCatchClosingBook: (Book) -> Unit = {},
     readerContent: @Composable (Book) -> Unit,
@@ -686,6 +689,7 @@ fun BookOpenStage(
                 bookProgress = normalizedProgress.toDouble(),
                 volumeProgress = normalizedProgress,
                 boardColor = boardColor,
+                coverStyle = coverStyle,
                 onCatchClosing = catchClosingCallback,
                 readerContent = movableReaderContent,
             )
@@ -703,6 +707,7 @@ fun BookOpenStage(
                 coverProgress = if (origin.progressOnCover) normalizedProgress else null,
                 volumeProgress = normalizedProgress,
                 boardColor = boardColor,
+                coverStyle = coverStyle,
                 onCatchClosing = catchClosingCallback,
                 readerContent = movableReaderContent,
             )
@@ -730,6 +735,7 @@ private fun GridOrListBook3DOverlay(
     coverProgress: Float?,
     volumeProgress: Float,
     boardColor: Color,
+    coverStyle: BookCoverStyle,
     onCatchClosing: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
@@ -930,15 +936,19 @@ private fun GridOrListBook3DOverlay(
                     compact = origin.compact,
                     progressBar = coverProgress,
                     cornerRadius = 0.dp,
+                    coverStyle = coverStyle,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (origin.compact && !sheet && book.effectiveCoverPath == null) {
+                if (origin.compact &&
+                    (coverStyle.renderMode == BookCoverRenderMode.GENERATED || (!sheet && book.effectiveCoverPath == null))
+                ) {
                     // The compact slot carries an initial. Reveal a second, fixed-size
                     // jacket as it grows without reflowing the title at every pixel.
                     val detailScale = (160.dp / coverLayoutWDp).coerceAtLeast(1f)
                     BookCoverThumbnail(
                         book = book,
                         cornerRadius = 0.dp,
+                        coverStyle = coverStyle,
                         modifier =
                             Modifier
                                 .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -1014,6 +1024,7 @@ private fun SpineBook3DOverlay(
     bookProgress: Double,
     volumeProgress: Float,
     boardColor: Color,
+    coverStyle: BookCoverStyle,
     onCatchClosing: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
@@ -1145,6 +1156,7 @@ private fun SpineBook3DOverlay(
                     bookmarkCount = bookmarkCount,
                     showBookmarkRibbons = spineShowRibbons,
                     spineWidth = spineWDp,
+                    coverStyle = coverStyle,
                     modifier = Modifier.fillMaxSize(),
                 )
                 // Layer 1: Dynamic rotational darkening as spine turns 90° into profile.
@@ -1321,6 +1333,7 @@ private fun SpineBook3DOverlay(
                     book = book,
                     compact = false,
                     cornerRadius = 0.dp,
+                    coverStyle = coverStyle,
                     modifier = Modifier.fillMaxSize(),
                 )
                 // Layer 2: 105° angled specular sheen sweep with BlendMode.Screen.

@@ -75,6 +75,7 @@ import androidx.navigation.navArgument
 import com.linleon.reader.core.ui.theme.ReaderTheme
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.library.BackupRestoreScreen
+import com.linleon.reader.feature.library.BookDetailScreen
 import com.linleon.reader.feature.library.FileScanScreen
 import com.linleon.reader.feature.library.FileScanScreenCallbacks
 import com.linleon.reader.feature.library.FileScanUiState
@@ -603,6 +604,9 @@ class MainActivity : AppCompatActivity() {
                                     onOpenNotes = {
                                         navController.navigate(ROUTE_NOTES)
                                     },
+                                    onOpenBookDetail = { book ->
+                                        navController.navigate("book_detail/${book.id.value}")
+                                    },
                                     onSearchTextChanged = { text ->
                                         if (!bookStageController.isTransitioning) {
                                             libraryViewModel.onSearchTextChanged(text)
@@ -965,6 +969,68 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 },
                             )
+                        }
+
+                        composable(
+                            route = ROUTE_BOOK_DETAIL,
+                            arguments = listOf(navArgument(ARG_BOOK_ID) { type = NavType.StringType }),
+                        ) { entry ->
+                            val targetBookId = entry.arguments?.getString(ARG_BOOK_ID)
+                            val parentEntry = remember(entry) { navController.getBackStackEntry(ROUTE_LIBRARY) }
+                            val libraryViewModel: LibraryViewModel =
+                                viewModel(
+                                    viewModelStoreOwner = parentEntry,
+                                    factory =
+                                        simpleFactory {
+                                            LibraryViewModel(
+                                                bookRepository = bookRepository,
+                                                collectionRepository = collectionRepository,
+                                                bookImporter = bookImporter,
+                                                downloadManager = downloadManager,
+                                                folderScanRepository = folderScanRepository,
+                                                settingsRepository = settingsRepository,
+                                                updateChecker = appUpdateChecker,
+                                                currentVersion = BuildConfig.VERSION_NAME,
+                                                progressRepository = progressRepository,
+                                                bookmarkRepository = bookmarkRepository,
+                                            )
+                                        },
+                                )
+                            val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+                            val targetBook = uiState.books.firstOrNull { it.id.value == targetBookId }
+                            if (targetBook != null) {
+                                BookDetailScreen(
+                                    book = targetBook,
+                                    collections = uiState.collections,
+                                    coverStyle = uiState.readerSettings.coverStyleFor(targetBook.id.value),
+                                    onBack = { navController.popBackStack() },
+                                    onOpenBook = { book ->
+                                        navController.popBackStack(ROUTE_LIBRARY, inclusive = false)
+                                        openBookWithStage(book)
+                                    },
+                                    onDownloadBook = libraryViewModel::onDownloadBook,
+                                    onUpdateCoverStyle = { style ->
+                                        libraryViewModel.onUpdateScanSettings { cur ->
+                                            val next =
+                                                if (style.isDefault) {
+                                                    cur.bookCoverStyles - targetBook.id.value
+                                                } else {
+                                                    cur.bookCoverStyles + (targetBook.id.value to style)
+                                                }
+                                            cur.copy(bookCoverStyles = next)
+                                        }
+                                    },
+                                    onSaveMetadata = libraryViewModel::onSaveMetadataOverride,
+                                    onSetCollections = libraryViewModel::onSetBookCollections,
+                                    onCreateCollection = libraryViewModel::onCreateCollection,
+                                    onRefreshBook = libraryViewModel::onRefreshBook,
+                                    onRemoveBook = libraryViewModel::onRemoveFromLibrary,
+                                )
+                            } else {
+                                LaunchedEffect(targetBookId) {
+                                    navController.popBackStack()
+                                }
+                            }
                         }
 
                         composable(ROUTE_DICTIONARY_SETTINGS) {
@@ -1556,6 +1622,13 @@ class MainActivity : AppCompatActivity() {
                             backgroundTextureIntensity = appSettings.sanitizedTextureIntensity,
                             customBackgroundTexture = appSettings.activeCustomTexture,
                             readerIsDark = readerPalette.isDark,
+                            coverStyle =
+                                bookStageController.activeBook
+                                    ?.id
+                                    ?.value
+                                    ?.let(appSettings::coverStyleFor)
+                                    ?: com.linleon.reader.model
+                                        .BookCoverStyle(),
                             onSeatDownHaptic = {
                                 hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             },
@@ -2084,6 +2157,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
         private const val ROUTE_DICTIONARY_SETTINGS = "dictionary_settings"
         private const val ROUTE_NOTES = "notes"
+        private const val ROUTE_BOOK_DETAIL = "book_detail/{$ARG_BOOK_ID}"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_TOOLBOX = "toolbox"
         private const val ROUTE_SOURCES = "sources"
@@ -2104,6 +2178,7 @@ class MainActivity : AppCompatActivity() {
                 ROUTE_LOCAL_AI_SETTINGS,
                 ROUTE_DICTIONARY_SETTINGS,
                 ROUTE_NOTES,
+                ROUTE_BOOK_DETAIL,
                 ROUTE_FILE_SCAN,
                 ROUTE_TOOLBOX,
                 ROUTE_SOURCES,
