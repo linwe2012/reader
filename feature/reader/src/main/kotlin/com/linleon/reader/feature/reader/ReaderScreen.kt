@@ -117,12 +117,18 @@ import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
+import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.SkipBack
+import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
 import com.linleon.reader.core.ui.components.ErrorStateView
@@ -207,8 +213,14 @@ data class ReaderScreenCallbacks(
     val onOpenThemeStudio: () -> Unit = {},
     val onOpenGestureStudio: () -> Unit = {},
     val onOpenNotes: () -> Unit = {},
+    val onOpenBookDetail: () -> Unit = {},
     val onConvertToUtf8: () -> Unit = {},
     val onSetFocusMode: (Boolean) -> Unit = {},
+    val onTtsPlayPause: () -> Unit = {},
+    val onTtsSkipPrevious: () -> Unit = {},
+    val onTtsSkipNext: () -> Unit = {},
+    val onTtsStop: () -> Unit = {},
+    val onTtsTapSentence: (lineIndex: Int?, href: String?, sentenceText: String) -> Unit = { _, _, _ -> },
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -219,6 +231,9 @@ fun ReaderScreen(
     navigatorController: ReaderNavigatorController,
     callbacks: ReaderScreenCallbacks,
     textNavigatorController: TextReaderNavigatorController = remember { TextReaderNavigatorController() },
+    ttsState: com.linleon.reader.model.TtsUiState =
+        com.linleon.reader.model
+            .TtsUiState(),
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)? = null,
     isOpeningTransition: Boolean = false,
     isForegroundOnTop: Boolean = true,
@@ -233,6 +248,23 @@ fun ReaderScreen(
                 inkHex = palette.textHex,
                 accentHex = state.settings.accentColorHex,
             )
+        }
+    val isTtsPlayerActive =
+        state.book != null &&
+            ttsState.bookId == state.book.id &&
+            (
+                ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.PLAYING ||
+                    ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.PAUSED ||
+                    ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.BUFFERING
+            )
+    val activeTtsSentence = if (isTtsPlayerActive) ttsState.currentSentence else null
+    val ttsHighlightHex =
+        remember(chrome.accent, palette.isDark) {
+            val alpha = if (palette.isDark) 0.34f else 0.24f
+            val r = (chrome.accent.red * 255).roundToInt().coerceIn(0, 255)
+            val g = (chrome.accent.green * 255).roundToInt().coerceIn(0, 255)
+            val b = (chrome.accent.blue * 255).roundToInt().coerceIn(0, 255)
+            "rgba($r,$g,$b,$alpha)"
         }
     val snackbarHostState = remember { SnackbarHostState() }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -662,6 +694,9 @@ fun ReaderScreen(
                     },
                     onReaderAction = ::executeReaderAction,
                     onEdgeDragDelta = ::handleEdgeDragDelta,
+                    isTtsPlayerActive = isTtsPlayerActive,
+                    activeTtsSentence = activeTtsSentence,
+                    onTtsTapSentence = { lineIdx, text -> callbacks.onTtsTapSentence(lineIdx, null, text) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -679,6 +714,10 @@ fun ReaderScreen(
                     },
                     onReaderAction = ::executeReaderAction,
                     onEdgeDragDelta = ::handleEdgeDragDelta,
+                    isTtsPlayerActive = isTtsPlayerActive,
+                    activeTtsSentence = activeTtsSentence,
+                    ttsHighlightHex = ttsHighlightHex,
+                    onTtsTapSentence = { href, text -> callbacks.onTtsTapSentence(null, href, text) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -690,6 +729,7 @@ fun ReaderScreen(
             openedPublication != null &&
             state.settings.showFooterBar &&
             !state.focusModeEnabled &&
+            !isTtsPlayerActive &&
             (
                 state.settings.showFooterProgressBar ||
                     state.settings.showFooterSeparator ||
@@ -759,6 +799,33 @@ fun ReaderScreen(
                     }
                 }
             }
+        }
+
+        // Compact TTS mini-player bar replacing the bottom progress bar in player mode
+        AnimatedVisibility(
+            visible = isTtsPlayerActive && hasReadableContent && !state.showOverlay && !state.focusModeEnabled,
+            enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+            exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            ReaderTtsMiniPlayerBar(
+                ttsState = ttsState,
+                chrome = chrome,
+                onPlayPause = callbacks.onTtsPlayPause,
+                onSkipPrevious = callbacks.onTtsSkipPrevious,
+                onSkipNext = callbacks.onTtsSkipNext,
+                onStop = callbacks.onTtsStop,
+                onOpenVoiceDrawer = {
+                    callbacks.onToggleOverlay()
+                    activeDrawerTab = ReaderDrawerTab.VOICE
+                    drawerDetent = DrawerDetent.HALF
+                },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
 
         // Kindle-style top-right bookmark ribbon (solid when bookmarked, empty outline for 5-line scroll undo)
@@ -874,6 +941,7 @@ fun ReaderScreen(
                 onRedownload = callbacks.onDownloadBook,
                 onOpenSettings = callbacks.onOpenSettings,
                 onOpenNotes = callbacks.onOpenNotes,
+                onOpenBookDetail = callbacks.onOpenBookDetail,
                 needsUtf8Conversion = state.needsUtf8Conversion,
                 detectedTextCharset = state.detectedTextCharset,
                 onRequestConvertUtf8 = { showConvertUtf8Dialog = true },
@@ -1001,6 +1069,12 @@ fun ReaderScreen(
                 onOpenGestureStudio = callbacks.onOpenGestureStudio,
                 onOpenCustomizeControls = { showCustomizeControls = true },
                 onLayoutDragChange = handleLayoutDragChange,
+                isTtsPlayerActive = isTtsPlayerActive,
+                ttsState = ttsState,
+                onTtsPlayPause = callbacks.onTtsPlayPause,
+                onTtsSkipPrevious = callbacks.onTtsSkipPrevious,
+                onTtsSkipNext = callbacks.onTtsSkipNext,
+                onTtsStop = callbacks.onTtsStop,
                 voiceDrawerContent = voiceDrawerContent,
                 modifier =
                     Modifier.graphicsLayer {
@@ -1309,6 +1383,7 @@ private fun QuietReaderTopOverlayBar(
     onRedownload: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNotes: () -> Unit = {},
+    onOpenBookDetail: () -> Unit = {},
     needsUtf8Conversion: Boolean = false,
     detectedTextCharset: String? = null,
     onRequestConvertUtf8: () -> Unit = {},
@@ -1659,6 +1734,14 @@ private fun QuietReaderTopOverlayBar(
                                 )
                             }
                             DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.search_book_details_cd), color = chrome.ink) },
+                                leadingIcon = { Icon(Lucide.Info, contentDescription = null, tint = chrome.inkMuted) },
+                                onClick = {
+                                    onShowOverflowChange(false)
+                                    onOpenBookDetail()
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(UiR.string.notes_title), color = chrome.ink) },
                                 leadingIcon = { Icon(Lucide.Pencil, contentDescription = null, tint = chrome.inkMuted) },
                                 onClick = {
@@ -1709,6 +1792,14 @@ private fun QuietReaderBottomDrawer(
     onOpenGestureStudio: () -> Unit,
     onOpenCustomizeControls: () -> Unit,
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
+    isTtsPlayerActive: Boolean = false,
+    ttsState: com.linleon.reader.model.TtsUiState =
+        com.linleon.reader.model
+            .TtsUiState(),
+    onTtsPlayPause: () -> Unit = {},
+    onTtsSkipPrevious: () -> Unit = {},
+    onTtsSkipNext: () -> Unit = {},
+    onTtsStop: () -> Unit = {},
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -1911,7 +2002,7 @@ private fun QuietReaderBottomDrawer(
                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                     )
                                 }
-                                // Progress scrubber anchored at the bottom of the Chapters panel (also the collapsed view)
+                                // Progress scrubber (or compact TTS player controls when in player mode) anchored at the bottom
                                 Column(
                                     modifier =
                                         Modifier
@@ -1925,43 +2016,55 @@ private fun QuietReaderBottomDrawer(
                                             ),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().then(handleDragModifier),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = chapterLabel,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = chrome.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    if (isTtsPlayerActive) {
+                                        ReaderTtsCompactControlsRow(
+                                            ttsState = ttsState,
+                                            chrome = chrome,
+                                            onPlayPause = onTtsPlayPause,
+                                            onSkipPrevious = onTtsSkipPrevious,
+                                            onSkipNext = onTtsSkipNext,
+                                            onStop = onTtsStop,
+                                            modifier = Modifier.fillMaxWidth().then(handleDragModifier),
                                         )
-                                        if (state.keepScreenOnRemainingSeconds > 0) {
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().then(handleDragModifier),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                             Text(
-                                                text =
-                                                    stringResource(
-                                                        UiR.string.reader_awake_prefix,
-                                                        formatCountdown(state.keepScreenOnRemainingSeconds),
-                                                    ),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = chrome.accent,
+                                                text = chapterLabel,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = chrome.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                            )
+                                            if (state.keepScreenOnRemainingSeconds > 0) {
+                                                Text(
+                                                    text =
+                                                        stringResource(
+                                                            UiR.string.reader_awake_prefix,
+                                                            formatCountdown(state.keepScreenOnRemainingSeconds),
+                                                        ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = chrome.accent,
+                                                )
+                                            }
+                                            Text(
+                                                text = "$percent%",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = chrome.inkMuted,
                                             )
                                         }
-                                        Text(
-                                            text = "$percent%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = chrome.inkMuted,
+                                        QuietThinSlider(
+                                            value = state.currentProgression.toFloat().coerceIn(0f, 1f),
+                                            onValueChange = onSeekProgression,
+                                            chrome = chrome,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
-                                    QuietThinSlider(
-                                        value = state.currentProgression.toFloat().coerceIn(0f, 1f),
-                                        onValueChange = onSeekProgression,
-                                        chrome = chrome,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
                                 }
                             }
                         }
@@ -2727,6 +2830,139 @@ private fun OpeningPagePaperPlaceholder(
                         .fillMaxWidth(fraction)
                         .height(8.dp)
                         .background(inkColor.copy(alpha = 0.08f), RoundedCornerShape(3.dp)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderTtsMiniPlayerBar(
+    ttsState: com.linleon.reader.model.TtsUiState,
+    chrome: QuietChromeTokens,
+    onPlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onStop: () -> Unit,
+    onOpenVoiceDrawer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = chrome.surface.copy(alpha = 0.96f),
+        border = BorderStroke(0.75.dp, chrome.border),
+        shadowElevation = 4.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ReaderTtsCompactControlsRow(
+                ttsState = ttsState,
+                chrome = chrome,
+                onPlayPause = onPlayPause,
+                onSkipPrevious = onSkipPrevious,
+                onSkipNext = onSkipNext,
+                onStop = onStop,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onOpenVoiceDrawer,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    imageVector = Lucide.Volume2,
+                    contentDescription = stringResource(UiR.string.tts_mini_player_voice_settings),
+                    tint = chrome.inkMuted,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderTtsCompactControlsRow(
+    ttsState: com.linleon.reader.model.TtsUiState,
+    chrome: QuietChromeTokens,
+    onPlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isPlaying = ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.PLAYING
+    val snippet =
+        ttsState.currentSentence
+            ?.text
+            ?.trim()
+            .orEmpty()
+    val indexText =
+        if (ttsState.totalSentences > 0) {
+            "${ttsState.sentenceIndex + 1}/${ttsState.totalSentences}"
+        } else {
+            ""
+        }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp)) {
+            Text(
+                text = snippet.ifBlank { stringResource(UiR.string.read_aloud) },
+                style = MaterialTheme.typography.labelMedium,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (indexText.isNotBlank()) {
+                Text(
+                    text = indexText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.inkMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+        IconButton(onClick = onSkipPrevious, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Lucide.SkipBack,
+                contentDescription = stringResource(UiR.string.tts_prev_sentence),
+                tint = chrome.ink,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+        Surface(
+            onClick = onPlayPause,
+            shape = CircleShape,
+            color = chrome.accent,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
+                    contentDescription = stringResource(if (isPlaying) UiR.string.tts_pause_speech else UiR.string.tts_play_speech),
+                    tint = chrome.surface,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        IconButton(onClick = onSkipNext, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Lucide.SkipForward,
+                contentDescription = stringResource(UiR.string.tts_next_sentence),
+                tint = chrome.ink,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+        IconButton(onClick = onStop, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Lucide.Square,
+                contentDescription = stringResource(UiR.string.tts_mini_player_exit),
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(14.dp),
             )
         }
     }

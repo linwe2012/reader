@@ -248,3 +248,38 @@ data class BookHeadingConfigEntity(
     @ColumnInfo(name = "ai_sample_chars", defaultValue = "16000")
     val aiSampleChars: Int = 16_000,
 )
+
+@Entity(
+    tableName = "reading_stats_daily",
+    primaryKeys = ["date_epoch_day", "book_id"],
+    indices = [
+        Index(value = ["date_epoch_day"]),
+        Index(value = ["book_id"]),
+    ],
+)
+data class ReadingStatsDailyEntity(
+    @ColumnInfo(name = "date_epoch_day")
+    val dateEpochDay: Long,
+    @ColumnInfo(name = "book_id")
+    val bookId: String,
+    @ColumnInfo(name = "reading_seconds", defaultValue = "0")
+    val readingSeconds: Long = 0L,
+    @ColumnInfo(name = "characters_read", defaultValue = "0")
+    val charactersRead: Long = 0L,
+    @ColumnInfo(name = "lines_read", defaultValue = "0")
+    val linesRead: Long = 0L,
+    @ColumnInfo(name = "chapters_read", defaultValue = "0")
+    val chaptersRead: Int = 0,
+    @ColumnInfo(name = "pages_turned", defaultValue = "0")
+    val pagesTurned: Int = 0,
+    @ColumnInfo(name = "morning_seconds", defaultValue = "0")
+    val morningSeconds: Long = 0L,
+    @ColumnInfo(name = "afternoon_seconds", defaultValue = "0")
+    val afternoonSeconds: Long = 0L,
+    @ColumnInfo(name = "evening_seconds", defaultValue = "0")
+    val eveningSeconds: Long = 0L,
+    @ColumnInfo(name = "night_seconds", defaultValue = "0")
+    val nightSeconds: Long = 0L,
+    @ColumnInfo(name = "updated_at", defaultValue = "0")
+    val updatedAtEpochMs: Long = 0L,
+)

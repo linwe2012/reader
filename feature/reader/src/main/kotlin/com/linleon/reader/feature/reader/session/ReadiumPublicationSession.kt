@@ -98,16 +98,25 @@ class ReadiumPublicationSession(
     @OptIn(ExperimentalReadiumApi::class)
     suspend fun extractTtsSentences(
         publication: Publication,
+        startLocator: Locator? = null,
         maxSentences: Int = MAX_TTS_SENTENCES,
     ): List<TtsSentence> =
         withContext(Dispatchers.IO) {
             val sentences = mutableListOf<TtsSentence>()
-            val content = publication.content() ?: return@withContext sentences
+            val content =
+                publication.content(start = startLocator)
+                    ?: publication.content()
+                    ?: return@withContext sentences
             val iterator = content.iterator()
             var index = 0
             while (iterator.hasNext() && index < maxSentences) {
                 val element = iterator.next()
-                val text = element.toString().trim()
+                val text =
+                    when (element) {
+                        is org.readium.r2.shared.publication.services.content.Content.TextElement ->
+                            element.segments.joinToString(separator = "") { it.text }.trim()
+                        else -> element.accessibilityLabel?.trim().orEmpty()
+                    }
                 if (text.isNotBlank()) {
                     val locator = toLocatorData(element.locator)
                     for (chunk in splitIntoSentences(text)) {
@@ -157,7 +166,8 @@ class ReadiumPublicationSession(
 
     companion object {
         private const val MAX_TTS_SENTENCES = 2_000
-        private val SENTENCE_SPLIT_REGEX = Regex("(?<=[.!?])\\s+")
+        private const val MAX_SENTENCE_CHARS = 300
+        private val SENTENCE_SPLIT_REGEX = Regex("(?<=[.!?。！？；;])\\s*")
 
         fun toLocatorData(locator: Locator): LocatorData =
             LocatorData(
@@ -185,5 +195,12 @@ class ReadiumPublicationSession(
                 .split(SENTENCE_SPLIT_REGEX)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
+                .flatMap { part ->
+                    if (part.length <= MAX_SENTENCE_CHARS) {
+                        listOf(part)
+                    } else {
+                        part.chunked(MAX_SENTENCE_CHARS)
+                    }
+                }
     }
 }

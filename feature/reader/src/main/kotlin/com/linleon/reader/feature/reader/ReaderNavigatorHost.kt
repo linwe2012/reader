@@ -43,12 +43,14 @@ import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.TapGridCell
+import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
 import org.readium.r2.navigator.Navigator
 import org.readium.r2.navigator.OverflowableNavigator
@@ -111,6 +113,10 @@ fun ReaderNavigatorHost(
     modifier: Modifier = Modifier,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
+    isTtsPlayerActive: Boolean = false,
+    activeTtsSentence: TtsSentence? = null,
+    ttsHighlightHex: String = "#40808080",
+    onTtsTapSentence: ((String?, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -127,6 +133,9 @@ fun ReaderNavigatorHost(
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
+    val latestIsTtsPlayerActive by rememberUpdatedState(isTtsPlayerActive)
+    val latestOnTtsTapSentence by rememberUpdatedState(onTtsTapSentence)
+    val latestActiveHref by rememberUpdatedState(activeHref)
     val latestContainerWidth by rememberUpdatedState(containerSize.width)
     val latestContainerHeight by rememberUpdatedState(containerSize.height)
     val pendingTapJob = remember { mutableStateOf<Job?>(null) }
@@ -219,26 +228,51 @@ fun ReaderNavigatorHost(
                                     }
                                 }
                             }
-                            if (cell == TapGridCell.MIDDLE_CENTER && cfg.doubleTapCenter != ReaderAction.NONE) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastCenterTapMs.value < DOUBLE_TAP_WINDOW_MS) {
-                                    pendingTapJob.value?.cancel()
-                                    pendingTapJob.value = null
-                                    lastCenterTapMs.value = 0L
-                                    dispatch(cfg.doubleTapCenter)
+                            val runDefaultTap: () -> Unit = {
+                                if (cell == TapGridCell.MIDDLE_CENTER && cfg.doubleTapCenter != ReaderAction.NONE) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastCenterTapMs.value < DOUBLE_TAP_WINDOW_MS) {
+                                        pendingTapJob.value?.cancel()
+                                        pendingTapJob.value = null
+                                        lastCenterTapMs.value = 0L
+                                        dispatch(cfg.doubleTapCenter)
+                                    } else {
+                                        lastCenterTapMs.value = now
+                                        pendingTapJob.value?.cancel()
+                                        pendingTapJob.value =
+                                            scope.launch {
+                                                delay(DOUBLE_TAP_WINDOW_MS)
+                                                lastCenterTapMs.value = 0L
+                                                dispatch(action)
+                                            }
+                                    }
                                 } else {
-                                    lastCenterTapMs.value = now
-                                    pendingTapJob.value?.cancel()
-                                    pendingTapJob.value =
-                                        scope.launch {
-                                            delay(DOUBLE_TAP_WINDOW_MS)
-                                            lastCenterTapMs.value = 0L
-                                            dispatch(action)
-                                        }
+                                    dispatch(action)
                                 }
-                            } else {
-                                dispatch(action)
                             }
+                            if (latestIsTtsPlayerActive && format != BookFormat.PDF) {
+                                val rootView = fragment.view
+                                val webView = rootView?.let { findActiveWebView(it) }
+                                if (webView != null) {
+                                    val densityScale =
+                                        webView.resources.displayMetrics.density
+                                            .coerceAtLeast(1f)
+                                    val cssX = event.point.x / densityScale
+                                    val cssY = event.point.y / densityScale
+                                    webView.post {
+                                        webView.evaluateJavascript(buildTapSentenceHitTestScript(cssX, cssY)) { raw ->
+                                            val sentence = decodeJsStringResult(raw)
+                                            if (!sentence.isNullOrBlank()) {
+                                                latestOnTtsTapSentence?.invoke(latestActiveHref, sentence)
+                                            } else {
+                                                runDefaultTap()
+                                            }
+                                        }
+                                    }
+                                    return true
+                                }
+                            }
+                            runDefaultTap()
                             return true
                         }
                     }
@@ -290,6 +324,18 @@ fun ReaderNavigatorHost(
                 if (rootView != null) {
                     injectScriptIntoWebViews(rootView, script)
                 }
+            }
+
+            // Highlight currently spoken sentence in EPUB WebView(s) during TTS player mode.
+            LaunchedEffect(isTtsPlayerActive, activeTtsSentence?.text, activeHref, ttsHighlightHex, controller.navigator) {
+                val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
+                val rootView = epubNav.view ?: return@LaunchedEffect
+                val script =
+                    buildTtsHighlightScript(
+                        sentenceText = if (isTtsPlayerActive) activeTtsSentence?.text else null,
+                        highlightColorHex = ttsHighlightHex,
+                    )
+                injectScriptIntoWebViews(rootView, script)
             }
         }
 
@@ -377,6 +423,134 @@ private fun injectScriptIntoWebViews(
         }
     }
 }
+
+private fun findActiveWebView(root: View): WebView? {
+    if (root is WebView && root.visibility == View.VISIBLE && root.width > 0 && root.height > 0) {
+        return root
+    }
+    if (root is ViewGroup) {
+        for (i in 0 until root.childCount) {
+            val found = findActiveWebView(root.getChildAt(i))
+            if (found != null) return found
+        }
+    }
+    return null
+}
+
+private fun decodeJsStringResult(raw: String?): String? {
+    if (raw.isNullOrBlank() || raw == "null" || raw == "undefined") return null
+    return runCatching { JSONObject("{\"v\":$raw}").optString("v", "") }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
+private fun buildTtsHighlightScript(
+    sentenceText: String?,
+    highlightColorHex: String,
+): String {
+    val targetJson = if (sentenceText.isNullOrBlank()) "null" else JSONObject.quote(sentenceText.trim())
+    val bgJson = JSONObject.quote(highlightColorHex)
+    return """
+        (function() {
+          try {
+            var marks = document.querySelectorAll('mark[data-reader-tts="1"]');
+            for (var i = 0; i < marks.length; i++) {
+              var m = marks[i];
+              var p = m.parentNode;
+              if (p) {
+                while (m.firstChild) p.insertBefore(m.firstChild, m);
+                p.removeChild(m);
+                p.normalize();
+              }
+            }
+            var needle = $targetJson;
+            if (!needle) return;
+            var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+            var node;
+            while ((node = walker.nextNode())) {
+              var text = node.nodeValue || '';
+              var idx = text.indexOf(needle);
+              if (idx < 0 && needle.length > 24) {
+                idx = text.indexOf(needle.slice(0, 24));
+              }
+              if (idx >= 0) {
+                var endIdx = Math.min(text.length, idx + needle.length);
+                var range = document.createRange();
+                range.setStart(node, idx);
+                range.setEnd(node, endIdx);
+                var mark = document.createElement('mark');
+                mark.setAttribute('data-reader-tts', '1');
+                mark.style.backgroundColor = $bgJson;
+                mark.style.color = 'inherit';
+                mark.style.borderRadius = '3px';
+                range.surroundContents(mark);
+                if (mark.scrollIntoView) {
+                  mark.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }
+                break;
+              }
+            }
+          } catch (e) {}
+        })();
+        """.trimIndent()
+}
+
+private fun buildTapSentenceHitTestScript(
+    cssX: Float,
+    cssY: Float,
+): String =
+    """
+    (function() {
+      try {
+        var x = $cssX, y = $cssY;
+        var range = null;
+        if (document.caretRangeFromPoint) {
+          range = document.caretRangeFromPoint(x, y);
+        } else if (document.caretPositionFromPoint) {
+          var pos = document.caretPositionFromPoint(x, y);
+          if (pos) {
+            range = document.createRange();
+            range.setStart(pos.offsetNode, pos.offset);
+            range.setEnd(pos.offsetNode, pos.offset);
+          }
+        }
+        if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return null;
+        var node = range.startContainer;
+        var text = node.nodeValue || '';
+        if (!text.trim()) return null;
+        var offset = range.startOffset;
+        var charIdx = Math.min(Math.max(0, offset), text.length - 1);
+        var probe = document.createRange();
+        probe.setStart(node, charIdx);
+        probe.setEnd(node, Math.min(text.length, charIdx + 1));
+        var rects = probe.getClientRects();
+        var hit = false;
+        for (var i = 0; i < rects.length; i++) {
+          var r = rects[i];
+          if (x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8) {
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) return null;
+        var delims = /[。！？!?；;\n]/;
+        var start = charIdx;
+        while (start > 0 && !delims.test(text[start - 1])) {
+          if (text[start - 1] === '.' && /\s/.test(text[start] || '')) break;
+          start--;
+        }
+        var end = charIdx;
+        while (end < text.length && !delims.test(text[end])) {
+          if (text[end] === '.' && (end + 1 >= text.length || /\s/.test(text[end + 1]))) {
+            end++;
+            break;
+          }
+          end++;
+        }
+        if (end < text.length && delims.test(text[end])) end++;
+        var sentence = text.slice(start, end).trim();
+        return sentence.length > 0 ? sentence : null;
+      } catch (e) { return null; }
+    })();
+    """.trimIndent()
 
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val DOUBLE_TAP_WINDOW_MS = 250L

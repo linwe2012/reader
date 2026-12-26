@@ -107,7 +107,6 @@ fun BackupRestoreScreen(
                             Modifier
                                 .clip(CircleShape)
                                 .background(chrome.accentSoft)
-                                .border(1.dp, chrome.borderSubtle, CircleShape)
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
                         Text(

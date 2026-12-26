@@ -4,11 +4,13 @@ import com.linleon.reader.core.database.dao.BookDao
 import com.linleon.reader.core.database.dao.BookmarkDao
 import com.linleon.reader.core.database.dao.CollectionDao
 import com.linleon.reader.core.database.dao.ReadingProgressDao
+import com.linleon.reader.core.database.dao.ReadingStatsDao
 import com.linleon.reader.core.database.entity.BookCollectionCrossRef
 import com.linleon.reader.core.database.entity.BookEntity
 import com.linleon.reader.core.database.entity.BookmarkEntity
 import com.linleon.reader.core.database.entity.CollectionEntity
 import com.linleon.reader.core.database.entity.ReadingProgressEntity
+import com.linleon.reader.core.database.entity.ReadingStatsDailyEntity
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookFormat
@@ -24,6 +26,9 @@ import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ReadingProgressRepository
+import com.linleon.reader.model.ReadingStatsDaily
+import com.linleon.reader.model.ReadingStatsRepository
+import com.linleon.reader.model.ReadingTimeOfDay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -389,5 +394,59 @@ private fun ReadingProgress.toEntity(): ReadingProgressEntity =
         bookId = bookId.value,
         locatorJson = locatorJson,
         progression = progression,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+class RoomReadingStatsRepository(
+    private val readingStatsDao: ReadingStatsDao,
+) : ReadingStatsRepository {
+    override fun observeAllDailyStats(): Flow<List<ReadingStatsDaily>> =
+        readingStatsDao.observeAllDailyStats().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAllDailyStats(): List<ReadingStatsDaily> = readingStatsDao.getAllDailyStats().map { it.toDomain() }
+
+    override suspend fun recordDelta(
+        dateEpochDay: Long,
+        bookId: BookId,
+        deltaSeconds: Long,
+        deltaChars: Long,
+        deltaLines: Long,
+        deltaChapters: Int,
+        deltaPages: Int,
+        timeOfDay: ReadingTimeOfDay,
+        updatedAtEpochMs: Long,
+    ) {
+        if (deltaSeconds <= 0L && deltaChars <= 0L && deltaLines <= 0L && deltaChapters <= 0 && deltaPages <= 0) return
+        val safeSec = deltaSeconds.coerceAtLeast(0L)
+        readingStatsDao.recordDelta(
+            dateEpochDay = dateEpochDay,
+            bookId = bookId.value,
+            deltaSeconds = safeSec,
+            deltaChars = deltaChars.coerceAtLeast(0L),
+            deltaLines = deltaLines.coerceAtLeast(0L),
+            deltaChapters = deltaChapters.coerceAtLeast(0),
+            deltaPages = deltaPages.coerceAtLeast(0),
+            morningDelta = if (timeOfDay == ReadingTimeOfDay.MORNING) safeSec else 0L,
+            afternoonDelta = if (timeOfDay == ReadingTimeOfDay.AFTERNOON) safeSec else 0L,
+            eveningDelta = if (timeOfDay == ReadingTimeOfDay.EVENING) safeSec else 0L,
+            nightDelta = if (timeOfDay == ReadingTimeOfDay.NIGHT) safeSec else 0L,
+            updatedAtEpochMs = updatedAtEpochMs,
+        )
+    }
+}
+
+private fun ReadingStatsDailyEntity.toDomain(): ReadingStatsDaily =
+    ReadingStatsDaily(
+        dateEpochDay = dateEpochDay,
+        bookId = BookId(bookId),
+        readingSeconds = readingSeconds,
+        charactersRead = charactersRead,
+        linesRead = linesRead,
+        chaptersRead = chaptersRead,
+        pagesTurned = pagesTurned,
+        morningSeconds = morningSeconds,
+        afternoonSeconds = afternoonSeconds,
+        eveningSeconds = eveningSeconds,
+        nightSeconds = nightSeconds,
         updatedAtEpochMs = updatedAtEpochMs,
     )

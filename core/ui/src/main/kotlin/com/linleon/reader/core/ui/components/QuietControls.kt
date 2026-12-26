@@ -102,25 +102,37 @@ fun QuietSoftSwitch(
     onCheckedChange: (Boolean) -> Unit,
     chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val trackColor by animateColorAsState(
-        targetValue = if (checked) chrome.accent else chrome.inkMuted.copy(alpha = 0.24f),
+        targetValue =
+            when {
+                !enabled -> chrome.inkMuted.copy(alpha = 0.14f)
+                checked -> chrome.accent
+                else -> chrome.inkMuted.copy(alpha = 0.24f)
+            },
         label = "quiet switch track",
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 18.dp else 2.dp,
         label = "quiet switch thumb",
     )
+    val clickModifier =
+        if (enabled) {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onCheckedChange(!checked) }
+        } else {
+            Modifier
+        }
     Box(
         modifier =
             modifier
                 .size(width = 38.dp, height = 22.dp)
                 .clip(CircleShape)
                 .background(trackColor)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { onCheckedChange(!checked) },
+                .then(clickModifier),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
@@ -128,9 +140,9 @@ fun QuietSoftSwitch(
                 Modifier
                     .offset(x = thumbOffset)
                     .size(18.dp)
-                    .shadow(2.dp, CircleShape)
+                    .shadow(if (enabled) 2.dp else 0.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(if (enabled) Color.White else Color.White.copy(alpha = 0.65f)),
         )
     }
 }
@@ -374,8 +386,8 @@ fun QuietPaletteSlider(
 }
 
 /**
- * Unified segmented control with a recessed track, hairline border, and spring-animated sliding
- * active pill. Maintains identical contrast whether placed directly on `chrome.surface` or
+ * Unified borderless segmented control with a recessed track and spring-animated sliding
+ * active pill. Maintains clean tonal contrast whether placed directly on `chrome.surface` or
  * nested inside a [QuietGroupCard].
  */
 @Composable
@@ -392,7 +404,7 @@ fun QuietSegmentedControl(
     val pillShape = RoundedCornerShape(9.dp)
     val trackFill =
         if (chrome.isDark) {
-            Color.Black.copy(alpha = 0.26f)
+            Color.Black.copy(alpha = 0.28f)
         } else {
             chrome.ink.copy(alpha = 0.07f)
         }
@@ -406,7 +418,6 @@ fun QuietSegmentedControl(
                 .fillMaxWidth()
                 .clip(trackShape)
                 .background(trackFill, trackShape)
-                .border(1.dp, chrome.borderSubtle, trackShape)
                 .padding(3.dp),
     ) {
         val segmentWidth = ((maxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
@@ -423,7 +434,6 @@ fun QuietSegmentedControl(
             Surface(
                 shape = pillShape,
                 color = chrome.card,
-                border = BorderStroke(1.dp, chrome.border),
                 shadowElevation = if (chrome.isDark) 0.dp else 1.dp,
                 tonalElevation = 0.dp,
                 modifier =
@@ -470,7 +480,7 @@ fun QuietSegmentedControl(
 }
 
 /**
- * Unified capsule choice/filter pill matching [QuietSegmentedControl] and [QuietSoftSwitch].
+ * Unified borderless capsule choice/filter pill matching [QuietSegmentedControl] and [QuietSoftSwitch].
  * Used across filter bars, language selectors, quick presets, and tag pickers.
  */
 @Composable
@@ -486,20 +496,16 @@ fun QuietChoicePill(
     val shape = RoundedCornerShape(999.dp)
     val unselectedBg =
         if (tokens.isDark) {
-            Color.Black.copy(alpha = 0.22f)
+            Color.Black.copy(alpha = 0.24f)
         } else {
-            tokens.ink.copy(alpha = 0.05f)
+            tokens.ink.copy(alpha = 0.06f)
         }
     val containerColor by animateColorAsState(
-        targetValue = if (selected) tokens.card else unselectedBg,
+        targetValue = if (selected) tokens.accentSoft else unselectedBg,
         label = "quiet choice pill bg",
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) tokens.accent else tokens.borderSubtle,
-        label = "quiet choice pill border",
-    )
     val textColor by animateColorAsState(
-        targetValue = if (selected) tokens.ink else tokens.inkMuted,
+        targetValue = if (selected) tokens.accent else tokens.inkMuted,
         label = "quiet choice pill text",
     )
     Box(
@@ -507,11 +513,7 @@ fun QuietChoicePill(
             modifier
                 .clip(shape)
                 .background(containerColor, shape)
-                .border(
-                    width = if (selected) 1.25.dp else 1.dp,
-                    color = borderColor,
-                    shape = shape,
-                ).clickable(
+                .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick,
@@ -669,15 +671,22 @@ fun QuietSwitchRow(
     chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    enabled: Boolean = true,
 ) {
+    val clickModifier =
+        if (enabled) {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onCheckedChange(!checked) }
+        } else {
+            Modifier
+        }
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { onCheckedChange(!checked) }
+                .then(clickModifier)
                 .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -687,13 +696,13 @@ fun QuietSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = chrome.ink,
+                color = if (enabled) chrome.ink else chrome.ink.copy(alpha = 0.45f),
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = chrome.inkMuted,
+                    color = if (enabled) chrome.inkMuted else chrome.inkMuted.copy(alpha = 0.65f),
                 )
             }
         }
@@ -701,6 +710,7 @@ fun QuietSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             chrome = chrome,
+            enabled = enabled,
         )
     }
 }

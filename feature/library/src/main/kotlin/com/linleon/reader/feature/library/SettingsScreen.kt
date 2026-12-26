@@ -19,19 +19,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,12 +111,12 @@ fun SettingsScreen(
     onOpenReaderLayoutStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     onOpenToolbox: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
-    var showAboutDialog by remember { mutableStateOf(false) }
     val hasUpdate = updateState.availableUpdate != null
     val systemDark = LocalReaderIsDark.current
     val resolvedPaper = remember(settings, systemDark) { ReaderThemeResolver.resolve(settings, systemDark) }
@@ -473,7 +467,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .quietPressHighlight(
                                 chrome = chrome,
-                                onClick = { showAboutDialog = true },
+                                onClick = onOpenAbout,
                                 bleedHorizontal = 8.dp,
                                 bleedVertical = 4.dp,
                             ).padding(horizontal = 8.dp, vertical = 6.dp),
@@ -522,27 +516,15 @@ fun SettingsScreen(
             Spacer(Modifier.height(spacing.lg))
         }
     }
-
-    if (showAboutDialog) {
-        AboutAndUpdatesDialog(
-            updateState = updateState,
-            chrome = chrome,
-            onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
-            onCheckForUpdates = onCheckForUpdates,
-            onOpenUpdateUrl = onOpenUpdateUrl,
-            onDismiss = { showAboutDialog = false },
-        )
-    }
 }
 
 @Composable
-private fun UpdateReminderBadge(chrome: QuietChromeTokens) {
+internal fun UpdateReminderBadge(chrome: QuietChromeTokens) {
     Row(
         modifier =
             Modifier
                 .clip(CircleShape)
                 .background(chrome.accentSoft)
-                .border(1.dp, chrome.borderSubtle, CircleShape)
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -639,128 +621,6 @@ internal fun QuietSettingsNavRow(
 }
 
 @Composable
-private fun AboutAndUpdatesDialog(
-    updateState: UpdateCheckUiState,
-    chrome: QuietChromeTokens,
-    onToggleAutoCheckUpdates: (Boolean) -> Unit,
-    onCheckForUpdates: () -> Unit,
-    onOpenUpdateUrl: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val update = updateState.availableUpdate
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = chrome.surface,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(UiR.string.about_reader_title), color = chrome.ink)
-                if (update != null) {
-                    UpdateReminderBadge(chrome = chrome)
-                }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(UiR.string.about_installed_version, updateState.currentVersion),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = chrome.ink,
-                )
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .quietPressHighlight(
-                                chrome = chrome,
-                                onClick = { onToggleAutoCheckUpdates(!updateState.autoCheckEnabled) },
-                                bleedHorizontal = 8.dp,
-                                bleedVertical = 4.dp,
-                            ).padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(
-                            stringResource(UiR.string.about_auto_check),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = chrome.ink,
-                        )
-                        Text(
-                            text = stringResource(UiR.string.about_auto_check_sub),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
-                    }
-                    QuietSoftSwitch(
-                        checked = updateState.autoCheckEnabled,
-                        onCheckedChange = onToggleAutoCheckUpdates,
-                        chrome = chrome,
-                    )
-                }
-                OutlinedButton(
-                    onClick = onCheckForUpdates,
-                    enabled = !updateState.isChecking,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        if (updateState.isChecking) {
-                            stringResource(UiR.string.about_checking)
-                        } else {
-                            stringResource(UiR.string.check_for_updates)
-                        },
-                    )
-                }
-                updateState.statusMessage?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                }
-                if (update != null) {
-                    HorizontalDivider(color = chrome.borderSubtle)
-                    Text(
-                        text = stringResource(UiR.string.about_new_version, update.title, update.version),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
-                    if (update.notes.isNotBlank()) {
-                        Text(
-                            text = update.notes.take(MAX_NOTES_LEN),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
-                    }
-                    val asset = updateState.recommendedAsset
-                    if (asset != null) {
-                        Button(
-                            onClick = { onOpenUpdateUrl(asset.downloadUrl) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(UiR.string.about_install_latest_update, update.version))
-                        }
-                    }
-                    if (update.htmlUrl.isNotBlank()) {
-                        TextButton(
-                            onClick = { onOpenUpdateUrl(update.htmlUrl) },
-                            modifier = Modifier.align(Alignment.End),
-                        ) {
-                            Text(stringResource(UiR.string.about_release_page))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_close)) }
-        },
-    )
-}
-
-@Composable
 internal fun SettingsSectionLabel(
     text: String,
     chrome: QuietChromeTokens,
@@ -772,5 +632,3 @@ internal fun SettingsSectionLabel(
         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
     )
 }
-
-private const val MAX_NOTES_LEN = 360

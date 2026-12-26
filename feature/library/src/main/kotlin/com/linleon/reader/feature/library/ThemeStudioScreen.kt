@@ -222,6 +222,8 @@ private enum class AppIconVariant(
     SLATE(".LauncherSlate", UiR.string.theme_studio_app_icon_slate, Color(0xFF4A5C6B), Color(0xFFF4F1EC)),
 }
 
+internal fun currentAppIconAlias(context: Context): String = currentAppIconVariant(context).aliasSuffix
+
 private fun currentAppIconVariant(context: Context): AppIconVariant {
     val pm = context.packageManager
     val pkg = context.packageName
@@ -1212,12 +1214,7 @@ private fun ChannelSelectorChip(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) chrome.card else Color.Transparent,
-        border =
-            BorderStroke(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) chrome.accent else chrome.borderSubtle,
-            ),
+        color = if (selected) chrome.accentSoft else chrome.card,
         modifier = modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
     ) {
         Row(
@@ -1758,19 +1755,15 @@ private fun StudioPill(
         modifier =
             Modifier
                 .clip(shape)
-                .background(if (selected) chrome.card else Color.Transparent)
-                .border(
-                    width = if (selected) 1.25.dp else 1.dp,
-                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                    shape = shape,
-                ).clickable(onClick = onClick)
+                .background(if (selected) chrome.accentSoft else chrome.card)
+                .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) chrome.ink else chrome.inkMuted,
+            color = if (selected) chrome.accent else chrome.inkMuted,
         )
     }
 }

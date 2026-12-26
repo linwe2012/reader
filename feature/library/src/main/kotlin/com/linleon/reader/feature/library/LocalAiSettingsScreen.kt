@@ -503,8 +503,7 @@ private fun ModelRow(
                             modifier =
                                 Modifier
                                     .clip(badgeShape)
-                                    .background(if (isSelected) chrome.accent else Color.Transparent)
-                                    .border(1.dp, if (isSelected) chrome.accent else chrome.borderSubtle, badgeShape)
+                                    .background(if (isSelected) chrome.accent else chrome.card)
                                     .clickable(onClick = onSelect)
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {

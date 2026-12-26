@@ -328,7 +328,11 @@ class LibraryViewModel(
             var totalSkipped = 0
 
             val safImporter = bookImporter as? SafBookImporter
-            if (safImporter != null && (currentSettings.scanEverywhereOnDevice || currentSettings.scanInDownloads)) {
+            if (
+                safImporter != null &&
+                SafBookImporter.hasAllFilesAccess() &&
+                (currentSettings.scanEverywhereOnDevice || currentSettings.scanInDownloads)
+            ) {
                 val res =
                     safImporter.scanMediaStore(
                         downloadsOnly = !currentSettings.scanEverywhereOnDevice,

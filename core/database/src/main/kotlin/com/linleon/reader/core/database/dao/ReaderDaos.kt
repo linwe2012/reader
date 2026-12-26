@@ -13,6 +13,7 @@ import com.linleon.reader.core.database.entity.BookmarkEntity
 import com.linleon.reader.core.database.entity.CollectionEntity
 import com.linleon.reader.core.database.entity.FolderScanConfigEntity
 import com.linleon.reader.core.database.entity.ReadingProgressEntity
+import com.linleon.reader.core.database.entity.ReadingStatsDailyEntity
 import com.linleon.reader.core.database.entity.SourceProfileEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -238,4 +239,71 @@ interface BookHeadingConfigDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertConfig(config: BookHeadingConfigEntity)
+}
+
+@Dao
+interface ReadingStatsDao {
+    @Query("SELECT * FROM reading_stats_daily ORDER BY date_epoch_day DESC")
+    fun observeAllDailyStats(): Flow<List<ReadingStatsDailyEntity>>
+
+    @Query("SELECT * FROM reading_stats_daily ORDER BY date_epoch_day DESC")
+    suspend fun getAllDailyStats(): List<ReadingStatsDailyEntity>
+
+    @Query("SELECT * FROM reading_stats_daily WHERE date_epoch_day = :dateEpochDay AND book_id = :bookId LIMIT 1")
+    suspend fun getEntry(
+        dateEpochDay: Long,
+        bookId: String,
+    ): ReadingStatsDailyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEntry(entry: ReadingStatsDailyEntity)
+
+    @Transaction
+    suspend fun recordDelta(
+        dateEpochDay: Long,
+        bookId: String,
+        deltaSeconds: Long,
+        deltaChars: Long,
+        deltaLines: Long,
+        deltaChapters: Int,
+        deltaPages: Int,
+        morningDelta: Long,
+        afternoonDelta: Long,
+        eveningDelta: Long,
+        nightDelta: Long,
+        updatedAtEpochMs: Long,
+    ) {
+        val existing = getEntry(dateEpochDay, bookId)
+        val updated =
+            if (existing == null) {
+                ReadingStatsDailyEntity(
+                    dateEpochDay = dateEpochDay,
+                    bookId = bookId,
+                    readingSeconds = deltaSeconds.coerceAtLeast(0L),
+                    charactersRead = deltaChars.coerceAtLeast(0L),
+                    linesRead = deltaLines.coerceAtLeast(0L),
+                    chaptersRead = deltaChapters.coerceAtLeast(0),
+                    pagesTurned = deltaPages.coerceAtLeast(0),
+                    morningSeconds = morningDelta.coerceAtLeast(0L),
+                    afternoonSeconds = afternoonDelta.coerceAtLeast(0L),
+                    eveningSeconds = eveningDelta.coerceAtLeast(0L),
+                    nightSeconds = nightDelta.coerceAtLeast(0L),
+                    updatedAtEpochMs = updatedAtEpochMs,
+                )
+            } else {
+                existing.copy(
+                    readingSeconds = existing.readingSeconds + deltaSeconds.coerceAtLeast(0L),
+                    charactersRead = existing.charactersRead + deltaChars.coerceAtLeast(0L),
+                    linesRead = existing.linesRead + deltaLines.coerceAtLeast(0L),
+                    chaptersRead = existing.chaptersRead + deltaChapters.coerceAtLeast(0),
+                    pagesTurned = existing.pagesTurned + deltaPages.coerceAtLeast(0),
+                    morningSeconds = existing.morningSeconds + morningDelta.coerceAtLeast(0L),
+                    afternoonSeconds = existing.afternoonSeconds + afternoonDelta.coerceAtLeast(0L),
+                    eveningSeconds = existing.eveningSeconds + eveningDelta.coerceAtLeast(0L),
+                    nightSeconds = existing.nightSeconds + nightDelta.coerceAtLeast(0L),
+                    updatedAtEpochMs = maxOf(existing.updatedAtEpochMs, updatedAtEpochMs),
+                )
+            }
+        upsertEntry(updated)
+    }
 }

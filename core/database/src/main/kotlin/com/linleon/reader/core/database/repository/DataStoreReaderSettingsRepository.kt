@@ -365,6 +365,13 @@ class DataStoreReaderSettingsRepository(
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
                     ?: defaults.scanExcludedPatterns,
+            recentSearches =
+                prefs[KEY_RECENT_SEARCHES]
+                    ?.split('\n')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.take(MAX_RECENT_SEARCHES)
+                    ?: defaults.recentSearches,
         )
     }
 
@@ -517,6 +524,12 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SCAN_FORMATS] = settings.scanEnabledFormats.joinToString(",") { it.name }
         prefs[KEY_SCAN_EXCLUDED_PATHS] = settings.scanExcludedPaths.joinToString("\n")
         prefs[KEY_SCAN_EXCLUDED_PATTERNS] = settings.scanExcludedPatterns.joinToString("\n")
+        prefs[KEY_RECENT_SEARCHES] =
+            settings.recentSearches
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .take(MAX_RECENT_SEARCHES)
+                .joinToString("\n")
     }
 
     companion object {
@@ -634,9 +647,11 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SCAN_FORMATS = stringPreferencesKey("scan_formats")
         private val KEY_SCAN_EXCLUDED_PATHS = stringPreferencesKey("scan_excluded_paths")
         private val KEY_SCAN_EXCLUDED_PATTERNS = stringPreferencesKey("scan_excluded_patterns")
+        private val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         private val KEY_CUSTOM_BG_TEXTURES = stringPreferencesKey("custom_bg_textures")
         private val KEY_ACTIVE_CUSTOM_TEXTURE_ID = stringPreferencesKey("active_custom_texture_id")
         private const val CUSTOM_TEXTURE_FIELD_COUNT = 5
+        private const val MAX_RECENT_SEARCHES = 8
 
         internal fun encodeCustomFonts(fonts: List<CustomFont>): String =
             fonts.joinToString(FONT_RECORD_SEP) { font ->

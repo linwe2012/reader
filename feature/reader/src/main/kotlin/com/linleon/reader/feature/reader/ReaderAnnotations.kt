@@ -327,12 +327,8 @@ private fun NoteStyleToggleChip(
         modifier =
             modifier
                 .clip(shape)
-                .background(if (selected) chrome.accentSoft else Color.Transparent)
-                .border(
-                    width = 1.dp,
-                    color = if (selected) chrome.accent else chrome.inkMuted.copy(alpha = 0.30f),
-                    shape = shape,
-                ).clickable(onClick = onClick)
+                .background(if (selected) chrome.accentSoft else chrome.groupBg)
+                .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,

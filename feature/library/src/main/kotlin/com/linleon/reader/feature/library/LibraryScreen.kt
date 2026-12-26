@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.FilePlus
@@ -185,7 +186,9 @@ data class LibraryScreenCallbacks(
     val onOpenSources: () -> Unit,
     val onOpenToolbox: () -> Unit = {},
     val onOpenNotes: () -> Unit = {},
+    val onOpenStats: () -> Unit = {},
     val onOpenBookDetail: (Book) -> Unit = {},
+    val onOpenSearch: () -> Unit = {},
     val onSearchTextChanged: (String) -> Unit,
     val onSortOrderChanged: (LibrarySortOrder) -> Unit,
     val onCollectionSelected: (String?) -> Unit,
@@ -229,13 +232,10 @@ fun LibraryScreen(
             ReaderTopBar(
                 title = stringResource(UiR.string.library_title),
                 actions = {
-                    IconButton(onClick = { showSearch = !showSearch }) {
+                    IconButton(onClick = callbacks.onOpenSearch) {
                         Icon(
-                            imageVector = if (showSearch) Lucide.X else Lucide.Search,
-                            contentDescription =
-                                stringResource(
-                                    if (showSearch) UiR.string.library_close_search else UiR.string.library_search_cd,
-                                ),
+                            imageVector = Lucide.Search,
+                            contentDescription = stringResource(UiR.string.library_search_cd),
                         )
                     }
                     IconButton(onClick = callbacks.onToggleViewMode) {
@@ -357,6 +357,14 @@ fun LibraryScreen(
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.stats_title)) },
+                                leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    callbacks.onOpenStats()
+                                },
+                            )
                             if (overflowState.showNewCollection) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(UiR.string.new_collection)) },

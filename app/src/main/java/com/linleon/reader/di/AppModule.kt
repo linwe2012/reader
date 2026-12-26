@@ -12,6 +12,7 @@ import com.linleon.reader.core.database.repository.RoomBookmarkRepository
 import com.linleon.reader.core.database.repository.RoomCollectionRepository
 import com.linleon.reader.core.database.repository.RoomFolderScanRepository
 import com.linleon.reader.core.database.repository.RoomReadingProgressRepository
+import com.linleon.reader.core.database.repository.RoomReadingStatsRepository
 import com.linleon.reader.core.database.repository.RoomTextStructureRepository
 import com.linleon.reader.core.network.NetworkRemoteCatalogRepository
 import com.linleon.reader.core.network.crypto.CredentialVault
@@ -41,6 +42,7 @@ import com.linleon.reader.model.LocalAiModelManager
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReadingProgressRepository
+import com.linleon.reader.model.ReadingStatsRepository
 import com.linleon.reader.model.RemoteCatalogRepository
 import com.linleon.reader.model.SourceProfileRepository
 import com.linleon.reader.model.TextStructureRepository
@@ -62,8 +64,12 @@ object AppModule {
     ): ReaderDatabase =
         Room
             .databaseBuilder(context, ReaderDatabase::class.java, ReaderDatabase.DATABASE_NAME)
-            .addMigrations(ReaderDatabase.MIGRATION_1_2, ReaderDatabase.MIGRATION_2_3, ReaderDatabase.MIGRATION_3_4)
-            .fallbackToDestructiveMigration(dropAllTables = false)
+            .addMigrations(
+                ReaderDatabase.MIGRATION_1_2,
+                ReaderDatabase.MIGRATION_2_3,
+                ReaderDatabase.MIGRATION_3_4,
+                ReaderDatabase.MIGRATION_4_5,
+            ).fallbackToDestructiveMigration(dropAllTables = false)
             .build()
 
     @Provides
@@ -82,6 +88,11 @@ object AppModule {
     @Singleton
     fun provideReadingProgressRepository(database: ReaderDatabase): ReadingProgressRepository =
         RoomReadingProgressRepository(database.readingProgressDao())
+
+    @Provides
+    @Singleton
+    fun provideReadingStatsRepository(database: ReaderDatabase): ReadingStatsRepository =
+        RoomReadingStatsRepository(database.readingStatsDao())
 
     @Provides
     @Singleton

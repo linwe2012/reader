@@ -169,6 +169,8 @@ class ReaderViewModel(
     private val localLlmAdvisor: LocalLlmAdvisor? = null,
     private val appContext: Context? = null,
     private val debounceDelayMs: Long = DEFAULT_DEBOUNCE_MS,
+    private val readingStatsRepository: com.linleon.reader.model.ReadingStatsRepository =
+        com.linleon.reader.model.ReadingStatsRepository.NoOp,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ReaderUiState(isLoading = true))
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
@@ -189,6 +191,13 @@ class ReaderViewModel(
     private var lastActivityEpochMs: Long = System.currentTimeMillis()
     private var lastTimeTickEpochMs: Long = System.currentTimeMillis()
     private var isReaderForeground: Boolean = false
+    private var pendingCharsRead: Long = 0L
+    private var pendingLinesRead: Long = 0L
+    private var pendingChaptersRead: Int = 0
+    private var pendingPagesTurned: Int = 0
+    private var lastStatsLine: Int? = null
+    private var lastStatsChapter: String? = null
+    private var lastStatsProgression: Double? = null
 
     init {
         observeSettings()
@@ -921,6 +930,7 @@ class ReaderViewModel(
         onReaderActivity()
         pendingLocator = locator
         val progression = locator.totalProgression ?: locator.progression ?: 0.0
+        recordLocatorStatsDelta(locator, progression)
         val activeGhost = _uiState.value.ghostUnbookmarked
         val shouldClearGhost =
             if (activeGhost == null) {
@@ -1003,9 +1013,92 @@ class ReaderViewModel(
         val deltaSeconds = elapsedMs / ONE_SECOND_MS
         if (deltaSeconds <= 0L) return
         lastTimeTickEpochMs = nowEpochMs
+        val charsDelta = pendingCharsRead
+        val linesDelta = pendingLinesRead
+        val chaptersDelta = pendingChaptersRead
+        val pagesDelta = pendingPagesTurned
+        pendingCharsRead = 0L
+        pendingLinesRead = 0L
+        pendingChaptersRead = 0
+        pendingPagesTurned = 0
+        val cal =
+            java.util.Calendar
+                .getInstance()
+                .apply { timeInMillis = nowEpochMs }
+        val offsetMs = cal.timeZone.getOffset(nowEpochMs)
+        val epochDay = (nowEpochMs + offsetMs) / 86_400_000L
+        val timeOfDay =
+            com.linleon.reader.model.ReadingTimeOfDay.fromHour(
+                cal.get(java.util.Calendar.HOUR_OF_DAY),
+            )
         viewModelScope.launch {
             bookRepository.addReadingTime(bookId, deltaSeconds)
+            readingStatsRepository.recordDelta(
+                dateEpochDay = epochDay,
+                bookId = bookId,
+                deltaSeconds = deltaSeconds,
+                deltaChars = charsDelta,
+                deltaLines = linesDelta,
+                deltaChapters = chaptersDelta,
+                deltaPages = pagesDelta,
+                timeOfDay = timeOfDay,
+                updatedAtEpochMs = nowEpochMs,
+            )
         }
+    }
+
+    private fun recordLocatorStatsDelta(
+        locator: LocatorData,
+        progression: Double,
+    ) {
+        val newLine = parseLineIndex(locator.href)
+        val prevLine = lastStatsLine
+        val prevProg = lastStatsProgression
+        val newChapter = locator.title?.trim()?.takeIf { it.isNotEmpty() }
+        val prevChapter = lastStatsChapter
+        if (newChapter != null && prevChapter != null && newChapter != prevChapter && prevProg != null && progression > prevProg) {
+            pendingChaptersRead += 1
+        }
+        if (newLine != null) {
+            if (prevLine != null) {
+                val deltaLines = newLine - prevLine
+                if (deltaLines in 1..120) {
+                    pendingLinesRead += deltaLines.toLong()
+                    pendingPagesTurned += 1
+                    val window = _uiState.value.textWindow
+                    val measuredChars =
+                        window
+                            ?.analyzedBook
+                            ?.blocks
+                            ?.asSequence()
+                            ?.filter { it.lineIndex in prevLine until newLine }
+                            ?.sumOf { block ->
+                                when (block) {
+                                    is com.linleon.reader.model.TextBlock.Paragraph -> block.text.length.toLong()
+                                    is com.linleon.reader.model.TextBlock.Heading -> block.text.length.toLong()
+                                    is com.linleon.reader.model.TextBlock.ListItem -> block.text.length.toLong()
+                                    is com.linleon.reader.model.TextBlock.BlockQuote -> block.text.length.toLong()
+                                    else -> 0L
+                                }
+                            } ?: 0L
+                    pendingCharsRead += if (measuredChars > 0L) measuredChars else deltaLines * 36L
+                }
+            }
+            lastStatsLine = newLine
+        } else if (prevProg != null) {
+            val deltaProg = progression - prevProg
+            if (deltaProg in 0.0002..0.05) {
+                pendingPagesTurned += 1
+                val estBookChars =
+                    (_uiState.value.book?.fileSizeBytes ?: 0L)
+                        .let { bytes -> if (bytes > 0L) (bytes * 0.35).toLong().coerceIn(5_000L, 4_000_000L) else 180_000L }
+                val estChars = (estBookChars * deltaProg).toLong().coerceIn(120L, 4_500L)
+                pendingCharsRead += estChars
+                pendingLinesRead += (estChars / 36L).coerceAtLeast(1L)
+            }
+        }
+        if (newChapter != null) lastStatsChapter = newChapter
+        lastStatsProgression = progression
     }
 
     /** Flushes the latest pending reading position immediately (called on onPause / close). */
@@ -1251,6 +1344,11 @@ class ReaderViewModel(
         val controller = ttsController ?: return
         val analyzed = _uiState.value.analyzedTextBook
         val book = _uiState.value.book
+        android.util.Log.i(
+            "ReaderTts",
+            "startReadAloud: format=${book?.format} analyzed=${analyzed != null} " +
+                "opened=${_openedPublication.value != null} visibleStart=${_uiState.value.visibleStartLine}",
+        )
         if (analyzed != null && book != null) {
             val currentLine =
                 _uiState.value.visibleStartLine
@@ -1260,28 +1358,86 @@ class ReaderViewModel(
                         ?.removePrefix("line:")
                         ?.toIntOrNull()
                     ?: 0
-            val sentences =
-                TextBookAnalyzer
-                    .toTtsSentences(analyzed, book.format, startLineIndex = currentLine)
-                    .ifEmpty { TextBookAnalyzer.toTtsSentences(analyzed, book.format, startLineIndex = 0) }
+            val sentences = TextBookAnalyzer.toTtsSentences(analyzed, book.format, startLineIndex = 0)
+            val startIndex =
+                sentences
+                    .indexOfFirst {
+                        (
+                            it.locator.href
+                                .removePrefix("line:")
+                                .toIntOrNull() ?: -1
+                        ) >= currentLine
+                    }.coerceAtLeast(0)
+            android.util.Log.i("ReaderTts", "startReadAloud(TXT): line=$currentLine startIdx=$startIndex sentences=${sentences.size}")
             if (sentences.isEmpty()) {
+                controller.loadSentences(bookId, emptyList(), startIndex = 0)
+                controller.play()
                 _uiState.update { it.copy(statusMessage = "No readable text found for speech") }
                 return
             }
-            controller.loadSentences(bookId, sentences, startIndex = 0)
+            controller.loadSentences(bookId, sentences, startIndex = startIndex)
             controller.play()
             return
         }
-        val opened = _openedPublication.value ?: return
+        val opened = _openedPublication.value
+        if (opened == null) {
+            controller.loadSentences(bookId, emptyList(), startIndex = 0)
+            controller.play()
+            return
+        }
+        val startLocator =
+            _uiState.value.currentLocator
+                ?.toJson()
+                ?.let(ReadiumPublicationSession::fromLocatorJson)
         viewModelScope.launch {
             val sentences =
-                runCatching { publicationSession.extractTtsSentences(opened.publication) }
-                    .getOrDefault(emptyList())
+                runCatching {
+                    publicationSession
+                        .extractTtsSentences(opened.publication, startLocator = startLocator)
+                        .ifEmpty { publicationSession.extractTtsSentences(opened.publication, startLocator = null) }
+                }.getOrDefault(emptyList())
+            android.util.Log.i("ReaderTts", "startReadAloud(PUB): sentences=${sentences.size}")
             if (sentences.isEmpty()) {
+                controller.loadSentences(bookId, emptyList(), startIndex = 0)
+                controller.play()
                 _uiState.update { it.copy(statusMessage = "No readable text found for speech") }
                 return@launch
             }
             controller.loadSentences(bookId, sentences, startIndex = 0)
+            controller.play()
+        }
+    }
+
+    /** Jumps active TTS playback to the tapped sentence in player mode. */
+    fun jumpToTtsSentence(
+        lineIndex: Int?,
+        href: String?,
+        sentenceText: String,
+    ) {
+        val controller = ttsController ?: return
+        if (controller.jumpToTextMatch(lineIndex, href, sentenceText)) {
+            return
+        }
+        val analyzed = _uiState.value.analyzedTextBook
+        val book = _uiState.value.book
+        if (analyzed != null && book != null && lineIndex != null) {
+            val sentences = TextBookAnalyzer.toTtsSentences(analyzed, book.format, startLineIndex = 0)
+            if (sentences.isEmpty()) return
+            val targetHref = "$LINE_HREF_PREFIX$lineIndex"
+            val needle = sentenceText.trim()
+            val matchIdx =
+                sentences.indices.firstOrNull {
+                    sentences[it].locator.href == targetHref &&
+                        (needle.isEmpty() || sentences[it].text.contains(needle) || needle.contains(sentences[it].text))
+                } ?: sentences.indices.firstOrNull {
+                    (
+                        sentences[it]
+                            .locator.href
+                            .removePrefix(LINE_HREF_PREFIX)
+                            .toIntOrNull() ?: -1
+                    ) >= lineIndex
+                } ?: 0
+            controller.loadSentences(bookId, sentences, startIndex = matchIdx)
             controller.play()
         }
     }

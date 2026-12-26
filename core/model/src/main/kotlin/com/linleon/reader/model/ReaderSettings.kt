@@ -297,6 +297,7 @@ data class ReaderSettings(
     val scanEnabledFormats: Set<BookFormat> = BookFormat.entries.toSet(),
     val scanExcludedPaths: Set<String> = emptySet(),
     val scanExcludedPatterns: List<String> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
 ) {
     val sanitizedFontSizeScale: Float
         get() = fontSizeScale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)

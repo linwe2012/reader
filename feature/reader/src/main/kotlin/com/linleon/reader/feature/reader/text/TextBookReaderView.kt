@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -69,12 +70,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -110,6 +114,7 @@ import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextBookWindow
+import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -193,6 +198,9 @@ fun TextBookReaderView(
     onOpenNoteForSelection: ((Int, String) -> Unit)? = null,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
+    isTtsPlayerActive: Boolean = false,
+    activeTtsSentence: TtsSentence? = null,
+    onTtsTapSentence: ((lineIndex: Int, sentenceText: String) -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(context, settings.chineseScriptMode) {
@@ -282,6 +290,14 @@ fun TextBookReaderView(
             )
         }
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
+    val ttsHighlightBgColor =
+        remember(toolbarChrome.accent, palette.isDark) {
+            toolbarChrome.accent.copy(alpha = if (palette.isDark) 0.34f else 0.24f)
+        }
+    val latestIsTtsPlayerActive by rememberUpdatedState(isTtsPlayerActive)
+    val latestOnTtsTapSentence by rememberUpdatedState(onTtsTapSentence)
+    var readerRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    val blockHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
 
     val isImmersive = settings.fullScreenMode || focusModeEnabled
     val readerInsets =
@@ -300,6 +316,7 @@ fun TextBookReaderView(
             modifier =
                 modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { coords -> readerRootOrigin = coords.positionInRoot() }
                     .readerBackgroundTexture(
                         baseColor = palette.backgroundColor,
                         texture = settings.backgroundTexture,
@@ -397,6 +414,17 @@ fun TextBookReaderView(
                                         maxDrag < viewConfig.touchSlop &&
                                         elapsed < MAX_TAP_DURATION_MS
                                     ) {
+                                        if (latestIsTtsPlayerActive) {
+                                            val hit =
+                                                hitTestSentenceAtRootPoint(
+                                                    rootPoint = readerRootOrigin + Offset(releasedAtX, releasedAtY),
+                                                    targets = blockHitTargets.values,
+                                                )
+                                            if (hit != null) {
+                                                latestOnTtsTapSentence?.invoke(hit.first, hit.second)
+                                                break
+                                            }
+                                        }
                                         val normalizedX = (releasedAtX / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                                         val normalizedY = (releasedAtY / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                                         val cell = GestureResolver.resolveCell(normalizedX, normalizedY, cfg)
@@ -435,9 +463,17 @@ fun TextBookReaderView(
                     val horizontalPadPx = with(density) { settings.sanitizedHorizontalMarginDp.dp.toPx() }
                     val verticalPadPx = with(density) { settings.sanitizedVerticalMarginDp.dp.toPx() }
                     val footerReserveDp =
-                        if (settings.showFooterProgressBar) FOOTER_WITH_BAR_HEIGHT_DP else FOOTER_HEIGHT_DP
+                        when {
+                            isTtsPlayerActive -> MINI_PLAYER_RESERVE_HEIGHT_DP
+                            settings.showFooterProgressBar -> FOOTER_WITH_BAR_HEIGHT_DP
+                            else -> FOOTER_HEIGHT_DP
+                        }
                     val footerReservePx =
-                        if (settings.showFooterBar && !focusModeEnabled) with(density) { footerReserveDp.dp.toPx() } else 0f
+                        if ((settings.showFooterBar || isTtsPlayerActive) && !focusModeEnabled) {
+                            with(density) { footerReserveDp.dp.toPx() }
+                        } else {
+                            0f
+                        }
                     val gapPx = with(density) { paragraphGapDp.dp.toPx() }
                     val safeWidthPx =
                         readerInsets.getLeft(density, LayoutDirection.Ltr) + readerInsets.getRight(density, LayoutDirection.Ltr)
@@ -801,6 +837,7 @@ fun TextBookReaderView(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
                                         ) {
+                                            val isActivePage = isTtsPlayerActive && pageIdx == pagerState.currentPage
                                             for (block in page.blocks) {
                                                 SingleBlockView(
                                                     block = block,
@@ -818,12 +855,16 @@ fun TextBookReaderView(
                                                     annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                                     highlightBgColor = highlightBgColor,
                                                     chineseScriptMode = settings.chineseScriptMode,
+                                                    activeTtsSentence = activeTtsSentence,
+                                                    ttsHighlightBgColor = ttsHighlightBgColor,
+                                                    hitTargetKey = if (isActivePage) "p_${pageIdx}_${block.index}" else "",
+                                                    blockHitTargets = if (isActivePage) blockHitTargets else null,
                                                 )
                                             }
                                         }
                                     }
                                     Spacer(modifier = Modifier.weight(1f))
-                                    if (settings.showFooterBar && !focusModeEnabled) {
+                                    if (settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
                                         ReaderFooterBar(
                                             chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
                                             rightLabel = footerRight,
@@ -1068,7 +1109,10 @@ fun TextBookReaderView(
                                             settings.sanitizedHorizontalMarginDp.dp + insetPadding.calculateStartPadding(layoutDirection),
                                         end = settings.sanitizedHorizontalMarginDp.dp + insetPadding.calculateEndPadding(layoutDirection),
                                         top = settings.sanitizedVerticalMarginDp.dp + insetPadding.calculateTopPadding(),
-                                        bottom = settings.sanitizedVerticalMarginDp.dp + insetPadding.calculateBottomPadding(),
+                                        bottom =
+                                            settings.sanitizedVerticalMarginDp.dp +
+                                                insetPadding.calculateBottomPadding() +
+                                                if (isTtsPlayerActive && !focusModeEnabled) MINI_PLAYER_RESERVE_HEIGHT_DP.dp else 0.dp,
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
                             ) {
@@ -1088,12 +1132,16 @@ fun TextBookReaderView(
                                         annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                         highlightBgColor = highlightBgColor,
                                         chineseScriptMode = settings.chineseScriptMode,
+                                        activeTtsSentence = activeTtsSentence,
+                                        ttsHighlightBgColor = ttsHighlightBgColor,
+                                        hitTargetKey = if (isTtsPlayerActive) "v_${windowBaseKey}_${block.index}" else "",
+                                        blockHitTargets = if (isTtsPlayerActive) blockHitTargets else null,
                                     )
                                 }
                             }
                         }
                     }
-                    if (settings.showFooterBar && !focusModeEnabled) {
+                    if (settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
                         val batteryPercent = rememberBatteryPercent(settings.showFooterBattery)
                         val clockLabel = rememberFormattedClock(settings.footerTimeFormat)
                         val scrollPageLabel =
@@ -1301,7 +1349,36 @@ private fun SingleBlockView(
     annotations: List<TextInlineAnnotation> = emptyList(),
     highlightBgColor: Color = Color(0x55F2C94C),
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode = com.linleon.reader.model.ChineseScriptMode.ORIGINAL,
+    activeTtsSentence: TtsSentence? = null,
+    ttsHighlightBgColor: Color = Color(0x443B6EA5),
+    hitTargetKey: String = "",
+    blockHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
 ) {
+    var measuredLayout by remember(hitTargetKey) { mutableStateOf<TextLayoutResult?>(null) }
+    var measuredOrigin by remember(hitTargetKey) { mutableStateOf(Offset.Zero) }
+    DisposableEffect(hitTargetKey, blockHitTargets) {
+        onDispose {
+            if (hitTargetKey.isNotEmpty()) {
+                blockHitTargets?.remove(hitTargetKey)
+            }
+        }
+    }
+
+    fun updateHitTarget(
+        plainText: String,
+        layout: TextLayoutResult? = measuredLayout,
+        origin: Offset = measuredOrigin,
+    ) {
+        if (hitTargetKey.isNotEmpty() && blockHitTargets != null && layout != null) {
+            blockHitTargets[hitTargetKey] =
+                BlockTextHitTarget(
+                    lineIndex = block.lineIndex,
+                    text = plainText,
+                    originInRoot = origin,
+                    layoutResult = layout,
+                )
+        }
+    }
     when (block) {
         is TextBlock.Heading -> {
             val scale = headingScaleForLevel(block.level, headingSizeScale)
@@ -1310,8 +1387,13 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val annotated =
-                remember(displayText, annotations, highlightBgColor) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
+                remember(displayText, annotations, highlightBgColor, activeTtsSentence, ttsHighlightBgColor) {
+                    applyTtsSentenceHighlight(
+                        applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor),
+                        lineIndex = block.lineIndex,
+                        activeSentence = activeTtsSentence,
+                        highlightColor = ttsHighlightBgColor,
+                    )
                 }
             val bodyLineHeightDp =
                 with(LocalDensity.current) {
@@ -1328,13 +1410,21 @@ private fun SingleBlockView(
                         fontWeight = if (headingBold) FontWeight.Bold else bodyStyle.fontWeight,
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
                     ),
+                onTextLayout = { layout ->
+                    measuredLayout = layout
+                    updateHitTarget(annotated.text, layout = layout)
+                },
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(
                             top = bodyLineHeightDp * chapterTitleTopMarginLines,
                             bottom = bodyLineHeightDp * chapterTitleBottomMarginLines,
-                        ),
+                        ).onGloballyPositioned { coords ->
+                            val origin = coords.positionInRoot()
+                            measuredOrigin = origin
+                            updateHitTarget(annotated.text, origin = origin)
+                        },
             )
         }
         is TextBlock.Paragraph -> {
@@ -1351,14 +1441,30 @@ private fun SingleBlockView(
                     }
                 }
             val decorated =
-                remember(baseAnnotated, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor)
+                remember(baseAnnotated, annotations, highlightBgColor, accentColor, activeTtsSentence, ttsHighlightBgColor) {
+                    applyTtsSentenceHighlight(
+                        applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor),
+                        lineIndex = block.lineIndex,
+                        activeSentence = activeTtsSentence,
+                        highlightColor = ttsHighlightBgColor,
+                    )
                 }
             Text(
                 text = decorated,
                 color = textColor,
                 style = bodyStyle.copy(color = textColor),
-                modifier = Modifier.fillMaxWidth(),
+                onTextLayout = { layout ->
+                    measuredLayout = layout
+                    updateHitTarget(decorated.text, layout = layout)
+                },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            val origin = coords.positionInRoot()
+                            measuredOrigin = origin
+                            updateHitTarget(decorated.text, origin = origin)
+                        },
             )
         }
         is TextBlock.ListItem -> {
@@ -1368,8 +1474,13 @@ private fun SingleBlockView(
                 }
             val parsed = remember(displayText) { parseInlineMarkdown(displayText, accentColor) }
             val decorated =
-                remember(parsed.annotated, annotations, highlightBgColor, accentColor) {
-                    applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor)
+                remember(parsed.annotated, annotations, highlightBgColor, accentColor, activeTtsSentence, ttsHighlightBgColor) {
+                    applyTtsSentenceHighlight(
+                        applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor),
+                        lineIndex = block.lineIndex,
+                        activeSentence = activeTtsSentence,
+                        highlightColor = ttsHighlightBgColor,
+                    )
                 }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
@@ -1380,7 +1491,18 @@ private fun SingleBlockView(
                     text = decorated,
                     color = textColor,
                     style = bodyStyle.copy(color = textColor),
-                    modifier = Modifier.weight(1f),
+                    onTextLayout = { layout ->
+                        measuredLayout = layout
+                        updateHitTarget(decorated.text, layout = layout)
+                    },
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .onGloballyPositioned { coords ->
+                                val origin = coords.positionInRoot()
+                                measuredOrigin = origin
+                                updateHitTarget(decorated.text, origin = origin)
+                            },
                 )
             }
         }
@@ -1410,14 +1532,31 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val decorated =
-                remember(displayText, annotations, highlightBgColor) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
+                remember(displayText, annotations, highlightBgColor, activeTtsSentence, ttsHighlightBgColor) {
+                    applyTtsSentenceHighlight(
+                        applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor),
+                        lineIndex = block.lineIndex,
+                        activeSentence = activeTtsSentence,
+                        highlightColor = ttsHighlightBgColor,
+                    )
                 }
             Text(
                 text = decorated,
                 color = accentColor,
                 style = bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp),
+                onTextLayout = { layout ->
+                    measuredLayout = layout
+                    updateHitTarget(decorated.text, layout = layout)
+                },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp)
+                        .onGloballyPositioned { coords ->
+                            val origin = coords.positionInRoot()
+                            measuredOrigin = origin
+                            updateHitTarget(decorated.text, origin = origin)
+                        },
             )
         }
         is TextBlock.ThematicBreak -> {
@@ -1834,9 +1973,113 @@ private fun extractExcerpt(block: TextBlock): String =
         is TextBlock.ThematicBreak -> ""
     }.take(MAX_EXCERPT_LEN)
 
+private data class BlockTextHitTarget(
+    val lineIndex: Int,
+    val text: String,
+    val originInRoot: Offset,
+    val layoutResult: TextLayoutResult,
+)
+
+private fun applyTtsSentenceHighlight(
+    base: AnnotatedString,
+    lineIndex: Int,
+    activeSentence: TtsSentence?,
+    highlightColor: Color,
+): AnnotatedString {
+    if (activeSentence == null) return base
+    val href = activeSentence.locator.href
+    val sentenceLine =
+        if (href.startsWith("line:")) {
+            href.removePrefix("line:").toIntOrNull()
+        } else {
+            null
+        }
+    if (sentenceLine != null && sentenceLine != lineIndex) return base
+    val needle = activeSentence.text.trim()
+    if (needle.isEmpty()) return base
+    val fullText = base.text
+    var startIdx = fullText.indexOf(needle, ignoreCase = true)
+    var matchLen = needle.length
+    if (startIdx < 0 && needle.length > 16) {
+        val prefix = needle.take(24)
+        startIdx = fullText.indexOf(prefix, ignoreCase = true)
+        if (startIdx >= 0) {
+            matchLen = minOf(needle.length, fullText.length - startIdx)
+        }
+    }
+    if (startIdx < 0) return base
+    val endIdx = (startIdx + matchLen).coerceAtMost(fullText.length)
+    if (endIdx <= startIdx) return base
+    return buildAnnotatedString {
+        append(base)
+        addStyle(SpanStyle(background = highlightColor), startIdx, endIdx)
+    }
+}
+
+private fun hitTestSentenceAtRootPoint(
+    rootPoint: Offset,
+    targets: Collection<BlockTextHitTarget>,
+): Pair<Int, String>? {
+    for (target in targets) {
+        val localX = rootPoint.x - target.originInRoot.x
+        val localY = rootPoint.y - target.originInRoot.y
+        val layout = target.layoutResult
+        if (localX < 0f || localY < 0f || localX > layout.size.width || localY > layout.size.height) {
+            continue
+        }
+        val lineCount = layout.lineCount
+        if (lineCount <= 0) continue
+        var hitLine = -1
+        for (i in 0 until lineCount) {
+            val top = layout.getLineTop(i)
+            val bottom = layout.getLineBottom(i)
+            if (localY in top..bottom) {
+                val left = layout.getLineLeft(i)
+                val right = layout.getLineRight(i)
+                if (localX in left..right) {
+                    hitLine = i
+                }
+                break
+            }
+        }
+        if (hitLine < 0) continue
+        val charOffset =
+            layout
+                .getOffsetForPosition(Offset(localX, localY))
+                .coerceIn(0, (target.text.length - 1).coerceAtLeast(0))
+        val sentence = extractSentenceAtOffset(target.text, charOffset)
+        if (sentence.isNotBlank()) {
+            return target.lineIndex to sentence
+        }
+    }
+    return null
+}
+
+private fun extractSentenceAtOffset(
+    text: String,
+    offset: Int,
+): String {
+    if (text.isBlank()) return ""
+    val clamped = offset.coerceIn(0, text.lastIndex)
+    val boundaries = setOf('.', '!', '?', '。', '！', '？', '；', ';', '\n')
+    var start = clamped
+    while (start > 0 && text[start - 1] !in boundaries) {
+        start--
+    }
+    var end = clamped
+    while (end < text.length && text[end] !in boundaries) {
+        end++
+    }
+    if (end < text.length && text[end] in boundaries) {
+        end++
+    }
+    return text.substring(start, end).trim()
+}
+
 private const val BASE_FONT_SIZE_SP = 15.5f
 private const val FOOTER_HEIGHT_DP = 28f
 private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f
+private const val MINI_PLAYER_RESERVE_HEIGHT_DP = 64f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L
 private const val TWO_FINGER_DOUBLE_TAP_MS = 550L

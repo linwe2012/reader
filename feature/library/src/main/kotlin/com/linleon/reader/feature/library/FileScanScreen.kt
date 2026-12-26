@@ -1,24 +1,32 @@
 package com.linleon.reader.feature.library
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -31,24 +39,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.FilePlus
 import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.FolderPlus
+import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
+import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.ReaderSettings
@@ -78,10 +102,11 @@ data class FileScanScreenCallbacks(
 )
 
 /**
- * Clean full-screen File Scan page:
- * - Downloads is enabled by default.
- * - Users can add any number of extra folders for fast delta scanning.
- * - Optional full-device scan uses fast system MediaStore index (prompts for permission only when toggled ON).
+ * Quiet Reader File Scan screen:
+ * - Library scan overview with compact stats, primary scan action, and autostart toggle.
+ * - Explicit All Files Access provisioning card & approval dialog when permission is missing,
+ *   greying out system-wide sources (Downloads, Full-device scan) while keeping custom SAF folders active.
+ * - Clean grouped filter and discovery rules.
  */
 @Composable
 fun FileScanScreen(
@@ -92,9 +117,16 @@ fun FileScanScreen(
 ) {
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val chrome =
+        QuietReaderPalettes.deriveChrome(
+            bg = MaterialTheme.colorScheme.background,
+            ink = MaterialTheme.colorScheme.onBackground,
+            accent = MaterialTheme.colorScheme.primary,
+        )
     var showExclusionsDialog by remember { mutableStateOf(false) }
     var showTxtDialog by remember { mutableStateOf(false) }
     var showFormatsDialog by remember { mutableStateOf(false) }
+    var showPermissionDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
@@ -104,6 +136,7 @@ fun FileScanScreen(
 
     Scaffold(
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { QuietSnackbarHost(snackbarHostState) },
         topBar = {
             ReaderTopBar(
@@ -112,7 +145,11 @@ fun FileScanScreen(
                 navigationIcon = {
                     if (showBackButton) {
                         ReaderBackButton(onClick = callbacks.onBack) {
-                            Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
+                            Icon(
+                                Lucide.ArrowLeft,
+                                contentDescription = stringResource(UiR.string.action_back),
+                                tint = chrome.ink,
+                            )
                         }
                     }
                 },
@@ -125,195 +162,78 @@ fun FileScanScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.md, vertical = spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (state.activeScanTasks > 0) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            SectionHeader(stringResource(UiR.string.scan_starting))
-            SwitchSettingRow(
-                title = stringResource(UiR.string.scan_autostart),
-                subtitle = stringResource(UiR.string.scan_autostart_sub),
-                checked = state.settings.scanAutostart,
-                onCheckedChange = { enabled ->
+            FileScanOverviewCard(
+                state = state,
+                chrome = chrome,
+                onScanNow = {
+                    if (!state.hasAllFilesAccess && state.folders.isEmpty()) {
+                        showPermissionDialog = true
+                    } else {
+                        callbacks.onStartScan()
+                    }
+                },
+                onToggleAutostart = { enabled ->
                     callbacks.onUpdateSettings { it.copy(scanAutostart = enabled) }
                 },
             )
-            StatRow(stringResource(UiR.string.scan_total_documents), state.totalDocuments.toString())
-            StatRow(stringResource(UiR.string.scan_total_authors), state.totalAuthors.toString())
-            StatRow(stringResource(UiR.string.scan_added_folders), state.folders.size.toString())
-            StatRow(stringResource(UiR.string.scan_background_tasks), state.activeScanTasks.toString())
 
-            Button(
-                onClick = callbacks.onStartScan,
-                enabled = state.activeScanTasks == 0,
-                modifier = Modifier.fillMaxWidth().padding(top = spacing.xs),
-            ) {
-                Text(
-                    if (state.activeScanTasks > 0) {
-                        stringResource(UiR.string.scan_scanning_cta)
-                    } else {
-                        stringResource(UiR.string.scan_start_cta)
-                    },
+            if (!state.hasAllFilesAccess) {
+                AllFilesPermissionCard(
+                    chrome = chrome,
+                    onRequestAccess = { showPermissionDialog = true },
                 )
             }
 
-            Spacer(Modifier.height(spacing.xs))
-            HorizontalDivider()
-
-            SectionHeader(stringResource(UiR.string.scan_folders))
-            // 1. Default Downloads folder
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .quietPressHighlight(
-                            pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                            onClick = {
-                                val next = !state.settings.scanInDownloads
-                                callbacks.onUpdateSettings { it.copy(scanInDownloads = next) }
-                            },
-                            bleedHorizontal = 8.dp,
-                        ).padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Lucide.Download,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text(stringResource(UiR.string.scan_downloads), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text =
-                            if (state.hasAllFilesAccess) {
-                                stringResource(UiR.string.scan_default_fast)
-                            } else {
-                                stringResource(UiR.string.scan_default_needs_access)
-                            },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                QuietSoftSwitch(
-                    checked = state.settings.scanInDownloads,
-                    onCheckedChange = { enabled ->
-                        callbacks.onUpdateSettings { it.copy(scanInDownloads = enabled) }
-                        if (enabled && !state.hasAllFilesAccess) {
-                            callbacks.onRequestAllFilesAccess()
-                        }
-                    },
-                )
-            }
-
-            // 2. User-added custom folders
-            for (folder in state.folders) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Lucide.Folder,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                    ) {
-                        Text(
-                            text = folder.displayName,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text =
-                                if (folder.lastScannedAtEpochMs != null) {
-                                    stringResource(UiR.string.scan_delta_enabled)
-                                } else {
-                                    stringResource(UiR.string.scan_ready)
-                                },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { callbacks.onRescanFolder(folder) }) {
-                        Icon(Lucide.RefreshCw, contentDescription = stringResource(UiR.string.scan_rescan_folder))
-                    }
-                    IconButton(onClick = { callbacks.onRemoveFolder(folder.treeUri) }) {
-                        Icon(Lucide.Trash2, contentDescription = stringResource(UiR.string.scan_remove_folder))
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = callbacks.onAddFolder,
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                Text(stringResource(UiR.string.scan_add_folder))
-            }
-
-            Spacer(Modifier.height(4.dp))
-            // 3. Optional full-device scan (prompts for permission only when toggled ON)
-            SwitchSettingRow(
-                title = stringResource(UiR.string.scan_full_device),
-                subtitle =
-                    if (state.hasAllFilesAccess) {
-                        stringResource(UiR.string.scan_full_device_fast_sub)
-                    } else {
-                        stringResource(UiR.string.scan_full_device_prompt_sub)
-                    },
-                checked = state.settings.scanEverywhereOnDevice,
-                onCheckedChange = { enabled ->
-                    callbacks.onUpdateSettings { it.copy(scanEverywhereOnDevice = enabled) }
-                    if (enabled && !state.hasAllFilesAccess) {
-                        callbacks.onRequestAllFilesAccess()
-                    }
+            SettingsSectionLabel(stringResource(UiR.string.scan_section_sources), chrome)
+            ScanSourcesCard(
+                state = state,
+                chrome = chrome,
+                onToggleDownloads = { enabled ->
+                    callbacks.onUpdateSettings { it.copy(scanInDownloads = enabled) }
                 },
+                onToggleFullDevice = { enabled ->
+                    callbacks.onUpdateSettings { it.copy(scanEverywhereOnDevice = enabled) }
+                },
+                onPromptPermission = { showPermissionDialog = true },
             )
 
-            Spacer(Modifier.height(spacing.xs))
-            HorizontalDivider()
+            SettingsSectionLabel(stringResource(UiR.string.scan_section_custom_folders), chrome)
+            CustomFoldersCard(
+                folders = state.folders,
+                chrome = chrome,
+                onAddFolder = callbacks.onAddFolder,
+                onRescanFolder = callbacks.onRescanFolder,
+                onRemoveFolder = callbacks.onRemoveFolder,
+            )
 
-            SectionHeader(stringResource(UiR.string.scan_other_settings))
-            val exclCount = state.settings.scanExcludedPaths.size + state.settings.scanExcludedPatterns.size
-            ClickableSettingRow(
-                title = stringResource(UiR.string.scan_exclusions),
-                subtitle = stringResource(UiR.string.scan_excluded_count, exclCount),
-                onClick = { showExclusionsDialog = true },
-            )
-            val txtMinKb = state.settings.scanMinTxtSizeBytes / BYTES_PER_KB
-            val txtStatus =
-                when {
-                    !state.settings.scanDiscoverTxt -> stringResource(UiR.string.label_disabled)
-                    txtMinKb > 0L -> stringResource(UiR.string.scan_txt_enabled_min, txtMinKb)
-                    else -> stringResource(UiR.string.label_enabled)
-                }
-            ClickableSettingRow(
-                title = stringResource(UiR.string.scan_txt_discovery),
-                subtitle = txtStatus,
-                onClick = { showTxtDialog = true },
-            )
-            ClickableSettingRow(
-                title = stringResource(UiR.string.label_formats),
-                subtitle =
-                    state.settings.scanEnabledFormats.joinToString(", ") {
-                        if (it == BookFormat.MARKDOWN) "MD" else it.name
-                    },
-                onClick = { showFormatsDialog = true },
-            )
-            SwitchSettingRow(
-                title = stringResource(UiR.string.scan_hidden_files),
-                subtitle = stringResource(UiR.string.scan_hidden_files_sub),
-                checked = state.settings.scanIncludeHidden,
-                onCheckedChange = { enabled ->
+            SettingsSectionLabel(stringResource(UiR.string.scan_section_filters), chrome)
+            ScanFiltersCard(
+                settings = state.settings,
+                chrome = chrome,
+                onOpenFormats = { showFormatsDialog = true },
+                onOpenTxt = { showTxtDialog = true },
+                onOpenExclusions = { showExclusionsDialog = true },
+                onToggleHidden = { enabled ->
                     callbacks.onUpdateSettings { it.copy(scanIncludeHidden = enabled) }
                 },
             )
+
             Spacer(Modifier.height(spacing.lg))
         }
+    }
+
+    if (showPermissionDialog) {
+        AllFilesPermissionDialog(
+            chrome = chrome,
+            onConfirm = {
+                showPermissionDialog = false
+                callbacks.onRequestAllFilesAccess()
+            },
+            onDismiss = { showPermissionDialog = false },
+        )
     }
 
     if (showExclusionsDialog) {
@@ -334,6 +254,7 @@ fun FileScanScreen(
         TxtDiscoveryDialog(
             enabled = state.settings.scanDiscoverTxt,
             minBytes = state.settings.scanMinTxtSizeBytes,
+            chrome = chrome,
             onSave = { enabled, minBytes ->
                 callbacks.onUpdateSettings { it.copy(scanDiscoverTxt = enabled, scanMinTxtSizeBytes = minBytes) }
                 showTxtDialog = false
@@ -346,7 +267,9 @@ fun FileScanScreen(
         FormatsDialog(
             selected = state.settings.scanEnabledFormats,
             onSave = { nextFormats ->
-                callbacks.onUpdateSettings { it.copy(scanEnabledFormats = nextFormats.ifEmpty { BookFormat.entries.toSet() }) }
+                callbacks.onUpdateSettings {
+                    it.copy(scanEnabledFormats = nextFormats.ifEmpty { BookFormat.entries.toSet() })
+                }
                 showFormatsDialog = false
             },
             onDismiss = { showFormatsDialog = false },
@@ -355,83 +278,553 @@ fun FileScanScreen(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 6.dp),
-    )
-}
-
-@Composable
-private fun StatRow(
-    label: String,
-    value: String,
+private fun FileScanOverviewCard(
+    state: FileScanUiState,
+    chrome: QuietChromeTokens,
+    onScanNow: () -> Unit,
+    onToggleAutostart: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
-        Text(text = value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-    }
-}
+    val isScanning = state.activeScanTasks > 0
+    val badgeBg =
+        when {
+            isScanning || state.hasAllFilesAccess -> chrome.accentSoft
+            else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+        }
+    val badgeInk =
+        when {
+            isScanning || state.hasAllFilesAccess -> chrome.accent
+            else -> MaterialTheme.colorScheme.error
+        }
+    val badgeText =
+        when {
+            isScanning -> stringResource(UiR.string.scan_scanning_label)
+            state.hasAllFilesAccess -> stringResource(UiR.string.scan_access_granted_badge)
+            else -> stringResource(UiR.string.scan_access_limited_badge)
+        }
 
-@Composable
-private fun SwitchSettingRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .quietPressHighlight(
-                    pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                    onClick = { onCheckedChange(!checked) },
-                    bleedHorizontal = 8.dp,
-                ).padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+    QuietGroupCard(chrome = chrome) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = stringResource(UiR.string.scan_overview_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .clip(CircleShape)
+                        .background(badgeBg)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = badgeText,
+                    color = badgeInk,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FileScanStatTile(
+                value = state.totalDocuments.toString(),
+                label = stringResource(UiR.string.scan_stat_books),
+                chrome = chrome,
+                modifier = Modifier.weight(1f),
+            )
+            FileScanStatTile(
+                value = state.totalAuthors.toString(),
+                label = stringResource(UiR.string.scan_stat_authors),
+                chrome = chrome,
+                modifier = Modifier.weight(1f),
+            )
+            FileScanStatTile(
+                value = state.folders.size.toString(),
+                label = stringResource(UiR.string.scan_stat_folders),
+                chrome = chrome,
+                modifier = Modifier.weight(1f),
             )
         }
-        QuietSoftSwitch(checked = checked, onCheckedChange = onCheckedChange)
+
+        if (isScanning) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                color = chrome.accent,
+                trackColor = chrome.borderSubtle,
+            )
+        }
+
+        Button(
+            onClick = onScanNow,
+            enabled = !isScanning,
+            shape = RoundedCornerShape(12.dp),
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = chrome.accent,
+                    contentColor = Color.White,
+                    disabledContainerColor = chrome.accent.copy(alpha = 0.45f),
+                    disabledContentColor = Color.White.copy(alpha = 0.85f),
+                ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+        ) {
+            Icon(
+                Lucide.RefreshCw,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text =
+                    if (isScanning) {
+                        stringResource(UiR.string.scan_scanning_label)
+                    } else {
+                        stringResource(UiR.string.scan_now_cta)
+                    },
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        QuietHairlineDivider(chrome)
+
+        QuietSwitchRow(
+            title = stringResource(UiR.string.scan_autostart),
+            subtitle = stringResource(UiR.string.scan_autostart_sub),
+            checked = state.settings.scanAutostart,
+            onCheckedChange = onToggleAutostart,
+            chrome = chrome,
+        )
     }
 }
 
 @Composable
-private fun ClickableSettingRow(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
+private fun AllFilesPermissionCard(
+    chrome: QuietChromeTokens,
+    onRequestAccess: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
+    val errorColor = MaterialTheme.colorScheme.error
+    val containerTint = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (chrome.isDark) 0.24f else 0.32f)
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .quietPressHighlight(
-                    pressedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                    onClick = onClick,
-                    bleedHorizontal = 8.dp,
-                ).padding(horizontal = 8.dp, vertical = 8.dp),
+                .clip(shape)
+                .background(containerTint)
+                .border(1.dp, errorColor.copy(alpha = 0.22f), shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(text = title, style = MaterialTheme.typography.bodyLarge)
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(errorColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Lucide.CircleAlert,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = errorColor,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.scan_permission_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(UiR.string.scan_permission_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+            }
+        }
+        Button(
+            onClick = onRequestAccess,
+            shape = RoundedCornerShape(10.dp),
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = chrome.accent,
+                    contentColor = Color.White,
+                ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
+        ) {
+            Text(
+                text = stringResource(UiR.string.scan_permission_grant_cta),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScanSourcesCard(
+    state: FileScanUiState,
+    chrome: QuietChromeTokens,
+    onToggleDownloads: (Boolean) -> Unit,
+    onToggleFullDevice: (Boolean) -> Unit,
+    onPromptPermission: () -> Unit,
+) {
+    val granted = state.hasAllFilesAccess
+    QuietGroupCard(chrome = chrome) {
+        ScanSourceSwitchRow(
+            icon = Lucide.Download,
+            title = stringResource(UiR.string.scan_downloads),
+            subtitle =
+                if (granted) {
+                    stringResource(UiR.string.scan_default_fast)
+                } else {
+                    stringResource(UiR.string.scan_requires_all_files_sub)
+                },
+            checked = granted && state.settings.scanInDownloads,
+            enabled = granted,
+            chrome = chrome,
+            onCheckedChange = onToggleDownloads,
+            onDisabledClick = onPromptPermission,
+        )
+        QuietHairlineDivider(chrome)
+        ScanSourceSwitchRow(
+            icon = Lucide.FolderOpen,
+            title = stringResource(UiR.string.scan_full_device),
+            subtitle =
+                if (granted) {
+                    stringResource(UiR.string.scan_full_device_fast_sub)
+                } else {
+                    stringResource(UiR.string.scan_requires_all_files_sub)
+                },
+            checked = granted && state.settings.scanEverywhereOnDevice,
+            enabled = granted,
+            chrome = chrome,
+            onCheckedChange = onToggleFullDevice,
+            onDisabledClick = onPromptPermission,
         )
     }
+}
+
+@Composable
+private fun ScanSourceSwitchRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    chrome: QuietChromeTokens,
+    onCheckedChange: (Boolean) -> Unit,
+    onDisabledClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietPressHighlight(
+                    chrome = chrome,
+                    onClick = {
+                        if (enabled) {
+                            onCheckedChange(!checked)
+                        } else {
+                            onDisabledClick()
+                        }
+                    },
+                    bleedHorizontal = 8.dp,
+                    bleedVertical = 4.dp,
+                ).padding(horizontal = 8.dp, vertical = 6.dp)
+                .alpha(if (enabled) 1f else DISABLED_OPTION_ALPHA),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIconBadge(icon, chrome)
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+        }
+        QuietSoftSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            chrome = chrome,
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun CustomFoldersCard(
+    folders: List<FolderScanConfig>,
+    chrome: QuietChromeTokens,
+    onAddFolder: () -> Unit,
+    onRescanFolder: (FolderScanConfig) -> Unit,
+    onRemoveFolder: (String) -> Unit,
+) {
+    QuietGroupCard(chrome = chrome) {
+        if (folders.isEmpty()) {
+            Text(
+                text = stringResource(UiR.string.scan_custom_folders_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        } else {
+            folders.forEachIndexed { index, folder ->
+                if (index > 0) {
+                    QuietHairlineDivider(chrome)
+                }
+                CustomFolderRow(
+                    folder = folder,
+                    chrome = chrome,
+                    onRescan = { onRescanFolder(folder) },
+                    onRemove = { onRemoveFolder(folder.treeUri) },
+                )
+            }
+        }
+        QuietHairlineDivider(chrome)
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .quietPressHighlight(
+                        chrome = chrome,
+                        onClick = onAddFolder,
+                        bleedHorizontal = 8.dp,
+                        bleedVertical = 4.dp,
+                    ).padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(chrome.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Lucide.FolderPlus,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = chrome.accent,
+                )
+            }
+            Text(
+                text = stringResource(UiR.string.scan_add_folder),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = chrome.accent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomFolderRow(
+    folder: FolderScanConfig,
+    chrome: QuietChromeTokens,
+    onRescan: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIconBadge(Lucide.Folder, chrome)
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                text = folder.displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text =
+                    if (folder.lastScannedAtEpochMs != null) {
+                        stringResource(UiR.string.scan_delta_enabled)
+                    } else {
+                        stringResource(UiR.string.scan_ready)
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+        }
+        IconButton(onClick = onRescan) {
+            Icon(
+                Lucide.RefreshCw,
+                contentDescription = stringResource(UiR.string.scan_rescan_folder),
+                modifier = Modifier.size(18.dp),
+                tint = chrome.inkMuted,
+            )
+        }
+        IconButton(onClick = onRemove) {
+            Icon(
+                Lucide.Trash2,
+                contentDescription = stringResource(UiR.string.scan_remove_folder),
+                modifier = Modifier.size(18.dp),
+                tint = chrome.inkMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScanFiltersCard(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    onOpenFormats: () -> Unit,
+    onOpenTxt: () -> Unit,
+    onOpenExclusions: () -> Unit,
+    onToggleHidden: (Boolean) -> Unit,
+) {
+    val exclCount = settings.scanExcludedPaths.size + settings.scanExcludedPatterns.size
+    val txtMinKb = settings.scanMinTxtSizeBytes / BYTES_PER_KB
+    val txtStatus =
+        when {
+            !settings.scanDiscoverTxt -> stringResource(UiR.string.label_disabled)
+            txtMinKb > 0L -> stringResource(UiR.string.scan_txt_enabled_min, txtMinKb)
+            else -> stringResource(UiR.string.label_enabled)
+        }
+    val formatsSummary =
+        settings.scanEnabledFormats.joinToString(", ") {
+            if (it == BookFormat.MARKDOWN) "MD" else it.name
+        }
+
+    QuietGroupCard(chrome = chrome) {
+        QuietSettingsNavRow(
+            icon = Lucide.List,
+            title = stringResource(UiR.string.label_formats),
+            subtitle = formatsSummary,
+            chrome = chrome,
+            onClick = onOpenFormats,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSettingsNavRow(
+            icon = Lucide.FilePlus,
+            title = stringResource(UiR.string.scan_txt_discovery),
+            subtitle = txtStatus,
+            chrome = chrome,
+            onClick = onOpenTxt,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSettingsNavRow(
+            icon = Lucide.SlidersHorizontal,
+            title = stringResource(UiR.string.scan_exclusions),
+            subtitle = stringResource(UiR.string.scan_excluded_count, exclCount),
+            chrome = chrome,
+            onClick = onOpenExclusions,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.scan_hidden_files),
+            subtitle = stringResource(UiR.string.scan_hidden_files_sub),
+            checked = settings.scanIncludeHidden,
+            onCheckedChange = onToggleHidden,
+            chrome = chrome,
+        )
+    }
+}
+
+@Composable
+private fun FileScanStatTile(
+    value: String,
+    label: String,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(chrome.card)
+                .border(1.dp, chrome.borderSubtle, shape)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = chrome.ink,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = chrome.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun AllFilesPermissionDialog(
+    chrome: QuietChromeTokens,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Lucide.CircleAlert,
+                contentDescription = null,
+                tint = chrome.accent,
+            )
+        },
+        title = { Text(stringResource(UiR.string.scan_permission_dialog_title)) },
+        text = {
+            Text(
+                text = stringResource(UiR.string.scan_permission_dialog_body),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(UiR.string.scan_permission_open_settings),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(UiR.string.utf8_not_now))
+            }
+        },
+    )
 }
 
 @Composable
@@ -466,9 +859,16 @@ private fun ExclusionsEditorDialog(
                     }
                 }) { Text(stringResource(UiR.string.scan_add_path)) }
                 if (draftPaths.isNotEmpty()) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         for (p in draftPaths) {
-                            QuietChoicePill(label = "× $p", selected = true, onClick = { draftPaths = draftPaths - p })
+                            QuietChoicePill(
+                                label = "× $p",
+                                selected = true,
+                                onClick = { draftPaths = draftPaths - p },
+                            )
                         }
                     }
                 }
@@ -487,16 +887,31 @@ private fun ExclusionsEditorDialog(
                     }
                 }) { Text(stringResource(UiR.string.scan_add_pattern)) }
                 if (draftPatterns.isNotEmpty()) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         for (pat in draftPatterns) {
-                            QuietChoicePill(label = "× $pat", selected = true, onClick = { draftPatterns = draftPatterns - pat })
+                            QuietChoicePill(
+                                label = "× $pat",
+                                selected = true,
+                                onClick = { draftPatterns = draftPatterns - pat },
+                            )
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(draftPaths, draftPatterns) }) { Text(stringResource(UiR.string.action_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) } },
+        confirmButton = {
+            TextButton(onClick = { onSave(draftPaths, draftPatterns) }) {
+                Text(stringResource(UiR.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(UiR.string.action_cancel))
+            }
+        },
     )
 }
 
@@ -504,22 +919,26 @@ private fun ExclusionsEditorDialog(
 private fun TxtDiscoveryDialog(
     enabled: Boolean,
     minBytes: Long,
+    chrome: QuietChromeTokens,
     onSave: (Boolean, Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var draftEnabled by remember(enabled) { mutableStateOf(enabled) }
-    var kbInput by remember(minBytes) { mutableStateOf((minBytes / BYTES_PER_KB).takeIf { it > 0L }?.toString().orEmpty()) }
+    var kbInput by remember(minBytes) {
+        mutableStateOf((minBytes / BYTES_PER_KB).takeIf { it > 0L }?.toString().orEmpty())
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(UiR.string.scan_txt_discovery)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SwitchSettingRow(
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuietSwitchRow(
                     title = stringResource(UiR.string.scan_discover_txt),
                     subtitle = stringResource(UiR.string.scan_discover_txt_sub),
                     checked = draftEnabled,
                     onCheckedChange = { draftEnabled = it },
+                    chrome = chrome,
                 )
                 if (draftEnabled) {
                     QuietTextInput(
@@ -537,7 +956,11 @@ private fun TxtDiscoveryDialog(
                 Text(stringResource(UiR.string.action_save))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(UiR.string.action_cancel))
+            }
+        },
     )
 }
 
@@ -552,7 +975,10 @@ private fun FormatsDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(UiR.string.label_formats)) },
         text = {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 for (fmt in BookFormat.entries) {
                     val active = fmt in draft
                     QuietChoicePill(
@@ -563,9 +989,18 @@ private fun FormatsDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(draft) }) { Text(stringResource(UiR.string.action_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.action_cancel)) } },
+        confirmButton = {
+            TextButton(onClick = { onSave(draft) }) {
+                Text(stringResource(UiR.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(UiR.string.action_cancel))
+            }
+        },
     )
 }
 
 private const val BYTES_PER_KB = 1024L
+private const val DISABLED_OPTION_ALPHA = 0.48f

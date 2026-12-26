@@ -10,6 +10,7 @@ import com.linleon.reader.core.database.dao.BookmarkDao
 import com.linleon.reader.core.database.dao.CollectionDao
 import com.linleon.reader.core.database.dao.FolderScanConfigDao
 import com.linleon.reader.core.database.dao.ReadingProgressDao
+import com.linleon.reader.core.database.dao.ReadingStatsDao
 import com.linleon.reader.core.database.dao.SourceProfileDao
 import com.linleon.reader.core.database.entity.BookCollectionCrossRef
 import com.linleon.reader.core.database.entity.BookEntity
@@ -18,6 +19,7 @@ import com.linleon.reader.core.database.entity.BookmarkEntity
 import com.linleon.reader.core.database.entity.CollectionEntity
 import com.linleon.reader.core.database.entity.FolderScanConfigEntity
 import com.linleon.reader.core.database.entity.ReadingProgressEntity
+import com.linleon.reader.core.database.entity.ReadingStatsDailyEntity
 import com.linleon.reader.core.database.entity.SourceProfileEntity
 
 @Database(
@@ -30,8 +32,9 @@ import com.linleon.reader.core.database.entity.SourceProfileEntity
         SourceProfileEntity::class,
         FolderScanConfigEntity::class,
         BookHeadingConfigEntity::class,
+        ReadingStatsDailyEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class ReaderDatabase : RoomDatabase() {
@@ -48,6 +51,8 @@ abstract class ReaderDatabase : RoomDatabase() {
     abstract fun folderScanConfigDao(): FolderScanConfigDao
 
     abstract fun bookHeadingConfigDao(): BookHeadingConfigDao
+
+    abstract fun readingStatsDao(): ReadingStatsDao
 
     companion object {
         const val DATABASE_NAME = "reader.db"
@@ -111,6 +116,37 @@ abstract class ReaderDatabase : RoomDatabase() {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL(
                         "ALTER TABLE `books` ADD COLUMN `total_reading_time_seconds` INTEGER NOT NULL DEFAULT 0",
+                    )
+                }
+            }
+
+        val MIGRATION_4_5 =
+            object : Migration(4, 5) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `reading_stats_daily` (
+                            `date_epoch_day` INTEGER NOT NULL,
+                            `book_id` TEXT NOT NULL,
+                            `reading_seconds` INTEGER NOT NULL DEFAULT 0,
+                            `characters_read` INTEGER NOT NULL DEFAULT 0,
+                            `lines_read` INTEGER NOT NULL DEFAULT 0,
+                            `chapters_read` INTEGER NOT NULL DEFAULT 0,
+                            `pages_turned` INTEGER NOT NULL DEFAULT 0,
+                            `morning_seconds` INTEGER NOT NULL DEFAULT 0,
+                            `afternoon_seconds` INTEGER NOT NULL DEFAULT 0,
+                            `evening_seconds` INTEGER NOT NULL DEFAULT 0,
+                            `night_seconds` INTEGER NOT NULL DEFAULT 0,
+                            `updated_at` INTEGER NOT NULL DEFAULT 0,
+                            PRIMARY KEY(`date_epoch_day`, `book_id`)
+                        )
+                        """.trimIndent(),
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_reading_stats_daily_date_epoch_day` ON `reading_stats_daily` (`date_epoch_day`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_reading_stats_daily_book_id` ON `reading_stats_daily` (`book_id`)",
                     )
                 }
             }
