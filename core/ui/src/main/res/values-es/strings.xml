@@ -306,6 +306,7 @@
     <string name="theme_studio_app_icon">Ícono de la app</string>
     <string name="theme_studio_app_icon_desc">Elige cómo se ve Reader en tu pantalla de inicio.</string>
     <string name="theme_studio_app_icon_classic">Clásico</string>
+    <string name="theme_studio_app_icon_simplified">Simplificado</string>
     <string name="theme_studio_app_icon_slate">Pizarra</string>
     <string name="theme_studio_default_preset_name">Mi papel</string>
     <string name="toolbox_rescan_library">Volver a escanear la biblioteca</string>

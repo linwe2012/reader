@@ -300,6 +300,7 @@
     <string name="theme_studio_app_icon">アプリアイコン</string>
     <string name="theme_studio_app_icon_desc">ホーム画面に表示される Reader のアイコンを選びます。</string>
     <string name="theme_studio_app_icon_classic">クラシック</string>
+    <string name="theme_studio_app_icon_simplified">シンプル</string>
     <string name="theme_studio_app_icon_slate">スレート</string>
     <string name="theme_studio_default_preset_name">マイペーパー</string>
     <string name="toolbox_rescan_library">ライブラリを再スキャン</string>

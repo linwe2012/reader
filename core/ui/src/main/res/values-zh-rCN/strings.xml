@@ -306,6 +306,7 @@
     <string name="theme_studio_app_icon">应用图标</string>
     <string name="theme_studio_app_icon_desc">选择 Reader 在主屏幕上的显示样式。</string>
     <string name="theme_studio_app_icon_classic">经典</string>
+    <string name="theme_studio_app_icon_simplified">简约书签</string>
     <string name="theme_studio_app_icon_slate">石板蓝</string>
     <string name="theme_studio_default_preset_name">我的纸张</string>
     <string name="toolbox_rescan_library">重新扫描书架</string>

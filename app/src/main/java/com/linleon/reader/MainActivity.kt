@@ -2614,5 +2614,47 @@ private fun AppIconPreviewTile(
                 modifier = modifier,
             )
         }
+        ".LauncherRibbonAuto" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_ribbon_auto_background) },
+                fgResId = R.drawable.ic_launcher_ribbon_auto_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherRibbonLight" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_ribbon_light_background) },
+                fgResId = R.drawable.ic_launcher_ribbon_light_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherRibbonDark" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_ribbon_dark_background) },
+                fgResId = R.drawable.ic_launcher_ribbon_dark_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherRibbonOatStudy" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_ribbon_oat_study_background) },
+                fgResId = R.drawable.ic_launcher_ribbon_oat_study_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherRibbonWarmNight" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_ribbon_warm_night_background) },
+                fgResId = R.drawable.ic_launcher_ribbon_warm_night_foreground,
+                modifier = modifier,
+            )
+        }
+        ".LauncherRibbonSlate" -> {
+            AdaptiveIconLayers(
+                bgContent = { DrawableBackground(R.drawable.ic_launcher_ribbon_slate_background) },
+                fgResId = R.drawable.ic_launcher_ribbon_slate_foreground,
+                modifier = modifier,
+            )
+        }
     }
 }

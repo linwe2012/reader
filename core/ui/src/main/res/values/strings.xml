@@ -306,6 +306,7 @@
     <string name="theme_studio_app_icon">App icon</string>
     <string name="theme_studio_app_icon_desc">Choose how Reader looks on your home screen.</string>
     <string name="theme_studio_app_icon_classic">Classic</string>
+    <string name="theme_studio_app_icon_simplified">Simplified</string>
     <string name="theme_studio_app_icon_slate">Slate</string>
     <string name="theme_studio_default_preset_name">My paper</string>
     <string name="toolbox_rescan_library">Re-scan library</string>

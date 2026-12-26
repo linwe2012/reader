@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <defs>
+    
+    <linearGradient id="rib-auto-full" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C9AE84"/>
+      <stop offset="52%" stop-color="#B2956B"/>
+      <stop offset="100%" stop-color="#92764F"/>
+    </linearGradient>
+    <linearGradient id="spine-grad-auto-full" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.10"/>
+      <stop offset="82%" stop-color="#000000" stop-opacity="0.02"/>
+      <stop offset="96%" stop-color="#000000" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.00"/>
+    </linearGradient>
+    <linearGradient id="tuck-auto-full" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="rgba(0,0,0,0.34)"/>
+      <stop offset="45%" stop-color="rgba(0,0,0,0.12)"/>
+      <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
+    </linearGradient>
+    <clipPath id="rib-clip-auto-full">
+      <path d="M 57.000 0.000 H 81.000 V 58.500 C 81.000 59.822 79.620 60.513 78.700 59.650 L 69.000 51.800 L 59.300 59.650 C 58.380 60.513 57.000 59.822 57.000 58.500 Z"/>
+    </clipPath>
+    <filter id="shd-auto-full" x="-35%" y="-10%" width="180%" height="150%">
+      <feDropShadow dx="0.00" dy="3.50" stdDeviation="3.00" flood-color="#000000" flood-opacity="0.30"/>
+      <feDropShadow dx="0" dy="1.47" stdDeviation="1.08" flood-color="#000000" flood-opacity="0.26"/>
+    </filter>
+    
+    <pattern id="grosgrain-auto-full" width="2.4" height="1.15" patternUnits="userSpaceOnUse">
+      <rect width="2.4" height="0.48" fill="#FFFFFF" fill-opacity="0.046"/>
+      <rect y="0.48" width="2.4" height="0.34" fill="#000000" fill-opacity="0.041"/>
+      <rect x="0.0" y="0.0" width="0.7" height="1.15" fill="#FFFFFF" fill-opacity="0.012"/>
+      <rect x="1.2" y="0.0" width="0.7" height="1.15" fill="#000000" fill-opacity="0.013"/>
+    </pattern>
+    <pattern id="twill-auto-full" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <line x1="0" y1="0" x2="0" y2="3.2" stroke="#FFFFFF" stroke-opacity="0.020" stroke-width="0.55"/>
+      <line x1="1.6" y1="0" x2="1.6" y2="3.2" stroke="#000000" stroke-opacity="0.022" stroke-width="0.45"/>
+    </pattern>
+    <linearGradient id="rib-cross-auto-full" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.14"/>
+      <stop offset="8%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="22%" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="52%" stop-color="#FFFFFF" stop-opacity="0.11"/>
+      <stop offset="84%" stop-color="#000000" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="rib-satin-auto-full" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.00"/>
+      <stop offset="30%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="46%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="72%" stop-color="#000000" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.16"/>
+    </linearGradient>
+    <filter id="paper-auto-full" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" seed="17" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="gray"/>
+      <feComponentTransfer in="gray" result="soft">
+        <feFuncA type="linear" slope="0.10" intercept="0"/>
+      </feComponentTransfer>
+      <feBlend mode="soft-light" in="SourceGraphic" in2="soft"/>
+    </filter>
+    
+  </defs>
+
+  <g>
+    <rect width="100.0" height="100.0" fill="#1E232A"/><polygon points="0,0 100.0,0 0,100.0" fill="#EFEAE0"/>
+    <!-- Fine matte hardcover book grain -->
+    <rect width="100.0" height="100.0" fill="none" opacity="1"/>
+  </g>
+
+  <!-- Minimalist left book spine crease -->
+  <rect x="0" y="0" width="15.00" height="100.0" fill="rgba(0,0,0,0.085)"/>
+  <rect x="0" y="0" width="15.00" height="100.0" fill="url(#spine-grad-auto-full)"/>
+  <line x1="15.50" y1="0" x2="15.50" y2="100.0" stroke="rgba(255,255,255,0.26)" stroke-width="1.00"/>
+
+  <!-- Top-right bookmark ribbon with woven grosgrain texture, satin sheen, selvedges & layered shadow -->
+  <g filter="url(#shd-auto-full)">
+    <path d="M 57.000 0.000 H 81.000 V 58.500 C 81.000 59.822 79.620 60.513 78.700 59.650 L 69.000 51.800 L 59.300 59.650 C 58.380 60.513 57.000 59.822 57.000 58.500 Z" fill="url(#rib-auto-full)"/>
+  </g>
+  <g clip-path="url(#rib-clip-auto-full)">
+    <rect x="57.00" y="0.00" width="24.00" height="60.80" fill="url(#grosgrain-auto-full)"/>
+    <rect x="57.00" y="0.00" width="24.00" height="60.80" fill="url(#twill-auto-full)"/>
+    <rect x="57.00" y="0.00" width="24.00" height="60.80" fill="url(#rib-cross-auto-full)"/>
+    <rect x="57.00" y="0.00" width="24.00" height="60.80" fill="url(#rib-satin-auto-full)"/>
+    <!-- Selvedge woven edge highlights & subtle stitched margin lines -->
+    <rect x="58.35" y="0.00" width="0.85" height="59.65" fill="rgba(255,255,255,0.34)" opacity="0.72"/>
+    <rect x="78.83" y="0.00" width="0.85" height="59.65" fill="rgba(60,42,18,0.22)" opacity="0.65"/>
+    <line x1="60.00" y1="0.00" x2="60.00" y2="59.65" stroke="rgba(255,255,255,0.34)" stroke-opacity="0.32" stroke-width="0.45" stroke-dasharray="1.60,1.20"/>
+    <line x1="78.00" y1="0.00" x2="78.00" y2="59.65" stroke="rgba(60,42,18,0.22)" stroke-opacity="0.38" stroke-width="0.45" stroke-dasharray="1.60,1.20"/>
+    <!-- Soft top-edge tuck shadow where ribbon emerges from page block -->
+    <rect x="57.00" y="0.00" width="24.00" height="6.50" fill="url(#tuck-auto-full)"/>
+  </g>
+
+  <rect x="0.75" y="0.75" width="98.50" height="98.50" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="1.50"/>
+</svg>

@@ -306,6 +306,7 @@
     <string name="theme_studio_app_icon">Icône de l\'application</string>
     <string name="theme_studio_app_icon_desc">Choisissez l\'apparence de Reader sur votre écran d\'accueil.</string>
     <string name="theme_studio_app_icon_classic">Classique</string>
+    <string name="theme_studio_app_icon_simplified">Simplifié</string>
     <string name="theme_studio_app_icon_slate">Ardoise</string>
     <string name="theme_studio_default_preset_name">Mon papier</string>
     <string name="toolbox_rescan_library">Réanalyser la bibliothèque</string>
