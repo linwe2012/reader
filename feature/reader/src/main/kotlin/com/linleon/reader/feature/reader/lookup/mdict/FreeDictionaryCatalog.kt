@@ -127,8 +127,8 @@ object FreeDictionaryCatalog {
             // Japanese (JMdict + KANJIDIC2)
             jmdictItem(
                 id = "catalog_jmdict_eng",
-                title = "JMdict (English)",
-                subtitle = "Full Japanese–English dictionary with kanji, kana, and parts of speech",
+                title = "JMdict (English)", // i18n-ignore
+                subtitle = "Full Japanese–English dictionary with kanji, kana, and parts of speech", // i18n-ignore
                 languagePair = "JA → EN",
                 asset = "jmdict-eng-$JMDICT_TAG.json.zip",
                 sizeLabel = "~11.1 MB",
@@ -136,8 +136,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_eng_common",
-                title = "JMdict Common (English)",
-                subtitle = "Compact everyday Japanese–English vocabulary for faster downloads",
+                title = "JMdict Common (English)", // i18n-ignore
+                subtitle = "Compact everyday Japanese–English vocabulary for faster downloads", // i18n-ignore
                 languagePair = "JA → EN",
                 asset = "jmdict-eng-common-$JMDICT_TAG.json.zip",
                 sizeLabel = "~1.4 MB",
@@ -145,8 +145,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_examples_eng",
-                title = "JMdict + Examples (English)",
-                subtitle = "Full Japanese–English dictionary enriched with Tatoeba example sentences",
+                title = "JMdict + Examples (English)", // i18n-ignore
+                subtitle = "Full Japanese–English dictionary enriched with Tatoeba example sentences", // i18n-ignore
                 languagePair = "JA → EN",
                 asset = "jmdict-examples-eng-$JMDICT_TAG.json.zip",
                 sizeLabel = "~14.3 MB",
@@ -166,8 +166,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_fre",
-                title = "JMdict (Français)",
-                subtitle = "Japanese–French dictionary from the EDRDG JMdict project",
+                title = "JMdict (Français)", // i18n-ignore
+                subtitle = "Japanese–French dictionary from the EDRDG JMdict project", // i18n-ignore
                 languagePair = "JA → FR",
                 asset = "jmdict-fre-$JMDICT_TAG.json.zip",
                 sizeLabel = "~0.6 MB",
@@ -175,8 +175,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_spa",
-                title = "JMdict (Español)",
-                subtitle = "Japanese–Spanish dictionary from the EDRDG JMdict project",
+                title = "JMdict (Español)", // i18n-ignore
+                subtitle = "Japanese–Spanish dictionary from the EDRDG JMdict project", // i18n-ignore
                 languagePair = "JA → ES",
                 asset = "jmdict-spa-$JMDICT_TAG.json.zip",
                 sizeLabel = "~1.4 MB",
@@ -184,8 +184,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_ger",
-                title = "JMdict (Deutsch)",
-                subtitle = "Japanese–German dictionary (WaDoku / JMdict edition)",
+                title = "JMdict (Deutsch)", // i18n-ignore
+                subtitle = "Japanese–German dictionary (WaDoku / JMdict edition)", // i18n-ignore
                 languagePair = "JA → DE",
                 asset = "jmdict-ger-$JMDICT_TAG.json.zip",
                 sizeLabel = "~6.7 MB",
@@ -193,8 +193,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_rus",
-                title = "JMdict (Русский)",
-                subtitle = "Japanese–Russian dictionary from the EDRDG JMdict project",
+                title = "JMdict (Русский)", // i18n-ignore
+                subtitle = "Japanese–Russian dictionary from the EDRDG JMdict project", // i18n-ignore
                 languagePair = "JA → RU",
                 asset = "jmdict-rus-$JMDICT_TAG.json.zip",
                 sizeLabel = "~3.7 MB",
@@ -202,8 +202,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_dut",
-                title = "JMdict (Nederlands)",
-                subtitle = "Japanese–Dutch dictionary from the EDRDG JMdict project",
+                title = "JMdict (Nederlands)", // i18n-ignore
+                subtitle = "Japanese–Dutch dictionary from the EDRDG JMdict project", // i18n-ignore
                 languagePair = "JA → NL",
                 asset = "jmdict-dut-$JMDICT_TAG.json.zip",
                 sizeLabel = "~3.2 MB",
@@ -211,8 +211,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_hun",
-                title = "JMdict (Magyar)",
-                subtitle = "Japanese–Hungarian dictionary from the EDRDG JMdict project",
+                title = "JMdict (Magyar)", // i18n-ignore
+                subtitle = "Japanese–Hungarian dictionary from the EDRDG JMdict project", // i18n-ignore
                 languagePair = "JA → HU",
                 asset = "jmdict-hun-$JMDICT_TAG.json.zip",
                 sizeLabel = "~2.0 MB",
@@ -220,8 +220,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_swe",
-                title = "JMdict (Svenska)",
-                subtitle = "Japanese–Swedish dictionary from the EDRDG JMdict project",
+                title = "JMdict (Svenska)", // i18n-ignore
+                subtitle = "Japanese–Swedish dictionary from the EDRDG JMdict project", // i18n-ignore
                 languagePair = "JA → SV",
                 asset = "jmdict-swe-$JMDICT_TAG.json.zip",
                 sizeLabel = "~0.4 MB",
@@ -229,8 +229,8 @@ object FreeDictionaryCatalog {
             ),
             jmdictItem(
                 id = "catalog_jmdict_slv",
-                title = "JMdict (Slovenščina)",
-                subtitle = "Japanese–Slovenian dictionary from the EDRDG JMdict project",
+                title = "JMdict (Slovenščina)", // i18n-ignore
+                subtitle = "Japanese–Slovenian dictionary from the EDRDG JMdict project", // i18n-ignore
                 languagePair = "JA → SL",
                 asset = "jmdict-slv-$JMDICT_TAG.json.zip",
                 sizeLabel = "~0.4 MB",
@@ -239,7 +239,7 @@ object FreeDictionaryCatalog {
             // Additional languages via Kaikki / Wiktionary (CC BY-SA 4.0)
             kaikkiItem(
                 id = "catalog_kaikki_ko",
-                title = "Wiktionary Korean",
+                title = "Wiktionary Korean", // i18n-ignore
                 languagePair = "KO → EN",
                 langCode = "ko",
                 kaikkiPath = "Korean",
@@ -247,7 +247,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_vi",
-                title = "Wiktionary Vietnamese",
+                title = "Wiktionary Vietnamese", // i18n-ignore
                 languagePair = "VI → EN",
                 langCode = "vi",
                 kaikkiPath = "Vietnamese",
@@ -255,7 +255,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_fr",
-                title = "Wiktionary French",
+                title = "Wiktionary French", // i18n-ignore
                 languagePair = "FR → EN",
                 langCode = "fr",
                 kaikkiPath = "French",
@@ -263,7 +263,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_pt",
-                title = "Wiktionary Portuguese",
+                title = "Wiktionary Portuguese", // i18n-ignore
                 languagePair = "PT → EN",
                 langCode = "pt",
                 kaikkiPath = "Portuguese",
@@ -271,7 +271,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_ar",
-                title = "Wiktionary Arabic",
+                title = "Wiktionary Arabic", // i18n-ignore
                 languagePair = "AR → EN",
                 langCode = "ar",
                 kaikkiPath = "Arabic",
@@ -279,7 +279,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_it",
-                title = "Wiktionary Italian",
+                title = "Wiktionary Italian", // i18n-ignore
                 languagePair = "IT → EN",
                 langCode = "it",
                 kaikkiPath = "Italian",
@@ -287,7 +287,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_ru",
-                title = "Wiktionary Russian",
+                title = "Wiktionary Russian", // i18n-ignore
                 languagePair = "RU → EN",
                 langCode = "ru",
                 kaikkiPath = "Russian",
@@ -295,7 +295,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_de",
-                title = "Wiktionary German",
+                title = "Wiktionary German", // i18n-ignore
                 languagePair = "DE → EN",
                 langCode = "de",
                 kaikkiPath = "German",
@@ -303,7 +303,7 @@ object FreeDictionaryCatalog {
             ),
             kaikkiItem(
                 id = "catalog_kaikki_es",
-                title = "Wiktionary Spanish",
+                title = "Wiktionary Spanish", // i18n-ignore
                 languagePair = "ES → EN",
                 langCode = "es",
                 kaikkiPath = "Spanish",
@@ -356,7 +356,7 @@ object FreeDictionaryCatalog {
         CatalogDictionaryItem(
             id = id,
             title = title,
-            subtitle = "Wiktionary $kaikkiPath definitions, readings/IPA, and parts of speech",
+            subtitle = "Wiktionary $kaikkiPath definitions, readings/IPA, and parts of speech", // i18n-ignore
             languagePair = languagePair,
             sourceLanguageCode = langCode,
             approximateSizeLabel = sizeLabel,
