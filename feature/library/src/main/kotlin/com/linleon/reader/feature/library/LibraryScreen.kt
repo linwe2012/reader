@@ -636,10 +636,6 @@ private fun LibraryContentBody(
             state.readerSettings.animateBookOpenTransition &&
                 state.query.sortOrder == LibrarySortOrder.LAST_OPENED
         }
-    val isRecencyMove =
-        remember(liftingBookId) {
-            liftingBookId != null && state.books.indexOfFirst { it.id.value == liftingBookId } > 0
-        }
     val presentedBooks =
         remember(state.books, liftingBookId) {
             val index = state.books.indexOfFirst { it.id.value == liftingBookId }
@@ -749,14 +745,7 @@ private fun LibraryContentBody(
                 animateReordering =
                     settings.animateBookOpenTransition &&
                         state.query.sortOrder == LibrarySortOrder.LAST_OPENED,
-                transitionHooks =
-                    if (isRecencyMove) {
-                        // The selected spine leaves its slot as the other books reflow.
-                        // Avoid adding a second lateral parting offset to that reflow.
-                        transitionHooks.copy(activeSpineTransition = null)
-                    } else {
-                        transitionHooks
-                    },
+                transitionHooks = transitionHooks,
                 onRegisterLaunchAnchor = onRegisterLaunchAnchor,
             )
         }

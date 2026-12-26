@@ -12,6 +12,8 @@ data class ShelfNeighborMetrics(
     val shiftLeftPx: Float,
     val shiftRightPx: Float,
     val overflowRightPx: Float,
+    val targetLeftPx: Float = 0f,
+    val targetWidthPx: Float = 0f,
 )
 
 /** Live layout anchor registered by every visible book item across Grid, Compact List, and Spine Shelf modes. */

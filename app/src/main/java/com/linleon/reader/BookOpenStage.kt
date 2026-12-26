@@ -206,6 +206,8 @@ class BookCoverBoundsRegistry {
                     shiftLeftPx = shiftLeft,
                     shiftRightPx = shiftRight,
                     overflowRightPx = overflowRight,
+                    targetLeftPx = local.left,
+                    targetWidthPx = local.width,
                 )
             } else {
                 null

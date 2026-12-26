@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +73,7 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LibraryViewMode
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import kotlin.math.abs
@@ -128,6 +130,17 @@ fun BookshelfSpineView(
         val rowLeft = with(density) { horizontalPaddingDp.toPx() }
         val rowRight = with(density) { (horizontalPaddingDp + availableWidthDp.dp).toPx() }
         val previousPositions = remember { mutableMapOf<String, SpinePlacement>() }
+        // Keep the source slots for the duration of this lift. The stage resolves a
+        // different destination slot when the reader closes after a recency move.
+        val liftPositions =
+            remember(transitionHooks.activeBookId) { previousPositions.toMap() }
+        val activeTarget = positions[transitionHooks.activeBookId]
+        val metrics = transitionHooks.activeSpineTransition?.metrics
+        val atDestination =
+            activeTarget != null && metrics != null &&
+                activeTarget.row == metrics.rowIndex &&
+                kotlin.math.abs(activeTarget.x - metrics.targetLeftPx) < 2f
+        val clearancePositions = if (atDestination) positions else liftPositions
         val moves =
             remember(positions, rowLeft, rowRight, animateReordering) {
                 val result =
@@ -144,8 +157,23 @@ fun BookshelfSpineView(
                 previousPositions.putAll(positions)
                 result
             }
-        LaunchedEffect(moves, animateReordering) {
+        val groupClearance =
+            if (!atDestination && metrics != null && animateReordering) {
+                planSpineGroupClearance(liftPositions, positions, transitionHooks.activeBookId, metrics)
+            } else {
+                SpineGroupClearance()
+            }
+        val groupProgress = moves.values.firstOrNull()?.progress
+        LaunchedEffect(moves, animateReordering, transitionHooks.activeBookId) {
             if (animateReordering) {
+                // Leave the original slots intact while the cover turns out. The
+                // neighboring group parts during this beat, then reflow can settle.
+                if (transitionHooks.activeBookId != null && !atDestination &&
+                    liftPositions[transitionHooks.activeBookId] != activeTarget &&
+                    transitionHooks.activeSpineTransition != null
+                ) {
+                    snapshotFlow { transitionHooks.shelfPartingProgressProvider() }.first { it >= 0.99f }
+                }
                 coroutineScope {
                     moves.values.forEach { move ->
                         launch { move.progress.animateTo(1f, tween(420)) }
@@ -221,7 +249,9 @@ fun BookshelfSpineView(
                                                 }
                                             }.shelfNeighborParting(
                                                 isTargetBook = transitionHooks.activeBookId == slot.book.id.value,
-                                                indexInRow = indexInRow,
+                                                clearancePlacement = clearancePositions[slot.book.id.value],
+                                                groupClearance = groupClearance,
+                                                groupProgress = { groupProgress?.value ?: 0f },
                                                 currentRowIndex = rowIndex,
                                                 activeTransition = transitionHooks.activeSpineTransition,
                                                 partingProgressProvider = transitionHooks.shelfPartingProgressProvider,
@@ -242,9 +272,11 @@ fun BookshelfSpineView(
  * Applies render-thread neighbor parting (horizontal slide, outward lean, focus dimming) and
  * hides the tapped spine slot without removing it from layout composition.
  */
-fun Modifier.shelfNeighborParting(
+private fun Modifier.shelfNeighborParting(
     isTargetBook: Boolean,
-    indexInRow: Int,
+    clearancePlacement: SpinePlacement?,
+    groupClearance: SpineGroupClearance,
+    groupProgress: () -> Float,
     currentRowIndex: Int,
     activeTransition: ActiveSpineTransition?,
     partingProgressProvider: () -> Float,
@@ -257,17 +289,25 @@ fun Modifier.shelfNeighborParting(
             return@graphicsLayer
         }
         val metrics = activeTransition?.metrics
-        if (metrics == null || metrics.rowIndex != currentRowIndex) return@graphicsLayer
-        if (indexInRow == metrics.tappedIndexInRow) return@graphicsLayer
+        val side = spineClearanceSide(clearancePlacement, currentRowIndex, metrics)
+        if (side == 0 || metrics == null) return@graphicsLayer
 
         val p = partingProgressProvider()
         if (p <= 0.0001f) return@graphicsLayer
 
-        val isLeft = indexInRow < metrics.tappedIndexInRow
-        val dist = abs(indexInRow - metrics.tappedIndexInRow).toFloat().coerceAtLeast(1f)
+        val isLeft = side < 0
+        val dist =
+            (
+                kotlin.math.abs(clearancePlacement!!.x - metrics.targetLeftPx) /
+                    metrics.targetWidthPx.coerceAtLeast(1f)
+            ).coerceAtLeast(1f)
 
         transformOrigin = TransformOrigin(0.5f, 1f)
-        translationX = (if (isLeft) -metrics.shiftLeftPx else metrics.shiftRightPx) * p
+        val compensation = if (isLeft) groupClearance.left else groupClearance.right
+        translationX = (
+            (if (isLeft) -metrics.shiftLeftPx else metrics.shiftRightPx) +
+                compensation * groupProgress()
+        ) * p
         rotationZ = ((if (isLeft) -NEIGHBOR_LEAN_MAX_DEG else NEIGHBOR_LEAN_MAX_DEG) / sqrt(dist)) * p
         alpha = 1f - (NEIGHBOR_DIM_DELTA * p)
     }
@@ -319,6 +359,51 @@ internal fun BookshelfSpinePreviewRow(
             }
             ShelfPlank(isDark = isDark)
         }
+    }
+}
+
+/** Shared offsets keep neighbors together while the recency order catches up. */
+data class SpineGroupClearance(
+    val left: Float = 0f,
+    val right: Float = 0f,
+)
+
+internal fun planSpineGroupClearance(
+    before: Map<String, SpinePlacement>,
+    after: Map<String, SpinePlacement>,
+    targetId: String?,
+    metrics: ShelfNeighborMetrics,
+): SpineGroupClearance {
+    var left = 0f
+    var right = 0f
+    before.forEach { (id, old) ->
+        val new = after[id] ?: return@forEach
+        if (id == targetId || old.row != metrics.rowIndex || new.row != old.row) return@forEach
+        val side = spineClearanceSide(old, old.row, metrics)
+        val dx = new.x - old.x
+        if (side < 0) left = minOf(left, -dx)
+        if (side > 0) right = maxOf(right, -dx)
+    }
+    return SpineGroupClearance(left, right)
+}
+
+/** Returns the side of the turning cover, keeping each neighboring group together. */
+internal fun spineClearanceSide(
+    placement: SpinePlacement?,
+    currentRow: Int,
+    metrics: ShelfNeighborMetrics?,
+): Int {
+    if (placement == null || metrics == null ||
+        placement.row != currentRow || currentRow != metrics.rowIndex
+    ) {
+        return 0
+    }
+    val targetCenter = metrics.targetLeftPx + metrics.targetWidthPx / 2f
+    val center = placement.x + placement.width / 2f
+    return when {
+        center < targetCenter -> -1
+        center > targetCenter -> 1
+        else -> 0
     }
 }
 
