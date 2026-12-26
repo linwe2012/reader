@@ -446,7 +446,7 @@
     <string name="ai_model_qwen35_4b_desc">12 GB 以上端末で最高精度の章検出を行うフラッグシップ小型 Qwen3.5 (int4)。</string>
     <string name="ai_model_gemma4_e4b_desc">大容量 RAM のフラッグシップ端末向け最大サイズ Gemma 4 モバイルモデル。</string>
     <string name="sources_add">ソースを追加</string>
-    <string name="sources_empty">SMB または OPDS ソースが設定されていません</string>
+    <string name="sources_empty">SMB、OPDS、WebDAV ソースが設定されていません</string>
     <string name="sources_edit">ソースを編集</string>
     <string name="sources_delete">ソースを削除</string>
     <string name="sources_search_catalog">カタログを検索</string>
@@ -463,10 +463,17 @@
     <string name="sources_add_remote">リモートソースを追加</string>
     <string name="sources_smb_host">SMB ホスト / IP</string>
     <string name="sources_catalog_url">カタログ URL</string>
+    <string name="sources_webdav_url">WebDAV URL</string>
     <string name="sources_share_name">共有名</string>
     <string name="sources_username_opt">ユーザー名（任意）</string>
     <string name="sources_password_keep">パスワード（空欄で現在のまま維持）</string>
     <string name="sources_password_opt">パスワード（任意）</string>
+    <string name="sources_type_smb">SMB</string>
+    <string name="sources_type_opds_1_2">OPDS 1.2</string>
+    <string name="sources_type_opds_2_0">OPDS 2.0</string>
+    <string name="sources_type_calibre">Calibre</string>
+    <string name="sources_type_webdav">WebDAV</string>
+    <string name="sources_breadcrumb_root">ルート</string>
     <string name="tts_pause_speech">読み上げを一時停止</string>
     <string name="tts_play_speech">読み上げを再生</string>
     <string name="tts_reading_aloud">読み上げ中</string>

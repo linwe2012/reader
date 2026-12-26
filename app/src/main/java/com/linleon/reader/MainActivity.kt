@@ -743,6 +743,7 @@ class MainActivity : AppCompatActivity() {
                                                             onSearchQueryChanged = sourcesViewModel::onSearchQueryChanged,
                                                             onSubmitSearch = sourcesViewModel::submitSearch,
                                                             onDismissStatus = sourcesViewModel::dismissStatus,
+                                                            onNavigateToBreadcrumb = sourcesViewModel::navigateToBreadcrumb,
                                                         ),
                                                 )
                                             }
@@ -1746,6 +1747,7 @@ class MainActivity : AppCompatActivity() {
                                         onSearchQueryChanged = sourcesViewModel::onSearchQueryChanged,
                                         onSubmitSearch = sourcesViewModel::submitSearch,
                                         onDismissStatus = sourcesViewModel::dismissStatus,
+                                        onNavigateToBreadcrumb = sourcesViewModel::navigateToBreadcrumb,
                                     ),
                             )
                         }

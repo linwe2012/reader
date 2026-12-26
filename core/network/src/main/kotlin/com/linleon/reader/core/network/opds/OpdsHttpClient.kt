@@ -62,7 +62,7 @@ class OpdsHttpClient(
         password: String? = null,
     ): RemoteCatalogPage =
         withContext(Dispatchers.IO) {
-            val request = buildRequest(url, username, password).build()
+            val request = buildRequest(url, username, password, accept = CATALOG_ACCEPT_HEADER).build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IOException("Catalog request failed with HTTP ${response.code}")
@@ -349,8 +349,12 @@ class OpdsHttpClient(
         url: String,
         username: String,
         password: String?,
+        accept: String? = null,
     ): Request.Builder {
         val builder = Request.Builder().url(url)
+        if (!accept.isNullOrBlank()) {
+            builder.header("Accept", accept)
+        }
         if (username.isNotBlank() && !password.isNullOrEmpty()) {
             builder.header("Authorization", Credentials.basic(username, password))
         }
@@ -358,6 +362,7 @@ class OpdsHttpClient(
     }
 
     companion object {
+        const val CATALOG_ACCEPT_HEADER = "application/opds+json, application/atom+xml;q=0.9, */*;q=0.8"
         private const val BUFFER_SIZE = 32 * 1024
         private const val HTTP_PARTIAL_CONTENT = 206
         private const val HTTP_RANGE_NOT_SATISFIABLE = 416

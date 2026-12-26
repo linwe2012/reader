@@ -17,6 +17,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.linleon.reader.core.network.opds.OpdsHttpClient
 import com.linleon.reader.core.network.smb.SmbClientAdapter
+import com.linleon.reader.core.network.webdav.WebDavClientAdapter
 import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
@@ -44,10 +45,12 @@ interface DownloadWorkerEntryPoint {
     fun opdsHttpClient(): OpdsHttpClient
 
     fun smbClientAdapter(): SmbClientAdapter
+
+    fun webDavClientAdapter(): WebDavClientAdapter
 }
 
 /**
- * WorkManager worker executing resumable SMB/OPDS book downloads with live persisted progress,
+ * WorkManager worker executing resumable SMB/OPDS and WebDAV book downloads with live persisted progress,
  * foreground notification updates, retry semantics, and verified atomic promotion to local storage.
  */
 class DownloadBookWorker(
@@ -103,25 +106,37 @@ class DownloadBookWorker(
 
         return try {
             val result =
-                if (sourceType == BookSourceType.REMOTE_SMB) {
-                    entryPoint.smbClientAdapter().downloadResumable(
-                        profile = profile,
-                        password = password,
-                        remotePath = remotePath,
-                        destinationFile = destinationFile,
-                        expectedChecksumSha256 = expectedSha256,
-                        onProgress = reportProgress,
-                    )
-                } else {
-                    entryPoint.opdsHttpClient().downloadResumable(
-                        url = remotePath,
-                        destinationFile = destinationFile,
-                        username = profile.username,
-                        password = password,
-                        expectedSizeBytes = expectedSize,
-                        expectedChecksumSha256 = expectedSha256,
-                        onProgress = reportProgress,
-                    )
+                when (sourceType) {
+                    BookSourceType.REMOTE_SMB ->
+                        entryPoint.smbClientAdapter().downloadResumable(
+                            profile = profile,
+                            password = password,
+                            remotePath = remotePath,
+                            destinationFile = destinationFile,
+                            expectedChecksumSha256 = expectedSha256,
+                            onProgress = reportProgress,
+                        )
+                    BookSourceType.REMOTE_WEBDAV ->
+                        entryPoint.webDavClientAdapter().downloadFile(
+                            profile = profile,
+                            password = password,
+                            remoteUrlOrPath = remotePath,
+                            destinationFile = destinationFile,
+                            onProgress = reportProgress,
+                        )
+                    BookSourceType.REMOTE_OPDS,
+                    BookSourceType.LOCAL_SAF,
+                    BookSourceType.LOCAL_DOWNLOADED,
+                    ->
+                        entryPoint.opdsHttpClient().downloadResumable(
+                            url = remotePath,
+                            destinationFile = destinationFile,
+                            username = profile.username,
+                            password = password,
+                            expectedSizeBytes = expectedSize,
+                            expectedChecksumSha256 = expectedSha256,
+                            onProgress = reportProgress,
+                        )
                 }
 
             bookRepository.updateDownloadState(
@@ -285,10 +300,10 @@ class WorkManagerBookDownloadManager(
     override suspend fun cancelDownload(bookId: BookId) {
         workManager.cancelUniqueWork(DownloadBookWorker.uniqueWorkName(bookId))
         val downloadsDir = File(context.filesDir, "downloads")
-        File(downloadsDir, "${bookId.value}.epub.part").delete()
-        File(downloadsDir, "${bookId.value}.epub.part.meta").delete()
-        File(downloadsDir, "${bookId.value}.pdf.part").delete()
-        File(downloadsDir, "${bookId.value}.pdf.part.meta").delete()
+        for (format in BookFormat.entries) {
+            File(downloadsDir, "${bookId.value}.${format.extension}.part").delete()
+            File(downloadsDir, "${bookId.value}.${format.extension}.part.meta").delete()
+        }
         bookRepository.updateDownloadState(bookId, DownloadState.REMOTE_ONLY, 0f)
     }
 }

@@ -6,6 +6,15 @@ enum class SourceType {
     OPDS_1_2,
     OPDS_2_0,
     CALIBRE,
+    WEBDAV,
+    ;
+
+    fun toBookSourceType(): BookSourceType =
+        when (this) {
+            SMB -> BookSourceType.REMOTE_SMB
+            WEBDAV -> BookSourceType.REMOTE_WEBDAV
+            OPDS_1_2, OPDS_2_0, CALIBRE -> BookSourceType.REMOTE_OPDS
+        }
 }
 
 /** User-configured remote catalog or NAS share profile (secrets stored encrypted separately). */
@@ -29,7 +38,7 @@ enum class RemoteEntryKind {
     BOOK,
 }
 
-/** Browsable entry from an SMB share, OPDS catalog, or Calibre server. */
+/** Browsable entry from an SMB share, WebDAV server, OPDS catalog, or Calibre server. */
 data class RemoteEntry(
     val id: String,
     val profileId: String,

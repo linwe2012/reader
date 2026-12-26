@@ -7,7 +7,6 @@ import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookIdentity
 import com.linleon.reader.model.BookRepository
-import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.LibraryQuery
@@ -32,7 +31,7 @@ data class EntryDownloadStatus(
     val progress: Float,
 )
 
-/** Immutable UI state for remote sources, SMB/OPDS browsing, search, and downloads. */
+/** Immutable UI state for remote sources, SMB/WebDAV/OPDS browsing, search, and downloads. */
 data class SourcesUiState(
     val profiles: List<SourceProfile> = emptyList(),
     val activeProfile: SourceProfile? = null,
@@ -197,6 +196,14 @@ class SourcesViewModel(
         return true
     }
 
+    fun navigateToBreadcrumb(index: Int) {
+        val state = _uiState.value
+        val profile = state.activeProfile ?: return
+        val nextStack = if (index < 0) emptyList() else state.navigationStack.take(index + 1)
+        _uiState.update { it.copy(navigationStack = nextStack, searchQuery = "") }
+        browsePath(profile.id, nextStack.lastOrNull(), pushToStack = false)
+    }
+
     fun dismissStatus() {
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
@@ -204,15 +211,13 @@ class SourcesViewModel(
     fun resolveBookId(
         profile: SourceProfile,
         entry: RemoteEntry,
-    ): BookId {
-        val sourceType = if (profile.type == SourceType.SMB) BookSourceType.REMOTE_SMB else BookSourceType.REMOTE_OPDS
-        return BookIdentity.generateId(
-            sourceType = sourceType,
+    ): BookId =
+        BookIdentity.generateId(
+            sourceType = profile.type.toBookSourceType(),
             sourceUri = entry.pathOrUrl,
             remotePath = entry.pathOrUrl,
             sourceProfileId = profile.id,
         )
-    }
 
     private fun browsePath(
         profileId: String,
@@ -245,7 +250,7 @@ class SourcesViewModel(
         entry: RemoteEntry,
     ) {
         val format = entry.format ?: return
-        val sourceType = if (profile.type == SourceType.SMB) BookSourceType.REMOTE_SMB else BookSourceType.REMOTE_OPDS
+        val sourceType = profile.type.toBookSourceType()
         val bookId = resolveBookId(profile, entry)
         viewModelScope.launch {
             bookRepository.upsertBookPreservingOverrides(
