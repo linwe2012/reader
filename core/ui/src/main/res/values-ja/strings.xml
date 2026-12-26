@@ -999,4 +999,8 @@
     <string name="library_multi_remove_body">%1$d 冊の本が Reader から削除されます。元のファイルは削除されません。</string>
     <string name="library_books_selected_sub">%1$d 冊の本を選択中</string>
     <string name="library_more_collections_badge">+%1$d</string>
+    <string name="tts_timer_short">タイマー</string>
+    <string name="tts_speed_short">速度</string>
+    <string name="tts_decrease_cd">%1$sを下げる</string>
+    <string name="tts_increase_cd">%1$sを上げる</string>
 </resources>

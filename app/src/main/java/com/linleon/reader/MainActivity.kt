@@ -2323,6 +2323,9 @@ class MainActivity : AppCompatActivity() {
                         }
                     },
                     onDismiss = { showTtsSheet = false },
+                    chapterTitle = state.currentLocator?.title.orEmpty(),
+                    onPreviewVoice = ttsController::previewVoice,
+                    onStopPreview = ttsController::stop,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }

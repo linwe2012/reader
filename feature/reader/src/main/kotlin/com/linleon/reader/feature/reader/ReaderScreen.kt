@@ -2185,9 +2185,12 @@ private fun QuietReaderBottomDrawer(
     val showTabRow = showBottomTabBar && bottomControls.isNotEmpty()
     val collapsedBodyHeight = if (showTabRow) COLLAPSED_SCRUBBER_HEIGHT_DP.dp else COLLAPSED_SCRUBBER_MINIMAL_HEIGHT_DP.dp
     val halfBodyHeight = (screenHeight * HALF_DRAWER_RATIO).coerceIn(300.dp, 460.dp)
+    val voiceHalfBodyHeight = VOICE_HALF_HEIGHT_DP.dp.coerceAtMost(halfBodyHeight)
+    val activeHalfBodyHeight =
+        if (activeTab == ReaderDrawerTab.VOICE) voiceHalfBodyHeight else halfBodyHeight
     val fullBodyHeight = (screenHeight * FULL_DRAWER_RATIO).coerceAtMost((screenHeight - 138.dp).coerceAtLeast(380.dp))
     val collapsedBodyHeightPx = with(density) { collapsedBodyHeight.toPx() }
-    val halfBodyHeightPx = with(density) { halfBodyHeight.toPx() }
+    val halfBodyHeightPx = with(density) { activeHalfBodyHeight.toPx() }
     val fullBodyHeightPx = with(density) { fullBodyHeight.toPx() }
     val targetBodyHeightPx =
         when (detent) {
@@ -2238,7 +2241,7 @@ private fun QuietReaderBottomDrawer(
                             thresholdPx = dragThresholdPx,
                             finalHeight = finalHeight,
                             collapsedHeight = collapsedBodyHeight,
-                            halfHeight = halfBodyHeight,
+                            halfHeight = activeHalfBodyHeight,
                             fullHeight = fullBodyHeight,
                         )
                     val nextTargetPx =
@@ -3548,6 +3551,7 @@ private const val MAX_IMAGE_ZOOM = 5f
 private const val COLLAPSED_SCRUBBER_HEIGHT_DP = 68
 private const val COLLAPSED_SCRUBBER_MINIMAL_HEIGHT_DP = 76
 private const val HALF_DRAWER_RATIO = 0.48f
+private const val VOICE_HALF_HEIGHT_DP = 282
 private const val FULL_DRAWER_RATIO = 0.80f
 private const val POPOVER_MAX_HEIGHT_RATIO = 0.72f
 private const val DRAG_SNAP_THRESHOLD_DP = 36f

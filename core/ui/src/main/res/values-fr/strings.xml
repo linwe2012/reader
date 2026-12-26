@@ -1005,4 +1005,8 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="library_multi_remove_body">%1$d livres seront retirés de Reader. Les fichiers d\'origine ne seront pas supprimés.</string>
     <string name="library_books_selected_sub">%1$d livres sélectionnés</string>
     <string name="library_more_collections_badge">+%1$d</string>
+    <string name="tts_timer_short">Min.</string>
+    <string name="tts_speed_short">Vitesse</string>
+    <string name="tts_decrease_cd">Réduire %1$s</string>
+    <string name="tts_increase_cd">Augmenter %1$s</string>
 </resources>

@@ -1005,4 +1005,8 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="library_multi_remove_body">%1$d books will be removed from Reader. Original files will not be deleted.</string>
     <string name="library_books_selected_sub">%1$d books selected</string>
     <string name="library_more_collections_badge">+%1$d</string>
+    <string name="tts_timer_short">Timer</string>
+    <string name="tts_speed_short">Speed</string>
+    <string name="tts_decrease_cd">Decrease %1$s</string>
+    <string name="tts_increase_cd">Increase %1$s</string>
 </resources>

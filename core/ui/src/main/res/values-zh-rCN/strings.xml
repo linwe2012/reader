@@ -1005,4 +1005,8 @@
     <string name="library_multi_remove_body">这 %1$d 本书将从阅读器中移除，本地原文件不会被删除。</string>
     <string name="library_books_selected_sub">已选择 %1$d 本书</string>
     <string name="library_more_collections_badge">+%1$d</string>
+    <string name="tts_timer_short">定时</string>
+    <string name="tts_speed_short">语速</string>
+    <string name="tts_decrease_cd">降低%1$s</string>
+    <string name="tts_increase_cd">提高%1$s</string>
 </resources>

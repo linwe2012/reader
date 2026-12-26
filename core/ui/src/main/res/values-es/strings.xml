@@ -1005,4 +1005,8 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="library_multi_remove_body">Se eliminarán %1$d libros de Reader. Los archivos originales no se borrarán.</string>
     <string name="library_books_selected_sub">%1$d libros seleccionados</string>
     <string name="library_more_collections_badge">+%1$d</string>
+    <string name="tts_timer_short">Tiempo</string>
+    <string name="tts_speed_short">Veloc.</string>
+    <string name="tts_decrease_cd">Disminuir %1$s</string>
+    <string name="tts_increase_cd">Aumentar %1$s</string>
 </resources>
