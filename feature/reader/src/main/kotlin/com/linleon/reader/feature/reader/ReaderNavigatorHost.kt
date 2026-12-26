@@ -4,6 +4,8 @@ import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,6 +120,10 @@ fun ReaderNavigatorHost(
     activeTtsSentence: TtsSentence? = null,
     ttsHighlightHex: String = "#40808080",
     onTtsTapSentence: ((String?, String) -> Unit)? = null,
+    ttsDoubleTapToJump: Boolean = true,
+    ttsFontScaleMultiplier: Float = 1f,
+    onTtsPinchFontScale: ((Float) -> Unit)? = null,
+    autoScrollToHighlight: Boolean = true,
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -135,11 +142,16 @@ fun ReaderNavigatorHost(
     val latestOnEdgeDragDelta by rememberUpdatedState(onEdgeDragDelta)
     val latestIsTtsPlayerActive by rememberUpdatedState(isTtsPlayerActive)
     val latestOnTtsTapSentence by rememberUpdatedState(onTtsTapSentence)
+    val latestTtsDoubleTapToJump by rememberUpdatedState(ttsDoubleTapToJump)
+    val latestOnTtsPinchFontScale by rememberUpdatedState(onTtsPinchFontScale)
     val latestActiveHref by rememberUpdatedState(activeHref)
     val latestContainerWidth by rememberUpdatedState(containerSize.width)
     val latestContainerHeight by rememberUpdatedState(containerSize.height)
     val pendingTapJob = remember { mutableStateOf<Job?>(null) }
     val lastCenterTapMs = remember { mutableStateOf(0L) }
+    val pendingSentenceTapJob = remember { mutableStateOf<Job?>(null) }
+    val lastSentenceTapMs = remember { mutableStateOf(0L) }
+    val lastSentenceTapText = remember { mutableStateOf<String?>(null) }
 
     val isSystemDark = LocalReaderIsDark.current
     val epubPreferences =
@@ -147,7 +159,39 @@ fun ReaderNavigatorHost(
             ReaderStyleMapper.toEpubPreferences(settings, isLandscape = isLandscape, systemIsDark = isSystemDark)
         }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .pointerInput(format) {
+                    if (format == BookFormat.PDF) return@pointerInput
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var prevPinchDist = -1f
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val pressed = event.changes.filter { it.pressed }
+                            if (latestIsTtsPlayerActive && pressed.size == 2) {
+                                val p0 = pressed[0].position
+                                val p1 = pressed[1].position
+                                val curDist = kotlin.math.hypot(p1.x - p0.x, p1.y - p0.y)
+                                if (prevPinchDist > 0f && curDist > 0f) {
+                                    val factor = curDist / prevPinchDist
+                                    if (kotlin.math.abs(factor - 1f) > 0.008f) {
+                                        latestOnTtsPinchFontScale?.invoke(factor)
+                                        prevPinchDist = curDist
+                                    }
+                                } else if (curDist > 0f) {
+                                    prevPinchDist = curDist
+                                }
+                            } else {
+                                prevPinchDist = -1f
+                            }
+                            if (pressed.isEmpty()) break
+                        }
+                    }
+                },
+    ) {
         if (activity != null) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -263,8 +307,38 @@ fun ReaderNavigatorHost(
                                         webView.evaluateJavascript(buildTapSentenceHitTestScript(cssX, cssY)) { raw ->
                                             val sentence = decodeJsStringResult(raw)
                                             if (!sentence.isNullOrBlank()) {
-                                                latestOnTtsTapSentence?.invoke(latestActiveHref, sentence)
+                                                if (latestTtsDoubleTapToJump) {
+                                                    val now = System.currentTimeMillis()
+                                                    if (now - lastSentenceTapMs.value < SENTENCE_DOUBLE_TAP_MS &&
+                                                        lastSentenceTapText.value == sentence
+                                                    ) {
+                                                        pendingSentenceTapJob.value?.cancel()
+                                                        pendingSentenceTapJob.value = null
+                                                        pendingTapJob.value?.cancel()
+                                                        pendingTapJob.value = null
+                                                        lastSentenceTapMs.value = 0L
+                                                        lastSentenceTapText.value = null
+                                                        latestOnTtsTapSentence?.invoke(latestActiveHref, sentence)
+                                                    } else {
+                                                        lastSentenceTapMs.value = now
+                                                        lastSentenceTapText.value = sentence
+                                                        pendingSentenceTapJob.value?.cancel()
+                                                        pendingSentenceTapJob.value =
+                                                            scope.launch {
+                                                                delay(SENTENCE_DOUBLE_TAP_MS)
+                                                                lastSentenceTapMs.value = 0L
+                                                                lastSentenceTapText.value = null
+                                                                runDefaultTap()
+                                                            }
+                                                    }
+                                                } else {
+                                                    latestOnTtsTapSentence?.invoke(latestActiveHref, sentence)
+                                                }
                                             } else {
+                                                pendingSentenceTapJob.value?.cancel()
+                                                pendingSentenceTapJob.value = null
+                                                lastSentenceTapMs.value = 0L
+                                                lastSentenceTapText.value = null
                                                 runDefaultTap()
                                             }
                                         }
@@ -307,12 +381,22 @@ fun ReaderNavigatorHost(
 
             // Apply scoped CSS (including base64-inlined custom @font-face rules, font weight, margins, and columns)
             // into the active EPUB WebView(s) whenever settings, orientation, or chapter href change.
-            LaunchedEffect(settings, isLandscape, isSystemDark, activeHref, controller.navigator) {
+            val effectiveSettings =
+                if (ttsFontScaleMultiplier == 1f) {
+                    settings
+                } else {
+                    settings.copy(
+                        fontSizeScale =
+                            (settings.sanitizedFontSizeScale * ttsFontScaleMultiplier)
+                                .coerceIn(ReaderSettings.MIN_FONT_SCALE, ReaderSettings.MAX_FONT_SCALE * 1.5f),
+                    )
+                }
+            LaunchedEffect(effectiveSettings, isLandscape, isSystemDark, activeHref, controller.navigator) {
                 val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
                 val css =
                     withContext(Dispatchers.IO) {
                         ReaderStyleMapper.generateScopedCss(
-                            settings = settings,
+                            settings = effectiveSettings,
                             isFixedLayout = openedPublication.isFixedLayout,
                             isLandscape = isLandscape,
                             systemIsDark = isSystemDark,
@@ -327,13 +411,21 @@ fun ReaderNavigatorHost(
             }
 
             // Highlight currently spoken sentence in EPUB WebView(s) during TTS player mode.
-            LaunchedEffect(isTtsPlayerActive, activeTtsSentence?.text, activeHref, ttsHighlightHex, controller.navigator) {
+            LaunchedEffect(
+                isTtsPlayerActive,
+                activeTtsSentence?.text,
+                activeHref,
+                ttsHighlightHex,
+                autoScrollToHighlight,
+                controller.navigator,
+            ) {
                 val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
                 val rootView = epubNav.view ?: return@LaunchedEffect
                 val script =
                     buildTtsHighlightScript(
                         sentenceText = if (isTtsPlayerActive) activeTtsSentence?.text else null,
                         highlightColorHex = ttsHighlightHex,
+                        scrollIntoView = autoScrollToHighlight,
                     )
                 injectScriptIntoWebViews(rootView, script)
             }
@@ -445,6 +537,7 @@ private fun decodeJsStringResult(raw: String?): String? {
 private fun buildTtsHighlightScript(
     sentenceText: String?,
     highlightColorHex: String,
+    scrollIntoView: Boolean = true,
 ): String {
     val targetJson = if (sentenceText.isNullOrBlank()) "null" else JSONObject.quote(sentenceText.trim())
     val bgJson = JSONObject.quote(highlightColorHex)
@@ -480,9 +573,12 @@ private fun buildTtsHighlightScript(
                 mark.setAttribute('data-reader-tts', '1');
                 mark.style.backgroundColor = $bgJson;
                 mark.style.color = 'inherit';
-                mark.style.borderRadius = '3px';
+                mark.style.borderRadius = '6px';
+                mark.style.padding = '1px 3px';
+                mark.style.boxDecorationBreak = 'clone';
+                mark.style.webkitBoxDecorationBreak = 'clone';
                 range.surroundContents(mark);
-                if (mark.scrollIntoView) {
+                if ($scrollIntoView && mark.scrollIntoView) {
                   mark.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                 }
                 break;
@@ -554,3 +650,4 @@ private fun buildTapSentenceHitTestScript(
 
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val DOUBLE_TAP_WINDOW_MS = 250L
+private const val SENTENCE_DOUBLE_TAP_MS = 320L

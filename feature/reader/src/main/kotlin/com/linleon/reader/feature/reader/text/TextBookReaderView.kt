@@ -59,7 +59,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -201,6 +204,10 @@ fun TextBookReaderView(
     isTtsPlayerActive: Boolean = false,
     activeTtsSentence: TtsSentence? = null,
     onTtsTapSentence: ((lineIndex: Int, sentenceText: String) -> Unit)? = null,
+    ttsDoubleTapToJump: Boolean = true,
+    ttsFontScaleMultiplier: Float = 1f,
+    onTtsPinchFontScale: ((Float) -> Unit)? = null,
+    onUserScrollDuringTts: (() -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(context, settings.chineseScriptMode) {
@@ -220,7 +227,7 @@ fun TextBookReaderView(
         remember(settings.fontFamily, selectedCustomFont) {
             SystemFontCatalog.resolveComposeFontFamily(settings.fontFamily, selectedCustomFont)
         }
-    val baseFontSizeSp = BASE_FONT_SIZE_SP * settings.sanitizedFontSizeScale
+    val baseFontSizeSp = BASE_FONT_SIZE_SP * settings.sanitizedFontSizeScale * ttsFontScaleMultiplier
     val lineHeightSp = baseFontSizeSp * settings.sanitizedLineHeight
     val baseWeight = FontWeight(settings.sanitizedFontWeight.coerceIn(100, 900))
     val bodyStyle =
@@ -257,6 +264,11 @@ fun TextBookReaderView(
     val latestOnAddAnnotation by rememberUpdatedState(onAddAnnotation)
     val latestOnOpenNote by rememberUpdatedState(onOpenNoteForSelection)
     val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
+    val latestIsTtsPlayerActive by rememberUpdatedState(isTtsPlayerActive)
+    val latestOnTtsTapSentence by rememberUpdatedState(onTtsTapSentence)
+    val latestTtsDoubleTapToJump by rememberUpdatedState(ttsDoubleTapToJump)
+    val latestOnTtsPinchFontScale by rememberUpdatedState(onTtsPinchFontScale)
+    val latestOnUserScrollDuringTts by rememberUpdatedState(onUserScrollDuringTts)
     var isSelectionToolbarVisible by remember { mutableStateOf(false) }
     val scrollTextureWithText =
         settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL && settings.scrollBackgroundTextureWithText
@@ -271,6 +283,13 @@ fun TextBookReaderView(
                 ): Offset {
                     if (consumed.y != 0f) {
                         verticalTextureScrollPx.floatValue -= consumed.y
+                    }
+                    if (
+                        source == NestedScrollSource.UserInput &&
+                        latestIsTtsPlayerActive &&
+                        (kotlin.math.abs(consumed.y) > 2f || kotlin.math.abs(consumed.x) > 2f)
+                    ) {
+                        latestOnUserScrollDuringTts?.invoke()
                     }
                     return Offset.Zero
                 }
@@ -294,8 +313,6 @@ fun TextBookReaderView(
         remember(toolbarChrome.accent, palette.isDark) {
             toolbarChrome.accent.copy(alpha = if (palette.isDark) 0.34f else 0.24f)
         }
-    val latestIsTtsPlayerActive by rememberUpdatedState(isTtsPlayerActive)
-    val latestOnTtsTapSentence by rememberUpdatedState(onTtsTapSentence)
     var readerRootOrigin by remember { mutableStateOf(Offset.Zero) }
     val blockHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
 
@@ -337,6 +354,9 @@ fun TextBookReaderView(
                         var lastTwoFingerTapMs = 0L
                         var lastCenterTapMs = 0L
                         var pendingCenterJob: Job? = null
+                        var lastSentenceTapMs = 0L
+                        var lastSentenceTapLine = -1
+                        var pendingSentenceTapJob: Job? = null
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             if (isSelectionToolbarVisible) {
@@ -359,10 +379,30 @@ fun TextBookReaderView(
                             var maxPointers = 1
                             var releasedAtX = down.position.x
                             var releasedAtY = down.position.y
+                            var prevPinchDist = -1f
+                            var didPinch = false
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                val pressedCount = event.changes.count { it.pressed }
+                                val pressed = event.changes.filter { it.pressed }
+                                val pressedCount = pressed.size
                                 if (pressedCount > maxPointers) maxPointers = pressedCount
+                                if (latestIsTtsPlayerActive && pressedCount == 2) {
+                                    val p0 = pressed[0].position
+                                    val p1 = pressed[1].position
+                                    val curDist = kotlin.math.hypot(p1.x - p0.x, p1.y - p0.y)
+                                    if (prevPinchDist > 0f && curDist > 0f) {
+                                        val factor = curDist / prevPinchDist
+                                        if (kotlin.math.abs(factor - 1f) > 0.008f) {
+                                            didPinch = true
+                                            latestOnTtsPinchFontScale?.invoke(factor)
+                                            prevPinchDist = curDist
+                                        }
+                                    } else if (curDist > 0f) {
+                                        prevPinchDist = curDist
+                                    }
+                                } else if (pressedCount < 2) {
+                                    prevPinchDist = -1f
+                                }
                                 val change = event.changes.firstOrNull { it.id == down.id }
                                 if (change != null) {
                                     val dx = change.position.x - down.position.x
@@ -373,6 +413,7 @@ fun TextBookReaderView(
                                     releasedAtY = change.position.y
                                 }
                                 if (event.changes.none { it.pressed }) {
+                                    if (didPinch) break
                                     val now = System.currentTimeMillis()
                                     val elapsed = now - downTime
                                     val cfg = latestGestureConfig
@@ -414,6 +455,34 @@ fun TextBookReaderView(
                                         maxDrag < viewConfig.touchSlop &&
                                         elapsed < MAX_TAP_DURATION_MS
                                     ) {
+                                        val runNormalTap: () -> Unit = {
+                                            val normalizedX = (releasedAtX / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            val normalizedY = (releasedAtY / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            val cell = GestureResolver.resolveCell(normalizedX, normalizedY, cfg)
+                                            val action = cfg.tapGrid[cell] ?: ReaderAction.NONE
+                                            if (
+                                                cell == TapGridCell.MIDDLE_CENTER &&
+                                                cfg.doubleTapCenter != ReaderAction.NONE
+                                            ) {
+                                                if (now - lastCenterTapMs < TWO_FINGER_DOUBLE_TAP_MS) {
+                                                    pendingCenterJob?.cancel()
+                                                    pendingCenterJob = null
+                                                    lastCenterTapMs = 0L
+                                                    dispatch(cfg.doubleTapCenter)
+                                                } else {
+                                                    lastCenterTapMs = now
+                                                    pendingCenterJob?.cancel()
+                                                    pendingCenterJob =
+                                                        scope.launch {
+                                                            delay(TWO_FINGER_DOUBLE_TAP_MS)
+                                                            lastCenterTapMs = 0L
+                                                            dispatch(action)
+                                                        }
+                                                }
+                                            } else {
+                                                dispatch(action)
+                                            }
+                                        }
                                         if (latestIsTtsPlayerActive) {
                                             val hit =
                                                 hitTestSentenceAtRootPoint(
@@ -421,36 +490,41 @@ fun TextBookReaderView(
                                                     targets = blockHitTargets.values,
                                                 )
                                             if (hit != null) {
-                                                latestOnTtsTapSentence?.invoke(hit.first, hit.second)
-                                                break
-                                            }
-                                        }
-                                        val normalizedX = (releasedAtX / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                        val normalizedY = (releasedAtY / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                        val cell = GestureResolver.resolveCell(normalizedX, normalizedY, cfg)
-                                        val action = cfg.tapGrid[cell] ?: ReaderAction.NONE
-                                        if (
-                                            cell == TapGridCell.MIDDLE_CENTER &&
-                                            cfg.doubleTapCenter != ReaderAction.NONE
-                                        ) {
-                                            if (now - lastCenterTapMs < TWO_FINGER_DOUBLE_TAP_MS) {
-                                                pendingCenterJob?.cancel()
-                                                pendingCenterJob = null
-                                                lastCenterTapMs = 0L
-                                                dispatch(cfg.doubleTapCenter)
-                                            } else {
-                                                lastCenterTapMs = now
-                                                pendingCenterJob?.cancel()
-                                                pendingCenterJob =
-                                                    scope.launch {
-                                                        delay(TWO_FINGER_DOUBLE_TAP_MS)
-                                                        lastCenterTapMs = 0L
-                                                        dispatch(action)
+                                                if (latestTtsDoubleTapToJump) {
+                                                    if (now - lastSentenceTapMs < SENTENCE_DOUBLE_TAP_MS &&
+                                                        lastSentenceTapLine == hit.first
+                                                    ) {
+                                                        pendingSentenceTapJob?.cancel()
+                                                        pendingSentenceTapJob = null
+                                                        pendingCenterJob?.cancel()
+                                                        pendingCenterJob = null
+                                                        lastSentenceTapMs = 0L
+                                                        lastSentenceTapLine = -1
+                                                        latestOnTtsTapSentence?.invoke(hit.first, hit.second)
+                                                    } else {
+                                                        lastSentenceTapMs = now
+                                                        lastSentenceTapLine = hit.first
+                                                        pendingSentenceTapJob?.cancel()
+                                                        pendingSentenceTapJob =
+                                                            scope.launch {
+                                                                delay(SENTENCE_DOUBLE_TAP_MS)
+                                                                lastSentenceTapMs = 0L
+                                                                lastSentenceTapLine = -1
+                                                                runNormalTap()
+                                                            }
                                                     }
+                                                } else {
+                                                    latestOnTtsTapSentence?.invoke(hit.first, hit.second)
+                                                }
+                                                break
+                                            } else {
+                                                pendingSentenceTapJob?.cancel()
+                                                pendingSentenceTapJob = null
+                                                lastSentenceTapMs = 0L
+                                                lastSentenceTapLine = -1
                                             }
-                                        } else {
-                                            dispatch(action)
                                         }
+                                        runNormalTap()
                                     }
                                     break
                                 }
@@ -1387,13 +1461,12 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val annotated =
-                remember(displayText, annotations, highlightBgColor, activeTtsSentence, ttsHighlightBgColor) {
-                    applyTtsSentenceHighlight(
-                        applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor),
-                        lineIndex = block.lineIndex,
-                        activeSentence = activeTtsSentence,
-                        highlightColor = ttsHighlightBgColor,
-                    )
+                remember(displayText, annotations, highlightBgColor) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
+                }
+            val ttsRange =
+                remember(annotated.text, block.lineIndex, activeTtsSentence) {
+                    findTtsHighlightRange(annotated.text, block.lineIndex, activeTtsSentence)
                 }
             val bodyLineHeightDp =
                 with(LocalDensity.current) {
@@ -1420,7 +1493,8 @@ private fun SingleBlockView(
                         .padding(
                             top = bodyLineHeightDp * chapterTitleTopMarginLines,
                             bottom = bodyLineHeightDp * chapterTitleBottomMarginLines,
-                        ).onGloballyPositioned { coords ->
+                        ).drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
+                        .onGloballyPositioned { coords ->
                             val origin = coords.positionInRoot()
                             measuredOrigin = origin
                             updateHitTarget(annotated.text, origin = origin)
@@ -1441,13 +1515,12 @@ private fun SingleBlockView(
                     }
                 }
             val decorated =
-                remember(baseAnnotated, annotations, highlightBgColor, accentColor, activeTtsSentence, ttsHighlightBgColor) {
-                    applyTtsSentenceHighlight(
-                        applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor),
-                        lineIndex = block.lineIndex,
-                        activeSentence = activeTtsSentence,
-                        highlightColor = ttsHighlightBgColor,
-                    )
+                remember(baseAnnotated, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(baseAnnotated, annotations, highlightBgColor)
+                }
+            val ttsRange =
+                remember(decorated.text, block.lineIndex, activeTtsSentence) {
+                    findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
                 }
             Text(
                 text = decorated,
@@ -1460,6 +1533,7 @@ private fun SingleBlockView(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
                         .onGloballyPositioned { coords ->
                             val origin = coords.positionInRoot()
                             measuredOrigin = origin
@@ -1474,13 +1548,12 @@ private fun SingleBlockView(
                 }
             val parsed = remember(displayText) { parseInlineMarkdown(displayText, accentColor) }
             val decorated =
-                remember(parsed.annotated, annotations, highlightBgColor, accentColor, activeTtsSentence, ttsHighlightBgColor) {
-                    applyTtsSentenceHighlight(
-                        applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor),
-                        lineIndex = block.lineIndex,
-                        activeSentence = activeTtsSentence,
-                        highlightColor = ttsHighlightBgColor,
-                    )
+                remember(parsed.annotated, annotations, highlightBgColor, accentColor) {
+                    applyInlineAnnotations(parsed.annotated, annotations, highlightBgColor)
+                }
+            val ttsRange =
+                remember(decorated.text, block.lineIndex, activeTtsSentence) {
+                    findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
                 }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
@@ -1498,6 +1571,7 @@ private fun SingleBlockView(
                     modifier =
                         Modifier
                             .weight(1f)
+                            .drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
                             .onGloballyPositioned { coords ->
                                 val origin = coords.positionInRoot()
                                 measuredOrigin = origin
@@ -1532,13 +1606,12 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val decorated =
-                remember(displayText, annotations, highlightBgColor, activeTtsSentence, ttsHighlightBgColor) {
-                    applyTtsSentenceHighlight(
-                        applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor),
-                        lineIndex = block.lineIndex,
-                        activeSentence = activeTtsSentence,
-                        highlightColor = ttsHighlightBgColor,
-                    )
+                remember(displayText, annotations, highlightBgColor) {
+                    applyInlineAnnotations(AnnotatedString(displayText), annotations, highlightBgColor)
+                }
+            val ttsRange =
+                remember(decorated.text, block.lineIndex, activeTtsSentence) {
+                    findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
                 }
             Text(
                 text = decorated,
@@ -1552,6 +1625,7 @@ private fun SingleBlockView(
                     Modifier
                         .fillMaxWidth()
                         .padding(start = 14.dp)
+                        .drawRoundedTtsHighlight(measuredLayout, ttsRange, ttsHighlightBgColor)
                         .onGloballyPositioned { coords ->
                             val origin = coords.positionInRoot()
                             measuredOrigin = origin
@@ -1980,13 +2054,12 @@ private data class BlockTextHitTarget(
     val layoutResult: TextLayoutResult,
 )
 
-private fun applyTtsSentenceHighlight(
-    base: AnnotatedString,
+private fun findTtsHighlightRange(
+    fullText: String,
     lineIndex: Int,
     activeSentence: TtsSentence?,
-    highlightColor: Color,
-): AnnotatedString {
-    if (activeSentence == null) return base
+): IntRange? {
+    if (activeSentence == null) return null
     val href = activeSentence.locator.href
     val sentenceLine =
         if (href.startsWith("line:")) {
@@ -1994,10 +2067,9 @@ private fun applyTtsSentenceHighlight(
         } else {
             null
         }
-    if (sentenceLine != null && sentenceLine != lineIndex) return base
+    if (sentenceLine != null && sentenceLine != lineIndex) return null
     val needle = activeSentence.text.trim()
-    if (needle.isEmpty()) return base
-    val fullText = base.text
+    if (needle.isEmpty()) return null
     var startIdx = fullText.indexOf(needle, ignoreCase = true)
     var matchLen = needle.length
     if (startIdx < 0 && needle.length > 16) {
@@ -2007,14 +2079,56 @@ private fun applyTtsSentenceHighlight(
             matchLen = minOf(needle.length, fullText.length - startIdx)
         }
     }
-    if (startIdx < 0) return base
-    val endIdx = (startIdx + matchLen).coerceAtMost(fullText.length)
-    if (endIdx <= startIdx) return base
-    return buildAnnotatedString {
-        append(base)
-        addStyle(SpanStyle(background = highlightColor), startIdx, endIdx)
-    }
+    if (startIdx < 0) return null
+    val endIdx = (startIdx + matchLen - 1).coerceAtMost(fullText.lastIndex)
+    return if (endIdx >= startIdx) startIdx..endIdx else null
 }
+
+private fun Modifier.drawRoundedTtsHighlight(
+    layout: TextLayoutResult?,
+    range: IntRange?,
+    color: Color,
+): Modifier =
+    if (layout == null || range == null) {
+        this
+    } else {
+        drawBehind {
+            val textLen = layout.layoutInput.text.length
+            if (textLen <= 0) return@drawBehind
+            val safeStart = range.first.coerceIn(0, textLen - 1)
+            val safeEnd = range.last.coerceIn(safeStart, textLen - 1)
+            val startLine = layout.getLineForOffset(safeStart)
+            val endLine = layout.getLineForOffset(safeEnd)
+            val padH = 3.dp.toPx()
+            val padV = 1.dp.toPx()
+            val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            for (line in startLine..endLine) {
+                val lineStart = maxOf(safeStart, layout.getLineStart(line))
+                val lineEndExclusive = layout.getLineEnd(line, visibleEnd = true)
+                val lineEnd = minOf(safeEnd, (lineEndExclusive - 1).coerceAtLeast(lineStart))
+                if (lineEnd < lineStart) continue
+                var minLeft = Float.MAX_VALUE
+                var maxRight = Float.MIN_VALUE
+                for (ch in lineStart..lineEnd) {
+                    val box = layout.getBoundingBox(ch)
+                    if (box.left < minLeft) minLeft = box.left
+                    if (box.right > maxRight) maxRight = box.right
+                }
+                if (minLeft < maxRight) {
+                    val top = (layout.getLineTop(line) - padV).coerceAtLeast(0f)
+                    val bottom = layout.getLineBottom(line) + padV
+                    val left = (minLeft - padH).coerceAtLeast(0f)
+                    val right = (maxRight + padH).coerceAtMost(size.width)
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(left, top),
+                        size = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f)),
+                        cornerRadius = radius,
+                    )
+                }
+            }
+        }
+    }
 
 private fun hitTestSentenceAtRootPoint(
     rootPoint: Offset,
@@ -2083,6 +2197,7 @@ private const val MINI_PLAYER_RESERVE_HEIGHT_DP = 64f
 private const val MAX_EXCERPT_LEN = 80
 private const val MAX_TAP_DURATION_MS = 350L
 private const val TWO_FINGER_DOUBLE_TAP_MS = 550L
+private const val SENTENCE_DOUBLE_TAP_MS = 320L
 private const val BOOKMARK_RIBBON_HIT_START_FROM_END_DP = 80f
 private const val BOOKMARK_RIBBON_HIT_END_FROM_END_DP = 24f
 private const val BOOKMARK_RIBBON_HIT_H_DP = 56f

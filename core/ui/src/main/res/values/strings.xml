@@ -497,6 +497,10 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="tts_multilingual_auto_sub">Switch voice automatically per sentence</string>
     <string name="tts_strip_quotes">Skip quotes &amp; symbols</string>
     <string name="tts_strip_quotes_sub">Avoid reading quotation marks and brackets aloud</string>
+    <string name="tts_double_tap_jump">Double-tap sentence to jump</string>
+    <string name="tts_double_tap_jump_sub">Double-tap any sentence during playback to jump there; off uses single-tap</string>
+    <string name="tts_reset_font_size_cd">Reset font size</string>
+    <string name="tts_back_to_playing">Back to playing</string>
     <string name="tts_mini_player_voice_settings">Voice controls</string>
     <string name="tts_mini_player_exit">Exit player</string>
     <string name="tts_speech_engine">Speech engine</string>

@@ -86,6 +86,8 @@ fun TtsSettingsScreen(
     onOpenSystemTtsSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onSetStripQuotesAndSymbols: (Boolean) -> Unit = {},
+    doubleTapToJumpSentence: Boolean = true,
+    onSetDoubleTapToJumpSentence: (Boolean) -> Unit = {},
     onSetAndroidEngine: (String?) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
@@ -186,6 +188,14 @@ fun TtsSettingsScreen(
                     subtitle = stringResource(UiR.string.tts_strip_quotes_sub),
                     checked = state.stripQuotesAndSymbols,
                     onCheckedChange = onSetStripQuotesAndSymbols,
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.tts_double_tap_jump),
+                    subtitle = stringResource(UiR.string.tts_double_tap_jump_sub),
+                    checked = doubleTapToJumpSentence,
+                    onCheckedChange = onSetDoubleTapToJumpSentence,
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)

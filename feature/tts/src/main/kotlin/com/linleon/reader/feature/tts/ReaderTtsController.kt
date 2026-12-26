@@ -180,6 +180,12 @@ class ReaderTtsController(
                 }
                 else -> sentences.indices.toList()
             }
+        val hasExplicitAnchor = lineIndex != null || !href.isNullOrBlank()
+        if (hasExplicitAnchor && candidateIndices.isEmpty()) {
+            // Never jump to an unrelated chapter/line when the tapped target is outside the loaded queue;
+            // let ReaderViewModel reload sentences starting at the tapped chapter/line.
+            return false
+        }
         val pool = candidateIndices.ifEmpty { sentences.indices.toList() }
         val matchedIdx =
             if (query.isEmpty()) {

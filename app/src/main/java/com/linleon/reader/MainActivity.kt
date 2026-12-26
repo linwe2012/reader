@@ -1557,6 +1557,12 @@ class MainActivity : AppCompatActivity() {
                                         settingsRepository.update { it.copy(ttsStripQuotesAndSymbols = enabled) }
                                     }
                                 },
+                                doubleTapToJumpSentence = appSettings.ttsDoubleTapToJumpSentence,
+                                onSetDoubleTapToJumpSentence = { enabled ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(ttsDoubleTapToJumpSentence = enabled) }
+                                    }
+                                },
                                 onSetRate = { rate ->
                                     ttsController.setSpeechRate(rate)
                                     scope.launch {
@@ -2071,18 +2077,6 @@ class MainActivity : AppCompatActivity() {
                     androidx.core.view.WindowInsetsCompat.Type
                         .systemBars(),
                 )
-            }
-        }
-
-        LaunchedEffect(ttsState.currentSentence?.locator) {
-            val sentenceLocator = ttsState.currentSentence?.locator ?: return@LaunchedEffect
-            if (state.book?.format?.isPlainOrMarkdown == true) {
-                val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
-                if (line != null) {
-                    textNavigatorController.goToLine(line)
-                }
-            } else {
-                navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
             }
         }
 

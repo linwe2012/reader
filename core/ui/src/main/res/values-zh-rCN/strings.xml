@@ -497,6 +497,10 @@
     <string name="tts_multilingual_auto_sub">按句子自动切换语音</string>
     <string name="tts_strip_quotes">跳过引号和符号</string>
     <string name="tts_strip_quotes_sub">避免朗读双引号、书名号等标点符号</string>
+    <string name="tts_double_tap_jump">双击句子跳转朗读</string>
+    <string name="tts_double_tap_jump_sub">朗读时双击任意句子跳转到该句；关闭后改为单击</string>
+    <string name="tts_reset_font_size_cd">重置字号</string>
+    <string name="tts_back_to_playing">回到朗读位置</string>
     <string name="tts_mini_player_voice_settings">朗读设置</string>
     <string name="tts_mini_player_exit">退出朗读</string>
     <string name="tts_speech_engine">语音引擎</string>

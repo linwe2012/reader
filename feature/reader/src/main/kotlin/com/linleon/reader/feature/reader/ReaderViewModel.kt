@@ -1358,7 +1358,17 @@ class ReaderViewModel(
                         ?.removePrefix("line:")
                         ?.toIntOrNull()
                     ?: 0
-            val sentences = TextBookAnalyzer.toTtsSentences(analyzed, book.format, startLineIndex = 0)
+            val sourceAnalyzed =
+                _uiState.value.textWindow
+                    ?.takeIf { currentLine in it.startLineIndex until it.endLineIndexExclusive }
+                    ?.analyzedBook
+                    ?: analyzed
+            val sentences =
+                TextBookAnalyzer.toTtsSentences(
+                    sourceAnalyzed,
+                    book.format,
+                    startLineIndex = (currentLine - 30).coerceAtLeast(0),
+                )
             val startIndex =
                 sentences
                     .indexOfFirst {
@@ -1421,7 +1431,17 @@ class ReaderViewModel(
         val analyzed = _uiState.value.analyzedTextBook
         val book = _uiState.value.book
         if (analyzed != null && book != null && lineIndex != null) {
-            val sentences = TextBookAnalyzer.toTtsSentences(analyzed, book.format, startLineIndex = 0)
+            val sourceAnalyzed =
+                _uiState.value.textWindow
+                    ?.takeIf { lineIndex in it.startLineIndex until it.endLineIndexExclusive }
+                    ?.analyzedBook
+                    ?: analyzed
+            val sentences =
+                TextBookAnalyzer.toTtsSentences(
+                    sourceAnalyzed,
+                    book.format,
+                    startLineIndex = (lineIndex - 30).coerceAtLeast(0),
+                )
             if (sentences.isEmpty()) return
             val targetHref = "$LINE_HREF_PREFIX$lineIndex"
             val needle = sentenceText.trim()
@@ -1437,6 +1457,53 @@ class ReaderViewModel(
                             .toIntOrNull() ?: -1
                     ) >= lineIndex
                 } ?: 0
+            controller.loadSentences(bookId, sentences, startIndex = matchIdx)
+            controller.play()
+            return
+        }
+        val opened = _openedPublication.value ?: return
+        val targetLocator =
+            href
+                ?.takeIf { it.isNotBlank() }
+                ?.let { rawHref ->
+                    val cleanHref = rawHref.substringBefore('#')
+                    opened.publication.readingOrder
+                        .firstOrNull { link ->
+                            val linkHref = link.href.toString().substringBefore('#')
+                            linkHref == cleanHref || linkHref.endsWith(cleanHref) || cleanHref.endsWith(linkHref)
+                        }?.let { link -> opened.publication.locatorFromLink(link) }
+                } ?: _uiState.value.currentLocator
+                ?.toJson()
+                ?.let(ReadiumPublicationSession::fromLocatorJson)
+        viewModelScope.launch {
+            val sentences =
+                runCatching {
+                    publicationSession.extractTtsSentences(opened.publication, startLocator = targetLocator)
+                }.getOrDefault(emptyList())
+            if (sentences.isEmpty()) return@launch
+            val needle = sentenceText.trim()
+            val cleanHref = href?.substringBefore('#')
+            val sameChapterIndices =
+                if (!cleanHref.isNullOrBlank()) {
+                    sentences.indices.filter {
+                        val sHref = sentences[it].locator.href.substringBefore('#')
+                        sHref == cleanHref || sHref.endsWith(cleanHref) || cleanHref.endsWith(sHref)
+                    }
+                } else {
+                    sentences.indices.toList()
+                }
+            val pool = sameChapterIndices.ifEmpty { sentences.indices.toList() }
+            val matchIdx =
+                if (needle.isEmpty()) {
+                    pool.firstOrNull() ?: 0
+                } else {
+                    pool.firstOrNull {
+                        sentences[it].text.contains(needle, ignoreCase = true) ||
+                            needle.contains(sentences[it].text, ignoreCase = true)
+                    }
+                        ?: pool.firstOrNull()
+                        ?: 0
+                }
             controller.loadSentences(bookId, sentences, startIndex = matchIdx)
             controller.play()
         }

@@ -276,7 +276,10 @@ internal fun GesturePickerDialog(
                                 else -> null
                             }
                         for (category in ReaderActionCategory.entries) {
-                            val items = ReaderAction.entries.filter { it.category == category }
+                            val items =
+                                ReaderAction.entries.filter {
+                                    it.category == category && it != ReaderAction.TOGGLE_FOCUS_MODE
+                                }
                             Text(
                                 text = category.localizedLabel(),
                                 style = MaterialTheme.typography.labelMedium,

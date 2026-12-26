@@ -120,7 +120,10 @@ internal fun resolveMenuOnlyControls(
     isTextBook: Boolean,
 ): List<ReaderControlItem> {
     val placed = (settings.readerTopBarItems + settings.readerBottomBarItems).toSet()
-    val available = ReaderControlItem.entries.filter { (!it.textBookOnly || isTextBook) && it.id !in placed }
+    val available =
+        ReaderControlItem.entries.filter {
+            it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) && it.id !in placed
+        }
     val byId = available.associateBy { it.id }
     val ordered = settings.readerMenuOrder.mapNotNull { byId[it] }.distinct()
     val orderedSet = ordered.toSet()
@@ -136,7 +139,7 @@ internal fun resolveOverflowControls(
     val foldedBottom =
         settings.readerBottomBarItems
             .mapNotNull(ReaderControlItem::fromId)
-            .filter { !it.textBookOnly || isTextBook }
+            .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) }
             .distinct()
     val foldedSet = foldedBottom.toSet()
     return foldedBottom + menuItems.filter { it !in foldedSet }
@@ -148,7 +151,7 @@ internal fun moveControlTo(
     target: ReaderControlPlacement,
     targetIndex: Int? = null,
 ): ReaderSettings {
-    val allIds = ReaderControlItem.entries.map { it.id }
+    val allIds = ReaderControlItem.entries.filterNot { it == ReaderControlItem.FOCUS }.map { it.id }
     if (controlId !in allIds) return settings
     val cleanTop = settings.readerTopBarItems.filterNot { it == controlId }.distinct()
     val cleanBottom = settings.readerBottomBarItems.filterNot { it == controlId }.distinct()

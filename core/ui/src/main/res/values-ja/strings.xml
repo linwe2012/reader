@@ -491,6 +491,10 @@
     <string name="tts_multilingual_auto_sub">文ごとに音声を自動で切り替え</string>
     <string name="tts_strip_quotes">引用符と記号を読み飛ばす</string>
     <string name="tts_strip_quotes_sub">引用符や括弧の読み上げを防ぎます</string>
+    <string name="tts_double_tap_jump">ダブルタップで文を移動</string>
+    <string name="tts_double_tap_jump_sub">再生中に文をダブルタップして移動します（オフでシングルタップ）</string>
+    <string name="tts_reset_font_size_cd">文字サイズをリセット</string>
+    <string name="tts_back_to_playing">再生位置に戻る</string>
     <string name="tts_mini_player_voice_settings">音声コントロール</string>
     <string name="tts_mini_player_exit">プレーヤーを終了</string>
     <string name="tts_speech_engine">音声エンジン</string>

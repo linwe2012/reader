@@ -497,6 +497,10 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="tts_multilingual_auto_sub">Cambiar de voz automáticamente por frase</string>
     <string name="tts_strip_quotes">Omitir comillas y símbolos</string>
     <string name="tts_strip_quotes_sub">Evita leer en voz alta comillas y corchetes</string>
+    <string name="tts_double_tap_jump">Doble toque para saltar de frase</string>
+    <string name="tts_double_tap_jump_sub">Toca dos veces una frase al reproducir para saltar allí; desactivado usa un toque</string>
+    <string name="tts_reset_font_size_cd">Restablecer tamaño de fuente</string>
+    <string name="tts_back_to_playing">Volver a la reproducción</string>
     <string name="tts_mini_player_voice_settings">Controles de voz</string>
     <string name="tts_mini_player_exit">Salir del reproductor</string>
     <string name="tts_speech_engine">Motor de voz</string>

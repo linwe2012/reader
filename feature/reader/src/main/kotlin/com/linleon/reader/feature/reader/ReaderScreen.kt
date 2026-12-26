@@ -81,6 +81,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,6 +122,7 @@ import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
@@ -258,6 +260,68 @@ fun ReaderScreen(
                     ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.BUFFERING
             )
     val activeTtsSentence = if (isTtsPlayerActive) ttsState.currentSentence else null
+    var ttsFontScaleMultiplier by remember { mutableFloatStateOf(1f) }
+    var ttsAutoFollow by remember { mutableStateOf(true) }
+    var lastProgrammaticTtsJumpMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isTtsPlayerActive) {
+        if (!isTtsPlayerActive) {
+            ttsFontScaleMultiplier = 1f
+        }
+        ttsAutoFollow = true
+    }
+
+    fun jumpToActiveTtsSentence() {
+        val sentenceLocator = activeTtsSentence?.locator ?: return
+        ttsAutoFollow = true
+        lastProgrammaticTtsJumpMs = System.currentTimeMillis()
+        if (state.book?.format?.isPlainOrMarkdown == true) {
+            val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
+            if (line != null) {
+                textNavigatorController.goToLine(line)
+            }
+        } else {
+            navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
+        }
+    }
+    LaunchedEffect(activeTtsSentence?.locator, isTtsPlayerActive, ttsAutoFollow) {
+        if (!isTtsPlayerActive || !ttsAutoFollow) return@LaunchedEffect
+        val sentenceLocator = activeTtsSentence?.locator ?: return@LaunchedEffect
+        lastProgrammaticTtsJumpMs = System.currentTimeMillis()
+        if (state.book?.format?.isPlainOrMarkdown == true) {
+            val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
+            if (line != null) {
+                textNavigatorController.goToLine(line)
+            }
+        } else {
+            navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
+        }
+    }
+
+    fun handleReaderLocatorChanged(locator: LocatorData) {
+        callbacks.onLocatorChanged(locator)
+        if (isTtsPlayerActive && ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 650L) {
+            val sentenceLoc = activeTtsSentence?.locator
+            if (sentenceLoc != null) {
+                val movedAway =
+                    if (state.book?.format?.isPlainOrMarkdown == true) {
+                        val curLine = locator.href.removePrefix("line:").toIntOrNull()
+                        val ttsLine = sentenceLoc.href.removePrefix("line:").toIntOrNull()
+                        curLine != null && ttsLine != null && kotlin.math.abs(curLine - ttsLine) > 6
+                    } else {
+                        locator.href != sentenceLoc.href ||
+                            kotlin.math.abs((locator.progression ?: 0.0) - (sentenceLoc.progression ?: 0.0)) > 0.03
+                    }
+                if (movedAway) {
+                    ttsAutoFollow = false
+                }
+            }
+        }
+    }
+    val animatedTtsFontScale by animateFloatAsState(
+        targetValue = if (isTtsPlayerActive) ttsFontScaleMultiplier else 1f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "tts_font_scale",
+    )
     val ttsHighlightHex =
         remember(chrome.accent, palette.isDark) {
             val alpha = if (palette.isDark) 0.34f else 0.24f
@@ -346,7 +410,7 @@ fun ReaderScreen(
         remember(state.settings.readerTopBarItems, isTextBook) {
             state.settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter { !it.textBookOnly || isTextBook }
+                .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) }
         }
     val bottomControls =
         remember(
@@ -359,7 +423,7 @@ fun ReaderScreen(
             } else {
                 state.settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter { !it.textBookOnly || isTextBook }
+                    .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) }
             }
         }
     val overflowControls =
@@ -475,7 +539,7 @@ fun ReaderScreen(
             ReaderControlItem.LOOKUP -> callbacks.onOpenLookup("")
             ReaderControlItem.BOOKMARK -> callbacks.onToggleBookmark()
             ReaderControlItem.COLLECTIONS -> callbacks.onSetCollectionsVisible(true)
-            ReaderControlItem.FOCUS -> callbacks.onSetFocusMode(true)
+            ReaderControlItem.FOCUS -> Unit
             ReaderControlItem.HEADINGS -> callbacks.onSetHeadingRulesVisible(true)
         }
     }
@@ -531,7 +595,7 @@ fun ReaderScreen(
                 if (!state.showOverlay) callbacks.onToggleOverlay()
                 triggerControl(ReaderControlItem.VOICE, openPanelAsPopover = !state.settings.showReaderBottomTabBar)
             }
-            ReaderAction.TOGGLE_FOCUS_MODE -> callbacks.onSetFocusMode(!state.focusModeEnabled)
+            ReaderAction.TOGGLE_FOCUS_MODE -> Unit
             ReaderAction.TOGGLE_FULLSCREEN ->
                 callbacks.onUpdateSettings { it.copy(fullScreenMode = !it.fullScreenMode) }
         }
@@ -660,7 +724,7 @@ fun ReaderScreen(
                     settings = state.settings,
                     initialLocator = state.currentLocator,
                     controller = textNavigatorController,
-                    onLocatorChanged = callbacks.onLocatorChanged,
+                    onLocatorChanged = ::handleReaderLocatorChanged,
                     onToggleOverlay = callbacks.onToggleOverlay,
                     onBrightnessDelta = { delta ->
                         callbacks.onUpdateSettings { current ->
@@ -696,7 +760,20 @@ fun ReaderScreen(
                     onEdgeDragDelta = ::handleEdgeDragDelta,
                     isTtsPlayerActive = isTtsPlayerActive,
                     activeTtsSentence = activeTtsSentence,
-                    onTtsTapSentence = { lineIdx, text -> callbacks.onTtsTapSentence(lineIdx, null, text) },
+                    onTtsTapSentence = { lineIdx, text ->
+                        ttsAutoFollow = true
+                        callbacks.onTtsTapSentence(lineIdx, null, text)
+                    },
+                    ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
+                    ttsFontScaleMultiplier = animatedTtsFontScale,
+                    onTtsPinchFontScale = { factor ->
+                        ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
+                    },
+                    onUserScrollDuringTts = {
+                        if (ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 400L) {
+                            ttsAutoFollow = false
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -707,7 +784,7 @@ fun ReaderScreen(
                     initialLocator = state.currentLocator,
                     settings = state.settings,
                     controller = navigatorController,
-                    onLocatorChanged = callbacks.onLocatorChanged,
+                    onLocatorChanged = ::handleReaderLocatorChanged,
                     onToggleOverlay = callbacks.onToggleOverlay,
                     onBrightnessDelta = { delta ->
                         handleEdgeDragDelta(EdgeDragAction.BRIGHTNESS, delta)
@@ -717,7 +794,16 @@ fun ReaderScreen(
                     isTtsPlayerActive = isTtsPlayerActive,
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightHex = ttsHighlightHex,
-                    onTtsTapSentence = { href, text -> callbacks.onTtsTapSentence(null, href, text) },
+                    onTtsTapSentence = { href, text ->
+                        ttsAutoFollow = true
+                        callbacks.onTtsTapSentence(null, href, text)
+                    },
+                    ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
+                    ttsFontScaleMultiplier = animatedTtsFontScale,
+                    onTtsPinchFontScale = { factor ->
+                        ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
+                    },
+                    autoScrollToHighlight = ttsAutoFollow,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -801,25 +887,34 @@ fun ReaderScreen(
             }
         }
 
-        // Compact TTS mini-player bar replacing the bottom progress bar in player mode
+        // Compact TTS mini-player bar replacing the bottom footer in player mode
         AnimatedVisibility(
             visible = isTtsPlayerActive && hasReadableContent && !state.showOverlay && !state.focusModeEnabled,
             enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
             exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            val miniChapterLabel =
+                state.currentLocator?.title?.takeIf { it.isNotBlank() }
+                    ?: state.book?.effectiveTitle.orEmpty()
+            val miniPercent = (state.currentProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+            val miniBattery = rememberBatteryPercent(state.settings.showFooterBattery)
+            val miniClock = rememberFormattedClock(state.settings.footerTimeFormat)
             ReaderTtsMiniPlayerBar(
                 ttsState = ttsState,
                 chrome = chrome,
+                chapterLabel = miniChapterLabel,
+                progressLabel = "$miniPercent%",
+                batteryPercent = miniBattery,
+                clockLabel = miniClock,
+                ttsFontScaleMultiplier = ttsFontScaleMultiplier,
+                onResetFontScale = { ttsFontScaleMultiplier = 1f },
+                showBackToPlaying = !ttsAutoFollow && activeTtsSentence != null,
+                onBackToPlaying = ::jumpToActiveTtsSentence,
                 onPlayPause = callbacks.onTtsPlayPause,
                 onSkipPrevious = callbacks.onTtsSkipPrevious,
                 onSkipNext = callbacks.onTtsSkipNext,
                 onStop = callbacks.onTtsStop,
-                onOpenVoiceDrawer = {
-                    callbacks.onToggleOverlay()
-                    activeDrawerTab = ReaderDrawerTab.VOICE
-                    drawerDetent = DrawerDetent.HALF
-                },
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -1604,6 +1699,7 @@ private fun QuietReaderTopOverlayBar(
                             shadowElevation = 8.dp,
                             border = BorderStroke(1.dp, chrome.border),
                         ) {
+                            // Group 1: Reading tools (customizable overflow actions)
                             overflowControls.forEach { item ->
                                 DropdownMenuItem(
                                     text = { Text(item.localizedLabel(), color = chrome.ink) },
@@ -1624,6 +1720,8 @@ private fun QuietReaderTopOverlayBar(
                             if (overflowControls.isNotEmpty()) {
                                 HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
                             }
+
+                            // Group 2: Display & lighting
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -1671,14 +1769,23 @@ private fun QuietReaderTopOverlayBar(
                                     onOpenExtraDim()
                                 },
                             )
+                            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+
+                            // Group 3: Book info, notes & file utilities
                             DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.reader_customize_reader), color = chrome.ink) },
-                                leadingIcon = {
-                                    Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = chrome.inkMuted)
-                                },
+                                text = { Text(stringResource(UiR.string.search_book_details_cd), color = chrome.ink) },
+                                leadingIcon = { Icon(Lucide.Info, contentDescription = null, tint = chrome.inkMuted) },
                                 onClick = {
                                     onShowOverflowChange(false)
-                                    onOpenCustomizeControls()
+                                    onOpenBookDetail()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(UiR.string.notes_title), color = chrome.ink) },
+                                leadingIcon = { Icon(Lucide.Pencil, contentDescription = null, tint = chrome.inkMuted) },
+                                onClick = {
+                                    onShowOverflowChange(false)
+                                    onOpenNotes()
                                 },
                             )
                             if (needsUtf8Conversion && detectedTextCharset != null) {
@@ -1733,20 +1840,17 @@ private fun QuietReaderTopOverlayBar(
                                     },
                                 )
                             }
+                            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+
+                            // Group 4: Reader & app settings
                             DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.search_book_details_cd), color = chrome.ink) },
-                                leadingIcon = { Icon(Lucide.Info, contentDescription = null, tint = chrome.inkMuted) },
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onOpenBookDetail()
+                                text = { Text(stringResource(UiR.string.reader_customize_reader), color = chrome.ink) },
+                                leadingIcon = {
+                                    Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = chrome.inkMuted)
                                 },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.notes_title), color = chrome.ink) },
-                                leadingIcon = { Icon(Lucide.Pencil, contentDescription = null, tint = chrome.inkMuted) },
                                 onClick = {
                                     onShowOverflowChange(false)
-                                    onOpenNotes()
+                                    onOpenCustomizeControls()
                                 },
                             )
                             DropdownMenuItem(
@@ -2020,6 +2124,10 @@ private fun QuietReaderBottomDrawer(
                                         ReaderTtsCompactControlsRow(
                                             ttsState = ttsState,
                                             chrome = chrome,
+                                            chapterLabel = chapterLabel,
+                                            progressLabel = "$percent%",
+                                            batteryPercent = null,
+                                            clockLabel = "",
                                             onPlayPause = onTtsPlayPause,
                                             onSkipPrevious = onTtsSkipPrevious,
                                             onSkipNext = onTtsSkipNext,
@@ -2839,13 +2947,21 @@ private fun OpeningPagePaperPlaceholder(
 private fun ReaderTtsMiniPlayerBar(
     ttsState: com.linleon.reader.model.TtsUiState,
     chrome: QuietChromeTokens,
+    chapterLabel: String,
+    progressLabel: String,
+    batteryPercent: Int?,
+    clockLabel: String,
+    ttsFontScaleMultiplier: Float,
+    onResetFontScale: () -> Unit,
+    showBackToPlaying: Boolean,
+    onBackToPlaying: () -> Unit,
     onPlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onStop: () -> Unit,
-    onOpenVoiceDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val showFontReset = kotlin.math.abs(ttsFontScaleMultiplier - 1f) > 0.02f
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = chrome.surface.copy(alpha = 0.96f),
@@ -2853,30 +2969,84 @@ private fun ReaderTtsMiniPlayerBar(
         shadowElevation = 4.dp,
         modifier = modifier,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             ReaderTtsCompactControlsRow(
                 ttsState = ttsState,
                 chrome = chrome,
+                chapterLabel = chapterLabel,
+                progressLabel = progressLabel,
+                batteryPercent = batteryPercent,
+                clockLabel = clockLabel,
                 onPlayPause = onPlayPause,
                 onSkipPrevious = onSkipPrevious,
                 onSkipNext = onSkipNext,
                 onStop = onStop,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
-            IconButton(
-                onClick = onOpenVoiceDrawer,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    imageVector = Lucide.Volume2,
-                    contentDescription = stringResource(UiR.string.tts_mini_player_voice_settings),
-                    tint = chrome.inkMuted,
-                    modifier = Modifier.size(17.dp),
-                )
+            if (showFontReset || showBackToPlaying) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showBackToPlaying) {
+                        Surface(
+                            onClick = onBackToPlaying,
+                            shape = RoundedCornerShape(10.dp),
+                            color = chrome.accent.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, chrome.accent.copy(alpha = 0.30f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.Volume2,
+                                    contentDescription = stringResource(UiR.string.tts_back_to_playing),
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.tts_back_to_playing),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = chrome.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (showFontReset) {
+                        Surface(
+                            onClick = onResetFontScale,
+                            shape = RoundedCornerShape(10.dp),
+                            color = chrome.accent.copy(alpha = 0.12f),
+                            border = BorderStroke(0.75.dp, chrome.accent.copy(alpha = 0.28f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.RotateCcw,
+                                    contentDescription = stringResource(UiR.string.tts_reset_font_size_cd),
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = "${(ttsFontScaleMultiplier * PERCENT_SCALE).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = chrome.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2886,6 +3056,10 @@ private fun ReaderTtsMiniPlayerBar(
 private fun ReaderTtsCompactControlsRow(
     ttsState: com.linleon.reader.model.TtsUiState,
     chrome: QuietChromeTokens,
+    chapterLabel: String,
+    progressLabel: String,
+    batteryPercent: Int?,
+    clockLabel: String,
     onPlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -2893,37 +3067,45 @@ private fun ReaderTtsCompactControlsRow(
     modifier: Modifier = Modifier,
 ) {
     val isPlaying = ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.PLAYING
-    val snippet =
-        ttsState.currentSentence
-            ?.text
-            ?.trim()
-            .orEmpty()
-    val indexText =
-        if (ttsState.totalSentences > 0) {
-            "${ttsState.sentenceIndex + 1}/${ttsState.totalSentences}"
-        } else {
-            ""
-        }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(start = 2.dp, end = 4.dp)) {
             Text(
-                text = snippet.ifBlank { stringResource(UiR.string.read_aloud) },
+                text = chapterLabel.ifBlank { stringResource(UiR.string.read_aloud) },
                 style = MaterialTheme.typography.labelMedium,
                 color = chrome.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (indexText.isNotBlank()) {
-                Text(
-                    text = indexText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = chrome.inkMuted,
-                    maxLines = 1,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (progressLabel.isNotBlank()) {
+                    Text(
+                        text = progressLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                        maxLines = 1,
+                    )
+                }
+                if (batteryPercent != null) {
+                    BatteryLevelIcon(
+                        percent = batteryPercent,
+                        tint = chrome.inkMuted,
+                    )
+                }
+                if (clockLabel.isNotBlank()) {
+                    Text(
+                        text = clockLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         IconButton(onClick = onSkipPrevious, modifier = Modifier.size(34.dp)) {

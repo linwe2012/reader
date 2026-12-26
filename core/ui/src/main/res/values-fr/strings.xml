@@ -497,6 +497,10 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="tts_multilingual_auto_sub">Changer de voix automatiquement par phrase</string>
     <string name="tts_strip_quotes">Ignorer les guillemets et symboles</string>
     <string name="tts_strip_quotes_sub">Évite de lire à voix haute les guillemets et crochets</string>
+    <string name="tts_double_tap_jump">Double appui pour changer de phrase</string>
+    <string name="tts_double_tap_jump_sub">Appuyez deux fois sur une phrase pendant la lecture pour y aller ; désactivé utilise un appui simple</string>
+    <string name="tts_reset_font_size_cd">Réinitialiser la taille de police</string>
+    <string name="tts_back_to_playing">Revenir à la lecture</string>
     <string name="tts_mini_player_voice_settings">Contrôles vocaux</string>
     <string name="tts_mini_player_exit">Quitter le lecteur</string>
     <string name="tts_speech_engine">Moteur vocal</string>
