@@ -281,7 +281,9 @@ internal fun LibraryBookContextMenuOverlay(
         }
     val subtitleText =
         remember(anchor.book.format, anchor.book.formattedReadingTime) {
-            val fmt = anchor.book.format.extension.uppercase()
+            val fmt =
+                anchor.book.format.extension
+                    .uppercase()
             val time = anchor.book.formattedReadingTime
             if (time != null) "$fmt · $time" else fmt
         }
