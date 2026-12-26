@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
@@ -47,16 +47,14 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Sun
-import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
 
 /**
- * Floating iOS Control Center-style vertical lighting capsule anchored to the left edge.
- * - Top round button: `A` (Auto / System brightness toggle)
- * - Middle vertical pill: continuous brightness scrub bar
- * - Bottom round button: Extra dim toggle (with compact dim-strength bar when enabled)
+ * Floating iOS Control Center-style twin vertical capsules anchored to the left edge:
+ * - Brightness capsule: top `A` (Auto / System brightness toggle) + vertical brightness scrub bar.
+ * - Extra dim capsule: vertical dim-strength scrub bar + bottom round Extra dim toggle.
  */
 @Composable
 internal fun FloatingLightingControl(
@@ -75,6 +73,9 @@ internal fun FloatingLightingControl(
         mutableFloatStateOf(settings.sanitizedExtraDimLevel)
     }
     val currentOnUpdate by rememberUpdatedState(onUpdateSettings)
+    val minDim = ReaderSettings.MIN_EXTRA_DIM_LEVEL
+    val maxDim = ReaderSettings.MAX_EXTRA_DIM_LEVEL
+    val dimFraction = ((draftDim - minDim) / (maxDim - minDim)).coerceIn(0f, 1f)
 
     // Full-screen invisible tap catcher only while expanded so outside taps collapse cleanly.
     if (expanded) {
@@ -129,17 +130,18 @@ internal fun FloatingLightingControl(
             }
         }
 
-        // Expanded iOS-style vertical lighting capsule.
+        // Expanded twin vertical capsules (Brightness + Extra dim).
         AnimatedVisibility(
             visible = expanded,
             enter = fadeIn() + scaleIn(initialScale = 0.88f),
             exit = fadeOut() + scaleOut(targetScale = 0.88f),
         ) {
             Row(
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(start = 12.dp),
             ) {
+                // Capsule 1: Auto ('A') + Vertical Brightness scrub bar
                 Surface(
                     shape = RoundedCornerShape(30.dp),
                     color = chrome.surface.copy(alpha = 0.94f),
@@ -154,15 +156,9 @@ internal fun FloatingLightingControl(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
                     ) {
-                        // Top round button: 'A' (Auto / System brightness)
                         Surface(
                             shape = CircleShape,
-                            color =
-                                if (useSystemBrightness) {
-                                    chrome.accent
-                                } else {
-                                    chrome.card
-                                },
+                            color = if (useSystemBrightness) chrome.accent else chrome.card,
                             border = BorderStroke(1.dp, chrome.borderSubtle),
                             modifier =
                                 Modifier
@@ -186,36 +182,76 @@ internal fun FloatingLightingControl(
                                     text = "A",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color =
-                                        if (useSystemBrightness) {
-                                            Color.White
-                                        } else {
-                                            chrome.ink
-                                        },
+                                    color = if (useSystemBrightness) Color.White else chrome.ink,
                                 )
                             }
                         }
 
-                        // Middle tall vertical brightness scrub bar (iOS Control Center feel)
-                        VerticalBrightnessBar(
+                        VerticalCapsuleScrubBar(
                             fraction = draftBrightness.coerceIn(MIN_BRIGHT, 1f),
-                            isAuto = useSystemBrightness,
+                            isDimmed = useSystemBrightness,
+                            icon = Lucide.Sun,
+                            contentDescription = "Brightness",
+                            label =
+                                if (useSystemBrightness) {
+                                    null
+                                } else {
+                                    "${(draftBrightness.coerceIn(MIN_BRIGHT, 1f) * 100f).roundToInt()}%"
+                                },
                             chrome = chrome,
-                            onScrub = { next ->
+                            onScrub = { ratio ->
+                                val next = ratio.coerceIn(MIN_BRIGHT, 1f)
                                 draftBrightness = next
-                                currentOnUpdate { it.copy(brightnessOverride = next.coerceIn(MIN_BRIGHT, 1f)) }
+                                currentOnUpdate { it.copy(brightnessOverride = next) }
+                            },
+                        )
+                    }
+                }
+
+                // Capsule 2: Vertical Extra dim strength bar + Extra dim toggle button
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = chrome.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, chrome.border),
+                    modifier =
+                        Modifier
+                            .width(60.dp)
+                            .shadow(12.dp, RoundedCornerShape(30.dp)),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
+                    ) {
+                        VerticalCapsuleScrubBar(
+                            fraction = dimFraction,
+                            isDimmed = !settings.extraDimEnabled,
+                            icon = Lucide.Moon,
+                            contentDescription = "Extra dim strength",
+                            label =
+                                if (settings.extraDimEnabled) {
+                                    "${(draftDim * 100f).roundToInt()}%"
+                                } else {
+                                    null
+                                },
+                            chrome = chrome,
+                            onScrub = { ratio ->
+                                val next =
+                                    (minDim + ratio.coerceIn(0f, 1f) * (maxDim - minDim))
+                                        .coerceIn(minDim, maxDim)
+                                draftDim = next
+                                currentOnUpdate { cur ->
+                                    cur.copy(
+                                        extraDimEnabled = true,
+                                        extraDimLevel = next,
+                                    )
+                                }
                             },
                         )
 
-                        // Bottom round button: Extra dim toggle
                         Surface(
                             shape = CircleShape,
-                            color =
-                                if (settings.extraDimEnabled) {
-                                    chrome.accent
-                                } else {
-                                    chrome.card
-                                },
+                            color = if (settings.extraDimEnabled) chrome.accent else chrome.card,
                             border = BorderStroke(1.dp, chrome.borderSubtle),
                             modifier =
                                 Modifier
@@ -229,65 +265,10 @@ internal fun FloatingLightingControl(
                                 Icon(
                                     imageVector = Lucide.Moon,
                                     contentDescription = "Toggle extra dim",
-                                    tint =
-                                        if (settings.extraDimEnabled) {
-                                            Color.White
-                                        } else {
-                                            chrome.ink
-                                        },
+                                    tint = if (settings.extraDimEnabled) Color.White else chrome.ink,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                        }
-                    }
-                }
-
-                // Compact side pill for Extra dim strength whenever Extra dim is active.
-                AnimatedVisibility(visible = settings.extraDimEnabled) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = chrome.surface.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, chrome.border),
-                        shadowElevation = 8.dp,
-                        modifier = Modifier.width(156.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "Extra dim",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.ink,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = "${(draftDim * 100f).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.inkMuted,
-                                )
-                            }
-                            QuietThinSlider(
-                                value = draftDim,
-                                onValueChange = {
-                                    draftDim = it
-                                    currentOnUpdate { cur ->
-                                        cur.copy(
-                                            extraDimLevel =
-                                                it.coerceIn(
-                                                    ReaderSettings.MIN_EXTRA_DIM_LEVEL,
-                                                    ReaderSettings.MAX_EXTRA_DIM_LEVEL,
-                                                ),
-                                        )
-                                    }
-                                },
-                                chrome = chrome,
-                                valueRange = ReaderSettings.MIN_EXTRA_DIM_LEVEL..ReaderSettings.MAX_EXTRA_DIM_LEVEL,
-                            )
                         }
                     }
                 }
@@ -297,9 +278,12 @@ internal fun FloatingLightingControl(
 }
 
 @Composable
-private fun VerticalBrightnessBar(
+private fun VerticalCapsuleScrubBar(
     fraction: Float,
-    isAuto: Boolean,
+    isDimmed: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    label: String?,
     chrome: QuietChromeTokens,
     onScrub: (Float) -> Unit,
 ) {
@@ -316,14 +300,12 @@ private fun VerticalBrightnessBar(
                 .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
-                        val next = (1f - (offset.y / heightPx)).coerceIn(MIN_BRIGHT, 1f)
-                        currentOnScrub(next)
+                        currentOnScrub((1f - (offset.y / heightPx)).coerceIn(0f, 1f))
                     }
                 }.pointerInput(Unit) {
                     detectVerticalDragGestures { change, _ ->
                         change.consume()
-                        val next = (1f - (change.position.y / heightPx)).coerceIn(MIN_BRIGHT, 1f)
-                        currentOnScrub(next)
+                        currentOnScrub((1f - (change.position.y / heightPx)).coerceIn(0f, 1f))
                     }
                 },
         contentAlignment = Alignment.BottomCenter,
@@ -333,7 +315,7 @@ private fun VerticalBrightnessBar(
                 Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(fraction.coerceIn(0.06f, 1f))
-                    .background(if (isAuto) chrome.accent.copy(alpha = 0.45f) else chrome.accent.copy(alpha = 0.90f)),
+                    .background(if (isDimmed) chrome.accent.copy(alpha = 0.40f) else chrome.accent.copy(alpha = 0.90f)),
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -341,17 +323,17 @@ private fun VerticalBrightnessBar(
             modifier = Modifier.padding(bottom = 10.dp),
         ) {
             Icon(
-                imageVector = Lucide.Sun,
-                contentDescription = "Brightness",
-                tint = if (fraction > 0.25f && !isAuto) Color.White else chrome.ink,
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (fraction > 0.25f && !isDimmed) Color.White else chrome.ink,
                 modifier = Modifier.size(16.dp),
             )
-            if (!isAuto) {
+            if (label != null) {
                 Text(
-                    text = "${(fraction * 100f).roundToInt()}%",
+                    text = label,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (fraction > 0.25f) Color.White else chrome.inkMuted,
+                    color = if (fraction > 0.25f && !isDimmed) Color.White else chrome.inkMuted,
                 )
             }
         }

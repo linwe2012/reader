@@ -308,19 +308,15 @@ fun ReaderScreen(
         }
 
     val topControls =
-        remember(state.settings.readerTopBarItems, state.settings.showFloatingLightingControl, isTextBook) {
+        remember(state.settings.readerTopBarItems, isTextBook) {
             state.settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter {
-                    (!it.textBookOnly || isTextBook) &&
-                        !(state.settings.showFloatingLightingControl && it == ReaderControlItem.LIGHTING)
-                }
+                .filter { !it.textBookOnly || isTextBook }
         }
     val bottomControls =
         remember(
             state.settings.readerBottomBarItems,
             state.settings.showReaderBottomTabBar,
-            state.settings.showFloatingLightingControl,
             isTextBook,
         ) {
             if (!state.settings.showReaderBottomTabBar) {
@@ -328,10 +324,7 @@ fun ReaderScreen(
             } else {
                 state.settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter {
-                        (!it.textBookOnly || isTextBook) &&
-                            !(state.settings.showFloatingLightingControl && it == ReaderControlItem.LIGHTING)
-                    }
+                    .filter { !it.textBookOnly || isTextBook }
             }
         }
     val overflowControls =
@@ -340,13 +333,12 @@ fun ReaderScreen(
             bottomControls,
             state.settings.readerMenuOrder,
             state.settings.readerBottomBarItems,
-            state.settings.showFloatingLightingControl,
             isTextBook,
         ) {
             resolveOverflowControls(
                 settings = state.settings,
                 isTextBook = isTextBook,
-            ).filter { !(state.settings.showFloatingLightingControl && it == ReaderControlItem.LIGHTING) }
+            )
         }
 
     fun selectTocItem(item: TocItem) {
@@ -560,14 +552,8 @@ fun ReaderScreen(
         }
     }
 
-    LaunchedEffect(state.settings.showFloatingLightingControl) {
-        if (state.settings.showFloatingLightingControl && activeDrawerTab == ReaderDrawerTab.LIGHTING) {
-            activeDrawerTab = ReaderDrawerTab.CHAPTERS
-        }
-        if (state.settings.showFloatingLightingControl && activePopover == ReaderDrawerTab.LIGHTING) {
-            activePopover = null
-        }
-        if (!state.settings.showFloatingLightingControl) {
+    LaunchedEffect(state.settings.showFloatingLightingControl, state.overlayVisible) {
+        if (!state.settings.showFloatingLightingControl || !state.overlayVisible) {
             floatingLightExpanded = false
         }
     }
@@ -1098,8 +1084,12 @@ fun ReaderScreen(
             }
         }
 
-        // Floating iPhone-style vertical lighting capsule on the left edge when enabled.
-        if (state.settings.showFloatingLightingControl && hasReadableContent && !state.focusModeEnabled) {
+        // Floating iPhone-style vertical lighting capsules on the left edge when controls are visible.
+        if (state.settings.showFloatingLightingControl &&
+            state.overlayVisible &&
+            hasReadableContent &&
+            !state.focusModeEnabled
+        ) {
             FloatingLightingControl(
                 settings = state.settings,
                 chrome = chrome,
