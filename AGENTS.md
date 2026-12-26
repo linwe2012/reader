@@ -27,6 +27,7 @@ The table lists **allowed direct project dependencies**. Add an edge only when u
 - Use a flat, single-line top bar. Keep the title on one line with ellipsis and move excess actions to overflow. No stacked subtitles or repeated section descriptions.
 - Use compact type and spacing from `:core:ui`. Keep touch targets at least 48 dp, label icon actions for accessibility and check large text. Preserve reading space when controls appear.
 - Use semantic light and dark theme tokens for surfaces, content, accents and status. No hardcoded colors in screens, widgets or CSS generators. Resolve reader presets and user-selected colors through the theme layer.
+- Never hardcode user-facing UI strings in Compose screens or components. Define every user-facing string in all 5 locales (`values`, `values-zh-rCN`, `values-ja`, `values-fr`, `values-es`) under `core/ui/src/main/res/` with matching format specifiers, load them via `stringResource(...)`, and verify with `./gradlew checkTranslations`. Use `// i18n-ignore` only for genuinely non-translatable symbols or internal debug labels.
 
 ## Build storage
 

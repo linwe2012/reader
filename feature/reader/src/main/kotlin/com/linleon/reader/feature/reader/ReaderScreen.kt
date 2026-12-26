@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -564,6 +565,29 @@ fun ReaderScreen(
         callbacks.onDismissStatus()
     }
 
+    val hasExpandedPanel =
+        activePopover != null ||
+            drawerDetent != DrawerDetent.COLLAPSED ||
+            floatingLightExpanded ||
+            searchExpanded ||
+            extraDimExpanded
+    BackHandler(enabled = hasExpandedPanel) {
+        when {
+            activePopover != null -> activePopover = null
+            drawerDetent != DrawerDetent.COLLAPSED -> {
+                drawerDetent = DrawerDetent.COLLAPSED
+                activeDrawerTab = ReaderDrawerTab.CHAPTERS
+            }
+            floatingLightExpanded -> floatingLightExpanded = false
+            searchExpanded -> {
+                searchExpanded = false
+                searchQuery = ""
+                activeSearchIdx = 0
+            }
+            extraDimExpanded -> extraDimExpanded = false
+        }
+    }
+
     BoxWithConstraints(
         modifier =
             modifier
@@ -991,7 +1015,7 @@ fun ReaderScreen(
                 when (popoverTab) {
                     ReaderDrawerTab.CHAPTERS -> stringResource(UiR.string.reader_nav_contents)
                     ReaderDrawerTab.STYLE -> stringResource(UiR.string.reader_nav_appearance)
-                    ReaderDrawerTab.LIGHTING -> "Lighting"
+                    ReaderDrawerTab.LIGHTING -> stringResource(UiR.string.reader_control_lighting)
                     ReaderDrawerTab.VOICE -> stringResource(UiR.string.read_aloud)
                 }
             ReaderPopoverPanel(
@@ -1591,7 +1615,7 @@ private fun QuietReaderTopOverlayBar(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = "$detectedTextCharset → UTF-8",
+                                                text = "$detectedTextCharset → UTF-8", // i18n-ignore // i18n-ignore
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = chrome.accent,
                                             )
@@ -2165,30 +2189,6 @@ private fun QuietChaptersDrawerPanel(
         modifier = modifier.background(chrome.surface).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(if (mode == 0) UiR.string.reader_nav_contents else UiR.string.reader_bookmarks),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = chrome.ink,
-            )
-            Text(
-                text =
-                    if (mode ==
-                        0
-                    ) {
-                        stringResource(UiR.string.reader_chapters_count, tocItems.size)
-                    } else {
-                        stringResource(UiR.string.reader_saved_count, bookmarks.size)
-                    },
-                style = MaterialTheme.typography.labelMedium,
-                color = chrome.inkMuted,
-            )
-        }
         if (bookmarks.isNotEmpty()) {
             QuietSegmentedControl(
                 items =
@@ -2200,8 +2200,8 @@ private fun QuietChaptersDrawerPanel(
                 onSelect = { mode = it },
                 chrome = chrome,
             )
+            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
         }
-        HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().weight(1f),

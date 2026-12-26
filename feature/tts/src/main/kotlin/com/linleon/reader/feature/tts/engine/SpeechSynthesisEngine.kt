@@ -228,8 +228,8 @@ class AndroidTtsEngine(
 
     override fun selectAndroidEngine(packageName: String?) {
         val target = packageName?.takeIf { it.isNotBlank() }
-        if (target == preferredEnginePackage && ready && !initFailed) {
-            onVoicesReady()
+        if (target == preferredEnginePackage && (ready || binding) && !initFailed) {
+            if (ready) onVoicesReady()
             return
         }
         preferredEnginePackage = target
@@ -418,9 +418,16 @@ class AndroidTtsEngine(
         engine.setSpeechRate(rate)
         engine.setPitch(pitch)
         val detectedLocale = if (multilingualMode) detectSentenceLocale(sentence.text) else null
+        val preferredVoice =
+            voiceId
+                ?.takeIf { it.isNotBlank() }
+                ?.let { id -> engine.voices?.firstOrNull { it.name == id } }
+        val voiceMatchesDetected =
+            preferredVoice != null &&
+                (detectedLocale == null || preferredVoice.locale.language.equals(detectedLocale.language, ignoreCase = true))
         when {
-            !voiceId.isNullOrBlank() && detectedLocale == null -> {
-                engine.voices?.firstOrNull { it.name == voiceId }?.let { engine.voice = it }
+            voiceMatchesDetected && preferredVoice != null -> {
+                engine.voice = preferredVoice
             }
             detectedLocale != null -> {
                 val avail = engine.isLanguageAvailable(detectedLocale)
@@ -459,10 +466,10 @@ class AndroidTtsEngine(
             }
         }
         return when {
-            kana >= 2 -> Locale.JAPANESE
-            hangul >= 2 -> Locale.KOREAN
-            cjk >= 2 && cjk >= latin -> Locale.SIMPLIFIED_CHINESE
-            latin >= 4 && cjk == 0 -> Locale.US
+            kana >= 1 -> Locale.JAPANESE
+            hangul >= 1 -> Locale.KOREAN
+            cjk >= 1 && cjk >= latin -> Locale.SIMPLIFIED_CHINESE
+            latin >= 3 && cjk == 0 -> Locale.US
             else -> null
         }
     }

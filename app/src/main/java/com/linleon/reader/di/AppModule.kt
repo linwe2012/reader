@@ -231,11 +231,13 @@ object AppModule {
                             context,
                             com.linleon.reader.feature.tts.service.TtsPlaybackService::class.java,
                         )
-                    if (active) {
-                        androidx.core.content.ContextCompat
-                            .startForegroundService(context, serviceIntent)
-                    } else {
-                        context.stopService(serviceIntent)
+                    runCatching {
+                        if (active) {
+                            androidx.core.content.ContextCompat
+                                .startForegroundService(context, serviceIntent)
+                        } else {
+                            context.stopService(serviceIntent)
+                        }
                     }
                 },
                 onAudioFocusRequest = { acquire ->

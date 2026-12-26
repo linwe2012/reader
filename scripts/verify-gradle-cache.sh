@@ -4,6 +4,7 @@ set -euo pipefail
 tasks=(
   ktlintCheck
   detekt
+  checkTranslations
   lintDebug
   testDebugUnitTest
   :core:model:test

@@ -164,8 +164,8 @@ internal fun ReaderLayoutEditorBody(
             )
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
-                title = "Float lighting on left edge",
-                subtitle = "Show an iPhone-style vertical Auto / brightness / extra dim capsule",
+                title = stringResource(UiR.string.reader_float_lighting_title),
+                subtitle = stringResource(UiR.string.reader_float_lighting_sub),
                 checked = settings.showFloatingLightingControl,
                 onCheckedChange = { enabled ->
                     onUpdateSettings { it.copy(showFloatingLightingControl = enabled) }
@@ -174,8 +174,8 @@ internal fun ReaderLayoutEditorBody(
             )
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
-                title = "Hide notification bar",
-                subtitle = "Keep the top status/notification bar hidden even when controls are open",
+                title = stringResource(UiR.string.reader_hide_notification_bar),
+                subtitle = stringResource(UiR.string.reader_hide_notification_bar_sub),
                 checked = settings.hideReaderStatusBar,
                 onCheckedChange = { enabled ->
                     onUpdateSettings { it.copy(hideReaderStatusBar = enabled) }
@@ -184,8 +184,8 @@ internal fun ReaderLayoutEditorBody(
             )
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
-                title = "Hide navigation bar",
-                subtitle = "Hide the system navigation bar while reading",
+                title = stringResource(UiR.string.reader_hide_navigation_bar),
+                subtitle = stringResource(UiR.string.reader_hide_navigation_bar_sub),
                 checked = settings.hideReaderNavigationBar,
                 onCheckedChange = { enabled ->
                     onUpdateSettings { it.copy(hideReaderNavigationBar = enabled) }

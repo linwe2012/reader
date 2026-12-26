@@ -631,7 +631,10 @@ fun LibrarySettingsScreen(
                         color = chrome.inkMuted,
                     )
                 }
-                QuietHairlineDivider(chrome)
+            }
+
+            SettingsSectionLabel(stringResource(UiR.string.library_settings_book_animation_section), chrome)
+            QuietGroupCard(chrome = chrome) {
                 QuietSwitchRow(
                     title = stringResource(UiR.string.library_settings_book_open_anim),
                     subtitle = stringResource(UiR.string.library_settings_book_open_anim_sub),
@@ -642,18 +645,24 @@ fun LibrarySettingsScreen(
                     chrome = chrome,
                 )
                 if (settings.animateBookOpenTransition) {
-                    QuietHairlineDivider(chrome)
                     val speedMultiplier = settings.sanitizedBookAnimationSpeedMultiplier
+                    val speedStops = ReaderSettings.BOOK_ANIMATION_SPEED_STOPS
+                    val speedIndex = ReaderSettings.bookAnimationSpeedStopIndex(speedMultiplier)
                     val durationMs = settings.bookGridListDurationMs
-                    val formattedSpeed =
-                        String.format(java.util.Locale.US, "%.1f× · %d ms", speedMultiplier, durationMs)
+                    val speedLabel =
+                        if (kotlin.math.abs(speedMultiplier * 10f - kotlin.math.round(speedMultiplier * 10f)) < 0.001f) {
+                            String.format(java.util.Locale.US, "%.1f×", speedMultiplier)
+                        } else {
+                            String.format(java.util.Locale.US, "%.2f×", speedMultiplier)
+                        }
+                    val formattedSpeed = "$speedLabel · $durationMs ms"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Animation speed",
+                            text = stringResource(UiR.string.library_settings_animation_speed),
                             style = MaterialTheme.typography.bodyMedium,
                             color = chrome.ink,
                         )
@@ -664,18 +673,14 @@ fun LibrarySettingsScreen(
                         )
                     }
                     com.linleon.reader.core.ui.components.QuietThinSlider(
-                        value = speedMultiplier,
-                        onValueChange = { next ->
-                            val step = ReaderSettings.BOOK_ANIMATION_SPEED_STEP
-                            val snapped =
-                                (
-                                    kotlin.math.round(
-                                        (next - ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER) / step,
-                                    ) * step + ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER
-                                ).coerceIn(
-                                    ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER,
-                                    ReaderSettings.MAX_BOOK_ANIMATION_SPEED_MULTIPLIER,
-                                )
+                        value = speedIndex.toFloat(),
+                        onValueChange = { nextIndex ->
+                            val clampedIndex =
+                                kotlin.math
+                                    .round(nextIndex)
+                                    .toInt()
+                                    .coerceIn(0, speedStops.lastIndex)
+                            val snapped = speedStops[clampedIndex]
                             onUpdateSettings {
                                 it.copy(
                                     bookAnimationSpeedMultiplier = snapped,
@@ -683,10 +688,9 @@ fun LibrarySettingsScreen(
                                 )
                             }
                         },
-                        valueRange =
-                            ReaderSettings.MIN_BOOK_ANIMATION_SPEED_MULTIPLIER..ReaderSettings.MAX_BOOK_ANIMATION_SPEED_MULTIPLIER,
+                        valueRange = 0f..speedStops.lastIndex.toFloat(),
                         steps = ReaderSettings.BOOK_ANIMATION_SPEED_STEPS,
-                        defaultValue = ReaderSettings.DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER,
+                        defaultValue = ReaderSettings.BOOK_ANIMATION_SPEED_DEFAULT_INDEX.toFloat(),
                         chrome = chrome,
                     )
                     Row(
@@ -694,25 +698,25 @@ fun LibrarySettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "0.4× Slow",
+                            text = stringResource(UiR.string.library_settings_speed_slow),
                             style = MaterialTheme.typography.labelSmall,
                             color = chrome.inkMuted,
                         )
                         Text(
-                            text = "1.0× Default",
+                            text = stringResource(UiR.string.library_settings_speed_default),
                             style = MaterialTheme.typography.labelSmall,
                             color = chrome.inkMuted,
                         )
                         Text(
-                            text = "2.5× Fast",
+                            text = stringResource(UiR.string.library_settings_speed_fast),
                             style = MaterialTheme.typography.labelSmall,
                             color = chrome.inkMuted,
                         )
                     }
                     QuietHairlineDivider(chrome)
                     QuietSwitchRow(
-                        title = "Background depth & blur",
-                        subtitle = "Scale, dim, and softly blur the library behind the opening book",
+                        title = stringResource(UiR.string.library_settings_book_depth_blur),
+                        subtitle = stringResource(UiR.string.library_settings_book_depth_blur_sub),
                         checked = settings.bookDepthEffectEnabled,
                         onCheckedChange = { enabled ->
                             onUpdateSettings { it.copy(bookDepthEffectEnabled = enabled) }

@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +71,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -1050,17 +1054,21 @@ fun TextBookReaderView(
                                 latestOnOpenNote?.invoke(line, selected)
                             },
                         ) {
+                            val insetPadding = readerInsets.asPaddingValues()
+                            val layoutDirection = LocalLayoutDirection.current
                             LazyColumn(
                                 state = listState,
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .windowInsetsPadding(readerInsets)
                                         .nestedScroll(textureScrollConnection),
                                 contentPadding =
                                     PaddingValues(
-                                        horizontal = settings.sanitizedHorizontalMarginDp.dp,
-                                        vertical = settings.sanitizedVerticalMarginDp.dp,
+                                        start =
+                                            settings.sanitizedHorizontalMarginDp.dp + insetPadding.calculateStartPadding(layoutDirection),
+                                        end = settings.sanitizedHorizontalMarginDp.dp + insetPadding.calculateEndPadding(layoutDirection),
+                                        top = settings.sanitizedVerticalMarginDp.dp + insetPadding.calculateTopPadding(),
+                                        bottom = settings.sanitizedVerticalMarginDp.dp + insetPadding.calculateBottomPadding(),
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
                             ) {

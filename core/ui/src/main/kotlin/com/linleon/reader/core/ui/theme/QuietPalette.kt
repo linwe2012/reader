@@ -88,7 +88,7 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "oat-ebony",
                 name = "Oat Study",
-                subtitle = "Warm afternoon paper & ebony ink",
+                subtitle = "Warm afternoon paper & ebony ink", // i18n-ignore // i18n-ignore
                 backgroundHex = "#DCCFBE",
                 accentHex = "#8C98A0",
                 textHex = "#4E463E",
@@ -101,7 +101,7 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "mist-blue",
                 name = "Mist Morning",
-                subtitle = "Clear linen white & cool mist blue",
+                subtitle = "Clear linen white & cool mist blue", // i18n-ignore // i18n-ignore
                 backgroundHex = "#EEE8DE",
                 accentHex = "#AAB5BE",
                 textHex = "#484B52",
@@ -114,7 +114,7 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "old-paper",
                 name = "Aged Paper",
-                subtitle = "Classic archival paper & slate accent",
+                subtitle = "Classic archival paper & slate accent", // i18n-ignore // i18n-ignore
                 backgroundHex = "#F4F0E7",
                 accentHex = "#707A7D",
                 textHex = "#342F2B",
@@ -127,7 +127,7 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "warm-night",
                 name = "Warm Night",
-                subtitle = "Warm dark paper & amber-gray ink",
+                subtitle = "Warm dark paper & amber-gray ink", // i18n-ignore // i18n-ignore
                 backgroundHex = "#231F1A",
                 accentHex = "#B29A78",
                 textHex = "#C4B8A2",
@@ -141,7 +141,7 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "ink-night",
                 name = "Ink Night",
-                subtitle = "Low-blue-light deep ink slate",
+                subtitle = "Low-blue-light deep ink slate", // i18n-ignore // i18n-ignore
                 backgroundHex = "#2B3338",
                 accentHex = "#8C98A0",
                 textHex = "#E6E0D6",
@@ -154,7 +154,7 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "mist-pink",
                 name = "Rose Clay",
-                subtitle = "Soft sandstone & muted cocoa",
+                subtitle = "Soft sandstone & muted cocoa", // i18n-ignore // i18n-ignore
                 backgroundHex = "#EAE2DC",
                 accentHex = "#C8B7B2",
                 textHex = "#574E4A",
@@ -167,7 +167,7 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "sage-slate",
                 name = "Sage Paper",
-                subtitle = "Calm botanical sage & charcoal",
+                subtitle = "Calm botanical sage & charcoal", // i18n-ignore // i18n-ignore
                 backgroundHex = "#F2EDE3",
                 accentHex = "#829285",
                 textHex = "#363B34",

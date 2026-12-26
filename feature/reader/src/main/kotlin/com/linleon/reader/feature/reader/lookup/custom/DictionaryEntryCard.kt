@@ -450,7 +450,14 @@ private fun SvgFramesPlaceholder(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = "SVG animation · ${safeIndex + 1}/${visual.frames.size} (${visual.width}×${visual.height})",
+                text =
+                    stringResource(
+                        UiR.string.dictionary_svg_animation,
+                        safeIndex + 1,
+                        visual.frames.size,
+                        visual.width,
+                        visual.height,
+                    ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

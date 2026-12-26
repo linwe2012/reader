@@ -556,13 +556,16 @@ internal fun ReaderThemeTabContent(
                             ) {
                                 Icon(
                                     Lucide.Plus,
-                                    contentDescription = "Add background image",
+                                    contentDescription = stringResource(UiR.string.theme_texture_add_bg_cd),
                                     tint = chrome.inkMuted,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
                             Text(
-                                text = if (isImportingTexture) "Adding…" else "Add image",
+                                text =
+                                    stringResource(
+                                        if (isImportingTexture) UiR.string.theme_texture_adding else UiR.string.theme_texture_add_image,
+                                    ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = chrome.inkMuted,
                                 maxLines = 1,
@@ -574,7 +577,11 @@ internal fun ReaderThemeTabContent(
             }
             if (settings.backgroundTexture == BackgroundTexture.CUSTOM && activeCustomTex != null) {
                 QuietSegmentedControl(
-                    items = listOf("Tile", "Fill page"),
+                    items =
+                        listOf(
+                            stringResource(UiR.string.theme_texture_tile),
+                            stringResource(UiR.string.theme_texture_fill_page),
+                        ),
                     selectedIndex = if (activeCustomTex.tileRepeat) 0 else 1,
                     onSelect = { idx ->
                         val tile = idx == 0
@@ -741,8 +748,8 @@ internal fun QuietLightingPanel(
             }
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
-                title = "Float on left edge",
-                subtitle = "iPhone-style vertical control (Auto, brightness, extra dim)",
+                title = stringResource(UiR.string.reader_lighting_float_edge),
+                subtitle = stringResource(UiR.string.reader_lighting_float_edge_sub),
                 checked = settings.showFloatingLightingControl,
                 onCheckedChange = { enabled ->
                     onUpdateSettings { it.copy(showFloatingLightingControl = enabled) }
@@ -986,7 +993,7 @@ private fun CustomTextureSplitChip(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Lucide.X,
-                        contentDescription = "Remove custom texture",
+                        contentDescription = stringResource(UiR.string.theme_texture_remove_cd),
                         tint = chrome.card,
                         modifier = Modifier.size(10.dp),
                     )

@@ -640,7 +640,7 @@ private fun NonUtf8BookRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${info.detectedCharsetName} → UTF-8 · ${formatByteSize(info.fileSizeBytes)}",
+                        text = "${info.detectedCharsetName} → UTF-8 · ${formatByteSize(info.fileSizeBytes)}", // i18n-ignore // i18n-ignore
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +51,7 @@ import com.composables.icons.lucide.Sun
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Floating iOS Control Center-style twin vertical capsules anchored to the left edge:
@@ -111,7 +113,7 @@ internal fun FloatingLightingControl(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (settings.extraDimEnabled) Lucide.Moon else Lucide.Sun,
-                        contentDescription = "Open lighting control",
+                        contentDescription = stringResource(UiR.string.reader_lighting_open_cd),
                         tint = if (settings.extraDimEnabled) chrome.accent else chrome.ink,
                         modifier = Modifier.size(18.dp),
                     )
@@ -179,7 +181,7 @@ internal fun FloatingLightingControl(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = "A",
+                                    text = "A", // i18n-ignore
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (useSystemBrightness) Color.White else chrome.ink,
@@ -191,7 +193,7 @@ internal fun FloatingLightingControl(
                             fraction = draftBrightness.coerceIn(MIN_BRIGHT, 1f),
                             isDimmed = useSystemBrightness,
                             icon = Lucide.Sun,
-                            contentDescription = "Brightness",
+                            contentDescription = stringResource(UiR.string.reader_theme_brightness),
                             label =
                                 if (useSystemBrightness) {
                                     null
@@ -227,7 +229,7 @@ internal fun FloatingLightingControl(
                             fraction = dimFraction,
                             isDimmed = !settings.extraDimEnabled,
                             icon = Lucide.Moon,
-                            contentDescription = "Extra dim strength",
+                            contentDescription = stringResource(UiR.string.settings_extra_dim),
                             label =
                                 if (settings.extraDimEnabled) {
                                     "${(draftDim * 100f).roundToInt()}%"
@@ -264,7 +266,7 @@ internal fun FloatingLightingControl(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Lucide.Moon,
-                                    contentDescription = "Toggle extra dim",
+                                    contentDescription = stringResource(UiR.string.reader_lighting_toggle_extra_dim_cd),
                                     tint = if (settings.extraDimEnabled) Color.White else chrome.ink,
                                     modifier = Modifier.size(18.dp),
                                 )

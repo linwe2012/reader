@@ -65,16 +65,16 @@ internal enum class ReaderControlItem(
     val isPanel: Boolean,
     val textBookOnly: Boolean = false,
 ) {
-    CHAPTERS(id = "chapters", label = "Contents", isPanel = true),
-    STYLE(id = "style", label = "Appearance", isPanel = true),
-    LIGHTING(id = "lighting", label = "Lighting", isPanel = true),
-    VOICE(id = "voice", label = "Read aloud", isPanel = true),
-    SEARCH(id = "search", label = "Search", isPanel = false),
-    LOOKUP(id = "lookup", label = "Dictionary & Translate", isPanel = false),
-    BOOKMARK(id = "bookmark", label = "Bookmark", isPanel = false),
-    COLLECTIONS(id = "collections", label = "Collections", isPanel = false),
-    FOCUS(id = "focus", label = "Focus mode", isPanel = false),
-    HEADINGS(id = "headings", label = "Headings", isPanel = false, textBookOnly = true),
+    CHAPTERS(id = "chapters", label = "Contents", isPanel = true), // i18n-ignore
+    STYLE(id = "style", label = "Appearance", isPanel = true), // i18n-ignore
+    LIGHTING(id = "lighting", label = "Lighting", isPanel = true), // i18n-ignore
+    VOICE(id = "voice", label = "Read aloud", isPanel = true), // i18n-ignore
+    SEARCH(id = "search", label = "Search", isPanel = false), // i18n-ignore
+    LOOKUP(id = "lookup", label = "Dictionary & Translate", isPanel = false), // i18n-ignore
+    BOOKMARK(id = "bookmark", label = "Bookmark", isPanel = false), // i18n-ignore
+    COLLECTIONS(id = "collections", label = "Collections", isPanel = false), // i18n-ignore
+    FOCUS(id = "focus", label = "Focus mode", isPanel = false), // i18n-ignore
+    HEADINGS(id = "headings", label = "Headings", isPanel = false, textBookOnly = true), // i18n-ignore
     ;
 
     companion object {
@@ -87,6 +87,7 @@ internal fun ReaderControlItem.localizedLabel(): String =
     when (this) {
         ReaderControlItem.CHAPTERS -> stringResource(UiR.string.reader_nav_contents)
         ReaderControlItem.STYLE -> stringResource(UiR.string.reader_nav_appearance)
+        ReaderControlItem.LIGHTING -> stringResource(UiR.string.reader_control_lighting)
         ReaderControlItem.VOICE -> stringResource(UiR.string.read_aloud)
         ReaderControlItem.SEARCH -> stringResource(UiR.string.reader_control_search)
         ReaderControlItem.LOOKUP -> stringResource(UiR.string.reader_lookup_dictionary)
@@ -94,7 +95,6 @@ internal fun ReaderControlItem.localizedLabel(): String =
         ReaderControlItem.COLLECTIONS -> stringResource(UiR.string.reader_control_collections)
         ReaderControlItem.FOCUS -> stringResource(UiR.string.reader_control_focus_mode)
         ReaderControlItem.HEADINGS -> stringResource(UiR.string.reader_control_headings)
-        ReaderControlItem.LIGHTING -> label
     }
 
 internal enum class ReaderControlPlacement { TOP, BOTTOM, MENU }
@@ -209,13 +209,13 @@ internal fun ReaderControlIcon(
             Icon(Lucide.List, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.STYLE ->
             Text(
-                text = "Aa",
+                text = "Aa", // i18n-ignore
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tint,
             )
         ReaderControlItem.LIGHTING ->
-            Icon(Lucide.Sun, contentDescription = item.label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(Lucide.Sun, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.VOICE ->
             Icon(Lucide.Volume2, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.SEARCH ->

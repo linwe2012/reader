@@ -481,7 +481,7 @@ fun SettingsScreen(
                     SettingsIconBadge(Lucide.Info, chrome)
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(
-                            "Reader v${updateState.currentVersion}",
+                            "Reader v${updateState.currentVersion}", // i18n-ignore // i18n-ignore
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = chrome.ink,

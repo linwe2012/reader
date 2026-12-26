@@ -1903,7 +1903,12 @@ class MainActivity : AppCompatActivity() {
                         chrome = chrome,
                         chapterTitle = state.currentLocator?.title.orEmpty(),
                         onPlay = {
-                            if (ttsState.currentSentence == null) {
+                            if (
+                                ttsState.currentSentence == null ||
+                                ttsState.bookId != bookId ||
+                                ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.IDLE ||
+                                ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.ERROR
+                            ) {
                                 readerViewModel.startReadAloud()
                             } else {
                                 ttsController.play()

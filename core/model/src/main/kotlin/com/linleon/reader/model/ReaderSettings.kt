@@ -384,15 +384,7 @@ data class ReaderSettings(
         }
 
     val sanitizedBookAnimationSpeedMultiplier: Float
-        get() {
-            val raw =
-                bookAnimationSpeedMultiplier.takeIf { it.isFinite() }
-                    ?: DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER
-            val clamped = raw.coerceIn(MIN_BOOK_ANIMATION_SPEED_MULTIPLIER, MAX_BOOK_ANIMATION_SPEED_MULTIPLIER)
-            val step = BOOK_ANIMATION_SPEED_STEP
-            return kotlin.math.round((clamped - MIN_BOOK_ANIMATION_SPEED_MULTIPLIER) / step) * step +
-                MIN_BOOK_ANIMATION_SPEED_MULTIPLIER
-        }
+        get() = snapBookAnimationSpeedMultiplier(bookAnimationSpeedMultiplier)
 
     val bookGridListDurationMs: Int
         get() = kotlin.math.round(BookAnimationSpeed.STANDARD.baseDurationMs / sanitizedBookAnimationSpeedMultiplier).toInt()
@@ -407,8 +399,27 @@ data class ReaderSettings(
         const val MIN_BOOK_ANIMATION_SPEED_MULTIPLIER = 0.4f
         const val MAX_BOOK_ANIMATION_SPEED_MULTIPLIER = 2.5f
         const val DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER = 1.0f
-        const val BOOK_ANIMATION_SPEED_STEP = 0.1f
-        const val BOOK_ANIMATION_SPEED_STEPS = 20
+        val BOOK_ANIMATION_SPEED_STOPS: List<Float> =
+            listOf(0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f)
+        val BOOK_ANIMATION_SPEED_DEFAULT_INDEX: Int =
+            BOOK_ANIMATION_SPEED_STOPS.indexOf(DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER)
+        val BOOK_ANIMATION_SPEED_STEPS: Int = BOOK_ANIMATION_SPEED_STOPS.size - 2
+
+        fun bookAnimationSpeedStopIndex(multiplier: Float): Int {
+            val safe = multiplier.takeIf { it.isFinite() } ?: DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER
+            var bestIndex = BOOK_ANIMATION_SPEED_DEFAULT_INDEX
+            var bestDist = Float.POSITIVE_INFINITY
+            BOOK_ANIMATION_SPEED_STOPS.forEachIndexed { index, stop ->
+                val dist = kotlin.math.abs(safe - stop)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestIndex = index
+                }
+            }
+            return bestIndex
+        }
+
+        fun snapBookAnimationSpeedMultiplier(multiplier: Float): Float = BOOK_ANIMATION_SPEED_STOPS[bookAnimationSpeedStopIndex(multiplier)]
 
         const val MIN_TEXTURE_INTENSITY = 0.1f
         const val MAX_TEXTURE_INTENSITY = 1.0f

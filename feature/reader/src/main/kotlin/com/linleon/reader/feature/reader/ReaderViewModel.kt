@@ -1253,11 +1253,12 @@ class ReaderViewModel(
         val book = _uiState.value.book
         if (analyzed != null && book != null) {
             val currentLine =
-                _uiState.value.currentLocator
-                    ?.href
-                    ?.takeIf { it.startsWith("line:") }
-                    ?.removePrefix("line:")
-                    ?.toIntOrNull()
+                _uiState.value.visibleStartLine
+                    ?: _uiState.value.currentLocator
+                        ?.href
+                        ?.takeIf { it.startsWith("line:") }
+                        ?.removePrefix("line:")
+                        ?.toIntOrNull()
                     ?: 0
             val sentences =
                 TextBookAnalyzer
@@ -1273,7 +1274,9 @@ class ReaderViewModel(
         }
         val opened = _openedPublication.value ?: return
         viewModelScope.launch {
-            val sentences = publicationSession.extractTtsSentences(opened.publication)
+            val sentences =
+                runCatching { publicationSession.extractTtsSentences(opened.publication) }
+                    .getOrDefault(emptyList())
             if (sentences.isEmpty()) {
                 _uiState.update { it.copy(statusMessage = "No readable text found for speech") }
                 return@launch

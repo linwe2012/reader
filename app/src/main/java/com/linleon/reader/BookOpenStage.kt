@@ -1048,9 +1048,10 @@ private fun SpineBook3DOverlay(
     val coverLayoutHDp = with(density) { coverLayoutH.toDp() }
 
     fun frameKinematics(raw: Float): SpineFrame {
-        // Unified direction-agnostic two-stage kinematics on normalized wall-clock progress `u` (0..1).
-        // Beat 1 (0.00..0.34): Rotate 90° between spine and closed front cover inside the parted shelf pocket.
-        // Beat 2 (0.30..1.00): Unfold the front cover and expand to full screen (or reverse cleanly on close).
+        // Continuous overlapped kinematics on normalized wall-clock progress `u` (0..1):
+        // - Turn (0.00..0.44) rotates 90° from spine to front cover while expand (0.04..1.00) lifts
+        //   immediately and hinge (0.14..1.00) peels the cover open before the turn stalls, giving
+        //   one unbroken sweep from +90° to -168° with no mid-motion pause.
         val u = raw.coerceIn(0f, 1f)
         val close = if (useClosePath) SpineMotionTiming.close(u) else null
         val turnU = close?.turn ?: EaseTurnSpine.segment(u, 0f, SPINE_TURN_END_U)
@@ -2251,9 +2252,9 @@ private const val SHELF_LEFT_CLEARANCE_DP = 26f
 private const val SHELF_RIGHT_CLEARANCE_DP = 20f
 private const val EDGE_FADE_DEGREES = 7f
 private const val SPINE_PART_COMPLETE_U = 0.28f
-private const val SPINE_TURN_END_U = 0.34f
-private const val SPINE_EXPAND_START_U = 0.30f
-private const val SPINE_HINGE_START_U = 0.32f
+private const val SPINE_TURN_END_U = 0.44f
+private const val SPINE_EXPAND_START_U = 0.04f
+private const val SPINE_HINGE_START_U = 0.14f
 private const val PDF_DISSOLVE_END_U = 0.24f
 private const val SPINE_CLOSE_HANDOFF_T = 0.985f
 private const val LIST_TITLE_COMPLETE_U = 0.35f
@@ -2262,6 +2263,6 @@ private const val SHELF_MAX_BLUR_DP = 1.5f
 private const val DROP_SHADOW_BLUR_DP = 12f
 private const val FALLBACK_SCALE_MIN = 0.88f
 
-private val EaseTurnSpine = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
-private val EaseSpineUnfold = CubicBezierEasing(0.22f, 0.0f, 0.12f, 1.0f)
+private val EaseTurnSpine = CubicBezierEasing(0.22f, 0.0f, 0.30f, 1.0f)
+private val EaseSpineUnfold = CubicBezierEasing(0.20f, 0.0f, 0.14f, 1.0f)
 private val EasePartOpen = CubicBezierEasing(0.25f, 0.0f, 0.20f, 1.0f)
