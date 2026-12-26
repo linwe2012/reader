@@ -2157,6 +2157,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
         private const val ROUTE_DICTIONARY_SETTINGS = "dictionary_settings"
         private const val ROUTE_NOTES = "notes"
+        private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_BOOK_DETAIL = "book_detail/{$ARG_BOOK_ID}"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_TOOLBOX = "toolbox"
@@ -2184,7 +2185,6 @@ class MainActivity : AppCompatActivity() {
                 ROUTE_SOURCES,
             )
 
-        private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_READER = "reader/{$ARG_BOOK_ID}"
         private const val VOLUME_BRIGHTNESS_STEP = 0.08f
         private const val DEFAULT_VOLUME_BRIGHTNESS = 0.5f
