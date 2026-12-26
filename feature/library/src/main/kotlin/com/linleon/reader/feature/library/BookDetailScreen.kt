@@ -1,10 +1,14 @@
 package com.linleon.reader.feature.library
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +33,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,9 +44,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
@@ -53,16 +59,19 @@ import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.BookFormatBadge
-import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietHsvColorPicker
+import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -74,13 +83,14 @@ import com.linleon.reader.model.BookCoverMaterial
 import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookId
-import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.LibraryViewMode
+import java.lang.ref.WeakReference
+import java.util.Locale
 import com.linleon.reader.core.ui.R as UiR
 
 /**
- * Dedicated per-book control page opened on long-press from Library (Grid, List, or Bookshelf Spine).
- * Lets users configure cover rendering mode, cover material, custom cover color, edit metadata,
- * assign collections, refresh metadata, download/open the book, or remove it from the library.
+ * Dedicated per-book detail page opened from the Library.
+ * Flat, single-layer editorial layout without nested cards or floating text-field labels.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,14 +108,10 @@ fun BookDetailScreen(
     onRefreshBook: (BookId) -> Unit,
     onRemoveBook: (BookId) -> Unit,
     modifier: Modifier = Modifier,
+    onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
-    val chrome =
-        QuietReaderPalettes.deriveChrome(
-            bg = MaterialTheme.colorScheme.background,
-            ink = MaterialTheme.colorScheme.onBackground,
-            accent = MaterialTheme.colorScheme.primary,
-        )
+    val chrome = rememberMaterialQuietChrome()
     val palette = LocalReaderSemanticColors.current.coverPalette
     val defaultCoverColor =
         remember(book.id.value, palette) {
@@ -123,6 +129,21 @@ fun BookDetailScreen(
         remember(coverStyle.sanitizedColorHex, defaultCoverColor) {
             coverStyle.sanitizedColorHex?.let(QuietReaderPalettes::parseHexColor) ?: defaultCoverColor
         }
+    val activeHex =
+        remember(coverStyle.sanitizedColorHex, defaultCoverColor) {
+            coverStyle.sanitizedColorHex
+                ?: String.format(Locale.US, "#%06X", defaultCoverColor.toArgb() and COLOR_RGB_MASK)
+        }
+    val isCustomNonPresetColor =
+        coverStyle.sanitizedColorHex != null &&
+            BookCoverColorPresets.swatches.none { it.equals(coverStyle.sanitizedColorHex, ignoreCase = true) }
+    val activeTextHex =
+        remember(coverStyle.sanitizedTextColorHex, activeHex) {
+            coverStyle.sanitizedTextColorHex ?: BookCoverColorPresets.contrastInkHex(activeHex)
+        }
+    val isCustomNonPresetTextColor =
+        coverStyle.sanitizedTextColorHex != null &&
+            BookCoverColorPresets.textSwatches.none { it.equals(coverStyle.sanitizedTextColorHex, ignoreCase = true) }
 
     var titleInput by remember(book.id.value, book.titleOverride, book.title) {
         mutableStateOf(book.effectiveTitle)
@@ -130,9 +151,8 @@ fun BookDetailScreen(
     var authorInput by remember(book.id.value, book.authorOverride, book.author) {
         mutableStateOf(book.effectiveAuthor)
     }
-    var customHexInput by remember(book.id.value, coverStyle.sanitizedColorHex) {
-        mutableStateOf(coverStyle.sanitizedColorHex.orEmpty())
-    }
+    var showCustomColorPicker by remember(book.id.value) { mutableStateOf(false) }
+    var showCustomTextColorPicker by remember(book.id.value) { mutableStateOf(false) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -141,6 +161,7 @@ fun BookDetailScreen(
         titleInput.trim() != book.effectiveTitle.trim() ||
             authorInput.trim() != book.effectiveAuthor.trim()
     val hasArtwork = !book.effectiveCoverPath.isNullOrBlank() || book.format.name == "PDF"
+    val customCoverEnabled = !hasArtwork || coverStyle.renderMode == BookCoverRenderMode.GENERATED
 
     Scaffold(
         modifier = modifier,
@@ -167,73 +188,102 @@ fun BookDetailScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.md, vertical = spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 20.dp, vertical = spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Hero live cover preview + Open/Download action
-            QuietGroupCard(chrome = chrome) {
+            // Hero live cover preview + title + primary action directly on page canvas
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BookCoverThumbnail(
+                    book = book,
+                    compact = false,
+                    cornerRadius = HERO_COVER_CORNER_DP.dp,
+                    coverStyle = coverStyle,
+                    modifier =
+                        Modifier
+                            .width(148.dp)
+                            .aspectRatio(0.68f)
+                            .shadow(10.dp, RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
+                            .clip(RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
+                            .onGloballyPositioned { coords ->
+                                onRegisterLaunchAnchor(
+                                    BookLaunchAnchor(
+                                        bookId = book.id.value,
+                                        mode = LibraryViewMode.GRID,
+                                        boundsInRoot = coords.boundsInRoot(),
+                                        cornerRadiusDp = HERO_COVER_CORNER_DP,
+                                        slot = WeakReference(coords),
+                                    ),
+                                )
+                            },
+                )
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 ) {
-                    BookCoverThumbnail(
-                        book = book,
-                        compact = false,
-                        cornerRadius = 10.dp,
-                        coverStyle = coverStyle,
-                        modifier =
-                            Modifier
-                                .width(148.dp)
-                                .aspectRatio(0.68f)
-                                .clip(RoundedCornerShape(10.dp)),
-                    )
                     Text(
                         text = book.effectiveTitle,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = chrome.ink,
+                        textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BookFormatBadge(book.format)
-                        SourceStateBadge(book.downloadState, book.accessRevoked)
-                        book.formattedReadingTime?.let { readTime ->
-                            Text(
-                                text = readTime,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = chrome.inkMuted,
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            if (book.isLocallyReadable) {
-                                onOpenBook(book)
-                            } else if (book.isRemote) {
-                                onDownloadBook(book)
-                            }
-                        },
-                        enabled = book.isLocallyReadable || book.isRemote,
-                        shape = RoundedCornerShape(12.dp),
-                        colors =
-                            ButtonDefaults.buttonColors(
-                                containerColor = chrome.accent,
-                                contentColor = Color.White,
-                            ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            imageVector = if (book.isLocallyReadable) Lucide.BookOpen else Lucide.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
+                    if (book.effectiveAuthor.isNotBlank()) {
                         Text(
+                            text = book.effectiveAuthor,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = chrome.inkMuted,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BookFormatBadge(book.format)
+                    SourceStateBadge(book.downloadState, book.accessRevoked)
+                    book.formattedReadingTime?.let { readTime ->
+                        Text(
+                            text = readTime,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (book.isLocallyReadable) {
+                            onOpenBook(book)
+                        } else if (book.isRemote) {
+                            onDownloadBook(book)
+                        }
+                    },
+                    enabled = book.isLocallyReadable || book.isRemote,
+                    shape = RoundedCornerShape(14.dp),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = chrome.accent,
+                            contentColor = Color.White,
+                        ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = if (book.isLocallyReadable) Lucide.BookOpen else Lucide.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text =
                             stringResource(
                                 if (book.isLocallyReadable) {
                                     UiR.string.book_detail_open
@@ -241,257 +291,285 @@ fun BookDetailScreen(
                                     UiR.string.library_download
                                 },
                             ),
-                        )
-                    }
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
 
-            // Cover rendering mode
-            BookDetailSectionLabel(stringResource(UiR.string.book_detail_cover_section), chrome)
-            QuietGroupCard(chrome = chrome) {
-                Text(
-                    text = stringResource(UiR.string.book_detail_render_mode),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
-                val renderModes =
-                    listOf(
-                        BookCoverRenderMode.AUTO,
-                        BookCoverRenderMode.GENERATED,
-                        BookCoverRenderMode.ARTWORK,
-                    )
-                QuietSegmentedControl(
-                    items =
-                        listOf(
-                            stringResource(UiR.string.book_detail_render_auto),
-                            stringResource(UiR.string.book_detail_render_generated),
-                            stringResource(UiR.string.book_detail_render_artwork),
-                        ),
-                    selectedIndex = renderModes.indexOf(coverStyle.renderMode).coerceAtLeast(0),
-                    onSelect = { idx ->
-                        onUpdateCoverStyle(coverStyle.copy(renderMode = renderModes[idx]))
-                    },
-                    chrome = chrome,
-                )
-                if (coverStyle.renderMode == BookCoverRenderMode.ARTWORK && !hasArtwork) {
-                    Text(
-                        text = stringResource(UiR.string.book_detail_no_artwork_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
+            QuietHairlineDivider(chrome)
+
+            // Cover customization (flat single-layer section)
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+                BookDetailSectionLabel(stringResource(UiR.string.book_detail_cover_section), chrome)
+
+                if (hasArtwork) {
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.book_detail_custom_cover),
+                        subtitle = stringResource(UiR.string.book_detail_custom_cover_sub),
+                        checked = customCoverEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateCoverStyle(
+                                coverStyle.copy(
+                                    renderMode =
+                                        if (enabled) {
+                                            BookCoverRenderMode.GENERATED
+                                        } else {
+                                            BookCoverRenderMode.AUTO
+                                        },
+                                ),
+                            )
+                        },
+                        chrome = chrome,
                     )
                 }
 
-                QuietHairlineDivider(chrome)
-                Text(
-                    text = stringResource(UiR.string.book_detail_material),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
-                if (hasArtwork && coverStyle.renderMode != BookCoverRenderMode.GENERATED) {
-                    Text(
-                        text = stringResource(UiR.string.book_detail_material_artwork_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                AnimatedVisibility(
+                    visible = customCoverEnabled,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
                 ) {
-                    val materials =
-                        listOf(
-                            BookCoverMaterial.BOOK_CLOTH to UiR.string.book_detail_material_cloth,
-                            BookCoverMaterial.BINDERY_WEAVE to UiR.string.book_detail_material_weave,
-                            BookCoverMaterial.MATTE_BOARD to UiR.string.book_detail_material_board,
-                        )
-                    materials.forEach { (material, labelRes) ->
-                        val selected = coverStyle.material == material
-                        val shape = RoundedCornerShape(12.dp)
-                        Column(
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .clip(shape)
-                                    .background(if (selected) chrome.accentSoft else chrome.groupBg)
-                                    .border(
-                                        width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) chrome.accent else chrome.border,
-                                        shape = shape,
-                                    ).clickable {
-                                        onUpdateCoverStyle(coverStyle.copy(material = material))
-                                    }.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            MaterialSwatchPreview(
-                                material = material,
-                                color = activeSwatchColor,
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(7.dp)),
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) chrome.accent else chrome.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                QuietHairlineDivider(chrome)
-                Text(
-                    text = stringResource(UiR.string.book_detail_cover_color),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    val isDefaultColor = coverStyle.sanitizedColorHex == null
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (isDefaultColor) chrome.accentSoft else chrome.groupBg,
-                        border =
-                            BorderStroke(
-                                width = 1.dp,
-                                color = if (isDefaultColor) chrome.accent else chrome.border,
-                            ),
-                        modifier =
-                            Modifier
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable {
-                                    customHexInput = ""
-                                    onUpdateCoverStyle(coverStyle.copy(colorHex = null))
-                                },
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        ) {
-                            Text(
-                                text = stringResource(UiR.string.book_detail_color_default),
+                                text = stringResource(UiR.string.book_detail_material),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (isDefaultColor) chrome.accent else chrome.inkMuted,
-                                fontWeight = if (isDefaultColor) FontWeight.SemiBold else FontWeight.Medium,
+                                color = chrome.inkMuted,
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                val materials =
+                                    listOf(
+                                        BookCoverMaterial.BOOK_CLOTH to UiR.string.book_detail_material_cloth,
+                                        BookCoverMaterial.BINDERY_WEAVE to UiR.string.book_detail_material_weave,
+                                        BookCoverMaterial.MATTE_BOARD to UiR.string.book_detail_material_board,
+                                    )
+                                materials.forEach { (material, labelRes) ->
+                                    val selected = coverStyle.material == material
+                                    val shape = RoundedCornerShape(12.dp)
+                                    Column(
+                                        modifier =
+                                            Modifier
+                                                .weight(1f)
+                                                .clip(shape)
+                                                .background(if (selected) chrome.card else chrome.groupBg)
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 1.dp,
+                                                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                                                    shape = shape,
+                                                ).clickable {
+                                                    onUpdateCoverStyle(coverStyle.copy(material = material))
+                                                }.padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        MaterialSwatchPreview(
+                                            material = material,
+                                            color = activeSwatchColor,
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .height(44.dp)
+                                                    .clip(RoundedCornerShape(7.dp)),
+                                        )
+                                        Text(
+                                            text = stringResource(labelRes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) chrome.ink else chrome.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
-                    BookCoverColorPresets.swatches.forEach { hex ->
-                        val selected = coverStyle.sanitizedColorHex.equals(hex, ignoreCase = true)
-                        val swatchColor = QuietReaderPalettes.parseHexColor(hex)
-                        val checkColor =
-                            QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(hex))
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) chrome.accent else chrome.border,
-                                        shape = CircleShape,
-                                    ).clickable {
-                                        customHexInput = hex
-                                        onUpdateCoverStyle(coverStyle.copy(colorHex = hex))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(UiR.string.book_detail_cover_color),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = chrome.inkMuted,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                QuietChoicePill(
+                                    label = stringResource(UiR.string.book_detail_color_default),
+                                    selected = coverStyle.sanitizedColorHex == null && !showCustomColorPicker,
+                                    chrome = chrome,
+                                    onClick = {
+                                        showCustomColorPicker = false
+                                        onUpdateCoverStyle(coverStyle.copy(colorHex = null))
                                     },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Lucide.Check,
-                                    contentDescription = null,
-                                    tint = checkColor,
-                                    modifier = Modifier.size(16.dp),
+                                )
+                                BookCoverColorPresets.swatches.forEach { hex ->
+                                    val selected = coverStyle.sanitizedColorHex.equals(hex, ignoreCase = true)
+                                    val swatchColor = QuietReaderPalettes.parseHexColor(hex)
+                                    val checkColor =
+                                        QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(hex))
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor)
+                                                .border(
+                                                    width = if (selected) 2.dp else 1.dp,
+                                                    color = if (selected) chrome.accent else chrome.border,
+                                                    shape = CircleShape,
+                                                ).clickable {
+                                                    onUpdateCoverStyle(coverStyle.copy(colorHex = hex))
+                                                },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Lucide.Check,
+                                                contentDescription = null,
+                                                tint = checkColor,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                QuietChoicePill(
+                                    label = stringResource(UiR.string.theme_studio_tab_custom),
+                                    selected = showCustomColorPicker || isCustomNonPresetColor,
+                                    chrome = chrome,
+                                    onClick = { showCustomColorPicker = !showCustomColorPicker },
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = showCustomColorPicker,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                QuietHsvColorPicker(
+                                    hexColor = activeHex,
+                                    chrome = chrome,
+                                    onColorChange = { nextHex ->
+                                        onUpdateCoverStyle(coverStyle.copy(colorHex = nextHex))
+                                    },
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(UiR.string.book_detail_text_color),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = chrome.inkMuted,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                QuietChoicePill(
+                                    label = stringResource(UiR.string.book_detail_color_default),
+                                    selected = coverStyle.sanitizedTextColorHex == null && !showCustomTextColorPicker,
+                                    chrome = chrome,
+                                    onClick = {
+                                        showCustomTextColorPicker = false
+                                        onUpdateCoverStyle(coverStyle.copy(textColorHex = null))
+                                    },
+                                )
+                                BookCoverColorPresets.textSwatches.forEach { hex ->
+                                    val selected = coverStyle.sanitizedTextColorHex.equals(hex, ignoreCase = true)
+                                    val swatchColor = QuietReaderPalettes.parseHexColor(hex)
+                                    val checkColor =
+                                        QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(hex))
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor)
+                                                .border(
+                                                    width = if (selected) 2.dp else 1.dp,
+                                                    color = if (selected) chrome.accent else chrome.border,
+                                                    shape = CircleShape,
+                                                ).clickable {
+                                                    onUpdateCoverStyle(coverStyle.copy(textColorHex = hex))
+                                                },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Lucide.Check,
+                                                contentDescription = null,
+                                                tint = checkColor,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                QuietChoicePill(
+                                    label = stringResource(UiR.string.theme_studio_tab_custom),
+                                    selected = showCustomTextColorPicker || isCustomNonPresetTextColor,
+                                    chrome = chrome,
+                                    onClick = { showCustomTextColorPicker = !showCustomTextColorPicker },
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = showCustomTextColorPicker,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                QuietHsvColorPicker(
+                                    hexColor = activeTextHex,
+                                    chrome = chrome,
+                                    onColorChange = { nextHex ->
+                                        onUpdateCoverStyle(coverStyle.copy(textColorHex = nextHex))
+                                    },
+                                    modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
                         }
                     }
                 }
-                val isHexValid =
-                    customHexInput.isBlank() || ReaderSettings.isValidHexColor(customHexInput.trim())
-                OutlinedTextField(
-                    value = customHexInput,
-                    onValueChange = { next ->
-                        val cleaned = next.trim().take(7)
-                        customHexInput = cleaned
-                        if (cleaned.isEmpty()) {
-                            onUpdateCoverStyle(coverStyle.copy(colorHex = null))
-                        } else if (ReaderSettings.isValidHexColor(cleaned)) {
-                            onUpdateCoverStyle(coverStyle.copy(colorHex = cleaned.uppercase()))
-                        }
-                    },
-                    label = { Text(stringResource(UiR.string.book_detail_custom_hex), color = chrome.inkMuted) },
-                    placeholder = { Text("#354552", color = chrome.inkMuted.copy(alpha = 0.6f)) },
-                    isError = !isHexValid,
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = chrome.accent,
-                            unfocusedBorderColor = chrome.inkMuted.copy(alpha = 0.36f),
-                            focusedTextColor = chrome.ink,
-                            unfocusedTextColor = chrome.ink,
-                            cursorColor = chrome.accent,
-                        ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
 
-            // Metadata editing + Refresh metadata
-            BookDetailSectionLabel(stringResource(UiR.string.book_detail_metadata_section), chrome)
-            QuietGroupCard(chrome = chrome) {
-                OutlinedTextField(
+            QuietHairlineDivider(chrome)
+
+            // Metadata editing (flat section with borderless QuietTextInput and static labels above)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                BookDetailSectionLabel(stringResource(UiR.string.book_detail_metadata_section), chrome)
+                QuietTextInput(
                     value = titleInput,
                     onValueChange = { titleInput = it },
-                    label = { Text(stringResource(UiR.string.settings_library_item_title), color = chrome.inkMuted) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = chrome.accent,
-                            unfocusedBorderColor = chrome.inkMuted.copy(alpha = 0.36f),
-                            focusedTextColor = chrome.ink,
-                            unfocusedTextColor = chrome.ink,
-                            cursorColor = chrome.accent,
-                        ),
+                    label = stringResource(UiR.string.settings_library_item_title),
+                    chrome = chrome,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                QuietTextInput(
                     value = authorInput,
                     onValueChange = { authorInput = it },
-                    label = { Text(stringResource(UiR.string.settings_library_item_author), color = chrome.inkMuted) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = chrome.accent,
-                            unfocusedBorderColor = chrome.inkMuted.copy(alpha = 0.36f),
-                            focusedTextColor = chrome.ink,
-                            unfocusedTextColor = chrome.ink,
-                            cursorColor = chrome.accent,
-                        ),
+                    label = stringResource(UiR.string.settings_library_item_author),
+                    chrome = chrome,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     OutlinedButton(
                         onClick = { onRefreshBook(book.id) },
                         shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, chrome.border),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(
+                            Lucide.RefreshCw,
+                            contentDescription = null,
+                            tint = chrome.ink,
+                            modifier = Modifier.size(15.dp),
+                        )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             stringResource(UiR.string.book_detail_refresh),
@@ -522,114 +600,70 @@ fun BookDetailScreen(
                 }
             }
 
-            // Collections assignment
-            BookDetailSectionLabel(stringResource(UiR.string.nav_collections), chrome)
-            QuietGroupCard(chrome = chrome) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            QuietHairlineDivider(chrome)
+
+            // Collections assignment (unified QuietChoicePill flow)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                BookDetailSectionLabel(stringResource(UiR.string.nav_collections), chrome)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     collections.forEach { collection ->
                         val selected = collection.id in book.collectionIds
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selected) chrome.accentSoft else chrome.groupBg,
-                            border =
-                                BorderStroke(
-                                    width = 1.dp,
-                                    color = if (selected) chrome.accent else chrome.border,
-                                ),
-                            modifier =
-                                Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable {
-                                        val next =
-                                            if (selected) {
-                                                book.collectionIds - collection.id
-                                            } else {
-                                                book.collectionIds + collection.id
-                                            }
-                                        onSetCollections(book.id, next)
-                                    },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                if (selected) {
-                                    Icon(
-                                        Lucide.Check,
-                                        contentDescription = null,
-                                        tint = chrome.accent,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                }
-                                Text(
-                                    text = collection.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) chrome.accent else chrome.ink,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                )
-                            }
-                        }
+                        QuietChoicePill(
+                            label = collection.name,
+                            selected = selected,
+                            chrome = chrome,
+                            onClick = {
+                                val next =
+                                    if (selected) {
+                                        book.collectionIds - collection.id
+                                    } else {
+                                        book.collectionIds + collection.id
+                                    }
+                                onSetCollections(book.id, next)
+                            },
+                        )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, chrome.border),
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { showCreateCollectionDialog = true },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                Lucide.Plus,
-                                contentDescription = null,
-                                tint = chrome.inkMuted,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = stringResource(UiR.string.new_collection),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
-                            )
-                        }
-                    }
+                    QuietChoicePill(
+                        label = "+ ${stringResource(UiR.string.new_collection)}",
+                        selected = false,
+                        chrome = chrome,
+                        onClick = { showCreateCollectionDialog = true },
+                    )
                 }
             }
 
-            // Remove from library
-            QuietGroupCard(chrome = chrome) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showRemoveConfirm = true }
-                            .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        Lucide.Trash2,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(UiR.string.library_remove_action),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
+            QuietHairlineDivider(chrome)
+
+            // Remove from library (clean flat action row)
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .quietPressHighlight(
+                            chrome = chrome,
+                            onClick = { showRemoveConfirm = true },
+                            cornerRadius = 12.dp,
+                            bleedHorizontal = 8.dp,
+                        ).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    Lucide.Trash2,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(UiR.string.library_remove_action),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium,
+                )
             }
             Spacer(Modifier.height(spacing.md))
         }
@@ -641,11 +675,11 @@ fun BookDetailScreen(
             containerColor = chrome.surface,
             title = { Text(stringResource(UiR.string.new_collection), color = chrome.ink) },
             text = {
-                OutlinedTextField(
+                QuietTextInput(
                     value = newCollectionName,
                     onValueChange = { newCollectionName = it },
-                    singleLine = true,
-                    placeholder = { Text(stringResource(UiR.string.library_collection_name), color = chrome.inkMuted) },
+                    placeholder = stringResource(UiR.string.library_collection_name),
+                    chrome = chrome,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -709,9 +743,11 @@ private fun BookDetailSectionLabel(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = chrome.inkMuted,
+        style = MaterialTheme.typography.titleSmall,
+        color = chrome.ink,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(horizontal = 4.dp),
     )
 }
+
+private const val HERO_COVER_CORNER_DP = 12f
+private const val COLOR_RGB_MASK = 0xFFFFFF

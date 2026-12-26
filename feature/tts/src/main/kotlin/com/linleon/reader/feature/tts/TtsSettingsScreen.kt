@@ -85,6 +85,7 @@ fun TtsSettingsScreen(
     onRefreshVoices: () -> Unit,
     onOpenSystemTtsSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onSetStripQuotesAndSymbols: (Boolean) -> Unit = {},
     onSetAndroidEngine: (String?) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
@@ -177,6 +178,14 @@ fun TtsSettingsScreen(
                     subtitle = stringResource(UiR.string.tts_multilingual_mode_sub),
                     checked = state.multilingualMode,
                     onCheckedChange = onSetMultilingualMode,
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.tts_strip_quotes),
+                    subtitle = stringResource(UiR.string.tts_strip_quotes_sub),
+                    checked = state.stripQuotesAndSymbols,
+                    onCheckedChange = onSetStripQuotesAndSymbols,
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)

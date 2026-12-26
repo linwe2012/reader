@@ -487,6 +487,10 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="tts_sleep_timer">Minuteur de veille</string>
     <string name="tts_multilingual_auto">Détection multilingue auto</string>
     <string name="tts_multilingual_auto_sub">Changer de voix automatiquement par phrase</string>
+    <string name="tts_strip_quotes">Ignorer les guillemets et symboles</string>
+    <string name="tts_strip_quotes_sub">Évite de lire à voix haute les guillemets et crochets</string>
+    <string name="tts_mini_player_voice_settings">Contrôles vocaux</string>
+    <string name="tts_mini_player_exit">Quitter le lecteur</string>
     <string name="tts_speech_engine">Moteur vocal</string>
     <string name="tts_system_settings">Paramètres système</string>
     <string name="tts_refresh_voices">Actualiser les voix</string>
@@ -851,6 +855,9 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="book_detail_material_weave">Tissage</string>
     <string name="book_detail_material_board">Carton mat</string>
     <string name="book_detail_cover_color">Couleur de couverture</string>
+    <string name="book_detail_text_color">Couleur du texte</string>
+    <string name="book_detail_custom_cover">Couverture personnalisée</string>
+    <string name="book_detail_custom_cover_sub">Remplace la couverture du livre ou la première page du PDF par une couverture en toile</string>
     <string name="book_detail_color_default">Par défaut</string>
     <string name="book_detail_custom_hex">Couleur hexadécimale</string>
     <string name="book_detail_metadata_section">Métadonnées</string>

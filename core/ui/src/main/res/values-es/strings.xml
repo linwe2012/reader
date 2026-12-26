@@ -487,6 +487,10 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="tts_sleep_timer">Temporizador de apagado</string>
     <string name="tts_multilingual_auto">Detección multilingüe automática</string>
     <string name="tts_multilingual_auto_sub">Cambiar de voz automáticamente por frase</string>
+    <string name="tts_strip_quotes">Omitir comillas y símbolos</string>
+    <string name="tts_strip_quotes_sub">Evita leer en voz alta comillas y corchetes</string>
+    <string name="tts_mini_player_voice_settings">Controles de voz</string>
+    <string name="tts_mini_player_exit">Salir del reproductor</string>
     <string name="tts_speech_engine">Motor de voz</string>
     <string name="tts_system_settings">Ajustes del sistema</string>
     <string name="tts_refresh_voices">Actualizar voces</string>
@@ -851,6 +855,9 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="book_detail_material_weave">Tejido</string>
     <string name="book_detail_material_board">Cartón mate</string>
     <string name="book_detail_cover_color">Color de portada</string>
+    <string name="book_detail_text_color">Color del texto</string>
+    <string name="book_detail_custom_cover">Portada personalizada</string>
+    <string name="book_detail_custom_cover_sub">Reemplaza la portada del libro o la primera página del PDF con una cubierta de tela</string>
     <string name="book_detail_color_default">Predeterminado</string>
     <string name="book_detail_custom_hex">Color hexadecimal</string>
     <string name="book_detail_metadata_section">Metadatos</string>

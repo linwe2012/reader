@@ -177,6 +177,14 @@ interface TtsController {
 
     fun skipPrevious()
 
+    fun jumpToSentence(index: Int) = Unit
+
+    fun jumpToTextMatch(
+        lineIndex: Int?,
+        href: String?,
+        sentenceText: String,
+    ): Boolean = false
+
     fun setSpeechRate(rate: Float)
 
     fun setPitch(pitch: Float)
@@ -186,6 +194,8 @@ interface TtsController {
     fun setLanguage(languageTag: String) = Unit
 
     fun setMultilingualMode(enabled: Boolean) = Unit
+
+    fun setStripQuotesAndSymbols(enabled: Boolean) = Unit
 
     fun refreshVoices() = Unit
 

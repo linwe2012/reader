@@ -265,6 +265,7 @@ data class ReaderSettings(
     val readerMenuOrder: List<String> = emptyList(),
     val ttsEnginePackage: String? = null,
     val ttsMultilingualMode: Boolean = true,
+    val ttsStripQuotesAndSymbols: Boolean = true,
     val ttsLanguageTag: String = "",
     val ttsVoiceId: String? = null,
     val ttsSpeechRate: Float = TtsUiState.DEFAULT_SPEECH_RATE,

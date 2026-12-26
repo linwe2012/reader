@@ -1226,7 +1226,7 @@ fun BookCoverThumbnail(
                     ]
                 }
             val customHex = coverStyle.sanitizedColorHex
-            val (paper, ink) =
+            val (paper, autoInk) =
                 if (customHex != null) {
                     val customBg = QuietReaderPalettes.parseHexColor(customHex)
                     val customInk =
@@ -1235,6 +1235,7 @@ fun BookCoverThumbnail(
                 } else {
                     defaultPaper to defaultInk
                 }
+            val ink = coverStyle.sanitizedTextColorHex?.let(QuietReaderPalettes::parseHexColor) ?: autoInk
             ClothboundGeneratedCover(
                 book = book,
                 bgColor = paper,

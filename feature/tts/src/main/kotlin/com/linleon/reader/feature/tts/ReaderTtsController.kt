@@ -89,8 +89,14 @@ class ReaderTtsController(
         onAudioFocusRequest(true)
         onServiceStateChanged(true)
         val refreshedVoices = activeEngine().availableVoices()
-        if (refreshedVoices.isNotEmpty() && refreshedVoices != _state.value.availableVoices) {
-            _state.update { it.copy(availableVoices = refreshedVoices) }
+        if (refreshedVoices.isNotEmpty()) {
+            _state.update { cur ->
+                val validSelected = cur.selectedVoiceId?.takeIf { id -> refreshedVoices.any { it.id == id } }
+                cur.copy(
+                    availableVoices = refreshedVoices,
+                    selectedVoiceId = validSelected,
+                )
+            }
         }
         val index = _state.value.sentenceIndex.coerceIn(0, sentences.lastIndex)
         speakIndex(index)
@@ -141,6 +147,56 @@ class ReaderTtsController(
         if (wasPlaying) speakIndex(prev)
     }
 
+    override fun jumpToSentence(index: Int) {
+        if (sentences.isEmpty()) return
+        val clamped = index.coerceIn(0, sentences.lastIndex)
+        activeEngine().stop()
+        pausedByAudioFocus = false
+        onAudioFocusRequest(true)
+        onServiceStateChanged(true)
+        _state.update { it.copy(sentenceIndex = clamped, currentSentence = sentences[clamped]) }
+        speakIndex(clamped)
+    }
+
+    override fun jumpToTextMatch(
+        lineIndex: Int?,
+        href: String?,
+        sentenceText: String,
+    ): Boolean {
+        if (sentences.isEmpty()) return false
+        val query = normalizeForMatch(sentenceText)
+        val candidateIndices =
+            when {
+                lineIndex != null -> {
+                    val targetHref = "line:$lineIndex"
+                    sentences.indices.filter { sentences[it].locator.href == targetHref }
+                }
+                !href.isNullOrBlank() -> {
+                    val cleanHref = href.substringBefore('#')
+                    sentences.indices.filter {
+                        val sHref = sentences[it].locator.href.substringBefore('#')
+                        sHref == cleanHref || sHref.endsWith(cleanHref) || cleanHref.endsWith(sHref)
+                    }
+                }
+                else -> sentences.indices.toList()
+            }
+        val pool = candidateIndices.ifEmpty { sentences.indices.toList() }
+        val matchedIdx =
+            if (query.isEmpty()) {
+                candidateIndices.firstOrNull()
+            } else {
+                pool.firstOrNull { normalizeForMatch(sentences[it].text) == query }
+                    ?: pool.firstOrNull {
+                        val norm = normalizeForMatch(sentences[it].text)
+                        norm.contains(query) || query.contains(norm)
+                    }
+                    ?: candidateIndices.firstOrNull()
+            }
+        if (matchedIdx == null) return false
+        jumpToSentence(matchedIdx)
+        return true
+    }
+
     override fun setSpeechRate(rate: Float) {
         val clamped = rate.coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE)
         _state.update { it.copy(speechRate = clamped) }
@@ -169,6 +225,10 @@ class ReaderTtsController(
         _state.update { it.copy(multilingualMode = enabled) }
     }
 
+    override fun setStripQuotesAndSymbols(enabled: Boolean) {
+        _state.update { it.copy(stripQuotesAndSymbols = enabled) }
+    }
+
     override fun refreshVoices() {
         val initError = activeEngine().lastInitError()
         _state.update {
@@ -192,10 +252,16 @@ class ReaderTtsController(
         if (text.isEmpty()) return
         activeEngine().stop()
         val current = _state.value
+        val spokenText =
+            if (current.stripQuotesAndSymbols) {
+                TtsTextSanitizer.sanitizeForSpeech(text).ifBlank { text }
+            } else {
+                text
+            }
         val sampleSentence =
             TtsSentence(
                 index = PREVIEW_UTTERANCE_INDEX,
-                text = text,
+                text = spokenText,
                 locator = LocatorData(href = "preview"),
             )
         val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
@@ -345,6 +411,23 @@ class ReaderTtsController(
                 return
             }
         val current = _state.value
+        val spokenText =
+            if (current.stripQuotesAndSymbols) {
+                TtsTextSanitizer.sanitizeForSpeech(sentence.text)
+            } else {
+                sentence.text
+            }
+        if (spokenText.isBlank()) {
+            val next = index + 1
+            if (next < sentences.size) {
+                speakIndex(next)
+            } else {
+                stop()
+            }
+            return
+        }
+        val spokenSentence =
+            if (spokenText == sentence.text) sentence else sentence.copy(text = spokenText)
         val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
         _state.update {
             it.copy(
@@ -355,7 +438,7 @@ class ReaderTtsController(
             )
         }
         activeEngine().speak(
-            sentence = sentence,
+            sentence = spokenSentence,
             voiceId = current.selectedVoiceId,
             languageTag = current.selectedLanguageTag,
             multilingualMode = current.multilingualMode,
@@ -397,8 +480,11 @@ class ReaderTtsController(
         )
     }
 
+    private fun normalizeForMatch(text: String): String = text.trim().replace(WHITESPACE_REGEX, " ")
+
     companion object {
         private const val MINUTE_MS = 60_000L
         private const val PREVIEW_UTTERANCE_INDEX = -1
+        private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }

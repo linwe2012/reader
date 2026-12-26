@@ -59,6 +59,7 @@ data class TtsUiState(
     val selectedVoiceId: String? = null,
     val selectedLanguageTag: String = "",
     val multilingualMode: Boolean = true,
+    val stripQuotesAndSymbols: Boolean = true,
     val availableVoices: List<TtsVoice> = emptyList(),
     val voicePacks: List<TtsVoicePack> = emptyList(),
     val speechRate: Float = DEFAULT_SPEECH_RATE,

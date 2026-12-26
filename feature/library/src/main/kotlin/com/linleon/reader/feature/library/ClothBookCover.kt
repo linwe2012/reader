@@ -4,8 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -35,7 +39,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverMaterial
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
@@ -64,55 +72,91 @@ private object CoverMaterialCache {
     private const val ASSETS_DIR = "book-materials/book-pattern"
     private const val LIGHT_ANGLE_RAD = -32.0 * PI / 180.0
     private const val TILT_ANGLE_RAD = -12.0 * PI / 180.0
-    private const val WEAVE_PERIOD = 3.4
+
+    // An even number of threads per tile keeps the alternating weave seamless.
+    private const val WEAVE_PERIOD = TILE_PX / 76.0
+
+    private class Tile(
+        private val bitmap: Bitmap,
+    ) {
+        private fun scaled(scale: Float): BitmapShader =
+            BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
+                if (scale != 1f) {
+                    setLocalMatrix(Matrix().apply { setScale(scale, scale) })
+                }
+            }
+
+        // Each shader has its own immutable local matrix; the bitmap is shared.
+        private val normal = scaled(1f)
+        private val phone = scaled(1.3f)
+        private val dense = scaled(1.7f)
+
+        fun forDensity(density: Float): BitmapShader =
+            when {
+                density >= 2.5f -> dense
+                density >= 1.5f -> phone
+                else -> normal
+            }
+    }
 
     @Volatile
-    private var clothLight: BitmapShader? = null
+    private var clothLight: Tile? = null
 
     @Volatile
-    private var clothDark: BitmapShader? = null
+    private var clothDark: Tile? = null
 
     @Volatile
-    private var weaveLight: BitmapShader? = null
+    private var weaveLight: Tile? = null
 
     @Volatile
-    private var weaveDark: BitmapShader? = null
+    private var weaveDark: Tile? = null
 
     @Volatile
-    private var boardLight: BitmapShader? = null
+    private var boardLight: Tile? = null
 
     @Volatile
-    private var boardDark: BitmapShader? = null
+    private var boardDark: Tile? = null
+
+    private val loadMutex = Mutex()
 
     @Volatile
-    private var clothLoadAttempted: Boolean = false
+    var isReady: Boolean = false
+        private set
 
+    // Reading a cached tile never builds or decodes on the UI thread.
     fun cachedShader(
         material: BookCoverMaterial,
         isDarkBg: Boolean,
-    ): BitmapShader {
-        if (material == BookCoverMaterial.BOOK_CLOTH) {
-            val loaded = if (isDarkBg) clothDark else clothLight
-            if (loaded != null) return loaded
-            return proceduralShader(BookCoverMaterial.BINDERY_WEAVE, isDarkBg)
-        }
-        return proceduralShader(material, isDarkBg)
+        density: Float,
+    ): BitmapShader? {
+        val tile =
+            when (material) {
+                BookCoverMaterial.BOOK_CLOTH ->
+                    if (isDarkBg) clothDark ?: weaveDark else clothLight ?: weaveLight
+                BookCoverMaterial.BINDERY_WEAVE -> if (isDarkBg) weaveDark else weaveLight
+                BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark else boardLight
+            }
+        return tile?.forDensity(density)
     }
 
-    suspend fun ensureClothLoaded(context: Context) {
-        if (clothLoadAttempted && clothLight != null && clothDark != null) return
+    suspend fun ensureReady(context: Context) {
+        if (isReady) return
         val appContext = context.applicationContext
-        withContext(Dispatchers.IO) {
-            if (clothLight != null && clothDark != null) return@withContext
-            val lightAndDark = buildBookClothShaders(appContext)
-            if (lightAndDark != null) {
-                synchronized(this@CoverMaterialCache) {
+        loadMutex.withLock {
+            if (isReady) return
+            // All covers share this initialization, including the two procedural
+            // fallbacks. No bitmap generation or asset decoding runs during draw.
+            withContext(Dispatchers.Default) {
+                proceduralShader(BookCoverMaterial.BINDERY_WEAVE, false)
+                proceduralShader(BookCoverMaterial.BINDERY_WEAVE, true)
+                proceduralShader(BookCoverMaterial.MATTE_BOARD, false)
+                proceduralShader(BookCoverMaterial.MATTE_BOARD, true)
+                val lightAndDark = withContext(Dispatchers.IO) { buildBookClothShaders(appContext) }
+                if (lightAndDark != null) {
                     clothLight = lightAndDark.first
                     clothDark = lightAndDark.second
-                    clothLoadAttempted = true
                 }
-            } else {
-                clothLoadAttempted = true
+                isReady = true
             }
         }
     }
@@ -120,7 +164,7 @@ private object CoverMaterialCache {
     private fun proceduralShader(
         material: BookCoverMaterial,
         isDarkBg: Boolean,
-    ): BitmapShader {
+    ): Tile {
         val existing =
             when (material) {
                 BookCoverMaterial.BOOK_CLOTH,
@@ -152,7 +196,7 @@ private object CoverMaterialCache {
     private fun buildProceduralShader(
         material: BookCoverMaterial,
         isDarkBg: Boolean,
-    ): BitmapShader {
+    ): Tile {
         val bitmap = Bitmap.createBitmap(TILE_PX, TILE_PX, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(TILE_PX * TILE_PX)
         val isBoard = material == BookCoverMaterial.MATTE_BOARD
@@ -170,9 +214,10 @@ private object CoverMaterialCache {
         val hx = (sin(LIGHT_ANGLE_RAD * 0.5 - TILT_ANGLE_RAD) * 0.9).toFloat()
         val hz = (cos(LIGHT_ANGLE_RAD * 0.5 - TILT_ANGLE_RAD) * 0.9).toFloat()
         val specPow = if (isBoard) 12.0 else 20.0
-        val diffScale = if (isBoard) 17f else 43f
-        val specScale = if (isBoard) 8f else 15f
-        val alphaBoost = if (isDarkBg) 1.35f else 1.05f
+        val reliefGain = if (isBoard) 1.4f else 1.6f
+        val diffScale = (if (isBoard) 17f else 43f) * reliefGain
+        val specScale = (if (isBoard) 8f else 15f) * 1.15f
+        val alphaBoost = if (isDarkBg) 1.48f else 1.15f
 
         for (y in 0 until TILE_PX) {
             for (x in 0 until TILE_PX) {
@@ -182,7 +227,7 @@ private object CoverMaterialCache {
                 if (isBoard) {
                     nx = (nextFloat() - 0.5f) * 0.045f
                     ny = (nextFloat() - 0.5f) * 0.045f
-                    tone = (nextFloat() - 0.5f) * 2.2f
+                    tone = (nextFloat() - 0.5f) * 2.8f
                 } else {
                     val a = x * 2.0 * PI / WEAVE_PERIOD
                     val b = y * 2.0 * PI / WEAVE_PERIOD
@@ -192,19 +237,22 @@ private object CoverMaterialCache {
                     tone = (sin(a) + sin(b)).toFloat() * 0.65f + (nextFloat() - 0.5f) * 0.9f
                 }
                 pixels[y * TILE_PX + x] =
-                    shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, specPow, diffScale, specScale, alphaBoost)
+                    shadeReliefPixel(nx, ny, tone * reliefGain, lx, ly, lz, hx, hz, specPow, diffScale, specScale, alphaBoost)
             }
         }
         bitmap.setPixels(pixels, 0, TILE_PX, 0, 0, TILE_PX, TILE_PX)
-        return BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        return Tile(bitmap)
     }
 
-    private fun buildBookClothShaders(context: Context): Pair<BitmapShader, BitmapShader>? {
-        val color1 = decodeAssetTile(context, "$ASSETS_DIR/color-1.jpg") ?: return null
-        val color2 = decodeAssetTile(context, "$ASSETS_DIR/color-2.jpg") ?: return null
-        val normal = decodeAssetTile(context, "$ASSETS_DIR/normal-gl.jpg") ?: return null
-        val occlusion = decodeAssetTile(context, "$ASSETS_DIR/ambient-occlusion.jpg") ?: return null
+    private fun buildBookClothShaders(context: Context): Pair<Tile, Tile>? {
+        val decoded = mutableListOf<Bitmap>()
+
+        fun load(name: String): Bitmap? = decodeAssetTile(context, "$ASSETS_DIR/$name")?.also { decoded.add(it) }
         return try {
+            val color1 = load("color-1.jpg") ?: return null
+            val color2 = load("color-2.jpg") ?: return null
+            val normal = load("normal-gl.jpg") ?: return null
+            val occlusion = load("ambient-occlusion.jpg") ?: return null
             val w = TILE_PX
             val h = TILE_PX
             val c1 = IntArray(w * h)
@@ -234,29 +282,26 @@ private object CoverMaterialCache {
                     val nPx = nm[idx]
                     val nr = (nPx shr 16) and 0xFF
                     val ng = (nPx shr 8) and 0xFF
-                    val nx = (nr / 127.5f - 1f) * 0.85f
-                    val ny = (ng / 127.5f - 1f) * 0.85f
+                    val nx = (nr / 127.5f - 1f) * 0.94f
+                    val ny = (ng / 127.5f - 1f) * 0.94f
                     val center = (luma(c1[idx]) + luma(c2[idx])) * 0.5f
                     val neighbors =
                         (luma(c1[y * w + left]) + luma(c1[y * w + right]) + luma(c1[up * w + x]) + luma(c1[down * w + x])) * 0.25f
-                    var tone = (center - neighbors).coerceIn(-0.16f, 0.16f) * 72f
+                    var tone = (center - neighbors).coerceIn(-0.16f, 0.16f) * 193.2f
                     tone += (luma(ao[idx]) - 0.7f).coerceIn(-0.3f, 0.3f) * 3f
-                    lightPixels[idx] = shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, 20.0, 43f, 15f, 1.05f)
-                    darkPixels[idx] = shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, 20.0, 43f, 15f, 1.35f)
+                    lightPixels[idx] = shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, 20.0, 98.9f, 17.25f, 1.15f)
+                    darkPixels[idx] = shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, 20.0, 98.9f, 17.25f, 1.48f)
                 }
             }
             val lightBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val darkBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             lightBmp.setPixels(lightPixels, 0, w, 0, 0, w, h)
             darkBmp.setPixels(darkPixels, 0, w, 0, 0, w, h)
-            val lightShader = BitmapShader(lightBmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-            val darkShader = BitmapShader(darkBmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            val lightShader = Tile(lightBmp)
+            val darkShader = Tile(darkBmp)
             lightShader to darkShader
         } finally {
-            color1.recycle()
-            color2.recycle()
-            normal.recycle()
-            occlusion.recycle()
+            decoded.forEach { it.recycle() }
         }
     }
 
@@ -302,7 +347,7 @@ private object CoverMaterialCache {
         val specInput = (nx * hx - ny * 0.13f + hz) * z
         val spec = if (specInput > 0f) specInput.toDouble().pow(specPow).toFloat() else 0f
         val delta = tone + (diffuse - lz) * diffScale + spec * specScale
-        val alpha = (kotlin.math.abs(delta) * 2.2f * alphaBoost).toInt().coerceIn(0, 62)
+        val alpha = (kotlin.math.abs(delta) * 2.2f * alphaBoost).toInt().coerceIn(0, 70)
         val rgb = if (delta >= 0f) 0x00FFFDF8 else 0x00000000
         return (alpha shl 24) or rgb
     }
@@ -317,21 +362,21 @@ internal fun MaterialSwatchPreview(
 ) {
     val context = LocalContext.current
     val isDarkBg = color.luminance() < 0.45f
-    var clothReady by remember { mutableStateOf(false) }
-    LaunchedEffect(material) {
-        if (material == BookCoverMaterial.BOOK_CLOTH) {
-            CoverMaterialCache.ensureClothLoaded(context)
-            clothReady = true
-        }
+    val density = LocalDensity.current.density
+    var ready by remember { mutableStateOf(CoverMaterialCache.isReady) }
+    LaunchedEffect(context) {
+        CoverMaterialCache.ensureReady(context)
+        ready = true
     }
-    val shader =
-        remember(material, isDarkBg, clothReady) {
-            CoverMaterialCache.cachedShader(material, isDarkBg)
-        }
-    val paint = remember(shader) { Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader } }
+    val shader = remember(material, isDarkBg, ready, density) { CoverMaterialCache.cachedShader(material, isDarkBg, density) }
+    val paint = remember(shader) { shader?.let { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = it } } }
+    val opacity by animateFloatAsState(if (ready) 1f else 0f, tween(140), label = "Material preview")
     Canvas(modifier = modifier.background(color)) {
         drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+            if (paint != null) {
+                paint.alpha = (255 * opacity).toInt()
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+            }
         }
     }
 }
@@ -351,32 +396,28 @@ internal fun ClothboundGeneratedCover(
 ) {
     val context = LocalContext.current
     val isDarkBg = bgColor.luminance() < 0.45f
-    var clothReady by remember { mutableStateOf(false) }
-    LaunchedEffect(material) {
-        if (material == BookCoverMaterial.BOOK_CLOTH) {
-            CoverMaterialCache.ensureClothLoaded(context)
-            clothReady = true
-        }
+    val density = LocalDensity.current
+    var ready by remember { mutableStateOf(CoverMaterialCache.isReady) }
+    LaunchedEffect(context) {
+        CoverMaterialCache.ensureReady(context)
+        ready = true
     }
+    val materialOpacity by animateFloatAsState(if (ready) 1f else 0f, tween(140), label = "Cover material")
     val scrim = MaterialTheme.colorScheme.scrim
     val surface = MaterialTheme.colorScheme.surface
-    val bindingBase = lerp(bgColor, scrim, if (isDarkBg) 0.28f else 0.18f)
-    val bindingHighlight = lerp(bgColor, if (isDarkBg) fgColor else surface, if (isDarkBg) 0.12f else 0.26f)
-    val bindingShadow = lerp(bgColor, scrim, if (isDarkBg) 0.56f else 0.34f)
-    val grooveDark = lerp(bgColor, scrim, if (isDarkBg) 0.72f else 0.46f)
-    val grooveLight = lerp(bgColor, if (isDarkBg) fgColor else surface, if (isDarkBg) 0.26f else 0.42f)
+    val bindingShadow = lerp(bgColor, scrim, if (isDarkBg) 0.42f else 0.26f)
+    val grooveDark = lerp(bgColor, scrim, if (isDarkBg) 0.52f else 0.34f)
+    val grooveLight = lerp(bgColor, if (isDarkBg) fgColor else surface, if (isDarkBg) 0.18f else 0.28f)
     val topBevelHighlight = lerp(bgColor, if (isDarkBg) fgColor else surface, if (isDarkBg) 0.16f else 0.32f)
     val bottomBevelShadow = lerp(bgColor, scrim, if (isDarkBg) 0.48f else 0.28f)
     val materialShader =
-        remember(material, isDarkBg, clothReady) {
-            CoverMaterialCache.cachedShader(material, isDarkBg)
+        remember(material, isDarkBg, ready, density.density) {
+            CoverMaterialCache.cachedShader(material, isDarkBg, density.density)
         }
     val materialPaint =
         remember(materialShader) {
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = materialShader }
+            materialShader?.let { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = it } }
         }
-    val density = LocalDensity.current
-
     BoxWithConstraints(
         modifier =
             Modifier
@@ -386,8 +427,9 @@ internal fun ClothboundGeneratedCover(
         val coverWidthDp = maxWidth.value.coerceAtLeast(36f)
         val spineFraction = if (compact) 0.14f else 0.105f
         val spineWidthDp = (coverWidthDp * spineFraction).coerceIn(if (compact) 5f else 10f, 34f).dp
+        val shoulderDp = minOf(spineWidthDp, (coverWidthDp * 0.05f).dp)
         val isMini = compact && coverWidthDp < MONOGRAM_BLEND_START_DP
-        val spinePx = with(density) { spineWidthDp.toPx() }
+        val shoulderPx = with(density) { shoulderDp.toPx() }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -404,7 +446,10 @@ internal fun ClothboundGeneratedCover(
                     ),
             )
             drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRect(0f, 0f, w, h, materialPaint)
+                if (materialPaint != null) {
+                    materialPaint.alpha = (255 * materialOpacity).toInt()
+                    canvas.nativeCanvas.drawRect(0f, 0f, w, h, materialPaint)
+                }
             }
 
             // Pressed board bevel hairlines.
@@ -428,41 +473,42 @@ internal fun ClothboundGeneratedCover(
                 strokeWidth = bevel,
             )
 
-            // Rounded contrasting cloth binding strip.
+            // A shallow shoulder on the continuous cloth surface. The front
+            // board is flat beyond this narrow turn-in.
             drawRect(
                 brush =
                     Brush.horizontalGradient(
-                        0f to bindingShadow.copy(alpha = 0.74f),
-                        0.28f to bindingHighlight.copy(alpha = 0.88f),
-                        0.72f to bindingBase.copy(alpha = 0.94f),
-                        1f to bindingShadow.copy(alpha = 0.82f),
+                        0f to bindingShadow.copy(alpha = 0.40f),
+                        0.32f to grooveLight.copy(alpha = 0.24f),
+                        0.74f to Color.Transparent,
+                        1f to bindingShadow.copy(alpha = 0.20f),
                         startX = 0f,
-                        endX = spinePx,
+                        endX = shoulderPx,
                     ),
                 topLeft = Offset.Zero,
-                size = Size(spinePx, h),
+                size = Size(shoulderPx, h),
             )
 
-            // True recessed hinge groove (dark channel + lit shoulder + ridge shadow).
-            val grooveW = (if (isMini) 1.dp else 1.8.dp).toPx()
+            // A fine hinge with a gently lit edge.
+            val grooveW = (if (isMini) 0.55.dp else 0.8.dp).toPx()
             drawRect(
-                color = grooveDark.copy(alpha = 0.80f),
-                topLeft = Offset(spinePx, 0f),
+                color = grooveDark.copy(alpha = 0.52f),
+                topLeft = Offset(shoulderPx, 0f),
                 size = Size(grooveW, h),
             )
             drawRect(
-                color = grooveLight.copy(alpha = if (isDarkBg) 0.42f else 0.56f),
-                topLeft = Offset(spinePx + grooveW, 0f),
-                size = Size(grooveW * 0.85f, h),
+                color = grooveLight.copy(alpha = if (isDarkBg) 0.28f else 0.36f),
+                topLeft = Offset(shoulderPx + grooveW, 0f),
+                size = Size(grooveW * 0.65f, h),
             )
-            val ridgeShadowStart = spinePx + grooveW * 1.85f
-            val ridgeShadowW = (if (isMini) 4.dp else 10.dp).toPx()
+            val ridgeShadowStart = shoulderPx + grooveW * 1.65f
+            val ridgeShadowW = (if (isMini) 1.5.dp else 3.dp).toPx()
             drawRect(
                 brush =
                     Brush.horizontalGradient(
                         colors =
                             listOf(
-                                grooveDark.copy(alpha = if (isDarkBg) 0.24f else 0.14f),
+                                grooveDark.copy(alpha = if (isDarkBg) 0.12f else 0.08f),
                                 Color.Transparent,
                             ),
                         startX = ridgeShadowStart,
@@ -474,7 +520,7 @@ internal fun ClothboundGeneratedCover(
         }
 
         val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
-        val padStart = spineWidthDp + if (compact) 3.dp else 8.dp
+        val padStart = shoulderDp + if (compact) 3.dp else 8.dp
         val padSide = if (compact) 4.dp else 12.dp
         val longestWord =
             book.effectiveTitle
@@ -517,9 +563,26 @@ internal fun ClothboundGeneratedCover(
                 modifier = if (compact) Modifier.weight(1f).fillMaxWidth().padding(vertical = 3.dp) else Modifier,
                 contentAlignment = Alignment.CenterStart,
             ) {
+                // Paint the same measured glyphs behind the ink, leaving a narrow
+                // dark upper lip and light lower lip like a pressed impression.
+                var titleLayout by remember(book.effectiveTitle, titleSize, compact) {
+                    mutableStateOf<TextLayoutResult?>(null)
+                }
+                val insetInk = lerp(bgColor, Color.Black, 0.48f).copy(alpha = 0.58f)
+                val bevelInk = lerp(fgColor, Color.White, 0.30f).copy(alpha = 0.26f)
                 Text(
                     text = book.effectiveTitle,
                     color = fgColor,
+                    modifier =
+                        Modifier.drawWithContent {
+                            titleLayout?.let { layout ->
+                                val bevel = minOf(0.65.dp.toPx(), titleSize.sp.toPx() * 0.05f)
+                                drawText(layout, color = insetInk, topLeft = Offset(0f, -bevel))
+                                drawText(layout, color = bevelInk, topLeft = Offset(0f, bevel * 0.42f))
+                            }
+                            drawContent()
+                        },
+                    onTextLayout = { titleLayout = it },
                     style =
                         TextStyle(
                             fontFamily = FontFamily.Serif,

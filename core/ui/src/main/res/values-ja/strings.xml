@@ -481,6 +481,10 @@
     <string name="tts_sleep_timer">スリープタイマー</string>
     <string name="tts_multilingual_auto">多言語自動検出</string>
     <string name="tts_multilingual_auto_sub">文ごとに音声を自動で切り替え</string>
+    <string name="tts_strip_quotes">引用符と記号を読み飛ばす</string>
+    <string name="tts_strip_quotes_sub">引用符や括弧の読み上げを防ぎます</string>
+    <string name="tts_mini_player_voice_settings">音声コントロール</string>
+    <string name="tts_mini_player_exit">プレーヤーを終了</string>
     <string name="tts_speech_engine">音声エンジン</string>
     <string name="tts_system_settings">システム設定</string>
     <string name="tts_refresh_voices">音声を更新</string>
@@ -845,6 +849,9 @@
     <string name="book_detail_material_weave">織り布</string>
     <string name="book_detail_material_board">マットボード</string>
     <string name="book_detail_cover_color">表紙の色</string>
+    <string name="book_detail_text_color">文字の色</string>
+    <string name="book_detail_custom_cover">カスタム表紙</string>
+    <string name="book_detail_custom_cover_sub">本の表紙や PDF の1ページ目をカスタム装丁に置き換えます</string>
     <string name="book_detail_color_default">デフォルト</string>
     <string name="book_detail_custom_hex">カスタム HEX カラー</string>
     <string name="book_detail_metadata_section">メタデータ</string>

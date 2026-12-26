@@ -503,6 +503,7 @@ class RoomAppDataBackupManager(
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
             .put("ttsEnginePackage", s.ttsEnginePackage ?: JSONObject.NULL)
             .put("ttsMultilingualMode", s.ttsMultilingualMode)
+            .put("ttsStripQuotesAndSymbols", s.ttsStripQuotesAndSymbols)
             .put("ttsLanguageTag", s.ttsLanguageTag)
             .put("ttsVoiceId", s.ttsVoiceId ?: JSONObject.NULL)
             .put("ttsSpeechRate", s.ttsSpeechRate.toDouble())
@@ -679,6 +680,7 @@ class RoomAppDataBackupManager(
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,
             ttsEnginePackage = o.optStringOrNull("ttsEnginePackage"),
             ttsMultilingualMode = o.optBoolean("ttsMultilingualMode", base.ttsMultilingualMode),
+            ttsStripQuotesAndSymbols = o.optBoolean("ttsStripQuotesAndSymbols", base.ttsStripQuotesAndSymbols),
             ttsLanguageTag = o.optString("ttsLanguageTag", base.ttsLanguageTag),
             ttsVoiceId = o.optStringOrNull("ttsVoiceId"),
             ttsSpeechRate =

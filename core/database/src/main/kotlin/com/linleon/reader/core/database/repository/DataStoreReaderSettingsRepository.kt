@@ -291,6 +291,7 @@ class DataStoreReaderSettingsRepository(
                 } ?: defaults.readerMenuOrder,
             ttsEnginePackage = prefs[KEY_TTS_ENGINE_PACKAGE]?.takeIf { it.isNotBlank() },
             ttsMultilingualMode = prefs[KEY_TTS_MULTILINGUAL] ?: defaults.ttsMultilingualMode,
+            ttsStripQuotesAndSymbols = prefs[KEY_TTS_STRIP_QUOTES_SYMBOLS] ?: defaults.ttsStripQuotesAndSymbols,
             ttsLanguageTag = prefs[KEY_TTS_LANGUAGE_TAG] ?: defaults.ttsLanguageTag,
             ttsVoiceId = prefs[KEY_TTS_VOICE_ID]?.takeIf { it.isNotBlank() },
             ttsSpeechRate =
@@ -480,6 +481,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
         prefs[KEY_TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage.orEmpty()
         prefs[KEY_TTS_MULTILINGUAL] = settings.ttsMultilingualMode
+        prefs[KEY_TTS_STRIP_QUOTES_SYMBOLS] = settings.ttsStripQuotesAndSymbols
         prefs[KEY_TTS_LANGUAGE_TAG] = settings.ttsLanguageTag
         prefs[KEY_TTS_VOICE_ID] = settings.ttsVoiceId.orEmpty()
         prefs[KEY_TTS_SPEECH_RATE] = settings.ttsSpeechRate.coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE)
@@ -600,6 +602,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
         private val KEY_TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
         private val KEY_TTS_MULTILINGUAL = booleanPreferencesKey("tts_multilingual_mode")
+        private val KEY_TTS_STRIP_QUOTES_SYMBOLS = booleanPreferencesKey("tts_strip_quotes_symbols")
         private val KEY_TTS_LANGUAGE_TAG = stringPreferencesKey("tts_language_tag")
         private val KEY_TTS_VOICE_ID = stringPreferencesKey("tts_voice_id")
         private val KEY_TTS_SPEECH_RATE = floatPreferencesKey("tts_speech_rate")

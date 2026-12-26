@@ -487,6 +487,10 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="tts_sleep_timer">Sleep timer</string>
     <string name="tts_multilingual_auto">Multilingual auto-detect</string>
     <string name="tts_multilingual_auto_sub">Switch voice automatically per sentence</string>
+    <string name="tts_strip_quotes">Skip quotes &amp; symbols</string>
+    <string name="tts_strip_quotes_sub">Avoid reading quotation marks and brackets aloud</string>
+    <string name="tts_mini_player_voice_settings">Voice controls</string>
+    <string name="tts_mini_player_exit">Exit player</string>
     <string name="tts_speech_engine">Speech engine</string>
     <string name="tts_system_settings">System settings</string>
     <string name="tts_refresh_voices">Refresh voices</string>
@@ -851,6 +855,9 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="book_detail_material_weave">Bindery weave</string>
     <string name="book_detail_material_board">Matte board</string>
     <string name="book_detail_cover_color">Cover color</string>
+    <string name="book_detail_text_color">Text color</string>
+    <string name="book_detail_custom_cover">Custom cover</string>
+    <string name="book_detail_custom_cover_sub">Replace the book\'s cover or PDF first page with a custom cloth cover</string>
     <string name="book_detail_color_default">Default</string>
     <string name="book_detail_custom_hex">Custom hex color</string>
     <string name="book_detail_metadata_section">Metadata</string>

@@ -19,21 +19,28 @@ data class BookCoverStyle(
     val renderMode: BookCoverRenderMode = BookCoverRenderMode.AUTO,
     val material: BookCoverMaterial = BookCoverMaterial.BOOK_CLOTH,
     val colorHex: String? = null,
+    val textColorHex: String? = null,
 ) {
     val sanitizedColorHex: String?
-        get() =
-            colorHex
-                ?.takeIf { it.isNotBlank() }
-                ?.let { raw ->
-                    val normalized = if (raw.trim().startsWith("#")) raw.trim() else "#${raw.trim()}"
-                    if (ReaderSettings.isValidHexColor(normalized)) normalized.uppercase() else null
-                }
+        get() = sanitizeHex(colorHex)
+
+    val sanitizedTextColorHex: String?
+        get() = sanitizeHex(textColorHex)
 
     val isDefault: Boolean
         get() =
             renderMode == BookCoverRenderMode.AUTO &&
                 material == BookCoverMaterial.BOOK_CLOTH &&
-                sanitizedColorHex == null
+                sanitizedColorHex == null &&
+                sanitizedTextColorHex == null
+
+    private fun sanitizeHex(rawValue: String?): String? =
+        rawValue
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw ->
+                val normalized = if (raw.trim().startsWith("#")) raw.trim() else "#${raw.trim()}"
+                if (ReaderSettings.isValidHexColor(normalized)) normalized.uppercase() else null
+            }
 }
 
 /** Curated literary cloth color swatches and WCAG luminance-based contrast ink selection. */
@@ -68,6 +75,18 @@ object BookCoverColorPresets {
             "#DCCFBE",
         )
 
+    val textSwatches: List<String> =
+        listOf(
+            "#EEE7D7",
+            "#FFFFFF",
+            "#E6D2A2",
+            "#D4B475",
+            "#2B2622",
+            "#1A1816",
+            "#4A3F35",
+            "#2F3E46",
+        )
+
     fun relativeLuminance(hex: String): Double {
         val clean = hex.trim().removePrefix("#")
         val value = clean.toLongOrNull(HEX_RADIX) ?: 0L
@@ -93,10 +112,11 @@ object BookCoverStyleCodec {
     private const val FIELD_SEPARATOR = "|"
 
     fun encodeStyle(style: BookCoverStyle): String =
-        listOf(
+        listOfNotNull(
             style.renderMode.name,
             style.material.name,
             style.sanitizedColorHex.orEmpty(),
+            style.sanitizedTextColorHex,
         ).joinToString(FIELD_SEPARATOR)
 
     fun decodeStyle(raw: String): BookCoverStyle? {
@@ -119,10 +139,16 @@ object BookCoverStyleCodec {
                 .getOrNull(2)
                 ?.takeIf { it.isNotBlank() && ReaderSettings.isValidHexColor(it) }
                 ?.uppercase()
+        val textColorHex =
+            parts
+                .getOrNull(3)
+                ?.takeIf { it.isNotBlank() && ReaderSettings.isValidHexColor(it) }
+                ?.uppercase()
         return BookCoverStyle(
             renderMode = renderMode,
             material = material,
             colorHex = colorHex,
+            textColorHex = textColorHex,
         )
     }
 

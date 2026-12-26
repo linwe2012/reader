@@ -487,6 +487,10 @@
     <string name="tts_sleep_timer">定时关闭</string>
     <string name="tts_multilingual_auto">多语言自动检测</string>
     <string name="tts_multilingual_auto_sub">按句子自动切换语音</string>
+    <string name="tts_strip_quotes">跳过引号和符号</string>
+    <string name="tts_strip_quotes_sub">避免朗读双引号、书名号等标点符号</string>
+    <string name="tts_mini_player_voice_settings">朗读设置</string>
+    <string name="tts_mini_player_exit">退出朗读</string>
     <string name="tts_speech_engine">语音引擎</string>
     <string name="tts_system_settings">系统设置</string>
     <string name="tts_refresh_voices">刷新语音</string>
@@ -851,6 +855,9 @@
     <string name="book_detail_material_weave">编织布</string>
     <string name="book_detail_material_board">哑光纸板</string>
     <string name="book_detail_cover_color">封面颜色</string>
+    <string name="book_detail_text_color">文字颜色</string>
+    <string name="book_detail_custom_cover">自定义封面</string>
+    <string name="book_detail_custom_cover_sub">使用自定义装帧封面替换原书封面或 PDF 首页</string>
     <string name="book_detail_color_default">默认</string>
     <string name="book_detail_custom_hex">自定义十六进制颜色</string>
     <string name="book_detail_metadata_section">元数据</string>

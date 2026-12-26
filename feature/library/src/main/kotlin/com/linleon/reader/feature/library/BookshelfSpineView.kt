@@ -599,8 +599,8 @@ fun BookSpineFace(
     coverStyle: BookCoverStyle = BookCoverStyle(),
 ) {
     val palette =
-        remember(book.id.value, isDark, coverStyle.sanitizedColorHex) {
-            spinePaletteFor(book.id.value, isDark, coverStyle.sanitizedColorHex)
+        remember(book.id.value, isDark, coverStyle.sanitizedColorHex, coverStyle.sanitizedTextColorHex) {
+            spinePaletteFor(book.id.value, isDark, coverStyle.sanitizedColorHex, coverStyle.sanitizedTextColorHex)
         }
     val title = book.effectiveTitle
     val isCjk = remember(title) { title.any { it.code in 0x2E80..0x9FFF || it.code in 0x3040..0x30FF } }
@@ -1180,47 +1180,57 @@ private fun spinePaletteFor(
     id: String,
     isDark: Boolean,
     customColorHex: String? = null,
+    customTextColorHex: String? = null,
 ): SpinePalette {
-    if (!customColorHex.isNullOrBlank()) {
-        val base =
+    val basePalette =
+        if (!customColorHex.isNullOrBlank()) {
+            val base =
+                com.linleon.reader.core.ui.theme.QuietReaderPalettes
+                    .parseHexColor(customColorHex)
+            val inkHex = BookCoverColorPresets.contrastInkHex(customColorHex)
+            val ink =
+                com.linleon.reader.core.ui.theme.QuietReaderPalettes
+                    .parseHexColor(inkHex)
+            val accent =
+                if (ink.luminance() > 0.5f) {
+                    Color(0xFFD6C7AE)
+                } else {
+                    Color(0xFF4A4037)
+                }
+            SpinePalette(base = base, ink = ink, accent = accent)
+        } else {
+            val lightSwatches =
+                listOf(
+                    SpinePalette(Color(0xFF4A5862), Color(0xFFF3EFE6), Color(0xFFD6C7AE)), // Slate blue
+                    SpinePalette(Color(0xFF6B4F43), Color(0xFFF5EFE6), Color(0xFFE0C8AE)), // Warm walnut
+                    SpinePalette(Color(0xFF4F5D51), Color(0xFFF2F0E8), Color(0xFFD2CBB8)), // Muted sage
+                    SpinePalette(Color(0xFF8C7D6B), Color(0xFFFAF6EE), Color(0xFF4A4037)), // Oat linen
+                    SpinePalette(Color(0xFF5A4C58), Color(0xFFF4EEF0), Color(0xFFD8C6C8)), // Dusty plum
+                    SpinePalette(Color(0xFF3E3B37), Color(0xFFEDE6DA), Color(0xFFB59F7D)), // Deep charcoal
+                    SpinePalette(Color(0xFF7D5A47), Color(0xFFF8F1E7), Color(0xFFE6CFB3)), // Clay terracotta
+                    SpinePalette(Color(0xFF556664), Color(0xFFF1EFE9), Color(0xFFD1CCC0)), // Mist teal
+                )
+            val darkSwatches =
+                listOf(
+                    SpinePalette(Color(0xFF323E46), Color(0xFFE8E2D6), Color(0xFF98A8B3)),
+                    SpinePalette(Color(0xFF47352D), Color(0xFFECE4D8), Color(0xFFC2A387)),
+                    SpinePalette(Color(0xFF344036), Color(0xFFE6E4DA), Color(0xFF9BAE9D)),
+                    SpinePalette(Color(0xFF4D453B), Color(0xFFF0E8DC), Color(0xFFC2B29C)),
+                    SpinePalette(Color(0xFF3D333C), Color(0xFFEBE3E5), Color(0xFFB69EA8)),
+                    SpinePalette(Color(0xFF2B2825), Color(0xFFE2DACD), Color(0xFFAD9674)),
+                    SpinePalette(Color(0xFF523B2F), Color(0xFFF0E6D8), Color(0xFFCBA98C)),
+                    SpinePalette(Color(0xFF31403F), Color(0xFFE5E3DC), Color(0xFF94ADA9)),
+                )
+            val list = if (isDark) darkSwatches else lightSwatches
+            list[abs(id.hashCode()) % list.size]
+        }
+    if (!customTextColorHex.isNullOrBlank()) {
+        val customInk =
             com.linleon.reader.core.ui.theme.QuietReaderPalettes
-                .parseHexColor(customColorHex)
-        val inkHex = BookCoverColorPresets.contrastInkHex(customColorHex)
-        val ink =
-            com.linleon.reader.core.ui.theme.QuietReaderPalettes
-                .parseHexColor(inkHex)
-        val accent =
-            if (ink.luminance() > 0.5f) {
-                Color(0xFFD6C7AE)
-            } else {
-                Color(0xFF4A4037)
-            }
-        return SpinePalette(base = base, ink = ink, accent = accent)
+                .parseHexColor(customTextColorHex)
+        return basePalette.copy(ink = customInk, accent = customInk.copy(alpha = 0.72f))
     }
-    val lightSwatches =
-        listOf(
-            SpinePalette(Color(0xFF4A5862), Color(0xFFF3EFE6), Color(0xFFD6C7AE)), // Slate blue
-            SpinePalette(Color(0xFF6B4F43), Color(0xFFF5EFE6), Color(0xFFE0C8AE)), // Warm walnut
-            SpinePalette(Color(0xFF4F5D51), Color(0xFFF2F0E8), Color(0xFFD2CBB8)), // Muted sage
-            SpinePalette(Color(0xFF8C7D6B), Color(0xFFFAF6EE), Color(0xFF4A4037)), // Oat linen
-            SpinePalette(Color(0xFF5A4C58), Color(0xFFF4EEF0), Color(0xFFD8C6C8)), // Dusty plum
-            SpinePalette(Color(0xFF3E3B37), Color(0xFFEDE6DA), Color(0xFFB59F7D)), // Deep charcoal
-            SpinePalette(Color(0xFF7D5A47), Color(0xFFF8F1E7), Color(0xFFE6CFB3)), // Clay terracotta
-            SpinePalette(Color(0xFF556664), Color(0xFFF1EFE9), Color(0xFFD1CCC0)), // Mist teal
-        )
-    val darkSwatches =
-        listOf(
-            SpinePalette(Color(0xFF323E46), Color(0xFFE8E2D6), Color(0xFF98A8B3)),
-            SpinePalette(Color(0xFF47352D), Color(0xFFECE4D8), Color(0xFFC2A387)),
-            SpinePalette(Color(0xFF344036), Color(0xFFE6E4DA), Color(0xFF9BAE9D)),
-            SpinePalette(Color(0xFF4D453B), Color(0xFFF0E8DC), Color(0xFFC2B29C)),
-            SpinePalette(Color(0xFF3D333C), Color(0xFFEBE3E5), Color(0xFFB69EA8)),
-            SpinePalette(Color(0xFF2B2825), Color(0xFFE2DACD), Color(0xFFAD9674)),
-            SpinePalette(Color(0xFF523B2F), Color(0xFFF0E6D8), Color(0xFFCBA98C)),
-            SpinePalette(Color(0xFF31403F), Color(0xFFE5E3DC), Color(0xFF94ADA9)),
-        )
-    val list = if (isDark) darkSwatches else lightSwatches
-    return list[abs(id.hashCode()) % list.size]
+    return basePalette
 }
 
 private const val BASE_SPINE_WIDTH_DP = 38f

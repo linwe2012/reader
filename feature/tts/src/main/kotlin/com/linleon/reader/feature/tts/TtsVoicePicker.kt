@@ -46,6 +46,7 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
@@ -631,24 +632,10 @@ internal fun PickerLanguagePill(
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier =
-            Modifier
-                .clip(shape)
-                .background(if (selected) chrome.card else Color.Transparent)
-                .border(
-                    width = if (selected) 1.25.dp else 1.dp,
-                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                    shape = shape,
-                ).clickable(onClick = onClick)
-                .padding(horizontal = 11.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) chrome.ink else chrome.inkMuted,
-        )
-    }
+    QuietChoicePill(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        chrome = chrome,
+    )
 }

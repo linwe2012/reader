@@ -1,5 +1,7 @@
 # Reader agent guide
 
+> **Mandatory execution rule:** Always read `AGENTS.md` before starting any task. Treat every user request as an immediate implementation order—never stop to ask questions, ask for permission, or make suggestions instead of fixing bugs immediately. Do not stop until every requested bug and task is completely fixed and verified (unless the user explicitly asks for a second opinion).
+
 Reader is an Android EPUB and PDF reader. Start with [the phased plan](IMPLEMENTATION_PLAN.md) and [the build instructions](README.md). Work on the requested phase only. If asked to pick up after the initial scaffold, start with Phase 1. A catalog entry or an empty module does not mean a feature exists.
 
 ## Module boundaries
