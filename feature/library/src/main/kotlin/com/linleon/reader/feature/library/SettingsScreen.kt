@@ -58,6 +58,7 @@ import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.ToolCase
 import com.composables.icons.lucide.Volume2
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
@@ -569,26 +570,12 @@ internal fun QuietSettingsPill(
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier =
-            Modifier
-                .clip(shape)
-                .background(if (selected) chrome.card else Color.Transparent)
-                .border(
-                    width = if (selected) 1.25.dp else 1.dp,
-                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                    shape = shape,
-                ).clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) chrome.ink else chrome.inkMuted,
-        )
-    }
+    QuietChoicePill(
+        label = label,
+        selected = selected,
+        chrome = chrome,
+        onClick = onClick,
+    )
 }
 
 @Composable

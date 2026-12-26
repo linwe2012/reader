@@ -3,7 +3,6 @@ package com.linleon.reader.feature.tts
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +29,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Play
@@ -52,18 +55,19 @@ import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
-import java.util.Locale
 import kotlin.math.abs
 import com.linleon.reader.core.ui.R as UiR
 
 /**
- * Embeddable Voice (`🔊`) panel for the unified 3-tab bottom drawer in the Reader.
- * Styled to match the Quiet Reader restrained paper-and-mineral voice drawer.
+ * Embeddable Voice (`🔊`) panel for the unified bottom drawer in the Reader.
+ * Keeps playback, speed, and timer front-and-center while opening a searchable
+ * voice picker dialog on tap.
  */
 @Composable
 fun TtsDrawerContent(
@@ -83,6 +87,8 @@ fun TtsDrawerContent(
     onSetMultilingualMode: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onSetAndroidEngine: (String?) -> Unit = {},
+    onPreviewVoice: ((String) -> Unit)? = null,
+    onStopPreview: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isPlaying = state.playbackState == TtsPlaybackState.PLAYING
@@ -90,33 +96,47 @@ fun TtsDrawerContent(
     val isError = state.playbackState == TtsPlaybackState.ERROR
     val isActive = state.playbackState != TtsPlaybackState.IDLE && !isError
 
-    val availableLanguages =
-        remember(state.availableVoices) {
-            state.availableVoices
-                .map { it.locale.substringBefore('-').ifBlank { it.locale } }
-                .distinct()
-                .sorted()
-                .map { tag ->
-                    val label =
-                        Locale
-                            .forLanguageTag(tag)
-                            .getDisplayLanguage(Locale.getDefault())
-                            .replaceFirstChar(Char::uppercase)
-                            .ifBlank { tag }
-                    tag to label
-                }
+    val defaultVoiceSuffix = stringResource(UiR.string.tts_badge_default)
+    val numberedTemplate = stringResource(UiR.string.tts_voice_numbered, 1)
+    val formattedVoices =
+        remember(state.availableVoices, defaultVoiceSuffix, numberedTemplate) {
+            formatTtsVoices(
+                voices = state.availableVoices,
+                defaultLabel = defaultVoiceSuffix,
+                numberedLabel = { idx -> numberedTemplate.replace("1", idx.toString()) },
+            )
         }
-    val filteredVoices =
-        remember(state.availableVoices, state.selectedLanguageTag) {
-            if (state.selectedLanguageTag.isBlank()) {
-                state.availableVoices
-            } else {
-                state.availableVoices.filter {
-                    it.locale.equals(state.selectedLanguageTag, ignoreCase = true) ||
-                        it.locale.startsWith("${state.selectedLanguageTag}-", ignoreCase = true)
-                }
-            }
+    val prioritizedLanguages =
+        remember(formattedVoices, state.selectedLanguageTag) {
+            buildPrioritizedLanguages(formattedVoices, state.selectedLanguageTag)
         }
+    val systemDefaultLabel = stringResource(UiR.string.tts_system_default)
+    val autoLabel = stringResource(UiR.string.label_auto)
+    val activeVoiceSummary =
+        remember(state.selectedVoiceId, state.selectedLanguageTag, state.multilingualMode, formattedVoices, systemDefaultLabel, autoLabel) {
+            resolveActiveVoiceSummary(
+                state = state,
+                formattedVoices = formattedVoices,
+                systemDefaultLabel = systemDefaultLabel,
+                autoLabel = autoLabel,
+            )
+        }
+
+    var showVoicePicker by remember { mutableStateOf(false) }
+
+    if (showVoicePicker) {
+        TtsVoicePickerDialog(
+            state = state,
+            formattedVoices = formattedVoices,
+            prioritizedLanguages = prioritizedLanguages,
+            chrome = chrome,
+            onSelectLanguage = onSetLanguage,
+            onSelectVoice = onSetVoice,
+            onPreviewVoice = onPreviewVoice,
+            onStopPreview = onStopPreview,
+            onDismiss = { showVoicePicker = false },
+        )
+    }
 
     Column(
         modifier =
@@ -126,7 +146,7 @@ fun TtsDrawerContent(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Playback status header card with circular mineral-accent Play/Pause button
+        // 1. Playback status & transport controls
         QuietGroupCard(chrome = chrome) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -200,7 +220,7 @@ fun TtsDrawerContent(
                             .clip(CircleShape)
                             .background(
                                 if (isError) {
-                                    MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                    MaterialTheme.colorScheme.errorContainer
                                 } else {
                                     chrome.card
                                 },
@@ -216,7 +236,12 @@ fun TtsDrawerContent(
                                 TtsPlaybackState.IDLE -> stringResource(UiR.string.tts_state_ready)
                             },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isError) MaterialTheme.colorScheme.error else chrome.inkMuted,
+                        color =
+                            if (isError) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                chrome.inkMuted
+                            },
                     )
                 }
             }
@@ -250,81 +275,61 @@ fun TtsDrawerContent(
             }
         }
 
-        // Voice & Language selector card
-        if (availableLanguages.isNotEmpty() || filteredVoices.isNotEmpty()) {
-            QuietGroupCard(chrome = chrome) {
+        // 2. Compact Voice & Language row (opens searchable voice picker) + Multilingual toggle
+        QuietGroupCard(chrome = chrome) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .quietPressHighlight(
+                            chrome = chrome,
+                            onClick = { showVoicePicker = true },
+                            enabled = formattedVoices.isNotEmpty(),
+                            cornerRadius = 10.dp,
+                            bleedHorizontal = 6.dp,
+                            bleedVertical = 4.dp,
+                        ).padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.tts_voice_and_language),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 12.dp),
                 ) {
-                    Text(stringResource(UiR.string.tts_voice_and_language), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-                    val activeVoiceLabel =
-                        filteredVoices
-                            .firstOrNull { it.id == state.selectedVoiceId }
-                            ?.name
-                            ?.substringAfterLast('-')
-                            ?.substringAfterLast('_')
-                            ?: stringResource(UiR.string.tts_system_default)
                     Text(
-                        text = activeVoiceLabel,
+                        text = activeVoiceSummary,
                         style = MaterialTheme.typography.labelMedium,
-                        color = chrome.inkMuted,
+                        color = chrome.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (availableLanguages.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            VoiceSelectPill(
-                                label = stringResource(UiR.string.label_auto),
-                                selected = state.selectedLanguageTag.isBlank(),
-                                chrome = chrome,
-                                onClick = { onSetLanguage("") },
-                            )
-                        }
-                        items(availableLanguages, key = { it.first }) { (tag, label) ->
-                            VoiceSelectPill(
-                                label = label,
-                                selected = state.selectedLanguageTag.equals(tag, ignoreCase = true),
-                                chrome = chrome,
-                                onClick = { onSetLanguage(tag) },
-                            )
-                        }
-                    }
-                }
-                if (filteredVoices.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            VoiceOptionCard(
-                                title = stringResource(UiR.string.tts_system_default),
-                                subtitle = stringResource(UiR.string.tts_active_device_voice),
-                                selected = state.selectedVoiceId == null,
-                                chrome = chrome,
-                                onClick = { onSetVoice("") },
-                            )
-                        }
-                        items(filteredVoices.take(24), key = { it.id }) { voice ->
-                            val shortName =
-                                voice.name
-                                    .substringAfterLast('-')
-                                    .substringAfterLast('_')
-                                    .ifBlank { voice.name }
-                            VoiceOptionCard(
-                                title = shortName,
-                                subtitle = voice.locale,
-                                selected = state.selectedVoiceId == voice.id,
-                                chrome = chrome,
-                                onClick = { onSetVoice(voice.id) },
-                            )
-                        }
+                    if (formattedVoices.isNotEmpty()) {
+                        Icon(
+                            imageVector = Lucide.ChevronRight,
+                            contentDescription = null,
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
             }
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = stringResource(UiR.string.tts_multilingual_auto),
+                subtitle = stringResource(UiR.string.tts_multilingual_auto_sub),
+                checked = state.multilingualMode,
+                onCheckedChange = onSetMultilingualMode,
+                chrome = chrome,
+            )
         }
 
-        // Speech Speed segmented control (0.85x · 1.0x · 1.25x · 1.5x · 2.0x)
+        // 3. Speech Speed segmented control & Pitch
         QuietGroupCard(chrome = chrome) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -358,10 +363,11 @@ fun TtsDrawerContent(
                 onValueChange = onSetPitch,
                 chrome = chrome,
                 valueRange = TtsUiState.MIN_PITCH..TtsUiState.MAX_PITCH,
+                defaultValue = TtsUiState.DEFAULT_PITCH,
             )
         }
 
-        // Sleep Timer + Multilingual Auto-Detect + Engine Settings
+        // 4. Sleep Timer + Engine Settings
         QuietGroupCard(chrome = chrome) {
             Text(stringResource(UiR.string.tts_sleep_timer), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
             val timerValues = listOf(null, 15, 30, 60)
@@ -371,14 +377,6 @@ fun TtsDrawerContent(
                 items = timerLabels,
                 selectedIndex = selectedTimerIdx,
                 onSelect = { idx -> onSetSleepTimer(timerValues[idx]) },
-                chrome = chrome,
-            )
-            QuietHairlineDivider(chrome)
-            QuietSwitchRow(
-                title = stringResource(UiR.string.tts_multilingual_auto),
-                subtitle = stringResource(UiR.string.tts_multilingual_auto_sub),
-                checked = state.multilingualMode,
-                onCheckedChange = onSetMultilingualMode,
                 chrome = chrome,
             )
             QuietHairlineDivider(chrome)
@@ -407,7 +405,7 @@ fun TtsDrawerContent(
             if (state.availableAndroidEngines.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
-                        VoiceSelectPill(
+                        PickerLanguagePill(
                             label = stringResource(UiR.string.tts_system_default),
                             selected = state.selectedAndroidEnginePackage == null,
                             chrome = chrome,
@@ -415,7 +413,7 @@ fun TtsDrawerContent(
                         )
                     }
                     items(state.availableAndroidEngines, key = { it.packageName }) { engine ->
-                        VoiceSelectPill(
+                        PickerLanguagePill(
                             label = engine.label,
                             selected = state.selectedAndroidEnginePackage == engine.packageName,
                             chrome = chrome,
@@ -425,76 +423,6 @@ fun TtsDrawerContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun VoiceSelectPill(
-    label: String,
-    selected: Boolean,
-    chrome: QuietChromeTokens,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier =
-            Modifier
-                .clip(shape)
-                .background(if (selected) chrome.card else Color.Transparent)
-                .border(
-                    width = if (selected) 1.25.dp else 1.dp,
-                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                    shape = shape,
-                ).clickable(onClick = onClick)
-                .padding(horizontal = 11.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) chrome.ink else chrome.inkMuted,
-        )
-    }
-}
-
-@Composable
-private fun VoiceOptionCard(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    chrome: QuietChromeTokens,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Column(
-        modifier =
-            Modifier
-                .width(138.dp)
-                .clip(shape)
-                .background(if (selected) chrome.card else Color.Transparent)
-                .border(
-                    width = if (selected) 1.5.dp else 1.dp,
-                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                    shape = shape,
-                ).clickable(onClick = onClick)
-                .padding(horizontal = 11.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = chrome.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = chrome.inkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

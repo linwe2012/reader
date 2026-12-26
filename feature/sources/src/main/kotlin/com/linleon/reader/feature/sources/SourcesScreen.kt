@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,6 +48,7 @@ import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -401,15 +401,12 @@ private fun SourceProfileDialog(
         title = { Text(stringResource(if (existing != null) UiR.string.sources_edit_remote else UiR.string.sources_add_remote)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(LocalReaderSpacing.current.xs)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(LocalReaderSpacing.current.xxs)) {
-                    for (option in SourceType.entries) {
-                        FilterChip(
-                            selected = type == option,
-                            onClick = { type = option },
-                            label = { Text(option.name) },
-                        )
-                    }
-                }
+                val sourceTypes = SourceType.entries
+                QuietSegmentedControl(
+                    items = sourceTypes.map { it.name },
+                    selectedIndex = sourceTypes.indexOf(type).coerceAtLeast(0),
+                    onSelect = { idx -> type = sourceTypes[idx] },
+                )
                 QuietTextInput(
                     value = name,
                     onValueChange = { name = it },

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -75,6 +77,22 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 
 /**
+ * Derives [QuietChromeTokens] from the active [MaterialTheme.colorScheme] for screens
+ * that do not carry a reader-specific paper palette.
+ */
+@Composable
+fun rememberMaterialQuietChrome(): QuietChromeTokens {
+    val scheme = MaterialTheme.colorScheme
+    return remember(scheme.background, scheme.onBackground, scheme.primary) {
+        QuietReaderPalettes.deriveChrome(
+            bg = scheme.background,
+            ink = scheme.onBackground,
+            accent = scheme.primary,
+        )
+    }
+}
+
+/**
  * Restrained pill switch (38x22dp) with a pure white floating thumb and mineral accent fill.
  * Matches the Quiet Reader visual language without thick Material switch borders.
  */
@@ -82,7 +100,7 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 fun QuietSoftSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    chrome: QuietChromeTokens,
+    chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
 ) {
     val trackColor by animateColorAsState(
@@ -356,54 +374,158 @@ fun QuietPaletteSlider(
 }
 
 /**
- * Soft segmented control matching the Quiet Reader prototype (12dp rounded groupBg pill,
- * elevated card pill for the active segment).
+ * Unified segmented control with a recessed track, hairline border, and spring-animated sliding
+ * active pill. Maintains identical contrast whether placed directly on `chrome.surface` or
+ * nested inside a [QuietGroupCard].
  */
 @Composable
 fun QuietSegmentedControl(
     items: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    chrome: QuietChromeTokens,
+    chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val count = items.size.coerceAtLeast(1)
+    val clampedIndex = selectedIndex.coerceIn(0, count - 1)
+    val trackShape = RoundedCornerShape(12.dp)
+    val pillShape = RoundedCornerShape(9.dp)
+    val trackFill =
+        if (chrome.isDark) {
+            Color.Black.copy(alpha = 0.26f)
+        } else {
+            chrome.ink.copy(alpha = 0.07f)
+        }
+    val segmentGap = 2.dp
+    val density = LocalDensity.current
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+
+    BoxWithConstraints(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(chrome.groupBg)
+                .clip(trackShape)
+                .background(trackFill, trackShape)
+                .border(1.dp, chrome.borderSubtle, trackShape)
                 .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        items.forEachIndexed { index, label ->
-            val active = index == selectedIndex
+        val segmentWidth = ((maxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
+        val pillOffset by animateDpAsState(
+            targetValue = (segmentWidth + segmentGap) * clampedIndex,
+            animationSpec =
+                spring(
+                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                ),
+            label = "quiet segmented pill offset",
+        )
+        if (rowHeightPx > 0) {
             Surface(
-                shape = RoundedCornerShape(9.dp),
-                color = if (active) chrome.card else Color.Transparent,
-                shadowElevation = if (active) 1.dp else 0.dp,
+                shape = pillShape,
+                color = chrome.card,
+                border = BorderStroke(1.dp, chrome.border),
+                shadowElevation = if (chrome.isDark) 0.dp else 1.dp,
                 tonalElevation = 0.dp,
                 modifier =
                     Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { onSelect(index) },
-            ) {
+                        .offset(x = pillOffset)
+                        .width(segmentWidth)
+                        .height(with(density) { rowHeightPx.toDp() }),
+            ) {}
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().onSizeChanged { rowHeightPx = it.height },
+            horizontalArrangement = Arrangement.spacedBy(segmentGap),
+        ) {
+            items.forEachIndexed { index, label ->
+                val active = index == clampedIndex
+                val textColor by animateColorAsState(
+                    targetValue = if (active) chrome.ink else chrome.inkMuted,
+                    label = "quiet segmented text",
+                )
                 Box(
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clip(pillShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(index) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) chrome.ink else chrome.inkMuted,
+                        color = textColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
+    }
+}
+
+/**
+ * Unified capsule choice/filter pill matching [QuietSegmentedControl] and [QuietSoftSwitch].
+ * Used across filter bars, language selectors, quick presets, and tag pickers.
+ */
+@Composable
+fun QuietChoicePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    chrome: QuietChromeTokens? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+) {
+    val tokens = chrome ?: rememberMaterialQuietChrome()
+    val shape = RoundedCornerShape(999.dp)
+    val unselectedBg =
+        if (tokens.isDark) {
+            Color.Black.copy(alpha = 0.22f)
+        } else {
+            tokens.ink.copy(alpha = 0.05f)
+        }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) tokens.card else unselectedBg,
+        label = "quiet choice pill bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) tokens.accent else tokens.borderSubtle,
+        label = "quiet choice pill border",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) tokens.ink else tokens.inkMuted,
+        label = "quiet choice pill text",
+    )
+    Box(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(containerColor, shape)
+                .border(
+                    width = if (selected) 1.25.dp else 1.dp,
+                    color = borderColor,
+                    shape = shape,
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ).padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -544,7 +666,7 @@ fun QuietSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    chrome: QuietChromeTokens,
+    chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
     subtitle: String? = null,
 ) {

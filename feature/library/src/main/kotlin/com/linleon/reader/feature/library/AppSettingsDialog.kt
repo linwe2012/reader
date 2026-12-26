@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.model.AppReleaseAsset
 import com.linleon.reader.model.AppUpdateInfo
 import com.linleon.reader.core.ui.R as UiR
@@ -66,12 +66,12 @@ fun AppSettingsDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     for ((tag, label) in SUPPORTED_APP_LANGUAGES) {
-                        FilterChip(
+                        val displayLabel =
+                            if (tag.isEmpty()) stringResource(UiR.string.reader_theme_system) else label
+                        QuietChoicePill(
+                            label = displayLabel,
                             selected = selectedLanguageTag == tag,
                             onClick = { onSelectLanguage(tag) },
-                            label = {
-                                Text(if (tag.isEmpty()) stringResource(UiR.string.reader_theme_system) else label)
-                            },
                         )
                     }
                 }
@@ -93,7 +93,7 @@ fun AppSettingsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(stringResource(UiR.string.updates_auto_check), style = MaterialTheme.typography.bodyMedium)
-                    Switch(
+                    QuietSoftSwitch(
                         checked = updateState.autoCheckEnabled,
                         onCheckedChange = onToggleAutoCheckUpdates,
                     )

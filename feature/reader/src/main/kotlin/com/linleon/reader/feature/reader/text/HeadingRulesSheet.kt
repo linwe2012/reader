@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +46,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
+import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.localizedSubtitle
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -161,6 +162,7 @@ fun HeadingRulesSheet(
                             aiReady = aiReady,
                             aiLabel = aiAvailability?.activeLabel,
                             aiPatternStatus = aiPatternStatus,
+                            chrome = chrome ?: rememberMaterialQuietChrome(),
                             inkColor = inkColor,
                             mutedColor = mutedColor,
                             accentColor = accentColor,
@@ -253,6 +255,7 @@ private fun HeadingRulesControls(
     aiReady: Boolean,
     aiLabel: String?,
     aiPatternStatus: String?,
+    chrome: QuietChromeTokens,
     inkColor: Color,
     mutedColor: Color,
     accentColor: Color,
@@ -275,9 +278,10 @@ private fun HeadingRulesControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(UiR.string.headings_suggest_title), style = MaterialTheme.typography.bodyMedium, color = inkColor)
-            Switch(
+            QuietSoftSwitch(
                 checked = draft.suggestTitleEnabled,
                 onCheckedChange = { onDraftChange(draft.copy(suggestTitleEnabled = it)) },
+                chrome = chrome,
             )
         }
         val suggestedTitle = preview.suggestedTitle
@@ -412,10 +416,11 @@ private fun HeadingRulesControls(
                 ) {
                     for (chars in LocalAiCatalog.SAMPLE_CHAR_OPTIONS) {
                         val label = stringResource(UiR.string.headings_chars_k, chars / 1_000)
-                        FilterChip(
+                        QuietChoicePill(
+                            label = label,
                             selected = draft.aiSampleChars == chars,
+                            chrome = chrome,
                             onClick = { onDraftChange(draft.copy(aiSampleChars = chars)) },
-                            label = { Text(label) },
                         )
                     }
                 }
@@ -464,8 +469,10 @@ private fun HeadingRulesControls(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     for (preset in heuristicPresets) {
-                        FilterChip(
+                        QuietChoicePill(
+                            label = preset.localizedLabel(),
                             selected = draft.preset == preset,
+                            chrome = chrome,
                             onClick = {
                                 onDraftChange(
                                     draft.copy(
@@ -474,7 +481,6 @@ private fun HeadingRulesControls(
                                     ),
                                 )
                             },
-                            label = { Text(preset.localizedLabel()) },
                         )
                     }
                 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +41,9 @@ import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -197,7 +197,7 @@ fun FileScanScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                QuietSoftSwitch(
                     checked = state.settings.scanInDownloads,
                     onCheckedChange = { enabled ->
                         callbacks.onUpdateSettings { it.copy(scanInDownloads = enabled) }
@@ -405,7 +405,7 @@ private fun SwitchSettingRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        QuietSoftSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -466,9 +466,9 @@ private fun ExclusionsEditorDialog(
                     }
                 }) { Text(stringResource(UiR.string.scan_add_path)) }
                 if (draftPaths.isNotEmpty()) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (p in draftPaths) {
-                            FilterChip(selected = true, onClick = { draftPaths = draftPaths - p }, label = { Text("× $p") })
+                            QuietChoicePill(label = "× $p", selected = true, onClick = { draftPaths = draftPaths - p })
                         }
                     }
                 }
@@ -487,9 +487,9 @@ private fun ExclusionsEditorDialog(
                     }
                 }) { Text(stringResource(UiR.string.scan_add_pattern)) }
                 if (draftPatterns.isNotEmpty()) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (pat in draftPatterns) {
-                            FilterChip(selected = true, onClick = { draftPatterns = draftPatterns - pat }, label = { Text("× $pat") })
+                            QuietChoicePill(label = "× $pat", selected = true, onClick = { draftPatterns = draftPatterns - pat })
                         }
                     }
                 }
@@ -555,10 +555,10 @@ private fun FormatsDialog(
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (fmt in BookFormat.entries) {
                     val active = fmt in draft
-                    FilterChip(
+                    QuietChoicePill(
+                        label = if (fmt == BookFormat.MARKDOWN) "MD" else fmt.name,
                         selected = active,
                         onClick = { draft = if (active) draft - fmt else draft + fmt },
-                        label = { Text(if (fmt == BookFormat.MARKDOWN) "MD" else fmt.name) },
                     )
                 }
             }

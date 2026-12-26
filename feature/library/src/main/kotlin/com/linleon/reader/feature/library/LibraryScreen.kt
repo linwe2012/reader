@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,6 +102,7 @@ import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
@@ -742,10 +742,10 @@ private fun CollectionChipsBar(
                 animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
                 label = "chipScaleAll",
             )
-            FilterChip(
+            QuietChoicePill(
+                label = stringResource(UiR.string.library_all),
                 selected = selectedId == null,
                 onClick = { onSelect(null) },
-                label = { Text(stringResource(UiR.string.library_all)) },
                 interactionSource = interaction,
                 modifier =
                     Modifier.graphicsLayer {
@@ -762,10 +762,10 @@ private fun CollectionChipsBar(
                 animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
                 label = "chipScaleCol",
             )
-            FilterChip(
+            QuietChoicePill(
+                label = "${collection.name} (${collection.bookCount})",
                 selected = selectedId == collection.id,
                 onClick = { onSelect(if (selectedId == collection.id) null else collection.id) },
-                label = { Text("${collection.name} (${collection.bookCount})") },
                 interactionSource = interaction,
                 modifier =
                     Modifier.graphicsLayer {
@@ -782,10 +782,10 @@ private fun CollectionChipsBar(
                 animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
                 label = "chipScaleAdd",
             )
-            FilterChip(
+            QuietChoicePill(
+                label = stringResource(UiR.string.library_add_collection),
                 selected = false,
                 onClick = onCreateClick,
-                label = { Text(stringResource(UiR.string.library_add_collection)) },
                 interactionSource = interaction,
                 modifier =
                     Modifier.graphicsLayer {

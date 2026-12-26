@@ -13,11 +13,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.FolderScanConfig
@@ -76,13 +76,13 @@ fun FolderScanDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (cfg in savedConfigs) {
-                            FilterChip(
+                            QuietChoicePill(
+                                label = cfg.displayName,
                                 selected = cfg.treeUri == draft.treeUri,
                                 onClick = {
                                     draft = cfg
                                     onSelectSaved(cfg)
                                 },
-                                label = { Text(cfg.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -122,7 +122,8 @@ fun FolderScanDialog(
                 ) {
                     for (format in BookFormat.entries) {
                         val checked = format in draft.enabledFormats
-                        FilterChip(
+                        QuietChoicePill(
+                            label = if (format == BookFormat.MARKDOWN) "MD" else format.name,
                             selected = checked,
                             onClick = {
                                 val next =
@@ -133,7 +134,6 @@ fun FolderScanDialog(
                                     }
                                 draft = draft.copy(enabledFormats = next)
                             },
-                            label = { Text(if (format == BookFormat.MARKDOWN) "MD" else format.name) },
                         )
                     }
                 }
@@ -176,10 +176,10 @@ fun FolderScanDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (path in draft.excludedPaths) {
-                            FilterChip(
+                            QuietChoicePill(
+                                label = "× $path",
                                 selected = true,
                                 onClick = { draft = draft.copy(excludedPaths = draft.excludedPaths - path) },
-                                label = { Text("× $path") },
                             )
                         }
                     }
@@ -209,10 +209,10 @@ fun FolderScanDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (pat in draft.excludedPatterns) {
-                            FilterChip(
+                            QuietChoicePill(
+                                label = "× $pat",
                                 selected = true,
                                 onClick = { draft = draft.copy(excludedPatterns = draft.excludedPatterns - pat) },
-                                label = { Text("× $pat") },
                             )
                         }
                     }
@@ -278,7 +278,7 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        QuietSoftSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

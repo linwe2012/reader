@@ -221,6 +221,7 @@ fun ReaderScreen(
     textNavigatorController: TextReaderNavigatorController = remember { TextReaderNavigatorController() },
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)? = null,
     isOpeningTransition: Boolean = false,
+    isForegroundOnTop: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val isSystemDark = LocalReaderIsDark.current
@@ -572,7 +573,7 @@ fun ReaderScreen(
             floatingLightExpanded ||
             searchExpanded ||
             extraDimExpanded
-    BackHandler(enabled = hasExpandedPanel) {
+    BackHandler(enabled = isForegroundOnTop && hasExpandedPanel) {
         when {
             activePopover != null -> activePopover = null
             drawerDetent != DrawerDetent.COLLAPSED -> {
@@ -1616,7 +1617,7 @@ private fun QuietReaderTopOverlayBar(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = "$detectedTextCharset → UTF-8", // i18n-ignore // i18n-ignore
+                                                text = "$detectedTextCharset → UTF-8", // i18n-ignore
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = chrome.accent,
                                             )

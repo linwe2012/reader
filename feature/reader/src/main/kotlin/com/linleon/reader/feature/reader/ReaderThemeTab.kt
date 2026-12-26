@@ -56,6 +56,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
@@ -245,7 +246,7 @@ internal fun ReaderThemeTabContent(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuietQuickPill(
+            QuietChoicePill(
                 label = stringResource(UiR.string.theme_tab_oled_black),
                 selected =
                     active.isDark &&
@@ -272,7 +273,7 @@ internal fun ReaderThemeTabContent(
                 },
             )
             matchingSavedPresets.forEach { saved ->
-                QuietQuickPill(
+                QuietChoicePill(
                     label = saved.name,
                     selected = settings.activeCustomPresetId == saved.id,
                     chrome = chrome,
@@ -298,7 +299,7 @@ internal fun ReaderThemeTabContent(
                     },
                 )
             }
-            QuietQuickPill(
+            QuietChoicePill(
                 label = stringResource(if (editorOpen) UiR.string.theme_tab_close_hex else UiR.string.theme_tab_quick_hex),
                 selected = editorOpen,
                 chrome = chrome,
@@ -673,7 +674,7 @@ internal fun QuietLightingPanel(
                     style = MaterialTheme.typography.titleSmall,
                     color = chrome.ink,
                 )
-                QuietQuickPill(
+                QuietChoicePill(
                     label = stringResource(UiR.string.reader_theme_system),
                     selected = useSystemBrightness,
                     chrome = chrome,
@@ -813,35 +814,6 @@ private fun QuietThemePresetRow(
             accentHex = accentHex,
             inkHex = textHex,
             borderColor = chrome.border,
-        )
-    }
-}
-
-@Composable
-private fun QuietQuickPill(
-    label: String,
-    selected: Boolean,
-    chrome: QuietChromeTokens,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier =
-            Modifier
-                .clip(shape)
-                .background(if (selected) chrome.card else chrome.groupBg)
-                .border(
-                    width = if (selected) 1.25.dp else 1.dp,
-                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                    shape = shape,
-                ).clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) chrome.ink else chrome.inkMuted,
         )
     }
 }

@@ -1909,6 +1909,7 @@ class MainActivity : AppCompatActivity() {
                 navigatorController = navigatorController,
                 textNavigatorController = textNavigatorController,
                 isOpeningTransition = isOpeningTransition,
+                isForegroundOnTop = isForegroundOnTop,
                 voiceDrawerContent = { chrome ->
                     TtsDrawerContent(
                         state = ttsState,
@@ -1957,6 +1958,8 @@ class MainActivity : AppCompatActivity() {
                                 it.copy(ttsEnginePackage = pkg?.ifBlank { null }, ttsVoiceId = null)
                             }
                         },
+                        onPreviewVoice = ttsController::previewVoice,
+                        onStopPreview = ttsController::stop,
                     )
                 },
                 callbacks =

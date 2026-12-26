@@ -64,6 +64,7 @@ import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Underline
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -307,22 +308,12 @@ private fun NotesFilterChip(
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier =
-            Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (selected) chrome.accentSoft else chrome.groupBg)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) chrome.accent else chrome.inkMuted,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
+    QuietChoicePill(
+        label = label,
+        selected = selected,
+        chrome = chrome,
+        onClick = onClick,
+    )
 }
 
 @Composable
