@@ -846,41 +846,45 @@ internal fun LibraryMultiSelectTopBar(
         tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.xs, vertical = spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-        ) {
-            IconButton(onClick = onExit) {
-                Icon(
-                    imageVector = Lucide.X,
-                    contentDescription = stringResource(UiR.string.library_exit_selection_cd),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.xs, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                IconButton(onClick = onExit, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Lucide.X,
+                        contentDescription = stringResource(UiR.string.library_exit_selection_cd),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Text(
+                    text = stringResource(UiR.string.library_selected_count, selectedCount),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                QuietChoicePill(
+                    label =
+                        stringResource(
+                            if (allVisibleSelected) {
+                                UiR.string.library_deselect_all
+                            } else {
+                                UiR.string.library_select_all
+                            },
+                        ),
+                    selected = allVisibleSelected,
+                    onClick = onToggleSelectAll,
+                    modifier = Modifier.padding(end = spacing.xs),
                 )
             }
-            Text(
-                text = stringResource(UiR.string.library_selected_count, selectedCount),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            QuietChoicePill(
-                label =
-                    stringResource(
-                        if (allVisibleSelected) {
-                            UiR.string.library_deselect_all
-                        } else {
-                            UiR.string.library_select_all
-                        },
-                    ),
-                selected = allVisibleSelected,
-                onClick = onToggleSelectAll,
-                modifier = Modifier.padding(end = spacing.xs),
-            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
     }
 }

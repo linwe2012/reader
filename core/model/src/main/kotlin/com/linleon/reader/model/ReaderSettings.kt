@@ -267,6 +267,7 @@ data class ReaderSettings(
     val ttsPlayerDimLevel: Float = DEFAULT_TTS_PLAYER_DIM_LEVEL,
     val ttsPlayerTransparency: Float = DEFAULT_TTS_PLAYER_TRANSPARENCY,
     val ttsPlayerBlurRadiusDp: Float = DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
+    val ttsPlayerDepth: Float = DEFAULT_TTS_PLAYER_DEPTH,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
     val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
     val readerMenuOrder: List<String> = emptyList(),
@@ -358,6 +359,9 @@ data class ReaderSettings(
 
     val sanitizedTtsPlayerBlurRadiusDp: Float
         get() = ttsPlayerBlurRadiusDp.coerceIn(MIN_TTS_PLAYER_BLUR_RADIUS_DP, MAX_TTS_PLAYER_BLUR_RADIUS_DP)
+
+    val sanitizedTtsPlayerDepth: Float
+        get() = ttsPlayerDepth.coerceIn(MIN_TTS_PLAYER_DEPTH, MAX_TTS_PLAYER_DEPTH)
 
     val sanitizedLibraryGridColumns: Int
         get() = if (libraryGridColumns in MIN_LIBRARY_GRID_COLUMNS..MAX_LIBRARY_GRID_COLUMNS) libraryGridColumns else 0
@@ -460,6 +464,10 @@ data class ReaderSettings(
         const val MIN_TTS_PLAYER_BLUR_RADIUS_DP = 0f
         const val MAX_TTS_PLAYER_BLUR_RADIUS_DP = 40f
         const val DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP = 22f
+
+        const val MIN_TTS_PLAYER_DEPTH = 0.0f
+        const val MAX_TTS_PLAYER_DEPTH = 1.0f
+        const val DEFAULT_TTS_PLAYER_DEPTH = 0.65f
 
         const val MIN_LIBRARY_GRID_COLUMNS = 2
         const val MAX_LIBRARY_GRID_COLUMNS = 4

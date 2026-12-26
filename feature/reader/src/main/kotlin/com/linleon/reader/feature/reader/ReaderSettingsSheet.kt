@@ -109,7 +109,9 @@ import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSegmentedRow
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.QuietThinSlider
@@ -157,6 +159,8 @@ fun ReaderStyleDrawerContent(
     onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
+    activeLayoutDragMetric: LayoutDragMetric? = null,
+    hudGhostAlpha: Float = 1f,
     previewRevealFraction: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
@@ -169,6 +173,7 @@ fun ReaderStyleDrawerContent(
         )
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
+    val isDraggingLayout = activeLayoutDragMetric != null
 
     Column(modifier = modifier.fillMaxWidth()) {
         QuietUnderlineTabs(
@@ -176,20 +181,27 @@ fun ReaderStyleDrawerContent(
             selectedIndex = pagerState.currentPage,
             onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
             chrome = chrome,
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier =
+                Modifier
+                    .graphicsLayer { alpha = hudGhostAlpha }
+                    .padding(horizontal = 12.dp),
         )
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !isDraggingLayout,
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalAlignment = Alignment.Top,
         ) { tab ->
+            val horizontalPad = if (tab == 2) 14.dp else 16.dp
+            val verticalPad = if (tab == 2) 8.dp else 12.dp
+            val cardSpacing = if (tab == 2) 8.dp else 10.dp
             Column(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .verticalScroll(rememberScrollState(), enabled = !isDraggingLayout)
+                        .padding(horizontal = horizontalPad, vertical = verticalPad),
+                verticalArrangement = Arrangement.spacedBy(cardSpacing),
             ) {
                 when (tab) {
                     0 -> ReaderThemeTabContent(settings, chrome, onUpdateSettings, onOpenThemeStudio)
@@ -203,7 +215,16 @@ fun ReaderStyleDrawerContent(
                             onUpdateSettings = onUpdateSettings,
                             onPickCustomFont = onPickCustomFont,
                         )
-                    2 -> LayoutTabContent(settings, chrome, isFixedLayout, onUpdateSettings, onLayoutDragChange)
+                    2 ->
+                        LayoutTabContent(
+                            settings = settings,
+                            chrome = chrome,
+                            isFixedLayout = isFixedLayout,
+                            onUpdateSettings = onUpdateSettings,
+                            onLayoutDragChange = onLayoutDragChange,
+                            activeLayoutDragMetric = activeLayoutDragMetric,
+                            hudGhostAlpha = hudGhostAlpha,
+                        )
                     else ->
                         NavigationTabContent(
                             settings = settings,
@@ -980,12 +1001,19 @@ private fun CompactStepperSliderRow(
     chrome: QuietChromeTokens,
     labelWidth: Dp,
     valueWidth: Dp,
+    bipolarOrigin: Float? = null,
+    onDragStateChange: ((Boolean) -> Unit)? = null,
+    buttonSize: Dp = STEPPER_BUTTON_SIZE_DP.dp,
+    sliderHeight: Dp = 34.dp,
+    valueColor: Color = chrome.inkMuted,
+    valueFontWeight: FontWeight = FontWeight.Normal,
+    modifier: Modifier = Modifier,
 ) {
     val canDecrease = value > valueRange.start + STEP_EPSILON
     val canIncrease = value < valueRange.endInclusive - STEP_EPSILON
     val buttonBg = chrome.ink.copy(alpha = if (chrome.isDark) 0.10f else 0.06f)
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val singleLineOverhead = labelWidth + valueWidth + (STEPPER_BUTTON_SIZE_DP.dp * 2) + (COMPACT_ROW_GAP_DP.dp * 4)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val singleLineOverhead = labelWidth + valueWidth + (buttonSize * 2) + (COMPACT_ROW_GAP_DP.dp * 4)
         val fitsSingleLine = maxWidth - singleLineOverhead >= MIN_COMPACT_SLIDER_WIDTH_DP.dp
         if (fitsSingleLine) {
             Row(
@@ -1008,15 +1036,19 @@ private fun CompactStepperSliderRow(
                     enabled = canDecrease,
                     buttonBg = buttonBg,
                     chrome = chrome,
+                    buttonSize = buttonSize,
                     onClick = { onStepCommit((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
                 )
                 QuietThinSlider(
                     value = value,
                     onValueChange = onValueChange,
+                    onDragStateChange = onDragStateChange,
                     onValueChangeFinished = onValueChangeFinished,
                     chrome = chrome,
                     valueRange = valueRange,
                     defaultValue = defaultValue,
+                    bipolarOrigin = bipolarOrigin,
+                    height = sliderHeight,
                     modifier = Modifier.weight(1f),
                 )
                 CompactStepperButton(
@@ -1025,12 +1057,14 @@ private fun CompactStepperSliderRow(
                     enabled = canIncrease,
                     buttonBg = buttonBg,
                     chrome = chrome,
+                    buttonSize = buttonSize,
                     onClick = { onStepCommit((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
                 )
                 Text(
                     text = valueText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = chrome.inkMuted,
+                    fontWeight = valueFontWeight,
+                    color = valueColor,
                     textAlign = TextAlign.End,
                     maxLines = 1,
                     modifier = Modifier.width(valueWidth),
@@ -1053,15 +1087,19 @@ private fun CompactStepperSliderRow(
                         enabled = canDecrease,
                         buttonBg = buttonBg,
                         chrome = chrome,
+                        buttonSize = buttonSize,
                         onClick = { onStepCommit((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
                     )
                     QuietThinSlider(
                         value = value,
                         onValueChange = onValueChange,
+                        onDragStateChange = onDragStateChange,
                         onValueChangeFinished = onValueChangeFinished,
                         chrome = chrome,
                         valueRange = valueRange,
                         defaultValue = defaultValue,
+                        bipolarOrigin = bipolarOrigin,
+                        height = sliderHeight,
                         modifier = Modifier.weight(1f),
                     )
                     CompactStepperButton(
@@ -1070,6 +1108,7 @@ private fun CompactStepperSliderRow(
                         enabled = canIncrease,
                         buttonBg = buttonBg,
                         chrome = chrome,
+                        buttonSize = buttonSize,
                         onClick = { onStepCommit((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
                     )
                 }
@@ -1086,11 +1125,12 @@ private fun CompactStepperButton(
     buttonBg: Color,
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
+    buttonSize: Dp = STEPPER_BUTTON_SIZE_DP.dp,
 ) {
     Box(
         modifier =
             Modifier
-                .size(STEPPER_BUTTON_SIZE_DP.dp)
+                .size(buttonSize)
                 .clip(RoundedCornerShape(10.dp))
                 .background(buttonBg)
                 .clickable(enabled = enabled, onClick = onClick),
@@ -1117,6 +1157,8 @@ private fun LayoutTabContent(
     isFixedLayout: Boolean,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
+    activeLayoutDragMetric: LayoutDragMetric? = null,
+    hudGhostAlpha: Float = 1f,
 ) {
     DisposableEffect(Unit) {
         onDispose { onLayoutDragChange(null) }
@@ -1142,16 +1184,30 @@ private fun LayoutTabContent(
     var draftVMargin by remember(settings.sanitizedVerticalMarginDp) { mutableFloatStateOf(settings.sanitizedVerticalMarginDp.toFloat()) }
     var draggingMetric by remember { mutableStateOf<LayoutDragMetric?>(null) }
 
-    val lineLabel = stringResource(UiR.string.reader_line_spacing)
-    val paraLabel = stringResource(UiR.string.reader_paragraph_spacing)
-    val letterLabel = stringResource(UiR.string.reader_letter_spacing)
-    val hMarginLabel = stringResource(UiR.string.reader_h_margin)
-    val vMarginLabel = stringResource(UiR.string.reader_v_margin)
+    val lineLabel = stringResource(UiR.string.reader_line_height_short)
+    val paraLabel = stringResource(UiR.string.reader_paragraph_short)
+    val letterLabel = stringResource(UiR.string.reader_char_gap_short)
+    val hMarginLabel = stringResource(UiR.string.reader_side_margin_short)
+    val vMarginLabel = stringResource(UiR.string.reader_top_margin_short)
 
     val lineRange = ReaderSettings.MIN_LINE_HEIGHT..ReaderSettings.MAX_LINE_HEIGHT
     val paraRange = 0f..ReaderSettings.MAX_PARAGRAPH_SPACING
     val letterRange = ReaderSettings.MIN_LETTER_SPACING..ReaderSettings.MAX_LETTER_SPACING
     val marginRange = ReaderSettings.MIN_MARGIN_DP.toFloat()..ReaderSettings.MAX_MARGIN_DP.toFloat()
+
+    val compactLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val compactValueStyle = MaterialTheme.typography.labelMedium
+    val sliderLabelWidth =
+        rememberMaxTextWidthDp(
+            listOf(lineLabel, paraLabel, letterLabel, hMarginLabel, vMarginLabel),
+            compactLabelStyle,
+        )
+    val sliderValueWidth =
+        rememberMaxTextWidthDp(
+            listOf("2.40", "1.50em", "-0.05em", "40dp"),
+            compactValueStyle,
+        )
+    val cardBorder = BorderStroke(1.dp, chrome.borderSubtle)
 
     fun fractionOf(
         value: Float,
@@ -1175,7 +1231,7 @@ private fun LayoutTabContent(
                 ActiveLayoutDrag(
                     metric = metric,
                     label = paraLabel,
-                    valueText = "${"%.2f".format(value)} em",
+                    valueText = "${"%.2f".format(value)}em",
                     fraction = fractionOf(value, paraRange),
                     defaultFraction = fractionOf(ReaderSettings.DEFAULT_PARAGRAPH_SPACING, paraRange),
                 )
@@ -1183,7 +1239,7 @@ private fun LayoutTabContent(
                 ActiveLayoutDrag(
                     metric = metric,
                     label = letterLabel,
-                    valueText = "${"%.2f".format(value)} em",
+                    valueText = "${"%.2f".format(value)}em",
                     fraction = fractionOf(value, letterRange),
                     defaultFraction = fractionOf(0f, letterRange),
                     bipolarOriginFraction = fractionOf(0f, letterRange),
@@ -1192,7 +1248,7 @@ private fun LayoutTabContent(
                 ActiveLayoutDrag(
                     metric = metric,
                     label = hMarginLabel,
-                    valueText = "${value.roundToInt()} dp",
+                    valueText = "${value.roundToInt()}dp",
                     fraction = fractionOf(value, marginRange),
                     defaultFraction = fractionOf(ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP.toFloat(), marginRange),
                 )
@@ -1200,21 +1256,60 @@ private fun LayoutTabContent(
                 ActiveLayoutDrag(
                     metric = metric,
                     label = vMarginLabel,
-                    valueText = "${value.roundToInt()} dp",
+                    valueText = "${value.roundToInt()}dp",
                     fraction = fractionOf(value, marginRange),
                     defaultFraction = fractionOf(ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP.toFloat(), marginRange),
                 )
         }
 
-    QuietGroupCard(chrome = chrome) {
-        QuietSliderLabelRow(
+    fun spotlightRowModifier(metric: LayoutDragMetric): Modifier {
+        val isActive = activeLayoutDragMetric == metric
+        val rowAlpha = if (activeLayoutDragMetric == null || isActive) 1f else hudGhostAlpha
+        val pillVisibility = (1f - hudGhostAlpha).coerceIn(0f, 1f)
+        val pillModifier =
+            if (isActive && pillVisibility > 0.01f) {
+                Modifier.drawBehind {
+                    val bleedX = 8.dp.toPx()
+                    val bleedY = 4.dp.toPx()
+                    val corner = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                    val topLeft = Offset(-bleedX, -bleedY)
+                    val rectSize = Size(size.width + bleedX * 2f, size.height + bleedY * 2f)
+                    drawRoundRect(
+                        color = chrome.surface.copy(alpha = 0.90f * pillVisibility),
+                        topLeft = topLeft,
+                        size = rectSize,
+                        cornerRadius = corner,
+                    )
+                    drawRoundRect(
+                        color = chrome.border.copy(alpha = 0.85f * pillVisibility),
+                        topLeft = topLeft,
+                        size = rectSize,
+                        cornerRadius = corner,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            } else {
+                Modifier
+            }
+        return Modifier.graphicsLayer { alpha = rowAlpha }.then(pillModifier)
+    }
+
+    QuietGroupCard(
+        chrome = chrome,
+        containerAlpha = hudGhostAlpha,
+        border = cardBorder,
+        horizontalPadding = 12.dp,
+        verticalPadding = 8.dp,
+        itemSpacing = 4.dp,
+    ) {
+        val lineActive = activeLayoutDragMetric == LayoutDragMetric.LINE_HEIGHT
+        CompactStepperSliderRow(
             label = lineLabel,
             valueText = "%.2f".format(draftLineHeight),
-            chrome = chrome,
-            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.LINE_HEIGHT, tint = chrome.inkMuted) },
-        )
-        QuietThinSlider(
             value = draftLineHeight,
+            valueRange = lineRange,
+            defaultValue = ReaderSettings.DEFAULT_LINE_HEIGHT,
+            step = LAYOUT_LINE_HEIGHT_STEP,
             onValueChange = { next ->
                 draftLineHeight = next
                 onUpdateSettings { it.copy(lineHeight = next, publisherStyles = false) }
@@ -1230,19 +1325,27 @@ private fun LayoutTabContent(
                 val committed = draftLineHeight
                 onUpdateSettings { it.copy(lineHeight = committed, publisherStyles = false) }
             },
+            onStepCommit = { next ->
+                draftLineHeight = next
+                onUpdateSettings { it.copy(lineHeight = next, publisherStyles = false) }
+            },
             chrome = chrome,
-            valueRange = lineRange,
-            defaultValue = ReaderSettings.DEFAULT_LINE_HEIGHT,
+            labelWidth = sliderLabelWidth,
+            valueWidth = sliderValueWidth,
+            buttonSize = LAYOUT_STEPPER_BUTTON_SIZE_DP.dp,
+            sliderHeight = LAYOUT_SLIDER_HEIGHT_DP.dp,
+            valueColor = if (lineActive) chrome.accent else chrome.inkMuted,
+            valueFontWeight = if (lineActive) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = spotlightRowModifier(LayoutDragMetric.LINE_HEIGHT),
         )
-        QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(
+        val paraActive = activeLayoutDragMetric == LayoutDragMetric.PARAGRAPH_SPACING
+        CompactStepperSliderRow(
             label = paraLabel,
-            valueText = "${"%.2f".format(draftParagraphSpacing)} em",
-            chrome = chrome,
-            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.PARAGRAPH_SPACING, tint = chrome.inkMuted) },
-        )
-        QuietThinSlider(
+            valueText = "${"%.2f".format(draftParagraphSpacing)}em",
             value = draftParagraphSpacing,
+            valueRange = paraRange,
+            defaultValue = ReaderSettings.DEFAULT_PARAGRAPH_SPACING,
+            step = LAYOUT_PARAGRAPH_STEP,
             onValueChange = { next ->
                 draftParagraphSpacing = next
                 onUpdateSettings { it.copy(paragraphSpacingEm = next, publisherStyles = false) }
@@ -1258,19 +1361,28 @@ private fun LayoutTabContent(
                 val committed = draftParagraphSpacing
                 onUpdateSettings { it.copy(paragraphSpacingEm = committed, publisherStyles = false) }
             },
+            onStepCommit = { next ->
+                draftParagraphSpacing = next
+                onUpdateSettings { it.copy(paragraphSpacingEm = next, publisherStyles = false) }
+            },
             chrome = chrome,
-            valueRange = paraRange,
-            defaultValue = ReaderSettings.DEFAULT_PARAGRAPH_SPACING,
+            labelWidth = sliderLabelWidth,
+            valueWidth = sliderValueWidth,
+            buttonSize = LAYOUT_STEPPER_BUTTON_SIZE_DP.dp,
+            sliderHeight = LAYOUT_SLIDER_HEIGHT_DP.dp,
+            valueColor = if (paraActive) chrome.accent else chrome.inkMuted,
+            valueFontWeight = if (paraActive) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = spotlightRowModifier(LayoutDragMetric.PARAGRAPH_SPACING),
         )
-        QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(
+        val letterActive = activeLayoutDragMetric == LayoutDragMetric.LETTER_SPACING
+        CompactStepperSliderRow(
             label = letterLabel,
-            valueText = "${"%.2f".format(draftLetterSpacing)} em",
-            chrome = chrome,
-            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.LETTER_SPACING, tint = chrome.inkMuted) },
-        )
-        QuietThinSlider(
+            valueText = "${"%.2f".format(draftLetterSpacing)}em",
             value = draftLetterSpacing,
+            valueRange = letterRange,
+            defaultValue = 0f,
+            step = LAYOUT_LETTER_SPACING_STEP,
+            bipolarOrigin = 0f,
             onValueChange = { next ->
                 draftLetterSpacing = next
                 onUpdateSettings { it.copy(letterSpacingEm = next, publisherStyles = false) }
@@ -1286,22 +1398,37 @@ private fun LayoutTabContent(
                 val committed = draftLetterSpacing
                 onUpdateSettings { it.copy(letterSpacingEm = committed, publisherStyles = false) }
             },
+            onStepCommit = { next ->
+                draftLetterSpacing = next
+                onUpdateSettings { it.copy(letterSpacingEm = next, publisherStyles = false) }
+            },
             chrome = chrome,
-            valueRange = letterRange,
-            defaultValue = 0f,
-            bipolarOrigin = 0f,
+            labelWidth = sliderLabelWidth,
+            valueWidth = sliderValueWidth,
+            buttonSize = LAYOUT_STEPPER_BUTTON_SIZE_DP.dp,
+            sliderHeight = LAYOUT_SLIDER_HEIGHT_DP.dp,
+            valueColor = if (letterActive) chrome.accent else chrome.inkMuted,
+            valueFontWeight = if (letterActive) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = spotlightRowModifier(LayoutDragMetric.LETTER_SPACING),
         )
     }
 
-    QuietGroupCard(chrome = chrome) {
-        QuietSliderLabelRow(
+    QuietGroupCard(
+        chrome = chrome,
+        containerAlpha = hudGhostAlpha,
+        border = cardBorder,
+        horizontalPadding = 12.dp,
+        verticalPadding = 8.dp,
+        itemSpacing = 4.dp,
+    ) {
+        val hMarginActive = activeLayoutDragMetric == LayoutDragMetric.HORIZONTAL_MARGIN
+        CompactStepperSliderRow(
             label = hMarginLabel,
-            valueText = "${draftHMargin.roundToInt()} dp",
-            chrome = chrome,
-            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.HORIZONTAL_MARGIN, tint = chrome.inkMuted) },
-        )
-        QuietThinSlider(
+            valueText = "${draftHMargin.roundToInt()}dp",
             value = draftHMargin,
+            valueRange = marginRange,
+            defaultValue = ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP.toFloat(),
+            step = LAYOUT_MARGIN_STEP,
             onValueChange = { next ->
                 val prevDp = draftHMargin.roundToInt()
                 draftHMargin = next
@@ -1321,19 +1448,28 @@ private fun LayoutTabContent(
                 val committed = draftHMargin.roundToInt()
                 onUpdateSettings { it.copy(horizontalMarginDp = committed) }
             },
+            onStepCommit = { next ->
+                val nextDp = next.roundToInt()
+                draftHMargin = nextDp.toFloat()
+                onUpdateSettings { it.copy(horizontalMarginDp = nextDp) }
+            },
             chrome = chrome,
-            valueRange = marginRange,
-            defaultValue = ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP.toFloat(),
+            labelWidth = sliderLabelWidth,
+            valueWidth = sliderValueWidth,
+            buttonSize = LAYOUT_STEPPER_BUTTON_SIZE_DP.dp,
+            sliderHeight = LAYOUT_SLIDER_HEIGHT_DP.dp,
+            valueColor = if (hMarginActive) chrome.accent else chrome.inkMuted,
+            valueFontWeight = if (hMarginActive) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = spotlightRowModifier(LayoutDragMetric.HORIZONTAL_MARGIN),
         )
-        QuietHairlineDivider(chrome)
-        QuietSliderLabelRow(
+        val vMarginActive = activeLayoutDragMetric == LayoutDragMetric.VERTICAL_MARGIN
+        CompactStepperSliderRow(
             label = vMarginLabel,
-            valueText = "${draftVMargin.roundToInt()} dp",
-            chrome = chrome,
-            leadingIcon = { LayoutMetricIcon(LayoutDragMetric.VERTICAL_MARGIN, tint = chrome.inkMuted) },
-        )
-        QuietThinSlider(
+            valueText = "${draftVMargin.roundToInt()}dp",
             value = draftVMargin,
+            valueRange = marginRange,
+            defaultValue = ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP.toFloat(),
+            step = LAYOUT_MARGIN_STEP,
             onValueChange = { next ->
                 val prevDp = draftVMargin.roundToInt()
                 draftVMargin = next
@@ -1353,60 +1489,153 @@ private fun LayoutTabContent(
                 val committed = draftVMargin.roundToInt()
                 onUpdateSettings { it.copy(verticalMarginDp = committed) }
             },
+            onStepCommit = { next ->
+                val nextDp = next.roundToInt()
+                draftVMargin = nextDp.toFloat()
+                onUpdateSettings { it.copy(verticalMarginDp = nextDp) }
+            },
             chrome = chrome,
-            valueRange = marginRange,
-            defaultValue = ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP.toFloat(),
+            labelWidth = sliderLabelWidth,
+            valueWidth = sliderValueWidth,
+            buttonSize = LAYOUT_STEPPER_BUTTON_SIZE_DP.dp,
+            sliderHeight = LAYOUT_SLIDER_HEIGHT_DP.dp,
+            valueColor = if (vMarginActive) chrome.accent else chrome.inkMuted,
+            valueFontWeight = if (vMarginActive) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = spotlightRowModifier(LayoutDragMetric.VERTICAL_MARGIN),
         )
     }
 
-    QuietGroupCard(chrome = chrome) {
+    val alignTitle = stringResource(UiR.string.reader_align_short)
+    val scriptTitle = stringResource(UiR.string.reader_script_short)
+    val colsTitle = stringResource(UiR.string.reader_cols_short)
+    val hyphenTitle = stringResource(UiR.string.reader_hyphen_short)
+    val segmentLabelWidth = rememberMaxTextWidthDp(listOf(alignTitle, scriptTitle, colsTitle), compactLabelStyle)
+
+    QuietGroupCard(
+        chrome = chrome,
+        modifier = Modifier.graphicsLayer { alpha = hudGhostAlpha },
+        border = cardBorder,
+        horizontalPadding = 12.dp,
+        verticalPadding = 8.dp,
+        itemSpacing = 8.dp,
+    ) {
         val alignments = TextAlignment.entries
         val alignLabels =
             listOf(
-                stringResource(UiR.string.reader_align_start),
+                stringResource(UiR.string.reader_align_left),
                 stringResource(UiR.string.reader_align_justify),
                 stringResource(UiR.string.reader_align_center),
-                stringResource(UiR.string.reader_align_end),
+                stringResource(UiR.string.reader_align_right),
             )
-        QuietSegmentedRow(
-            title = stringResource(UiR.string.reader_alignment),
-            items = alignLabels,
-            selectedIndex = alignments.indexOf(settings.textAlignment).coerceAtLeast(0),
-            onSelect = { idx ->
-                onUpdateSettings { it.copy(textAlignment = alignments[idx], publisherStyles = false) }
-            },
-            chrome = chrome,
-        )
-        QuietHairlineDivider(chrome)
-        QuietSwitchRow(
-            title = stringResource(UiR.string.reader_hyphenation),
-            checked = settings.hyphenation,
-            onCheckedChange = { enabled -> onUpdateSettings { it.copy(hyphenation = enabled, publisherStyles = false) } },
-            chrome = chrome,
-        )
-        QuietHairlineDivider(chrome)
-        val columnModes = listOf(ColumnMode.AUTO, ColumnMode.ONE_COLUMN, ColumnMode.TWO_COLUMNS)
-        QuietSegmentedRow(
-            title = stringResource(UiR.string.reader_columns),
-            items =
-                listOf(
-                    stringResource(UiR.string.label_auto),
-                    stringResource(UiR.string.reader_col_1),
-                    stringResource(UiR.string.reader_col_2),
-                ),
-            selectedIndex = columnModes.indexOf(settings.columnMode).coerceAtLeast(0),
-            onSelect = { idx -> onUpdateSettings { it.copy(columnMode = columnModes[idx]) } },
-            chrome = chrome,
-        )
-        QuietHairlineDivider(chrome)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = alignTitle,
+                style = compactLabelStyle,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(segmentLabelWidth),
+            )
+            QuietSegmentedControl(
+                items = alignLabels,
+                selectedIndex = alignments.indexOf(settings.textAlignment).coerceAtLeast(0),
+                onSelect = { idx ->
+                    onUpdateSettings { it.copy(textAlignment = alignments[idx], publisherStyles = false) }
+                },
+                chrome = chrome,
+                fillWidth = true,
+                verticalPadding = 6.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
         val scriptModes = com.linleon.reader.model.ChineseScriptMode.entries
-        QuietSegmentedRow(
-            title = stringResource(UiR.string.reader_chinese_script),
-            items = scriptModes.map { it.shortLabel },
-            selectedIndex = scriptModes.indexOf(settings.chineseScriptMode).coerceAtLeast(0),
-            onSelect = { idx -> onUpdateSettings { it.copy(chineseScriptMode = scriptModes[idx]) } },
-            chrome = chrome,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = scriptTitle,
+                style = compactLabelStyle,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(segmentLabelWidth),
+            )
+            QuietSegmentedControl(
+                items = scriptModes.map { it.shortLabel },
+                selectedIndex = scriptModes.indexOf(settings.chineseScriptMode).coerceAtLeast(0),
+                onSelect = { idx -> onUpdateSettings { it.copy(chineseScriptMode = scriptModes[idx]) } },
+                chrome = chrome,
+                fillWidth = true,
+                verticalPadding = 6.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val columnModes = listOf(ColumnMode.AUTO, ColumnMode.ONE_COLUMN, ColumnMode.TWO_COLUMNS)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = colsTitle,
+                style = compactLabelStyle,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(segmentLabelWidth),
+            )
+            QuietSegmentedControl(
+                items =
+                    listOf(
+                        stringResource(UiR.string.label_auto),
+                        stringResource(UiR.string.reader_col_1),
+                        stringResource(UiR.string.reader_col_2),
+                    ),
+                selectedIndex = columnModes.indexOf(settings.columnMode).coerceAtLeast(0),
+                onSelect = { idx -> onUpdateSettings { it.copy(columnMode = columnModes[idx]) } },
+                chrome = chrome,
+                fillWidth = true,
+                verticalPadding = 6.dp,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(chrome.borderSubtle),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onUpdateSettings { it.copy(hyphenation = !it.hyphenation, publisherStyles = false) }
+                        }.padding(vertical = 2.dp),
+            ) {
+                Text(
+                    text = hyphenTitle,
+                    style = compactLabelStyle,
+                    color = chrome.ink,
+                    maxLines = 1,
+                )
+                QuietSoftSwitch(
+                    checked = settings.hyphenation,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(hyphenation = enabled, publisherStyles = false) }
+                    },
+                    chrome = chrome,
+                )
+            }
+        }
     }
 }
 
@@ -2365,6 +2594,12 @@ private const val HEADING_MARGIN_STEP = 0.5f
 private const val STEP_EPSILON = 0.0001f
 private const val DISABLED_ICON_ALPHA = 0.35f
 private const val STEPPER_BUTTON_SIZE_DP = 32
+private const val LAYOUT_STEPPER_BUTTON_SIZE_DP = 28
+private const val LAYOUT_SLIDER_HEIGHT_DP = 30
+private const val LAYOUT_LINE_HEIGHT_STEP = 0.05f
+private const val LAYOUT_PARAGRAPH_STEP = 0.05f
+private const val LAYOUT_LETTER_SPACING_STEP = 0.01f
+private const val LAYOUT_MARGIN_STEP = 2f
 private const val COMPACT_ROW_GAP_DP = 8
 private const val MIN_COMPACT_SLIDER_WIDTH_DP = 96
 private const val TYPEFACE_PEEK_VISIBLE_CARDS = 3.7f

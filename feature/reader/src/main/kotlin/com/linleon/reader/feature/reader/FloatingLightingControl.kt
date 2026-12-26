@@ -102,9 +102,10 @@ internal fun FloatingLightingControl(
             exit = fadeOut(),
         ) {
             val glassEnabled = LocalQuietGlassEnabled.current
+            val handleShape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp)
             QuietGlassSurface(
                 chrome = chrome,
-                shape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp),
+                shape = handleShape,
                 color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.88f),
                 border = BorderStroke(1.dp, chrome.borderSubtle),
                 shadowElevation = 6.dp,
@@ -112,9 +113,13 @@ internal fun FloatingLightingControl(
                     Modifier
                         .width(34.dp)
                         .height(54.dp)
+                        .clip(handleShape)
                         .clickable { onExpandedChange(true) },
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         imageVector = if (settings.extraDimEnabled) Lucide.Moon else Lucide.Sun,
                         contentDescription = stringResource(UiR.string.reader_lighting_open_cd),
@@ -160,7 +165,7 @@ internal fun FloatingLightingControl(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp, horizontal = 8.dp),
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -183,7 +188,10 @@ internal fun FloatingLightingControl(
                                         }
                                     },
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
                                     text = "A", // i18n-ignore
                                     fontSize = 16.sp,
@@ -226,7 +234,7 @@ internal fun FloatingLightingControl(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp, horizontal = 8.dp),
                     ) {
                         VerticalCapsuleScrubBar(
                             fraction = dimFraction,
@@ -266,7 +274,10 @@ internal fun FloatingLightingControl(
                                         currentOnUpdate { it.copy(extraDimEnabled = !it.extraDimEnabled) }
                                     },
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(
                                     imageVector = Lucide.Moon,
                                     contentDescription = stringResource(UiR.string.reader_lighting_toggle_extra_dim_cd),

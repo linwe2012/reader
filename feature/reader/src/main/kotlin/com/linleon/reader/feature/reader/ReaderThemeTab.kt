@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -12,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -57,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -304,61 +308,94 @@ internal fun ReaderThemeTabContent(
             }
         }
 
-        // Customize button -> opens dedicated Theme Customization Studio (Back returns to Reader)
-        val customizeShape = RoundedCornerShape(14.dp)
+        // OLED Pure Black toggle (left) + Customize theme action (right) on a single row
+        val actionRowShape = RoundedCornerShape(12.dp)
+        val oledBg by animateColorAsState(
+            targetValue = if (settings.oledPureBlack) chrome.accentSoft else chrome.card,
+            label = "oled black pill bg",
+        )
+        val oledBorder by animateColorAsState(
+            targetValue = if (settings.oledPureBlack) chrome.accent else chrome.border,
+            label = "oled black pill border",
+        )
+        val oledTextColor by animateColorAsState(
+            targetValue = if (settings.oledPureBlack) chrome.accent else chrome.ink,
+            label = "oled black pill text",
+        )
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(customizeShape)
-                    .background(chrome.card)
-                    .border(1.dp, chrome.border, customizeShape)
-                    .clickable(onClick = onOpenThemeStudio)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Lucide.SlidersHorizontal,
-                contentDescription = null,
-                tint = chrome.accent,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxHeight()
+                        .clip(actionRowShape)
+                        .background(oledBg, actionRowShape)
+                        .border(if (settings.oledPureBlack) 1.5.dp else 1.dp, oledBorder, actionRowShape)
+                        .toggleable(
+                            value = settings.oledPureBlack,
+                            role = Role.Switch,
+                            onValueChange = { enabled ->
+                                onUpdateSettings { current -> current.copy(oledPureBlack = enabled) }
+                            },
+                        ).padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    text = stringResource(UiR.string.theme_tab_customize_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chrome.ink,
-                )
-                Text(
-                    text = stringResource(UiR.string.theme_tab_customize_sub),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = chrome.inkMuted,
+                    text = stringResource(UiR.string.theme_tab_oled_black),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (settings.oledPureBlack) FontWeight.SemiBold else FontWeight.Medium,
+                    color = oledTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                imageVector = Lucide.ChevronRight,
-                contentDescription = null,
-                tint = chrome.inkMuted,
-                modifier = Modifier.size(17.dp),
-            )
+            Row(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(actionRowShape)
+                        .background(chrome.card, actionRowShape)
+                        .border(1.dp, chrome.border, actionRowShape)
+                        .clickable(onClick = onOpenThemeStudio)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Lucide.SlidersHorizontal,
+                    contentDescription = null,
+                    tint = chrome.accent,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(UiR.string.theme_tab_customize_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Lucide.ChevronRight,
+                    contentDescription = null,
+                    tint = chrome.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
 
-        // OLED Pure Black modifier toggle (applies pure black background in dark mode without changing ink/accent)
-        QuietGroupCard(chrome = chrome) {
-            QuietSwitchRow(
-                title = stringResource(UiR.string.theme_tab_oled_black),
-                subtitle = stringResource(UiR.string.theme_tab_oled_black_sub),
-                checked = settings.oledPureBlack,
-                onCheckedChange = { enabled ->
-                    onUpdateSettings { current -> current.copy(oledPureBlack = enabled) }
-                },
-                chrome = chrome,
-            )
-        }
+        QuietHairlineDivider(
+            chrome = chrome,
+            modifier = Modifier.padding(vertical = 2.dp),
+        )
 
-        // Paper Texture Studio Card
+        // Paper Texture section (borderless on sheet canvas, separated by hairline divider)
         val texContext = LocalContext.current
         val texScope = rememberCoroutineScope()
         var isImportingTexture by remember { mutableStateOf(false) }
@@ -383,7 +420,10 @@ internal fun ReaderThemeTabContent(
         var intensity by remember(settings.sanitizedTextureIntensity) { mutableFloatStateOf(settings.sanitizedTextureIntensity) }
         val builtInTextures = remember { BackgroundTexture.entries.filter { it != BackgroundTexture.CUSTOM } }
         val activeCustomTex = settings.activeCustomTexture
-        QuietGroupCard(chrome = chrome) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -657,6 +697,7 @@ internal fun ReaderThemeTabContent(
                         onUpdateSettings { it.copy(scrollBackgroundTextureWithText = enabled) }
                     },
                     chrome = chrome,
+                    fullBleedInCard = false,
                 )
             }
         }
@@ -893,7 +934,7 @@ private fun CustomTextureSplitChip(
 private const val PERCENT_SCALE = 100f
 private const val DEFAULT_BRIGHTNESS = 0.5f
 private const val WARM_NIGHT_TEXTURE_INTENSITY = 0.38f
-private const val TEXTURE_RIGHT_BLEED_DP = 14
+private const val TEXTURE_RIGHT_BLEED_DP = 16
 private const val TEXTURE_EDGE_FADE_DP = 28
 private const val TEXTURE_EDGE_FADE_MAX_RATIO = 0.25f
 private const val TEXTURE_EDGE_FADE_EPSILON = 0.001f

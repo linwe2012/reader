@@ -44,7 +44,9 @@ class ReaderTtsController(
 
     private var sentences: List<TtsSentence> = emptyList()
     private var sleepTimerJob: Job? = null
+    private var rateRestartJob: Job? = null
     private var pausedByAudioFocus = false
+    private var isPreviewing = false
     private var playbackGeneration = 0L
 
     init {
@@ -105,6 +107,8 @@ class ReaderTtsController(
 
     override fun pause() {
         playbackGeneration++
+        rateRestartJob?.cancel()
+        rateRestartJob = null
         activeEngine().stop()
         _state.update {
             if (it.playbackState == TtsPlaybackState.PLAYING || it.playbackState == TtsPlaybackState.BUFFERING) {
@@ -117,6 +121,9 @@ class ReaderTtsController(
 
     override fun stop() {
         playbackGeneration++
+        rateRestartJob?.cancel()
+        rateRestartJob = null
+        isPreviewing = false
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         sentences = emptyList()
@@ -212,7 +219,32 @@ class ReaderTtsController(
 
     override fun setSpeechRate(rate: Float) {
         val clamped = rate.coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE)
+        val previous = _state.value.speechRate
         _state.update { it.copy(speechRate = clamped) }
+        val activeState = _state.value.playbackState
+        val isActiveBookPlayback =
+            !isPreviewing &&
+                sentences.isNotEmpty() &&
+                (activeState == TtsPlaybackState.PLAYING || activeState == TtsPlaybackState.BUFFERING)
+        if (isActiveBookPlayback && kotlin.math.abs(clamped - previous) >= RATE_CHANGE_EPSILON) {
+            val resumeOffset = activeEngine().currentCharOffset()
+            val idx = _state.value.sentenceIndex.coerceIn(0, sentences.lastIndex)
+            rateRestartJob?.cancel()
+            rateRestartJob =
+                scope.launch {
+                    delay(RATE_RESTART_DEBOUNCE_MS)
+                    val curState = _state.value.playbackState
+                    if (!isPreviewing &&
+                        sentences.isNotEmpty() &&
+                        (curState == TtsPlaybackState.PLAYING || curState == TtsPlaybackState.BUFFERING)
+                    ) {
+                        val safeIdx = _state.value.sentenceIndex.coerceIn(0, sentences.lastIndex)
+                        val latestOffset = maxOf(resumeOffset, activeEngine().currentCharOffset())
+                        activeEngine().stop()
+                        speakIndex(if (safeIdx == idx) idx else safeIdx, startCharOffset = if (safeIdx == idx) latestOffset else 0)
+                    }
+                }
+        }
     }
 
     override fun setPitch(pitch: Float) {
@@ -263,6 +295,9 @@ class ReaderTtsController(
     override fun previewVoice(sampleText: String) {
         val text = sampleText.trim()
         if (text.isEmpty()) return
+        rateRestartJob?.cancel()
+        rateRestartJob = null
+        isPreviewing = true
         activeEngine().stop()
         val current = _state.value
         val spokenText =
@@ -417,12 +452,16 @@ class ReaderTtsController(
         }
     }
 
-    private fun speakIndex(index: Int) {
+    private fun speakIndex(
+        index: Int,
+        startCharOffset: Int = 0,
+    ) {
         val sentence =
             sentences.getOrNull(index) ?: run {
                 stop()
                 return
             }
+        isPreviewing = false
         val current = _state.value
         val spokenText =
             if (current.stripQuotesAndSymbols) {
@@ -439,8 +478,19 @@ class ReaderTtsController(
             }
             return
         }
+        val safeOffset =
+            if (startCharOffset in 1 until spokenText.length) {
+                snapToWordBoundary(spokenText, startCharOffset)
+            } else {
+                0
+            }
+        val sliceText = if (safeOffset > 0) spokenText.substring(safeOffset) else spokenText
         val spokenSentence =
-            if (spokenText == sentence.text) sentence else sentence.copy(text = spokenText)
+            if (sliceText == sentence.text && safeOffset == 0) {
+                sentence
+            } else {
+                sentence.copy(text = sliceText, startOffset = safeOffset)
+            }
         val gen = ++playbackGeneration
         val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
         _state.update {
@@ -497,11 +547,27 @@ class ReaderTtsController(
         )
     }
 
+    private fun snapToWordBoundary(
+        text: String,
+        offset: Int,
+    ): Int {
+        var i = offset.coerceIn(0, text.length - 1)
+        // Walk back briefly on ASCII words so we don't chop a word in half on speed change.
+        var steps = 0
+        while (i > 0 && steps < 12 && text[i - 1].isLetterOrDigit() && text[i].isLetterOrDigit() && text[i].code < 128) {
+            i -= 1
+            steps += 1
+        }
+        return i
+    }
+
     private fun normalizeForMatch(text: String): String = text.trim().replace(WHITESPACE_REGEX, " ")
 
     companion object {
         private const val MINUTE_MS = 60_000L
         private const val PREVIEW_UTTERANCE_INDEX = -1
+        private const val RATE_CHANGE_EPSILON = 0.005f
+        private const val RATE_RESTART_DEBOUNCE_MS = 120L
         private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }

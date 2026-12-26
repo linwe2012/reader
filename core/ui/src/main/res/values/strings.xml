@@ -1066,6 +1066,7 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="tts_player_dimness">Dimness</string>
     <string name="tts_player_transparency">Transparency</string>
     <string name="tts_player_blur_radius">Blur radius</string>
+    <string name="tts_player_depth">3D depth</string>
     <string name="tts_player_style_frosted_short">Frosted</string>
     <string name="tts_player_style_solid_short">Solid</string>
     <string name="reader_locate_current_chapter_cd">Locate current chapter</string>
@@ -1074,4 +1075,15 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="reader_bookmarks_sort_by_chapter_cd">Sorted by chapter — tap to sort by time</string>
     <string name="reader_chapters_sort_normal_cd">Normal order — tap to reverse chapters</string>
     <string name="reader_chapters_sort_reverse_cd">Reverse order — tap for normal order</string>
+    <string name="reader_line_height_short">Line Height</string>
+    <string name="reader_paragraph_short">Paragraph</string>
+    <string name="reader_char_gap_short">Char Gap</string>
+    <string name="reader_side_margin_short">Side Margin</string>
+    <string name="reader_top_margin_short">Top Margin</string>
+    <string name="reader_align_short">Align</string>
+    <string name="reader_align_left">Left</string>
+    <string name="reader_align_right">Right</string>
+    <string name="reader_script_short">Script</string>
+    <string name="reader_cols_short">Cols</string>
+    <string name="reader_hyphen_short">Hyphen</string>
 </resources>

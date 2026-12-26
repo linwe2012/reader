@@ -1056,6 +1056,7 @@
     <string name="tts_player_dimness">调暗程度</string>
     <string name="tts_player_transparency">透明度</string>
     <string name="tts_player_blur_radius">模糊半径</string>
+    <string name="tts_player_depth">立体感</string>
     <string name="tts_player_style_frosted_short">毛玻璃</string>
     <string name="tts_player_style_solid_short">纯色</string>
     <string name="reader_locate_current_chapter_cd">定位当前章节</string>
@@ -1074,4 +1075,15 @@
     <string name="theme_artwork_rays">光束</string>
     <string name="reader_chapters_sort_normal_cd">正序排列 — 点击倒序排列章节</string>
     <string name="reader_chapters_sort_reverse_cd">倒序排列 — 点击恢复正序</string>
+    <string name="reader_line_height_short">行距</string>
+    <string name="reader_paragraph_short">段距</string>
+    <string name="reader_char_gap_short">字距</string>
+    <string name="reader_side_margin_short">左右边距</string>
+    <string name="reader_top_margin_short">上下边距</string>
+    <string name="reader_align_short">对齐</string>
+    <string name="reader_align_left">左对齐</string>
+    <string name="reader_align_right">右对齐</string>
+    <string name="reader_script_short">字形</string>
+    <string name="reader_cols_short">分栏</string>
+    <string name="reader_hyphen_short">断字</string>
 </resources>

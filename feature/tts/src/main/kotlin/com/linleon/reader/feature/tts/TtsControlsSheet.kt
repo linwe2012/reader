@@ -117,6 +117,8 @@ fun TtsDrawerContent(
     onSetTtsPlayerTransparency: ((Float) -> Unit)? = null,
     ttsPlayerBlurRadiusDp: Float = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
     onSetTtsPlayerBlurRadiusDp: ((Float) -> Unit)? = null,
+    ttsPlayerDepth: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
+    onSetTtsPlayerDepth: ((Float) -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
@@ -448,7 +450,8 @@ fun TtsDrawerContent(
             onSetTtsOverlayBlurEnabled != null ||
             onSetTtsPlayerDimLevel != null ||
             onSetTtsPlayerTransparency != null ||
-            onSetTtsPlayerBlurRadiusDp != null
+            onSetTtsPlayerBlurRadiusDp != null ||
+            onSetTtsPlayerDepth != null
         ) {
             QuietHairlineDivider(chrome)
             TtsDrawerPlayerStyleSection(
@@ -460,6 +463,8 @@ fun TtsDrawerContent(
                 onSetTransparency = onSetTtsPlayerTransparency,
                 blurRadiusDp = ttsPlayerBlurRadiusDp,
                 onSetBlurRadiusDp = onSetTtsPlayerBlurRadiusDp,
+                depth = ttsPlayerDepth,
+                onSetDepth = onSetTtsPlayerDepth,
                 chrome = chrome,
             )
         }
@@ -516,6 +521,8 @@ private fun TtsDrawerPlayerStyleSection(
     onSetTransparency: ((Float) -> Unit)?,
     blurRadiusDp: Float,
     onSetBlurRadiusDp: ((Float) -> Unit)?,
+    depth: Float,
+    onSetDepth: ((Float) -> Unit)?,
     chrome: QuietChromeTokens,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -525,8 +532,11 @@ private fun TtsDrawerPlayerStyleSection(
         transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY)
     val clampedBlur =
         blurRadiusDp.coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP)
+    val clampedDepth =
+        depth.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH)
     val dimPercent = (clampedDim * PERCENT_SCALE).roundToInt()
     val transparencyPercent = (clampedTransparency * PERCENT_SCALE).roundToInt()
+    val depthPercent = (clampedDepth * PERCENT_SCALE).roundToInt()
     val blurRadiusInt = clampedBlur.roundToInt()
     val blurShort =
         stringResource(
@@ -628,6 +638,20 @@ private fun TtsDrawerPlayerStyleSection(
                             abs(clampedTransparency - ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY) > 0.01f,
                         chrome = chrome,
                         onValueChange = onSetTransparency,
+                        labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
+                    )
+                }
+                if (onSetDepth != null) {
+                    TtsInlineSliderRow(
+                        label = stringResource(UiR.string.tts_player_depth),
+                        value = clampedDepth,
+                        valueText = "$depthPercent%",
+                        valueRange = ReaderSettings.MIN_TTS_PLAYER_DEPTH..ReaderSettings.MAX_TTS_PLAYER_DEPTH,
+                        step = SLIDER_STEP,
+                        ticks = DEPTH_TICKS,
+                        highlightValue = abs(clampedDepth - ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH) > 0.01f,
+                        chrome = chrome,
+                        onValueChange = onSetDepth,
                         labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
                     )
                 }
@@ -876,6 +900,8 @@ fun TtsControlsSheet(
     onSetTtsPlayerTransparency: ((Float) -> Unit)? = null,
     ttsPlayerBlurRadiusDp: Float = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
     onSetTtsPlayerBlurRadiusDp: ((Float) -> Unit)? = null,
+    ttsPlayerDepth: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
+    onSetTtsPlayerDepth: ((Float) -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
@@ -898,6 +924,11 @@ fun TtsControlsSheet(
             ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP,
             ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP,
         )
+    val clampedDepth =
+        ttsPlayerDepth.coerceIn(
+            ReaderSettings.MIN_TTS_PLAYER_DEPTH,
+            ReaderSettings.MAX_TTS_PLAYER_DEPTH,
+        )
     val dimmedSurface = lerp(baseChrome.surface, Color.Black, clampedDim * 0.65f)
     val playerChrome =
         baseChrome.copy(
@@ -917,8 +948,9 @@ fun TtsControlsSheet(
         lightAlpha = surfaceAlpha,
         darkAlpha = surfaceAlpha,
         blurRadius = clampedBlur.dp,
+        sheenStrength = clampedDepth * 1.4f,
         tonalElevation = 0.dp,
-        shadowElevation = 12.dp,
+        shadowElevation = (clampedDepth * 18f).dp,
     ) {
         Column(
             modifier =
@@ -961,6 +993,8 @@ fun TtsControlsSheet(
                 onSetTtsPlayerTransparency = onSetTtsPlayerTransparency,
                 ttsPlayerBlurRadiusDp = ttsPlayerBlurRadiusDp,
                 onSetTtsPlayerBlurRadiusDp = onSetTtsPlayerBlurRadiusDp,
+                ttsPlayerDepth = ttsPlayerDepth,
+                onSetTtsPlayerDepth = onSetTtsPlayerDepth,
                 onSetAndroidEngine = onSetAndroidEngine,
                 onPreviewVoice = onPreviewVoice,
                 onStopPreview = onStopPreview,
@@ -981,3 +1015,4 @@ private val PITCH_TICKS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val DIM_TICKS = listOf(0.0f, 0.25f, 0.50f, 0.75f)
 private val TRANSPARENCY_TICKS = listOf(0.0f, 0.20f, 0.40f, 0.60f, 0.80f)
 private val BLUR_RADIUS_TICKS = listOf(0f, 10f, 20f, 30f, 40f)
+private val DEPTH_TICKS = listOf(0.0f, 0.25f, 0.50f, 0.65f, 0.85f, 1.0f)

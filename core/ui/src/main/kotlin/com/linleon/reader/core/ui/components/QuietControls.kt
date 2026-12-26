@@ -10,6 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -168,6 +170,7 @@ fun QuietThinSlider(
     steps: Int = 0,
     defaultValue: Float? = null,
     bipolarOrigin: Float? = null,
+    height: Dp = 34.dp,
     onDragStateChange: ((Boolean) -> Unit)? = null,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
@@ -192,33 +195,30 @@ fun QuietThinSlider(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(height)
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .pointerInput(valueRange, steps) {
-                    detectTapGestures { offset ->
-                        val nextFrac = snapFraction(offset.x / widthPx)
-                        currentOnChange(valueRange.start + nextFrac * span)
-                        currentOnFinish?.invoke()
-                    }
-                }.pointerInput(valueRange, steps) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { currentOnDragStateChange?.invoke(true) },
-                        onDragEnd = {
-                            currentOnDragStateChange?.invoke(false)
-                            currentOnFinish?.invoke()
-                        },
-                        onDragCancel = {
-                            currentOnDragStateChange?.invoke(false)
-                            currentOnFinish?.invoke()
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            val nextFrac = snapFraction(change.position.x / widthPx)
-                            if (intervals == 0 || kotlin.math.abs(nextFrac - currentFraction) > 0.0001f) {
-                                currentOnChange(valueRange.start + nextFrac * span)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        currentOnDragStateChange?.invoke(true)
+                        try {
+                            val initialFrac = snapFraction(down.position.x / widthPx)
+                            currentOnChange(valueRange.start + initialFrac * span)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val activeChange = event.changes.firstOrNull { it.pressed } ?: break
+                                activeChange.consume()
+                                val nextFrac = snapFraction(activeChange.position.x / widthPx)
+                                if (intervals == 0 || kotlin.math.abs(nextFrac - currentFraction) > 0.0001f) {
+                                    currentOnChange(valueRange.start + nextFrac * span)
+                                }
                             }
-                        },
-                    )
+                        } finally {
+                            currentOnDragStateChange?.invoke(false)
+                            currentOnFinish?.invoke()
+                        }
+                    }
                 },
     ) {
         val trackHeight = 4.dp.toPx()
@@ -403,6 +403,7 @@ fun QuietSegmentedControl(
     chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
     fillWidth: Boolean = true,
+    verticalPadding: Dp = if (fillWidth) 8.dp else 6.dp,
 ) {
     if (!fillWidth) {
         CompactQuietSegmentedControl(
@@ -410,6 +411,7 @@ fun QuietSegmentedControl(
             selectedIndex = selectedIndex,
             onSelect = onSelect,
             chrome = chrome,
+            verticalPadding = verticalPadding,
             modifier = modifier,
         )
         return
@@ -478,7 +480,7 @@ fun QuietSegmentedControl(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { onSelect(index) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                            .padding(vertical = verticalPadding, horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -501,6 +503,7 @@ private fun CompactQuietSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     chrome: QuietChromeTokens,
+    verticalPadding: Dp = 6.dp,
     modifier: Modifier = Modifier,
 ) {
     val count = items.size.coerceAtLeast(1)
@@ -591,7 +594,7 @@ private fun CompactQuietSegmentedControl(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { onSelect(index) }
-                            .padding(vertical = 6.dp, horizontal = 9.dp),
+                            .padding(vertical = verticalPadding, horizontal = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -840,26 +843,46 @@ fun Modifier.quietCardRowHighlight(
 fun QuietGroupCard(
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
+    containerAlpha: Float = 1f,
+    border: BorderStroke? = null,
+    horizontalPadding: Dp = QUIET_CARD_HORIZONTAL_PADDING_DP.dp,
+    verticalPadding: Dp = QUIET_CARD_VERTICAL_SPACING_DP.dp,
+    itemSpacing: Dp = QUIET_CARD_VERTICAL_SPACING_DP.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
-    val cardBg =
+    val alphaScale = containerAlpha.coerceIn(0f, 1f)
+    val baseBg =
         if (glassEnabled) {
             chrome.groupBg.copy(alpha = if (chrome.isDark) 0.48f else 0.56f)
         } else {
             chrome.groupBg
         }
+    val cardBg = baseBg.copy(alpha = baseBg.alpha * alphaScale)
+    val cardShape = RoundedCornerShape(16.dp)
+    val scaledBorder =
+        if (border == null || alphaScale <= 0.01f) {
+            null
+        } else {
+            val brush = border.brush
+            if (brush is SolidColor) {
+                BorderStroke(border.width, brush.value.copy(alpha = brush.value.alpha * alphaScale))
+            } else {
+                border
+            }
+        }
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(cardShape)
                 .background(cardBg)
+                .then(if (scaledBorder != null) Modifier.border(scaledBorder, cardShape) else Modifier)
                 .padding(
-                    horizontal = QUIET_CARD_HORIZONTAL_PADDING_DP.dp,
-                    vertical = QUIET_CARD_VERTICAL_SPACING_DP.dp,
+                    horizontal = horizontalPadding,
+                    vertical = verticalPadding,
                 ),
-        verticalArrangement = Arrangement.spacedBy(QUIET_CARD_VERTICAL_SPACING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(itemSpacing),
         content = content,
     )
 }

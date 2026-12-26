@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
@@ -299,9 +300,12 @@ internal fun ReaderPopoverPanel(
     modifier: Modifier = Modifier,
     surfaceAlpha: Float? = null,
     blurRadius: Dp = 22.dp,
+    surfaceAlphaMultiplier: Float = 1f,
+    chromeAlpha: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
+    val bgAlphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
     val effectiveSurfaceColor =
         if (surfaceAlpha != null) chrome.surface.copy(alpha = surfaceAlpha) else chrome.surface
     QuietGlassSurface(
@@ -324,12 +328,14 @@ internal fun ReaderPopoverPanel(
         lightAlpha = surfaceAlpha ?: 0.72f,
         darkAlpha = surfaceAlpha ?: 0.68f,
         blurRadius = blurRadius,
+        surfaceAlphaMultiplier = bgAlphaScale,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { alpha = chromeAlpha }
                         .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -349,14 +355,23 @@ internal fun ReaderPopoverPanel(
                     )
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = chrome.borderSubtle,
+                modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
+            )
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .then(if (glassEnabled || surfaceAlpha != null) Modifier else Modifier.background(chrome.surface))
-                        .padding(bottom = 12.dp),
+                        .then(
+                            if (glassEnabled || surfaceAlpha != null) {
+                                Modifier
+                            } else {
+                                Modifier.background(chrome.surface.copy(alpha = chrome.surface.alpha * bgAlphaScale))
+                            },
+                        ).padding(bottom = 12.dp),
             ) {
                 content()
             }

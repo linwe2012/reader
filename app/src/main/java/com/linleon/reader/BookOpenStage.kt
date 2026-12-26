@@ -501,6 +501,36 @@ class BookStageController {
                 useSpineClosePath = false
             }
     }
+
+    /**
+     * Completes an in-flight closing transition immediately when the user navigates away from the
+     * host screen or tab so the closing animation does not linger over the new destination.
+     */
+    fun finishClosingImmediately(scope: CoroutineScope? = null) {
+        if (phase != BookStagePhase.CLOSING) return
+        activeJob?.cancel()
+        activeJob = null
+        phase = BookStagePhase.CLOSED
+        activeBook = null
+        activeOrigin = null
+        useFallbackAnimation = false
+        useSpineClosePath = false
+        scope?.launch {
+            rawProgress.snapTo(0f)
+        }
+    }
+}
+
+internal fun isBookStageOnTop(
+    isBookMounted: Boolean,
+    currentRoute: String?,
+    stageHostRoute: String,
+    activeTab: String,
+    stageHostTab: String,
+    libraryRoute: String = "library",
+): Boolean {
+    if (!isBookMounted || currentRoute != stageHostRoute) return false
+    return stageHostRoute != libraryRoute || activeTab == stageHostTab
 }
 
 /**

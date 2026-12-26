@@ -342,183 +342,171 @@ fun LibraryScreen(
                     },
             snackbarHost = { QuietSnackbarHost(snackbarHostState) },
             topBar = {
-                if (selectionState.isActive) {
-                    LibraryMultiSelectTopBar(
-                        selectedCount = selectionState.count,
-                        allVisibleSelected = allVisibleSelected,
-                        onExit = { selectionState = LibrarySelectionState() },
-                        onToggleSelectAll = {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            selectionState = toggleSelectAll(selectionState, visibleBookIds)
-                        },
-                    )
-                } else {
-                    ReaderTopBar(
-                        title = stringResource(UiR.string.library_title),
-                        actions = {
-                            IconButton(onClick = callbacks.onOpenSearch) {
+                ReaderTopBar(
+                    title = stringResource(UiR.string.library_title),
+                    actions = {
+                        IconButton(onClick = callbacks.onOpenSearch) {
+                            Icon(
+                                imageVector = Lucide.Search,
+                                contentDescription = stringResource(UiR.string.library_search_cd),
+                            )
+                        }
+                        IconButton(onClick = callbacks.onToggleViewMode) {
+                            Icon(
+                                imageVector =
+                                    when (state.viewMode) {
+                                        LibraryViewMode.GRID -> Lucide.List
+                                        LibraryViewMode.LIST -> Lucide.Library
+                                        LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
+                                    },
+                                contentDescription = stringResource(UiR.string.library_switch_layout_cd),
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
                                 Icon(
-                                    imageVector = Lucide.Search,
-                                    contentDescription = stringResource(UiR.string.library_search_cd),
+                                    Lucide.ArrowUpDown,
+                                    contentDescription = stringResource(UiR.string.library_sort_books_cd),
                                 )
                             }
-                            IconButton(onClick = callbacks.onToggleViewMode) {
+                            SortDropdownMenu(
+                                expanded = showSortMenu,
+                                current = state.query.sortOrder,
+                                onDismiss = { showSortMenu = false },
+                                onSelect = {
+                                    showSortMenu = false
+                                    callbacks.onSortOrderChanged(it)
+                                },
+                            )
+                        }
+                        Box {
+                            val overflowState =
+                                computeLibraryOverflowMenuState(
+                                    isTabMode = isTabMode,
+                                    showBottomBar = state.readerSettings.showLibraryBottomBar,
+                                    barItems = state.readerSettings.libraryBarItems,
+                                )
+                            val showPlusIcon = overflowState.showPlusIcon
+                            IconButton(onClick = { showOverflowMenu = true }) {
                                 Icon(
-                                    imageVector =
-                                        when (state.viewMode) {
-                                            LibraryViewMode.GRID -> Lucide.List
-                                            LibraryViewMode.LIST -> Lucide.Library
-                                            LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
-                                        },
-                                    contentDescription = stringResource(UiR.string.library_switch_layout_cd),
+                                    imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
+                                    contentDescription =
+                                        stringResource(
+                                            if (showPlusIcon) {
+                                                UiR.string.library_add_book_or_folder_cd
+                                            } else {
+                                                UiR.string.library_more_actions_cd
+                                            },
+                                        ),
                                 )
                             }
-                            Box {
-                                IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(
-                                        Lucide.ArrowUpDown,
-                                        contentDescription = stringResource(UiR.string.library_sort_books_cd),
-                                    )
-                                }
-                                SortDropdownMenu(
-                                    expanded = showSortMenu,
-                                    current = state.query.sortOrder,
-                                    onDismiss = { showSortMenu = false },
-                                    onSelect = {
-                                        showSortMenu = false
-                                        callbacks.onSortOrderChanged(it)
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                shape = RoundedCornerShape(14.dp),
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 6.dp,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.library_file_scan)) },
+                                    leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onOpenFileScan()
                                     },
                                 )
-                            }
-                            Box {
-                                val overflowState =
-                                    computeLibraryOverflowMenuState(
-                                        isTabMode = isTabMode,
-                                        showBottomBar = state.readerSettings.showLibraryBottomBar,
-                                        barItems = state.readerSettings.libraryBarItems,
-                                    )
-                                val showPlusIcon = overflowState.showPlusIcon
-                                IconButton(onClick = { showOverflowMenu = true }) {
-                                    Icon(
-                                        imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
-                                        contentDescription =
-                                            stringResource(
-                                                if (showPlusIcon) {
-                                                    UiR.string.library_add_book_or_folder_cd
-                                                } else {
-                                                    UiR.string.library_more_actions_cd
-                                                },
-                                            ),
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false },
-                                    shape = RoundedCornerShape(14.dp),
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 0.dp,
-                                    shadowElevation = 6.dp,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.import_book)) },
+                                    leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onPickFile()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(UiR.string.import_folder)) },
+                                    leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        callbacks.onPickFolder()
+                                    },
+                                )
+                                if (overflowState.showCollections) {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.library_file_scan)) },
+                                        text = { Text(stringResource(UiR.string.nav_collections)) },
                                         leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            callbacks.onOpenFileScan()
+                                            showCollectionsPickerDialog = true
                                         },
                                     )
+                                }
+                                if (overflowState.showSources) {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.import_book)) },
-                                        leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
+                                        text = { Text(stringResource(UiR.string.remote_sources)) },
+                                        leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            callbacks.onPickFile()
+                                            callbacks.onOpenSources()
                                         },
                                     )
+                                }
+                                if (overflowState.showToolbox) {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.import_folder)) },
-                                        leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
+                                        text = { Text(stringResource(UiR.string.nav_toolbox)) },
+                                        leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            callbacks.onPickFolder()
+                                            callbacks.onOpenToolbox()
                                         },
                                     )
-                                    if (overflowState.showCollections) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.nav_collections)) },
-                                            leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                showCollectionsPickerDialog = true
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showSources) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.remote_sources)) },
-                                            leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenSources()
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showToolbox) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.nav_toolbox)) },
-                                            leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenToolbox()
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showNotes) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.notes_title)) },
-                                            leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenNotes()
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showStats) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.stats_title)) },
-                                            leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenStats()
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showNewCollection) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.new_collection)) },
-                                            leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                showCreateCollectionDialog = true
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showSettings) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.settings_and_updates)) },
-                                            leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenAppSettings()
-                                            },
-                                        )
-                                    }
+                                }
+                                if (overflowState.showNotes) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.notes_title)) },
+                                        leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onOpenNotes()
+                                        },
+                                    )
+                                }
+                                if (overflowState.showStats) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.stats_title)) },
+                                        leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onOpenStats()
+                                        },
+                                    )
+                                }
+                                if (overflowState.showNewCollection) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.new_collection)) },
+                                        leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showCreateCollectionDialog = true
+                                        },
+                                    )
+                                }
+                                if (overflowState.showSettings) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.settings_and_updates)) },
+                                        leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onOpenAppSettings()
+                                        },
+                                    )
                                 }
                             }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             },
             bottomBar = {
                 if (selectionState.isActive) {
@@ -567,7 +555,7 @@ fun LibraryScreen(
                 if (state.isImporting) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-                if (showSearch && !selectionState.isActive) {
+                if (showSearch) {
                     QuietSearchBox(
                         value = state.query.searchText,
                         onValueChange = callbacks.onSearchTextChanged,
@@ -578,12 +566,21 @@ fun LibraryScreen(
                                 .padding(horizontal = spacing.md, vertical = spacing.xs),
                     )
                 }
-                if (!selectionState.isActive) {
-                    CollectionChipsBar(
-                        collections = state.collections,
-                        selectedId = state.query.selectedCollectionId,
-                        onSelect = callbacks.onCollectionSelected,
-                        onCreateClick = { showCreateCollectionDialog = true },
+                CollectionChipsBar(
+                    collections = state.collections,
+                    selectedId = state.query.selectedCollectionId,
+                    onSelect = callbacks.onCollectionSelected,
+                    onCreateClick = { showCreateCollectionDialog = true },
+                )
+                if (selectionState.isActive) {
+                    LibraryMultiSelectTopBar(
+                        selectedCount = selectionState.count,
+                        allVisibleSelected = allVisibleSelected,
+                        onExit = { selectionState = LibrarySelectionState() },
+                        onToggleSelectAll = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            selectionState = toggleSelectAll(selectionState, visibleBookIds)
+                        },
                     )
                 }
                 LibraryContentBody(

@@ -311,7 +311,29 @@ class MainActivity : AppCompatActivity() {
                 val currentBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = currentBackStackEntry?.destination?.route
                 var stageHostRoute by remember { mutableStateOf(ROUTE_LIBRARY) }
-                val isStageOnTop = bookStageController.isBookMounted && currentRoute == stageHostRoute
+                var stageHostTab by remember { mutableStateOf("library") }
+                val isStageOnTop =
+                    isBookStageOnTop(
+                        isBookMounted = bookStageController.isBookMounted,
+                        currentRoute = currentRoute,
+                        stageHostRoute = stageHostRoute,
+                        activeTab = activeTab,
+                        stageHostTab = stageHostTab,
+                        libraryRoute = ROUTE_LIBRARY,
+                    )
+                val switchTab: (String) -> Unit = { nextTab ->
+                    if (nextTab != activeTab) {
+                        if (bookStageController.phase == BookStagePhase.CLOSING) {
+                            bookStageController.finishClosingImmediately(scope)
+                        }
+                        activeTab = nextTab
+                    }
+                }
+                LaunchedEffect(currentRoute, activeTab, bookStageController.phase) {
+                    if (bookStageController.phase == BookStagePhase.CLOSING && !isStageOnTop) {
+                        bookStageController.finishClosingImmediately(scope)
+                    }
+                }
                 val hostView = LocalView.current
                 val stageDensity = androidx.compose.ui.platform.LocalDensity.current.density
                 var latestBookProgressMap by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
@@ -330,6 +352,7 @@ class MainActivity : AppCompatActivity() {
                             bookStageController.phase == BookStagePhase.CLOSING
                     if (canOpen) {
                         stageHostRoute = hostRoute
+                        stageHostTab = activeTab
                         val origin =
                             if (bookStageController.phase == BookStagePhase.CLOSING &&
                                 bookStageController.activeBook?.id == book.id
@@ -536,7 +559,7 @@ class MainActivity : AppCompatActivity() {
                                         tabMode &&
                                         activeTab != "library",
                             ) {
-                                activeTab = "library"
+                                switchTab("library")
                             }
 
                             // Optionally auto-open the most recently read local book once per cold launch.
@@ -609,7 +632,7 @@ class MainActivity : AppCompatActivity() {
                                     onDismissFolderDialog = libraryViewModel::onDismissFolderDialog,
                                     onOpenAppSettings = {
                                         if (tabMode && "settings" in uiState.readerSettings.libraryBarItems) {
-                                            activeTab = "settings"
+                                            switchTab("settings")
                                         } else {
                                             navController.navigate(ROUTE_SETTINGS)
                                         }
@@ -634,14 +657,14 @@ class MainActivity : AppCompatActivity() {
                                     },
                                     onOpenSources = {
                                         if (tabMode && "sources" in uiState.readerSettings.libraryBarItems) {
-                                            activeTab = "sources"
+                                            switchTab("sources")
                                         } else {
                                             navController.navigate(ROUTE_SOURCES)
                                         }
                                     },
                                     onOpenToolbox = {
                                         if (tabMode && "toolbox" in uiState.readerSettings.libraryBarItems) {
-                                            activeTab = "toolbox"
+                                            switchTab("toolbox")
                                         } else {
                                             navController.navigate(ROUTE_TOOLBOX)
                                         }
@@ -651,7 +674,7 @@ class MainActivity : AppCompatActivity() {
                                     },
                                     onOpenStats = {
                                         if (tabMode && "stats" in uiState.readerSettings.libraryBarItems) {
-                                            activeTab = "stats"
+                                            switchTab("stats")
                                         } else {
                                             navController.navigate(ROUTE_STATS)
                                         }
@@ -734,7 +757,7 @@ class MainActivity : AppCompatActivity() {
                                                         books = uiState.books,
                                                         onSelectCollection = { id ->
                                                             libraryViewModel.onCollectionSelected(id)
-                                                            activeTab = "library"
+                                                            switchTab("library")
                                                         },
                                                         onCreateCollection = libraryViewModel::onCreateCollection,
                                                     )
@@ -747,7 +770,7 @@ class MainActivity : AppCompatActivity() {
                                                             SourcesScreenCallbacks(
                                                                 onBack = {
                                                                     if (!sourcesViewModel.navigateUp()) {
-                                                                        activeTab = "library"
+                                                                        switchTab("library")
                                                                     }
                                                                 },
                                                                 onSaveProfile = { id, name, type, host, share, user, pass ->
@@ -779,7 +802,7 @@ class MainActivity : AppCompatActivity() {
                                                         books = uiState.books,
                                                         showBackButton = false,
                                                         bookProgressMap = uiState.bookProgressMap,
-                                                        onBack = { activeTab = "library" },
+                                                        onBack = { switchTab("library") },
                                                         onBookConverted = { bookId, path, size ->
                                                             bookRepository.updateDownloadState(
                                                                 bookId = bookId,
@@ -819,7 +842,7 @@ class MainActivity : AppCompatActivity() {
                                                         onToggleTracking = { enabled ->
                                                             libraryViewModel.onUpdateScanSettings { it.copy(trackReadingStats = enabled) }
                                                         },
-                                                        onBack = { activeTab = "library" },
+                                                        onBack = { switchTab("library") },
                                                         onOpenBook = { book ->
                                                             openBookWithStage(book)
                                                         },
@@ -832,7 +855,7 @@ class MainActivity : AppCompatActivity() {
                                                         bookCount = uiState.books.size,
                                                         folderCount = uiState.folderScanConfigs.size,
                                                         updateState = uiState.updateState,
-                                                        onBack = { activeTab = "library" },
+                                                        onBack = { switchTab("library") },
                                                         onOpenFileScan = {
                                                             navController.navigate(ROUTE_FILE_SCAN)
                                                         },
@@ -919,12 +942,12 @@ class MainActivity : AppCompatActivity() {
                                         com.linleon.reader.feature.library.LibraryBottomBar(
                                             enabledItems = uiState.readerSettings.libraryBarItems,
                                             activeKey = activeTab,
-                                            onLibrary = { activeTab = "library" },
-                                            onCollections = { activeTab = "collections" },
-                                            onSources = { activeTab = "sources" },
-                                            onToolbox = { activeTab = "toolbox" },
-                                            onStats = { activeTab = "stats" },
-                                            onSettings = { activeTab = "settings" },
+                                            onLibrary = { switchTab("library") },
+                                            onCollections = { switchTab("collections") },
+                                            onSources = { switchTab("sources") },
+                                            onToolbox = { switchTab("toolbox") },
+                                            onStats = { switchTab("stats") },
+                                            onSettings = { switchTab("settings") },
                                         )
                                     }
                                 }
@@ -1671,6 +1694,12 @@ class MainActivity : AppCompatActivity() {
                                         settingsRepository.update { it.copy(ttsPlayerBlurRadiusDp = blur) }
                                     }
                                 },
+                                ttsPlayerDepth = appSettings.sanitizedTtsPlayerDepth,
+                                onSetTtsPlayerDepth = { depth ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(ttsPlayerDepth = depth) }
+                                    }
+                                },
                                 onSetRate = { rate ->
                                     ttsController.setSpeechRate(rate)
                                     scope.launch {
@@ -2273,6 +2302,10 @@ class MainActivity : AppCompatActivity() {
                         onSetTtsPlayerBlurRadiusDp = { blur ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerBlurRadiusDp = blur) }
                         },
+                        ttsPlayerDepth = state.settings.sanitizedTtsPlayerDepth,
+                        onSetTtsPlayerDepth = { depth ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerDepth = depth) }
+                        },
                         onSetAndroidEngine = { pkg ->
                             ttsController.setAndroidEngine(pkg)
                             readerViewModel.updateSettings {
@@ -2450,6 +2483,10 @@ class MainActivity : AppCompatActivity() {
                         ttsPlayerBlurRadiusDp = state.settings.sanitizedTtsPlayerBlurRadiusDp,
                         onSetTtsPlayerBlurRadiusDp = { blur ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerBlurRadiusDp = blur) }
+                        },
+                        ttsPlayerDepth = state.settings.sanitizedTtsPlayerDepth,
+                        onSetTtsPlayerDepth = { depth ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerDepth = depth) }
                         },
                         onSetAndroidEngine = { pkg ->
                             ttsController.setAndroidEngine(pkg)

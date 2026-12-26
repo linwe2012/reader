@@ -505,6 +505,7 @@ class RoomAppDataBackupManager(
             .put("ttsPlayerDimLevel", s.sanitizedTtsPlayerDimLevel.toDouble())
             .put("ttsPlayerTransparency", s.sanitizedTtsPlayerTransparency.toDouble())
             .put("ttsPlayerBlurRadiusDp", s.sanitizedTtsPlayerBlurRadiusDp.toDouble())
+            .put("ttsPlayerDepth", s.sanitizedTtsPlayerDepth.toDouble())
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
             .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
@@ -700,6 +701,10 @@ class RoomAppDataBackupManager(
                 o
                     .optFloat("ttsPlayerBlurRadiusDp", base.ttsPlayerBlurRadiusDp)
                     .coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP),
+            ttsPlayerDepth =
+                o
+                    .optFloat("ttsPlayerDepth", base.ttsPlayerDepth)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH),
             readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
             readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,

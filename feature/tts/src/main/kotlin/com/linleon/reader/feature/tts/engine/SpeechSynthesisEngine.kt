@@ -44,6 +44,9 @@ interface SpeechSynthesisEngine {
 
     fun lastInitError(): String? = null
 
+    /** Returns the engine's current character offset within the active sentence (API 26+ on Android TTS). */
+    fun currentCharOffset(): Int = 0
+
     fun speak(
         sentence: TtsSentence,
         voiceId: String?,
@@ -242,6 +245,15 @@ class AndroidTtsEngine(
     @Volatile
     private var expectedUtteranceId: String? = null
 
+    @Volatile
+    private var currentBaseCharOffset: Int = 0
+
+    @Volatile
+    private var lastRangeStart: Int = 0
+
+    @Volatile
+    private var hasRangeProgress: Boolean = false
+
     private var bindTimeoutRunnable: Runnable? = null
     private var utteranceTimeoutRunnable: Runnable? = null
 
@@ -265,6 +277,8 @@ class AndroidTtsEngine(
     override fun isReady(): Boolean = ready
 
     override fun lastInitError(): String? = lastInitErrorMessage
+
+    override fun currentCharOffset(): Int = if (hasRangeProgress) (currentBaseCharOffset + lastRangeStart).coerceAtLeast(0) else 0
 
     override fun availableAndroidEngines(): List<TtsAndroidEngineInfo> = discoverInstalledEngines()
 
@@ -514,6 +528,19 @@ class AndroidTtsEngine(
                     activeStartedCallback?.invoke()
                 }
 
+                override fun onRangeStart(
+                    utteranceId: String?,
+                    start: Int,
+                    end: Int,
+                    frame: Int,
+                ) {
+                    if (generation != bindGeneration.get() || utteranceId != expectedUtteranceId) return
+                    if (start >= 0) {
+                        hasRangeProgress = true
+                        lastRangeStart = start
+                    }
+                }
+
                 override fun onDone(utteranceId: String?) {
                     if (generation != bindGeneration.get() || utteranceId != expectedUtteranceId) return
                     android.util.Log.i(TAG, "onDone: $utteranceId engine=$activeEnginePackage")
@@ -684,6 +711,9 @@ class AndroidTtsEngine(
 
         val utteranceId = "utt_${utteranceSeq.incrementAndGet()}_${request.sentence.index}"
         expectedUtteranceId = utteranceId
+        currentBaseCharOffset = request.sentence.startOffset.coerceAtLeast(0)
+        lastRangeStart = 0
+        hasRangeProgress = false
 
         if (!appliedVoice && targetLocale != null) {
             android.util.Log.w(TAG, "Language $targetLocale unavailable on engine=$activeEnginePackage; trying fallback")

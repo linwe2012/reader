@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -122,6 +123,19 @@ fun quietGlassBorderColor(
  * frosted tint and subtle top specular highlight when [enabled] is true.
  * Falls back cleanly to a frosted translucent background on API < 31 or when no backdrop is present.
  */
+private fun scaleBorderStroke(
+    border: BorderStroke?,
+    alphaScale: Float,
+): BorderStroke? {
+    if (border == null || alphaScale <= 0.01f) return null
+    val brush = border.brush
+    return if (brush is SolidColor) {
+        BorderStroke(border.width, brush.value.copy(alpha = brush.value.alpha * alphaScale))
+    } else {
+        border
+    }
+}
+
 fun Modifier.quietGlassBackground(
     color: Color,
     isDark: Boolean,
@@ -132,8 +146,12 @@ fun Modifier.quietGlassBackground(
     darkAlpha: Float = DEFAULT_DARK_GLASS_ALPHA,
     border: BorderStroke? = null,
     shadowElevation: Dp = 0.dp,
+    sheenStrength: Float = 1f,
+    surfaceAlphaMultiplier: Float = 1f,
 ): Modifier =
     composed {
+        val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
+        val effectiveShadow = shadowElevation * alphaScale
         val tintColor =
             quietGlassContainerColor(
                 baseColor = color,
@@ -141,13 +159,14 @@ fun Modifier.quietGlassBackground(
                 enabled = enabled,
                 lightAlpha = lightAlpha,
                 darkAlpha = darkAlpha,
-            )
+            ).let { it.copy(alpha = it.alpha * alphaScale) }
         if (!enabled) {
+            val scaledBorder = scaleBorderStroke(border, alphaScale)
             return@composed this
-                .then(if (shadowElevation > 0.dp) Modifier.shadow(shadowElevation, shape, clip = false) else Modifier)
+                .then(if (effectiveShadow > 0.dp) Modifier.shadow(effectiveShadow, shape, clip = false) else Modifier)
                 .clip(shape)
-                .background(color, shape)
-                .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                .background(color.copy(alpha = color.alpha * alphaScale), shape)
+                .then(if (scaledBorder != null) Modifier.border(scaledBorder, shape) else Modifier)
         }
 
         val backdrop = LocalQuietGlassBackdrop.current
@@ -160,23 +179,34 @@ fun Modifier.quietGlassBackground(
                 null
             }
         var myOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-        val sheenTop = Color.White.copy(alpha = if (isDark) DARK_SHEEN_ALPHA else LIGHT_SHEEN_ALPHA)
+        val clampedSheen = sheenStrength.coerceIn(0f, 1.8f)
+        val sheenTop =
+            Color.White.copy(
+                alpha = (if (isDark) DARK_SHEEN_ALPHA else LIGHT_SHEEN_ALPHA) * clampedSheen * alphaScale,
+            )
         val sheenBrush = remember(sheenTop) { Brush.verticalGradient(listOf(sheenTop, Color.Transparent)) }
         val effectiveBorder =
-            border?.let {
-                BorderStroke(
-                    width = it.width,
-                    color = quietGlassBorderColor(isDark = isDark, fallback = Color.Transparent, enabled = true),
-                )
+            if (alphaScale <= 0.01f) {
+                null
+            } else {
+                border?.let {
+                    val baseBorderAlpha = if (isDark) DARK_GLASS_BORDER_ALPHA else LIGHT_GLASS_BORDER_ALPHA
+                    BorderStroke(
+                        width = it.width,
+                        color = Color.White.copy(alpha = (baseBorderAlpha * clampedSheen * alphaScale).coerceIn(0f, 0.85f)),
+                    )
+                }
             }
 
         this
-            .then(if (shadowElevation > 0.dp) Modifier.shadow(shadowElevation, shape, clip = false) else Modifier)
+            .then(if (effectiveShadow > 0.dp) Modifier.shadow(effectiveShadow, shape, clip = false) else Modifier)
             .onGloballyPositioned { coords ->
                 myOriginInRoot = coords.positionInRoot()
             }.clip(shape)
             .drawBehind {
+                if (alphaScale <= 0.001f) return@drawBehind
                 if (
+                    alphaScale > 0.01f &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     backdrop != null &&
                     blurLayer != null &&
@@ -186,6 +216,7 @@ fun Modifier.quietGlassBackground(
                 ) {
                     val dx = -(myOriginInRoot.x - backdrop.originInRoot.x)
                     val dy = -(myOriginInRoot.y - backdrop.originInRoot.y)
+                    blurLayer.alpha = alphaScale
                     blurLayer.renderEffect =
                         if (blurRadiusPx > 0.5f) {
                             BlurEffect(
@@ -228,20 +259,23 @@ fun QuietGlassSurface(
     blurRadius: Dp = DEFAULT_GLASS_BLUR_RADIUS,
     lightAlpha: Float = DEFAULT_LIGHT_GLASS_ALPHA,
     darkAlpha: Float = DEFAULT_DARK_GLASS_ALPHA,
+    sheenStrength: Float = 1f,
+    surfaceAlphaMultiplier: Float = 1f,
     glassEnabled: Boolean = LocalQuietGlassEnabled.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
     if (!glassEnabled) {
         Surface(
             modifier = modifier,
             shape = shape,
-            color = color,
+            color = color.copy(alpha = color.alpha * alphaScale),
             contentColor = contentColor,
-            border = border,
-            shadowElevation = shadowElevation,
-            tonalElevation = tonalElevation,
+            border = scaleBorderStroke(border, alphaScale),
+            shadowElevation = shadowElevation * alphaScale,
+            tonalElevation = tonalElevation * alphaScale,
         ) {
-            Box(content = content)
+            Box(propagateMinConstraints = true, content = content)
         }
     } else {
         Box(
@@ -256,7 +290,10 @@ fun QuietGlassSurface(
                     darkAlpha = darkAlpha,
                     border = border,
                     shadowElevation = shadowElevation,
+                    sheenStrength = sheenStrength,
+                    surfaceAlphaMultiplier = alphaScale,
                 ),
+            propagateMinConstraints = true,
         ) {
             CompositionLocalProvider(LocalContentColor provides contentColor) {
                 content()

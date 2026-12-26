@@ -113,6 +113,8 @@ fun TtsSettingsScreen(
     onSetTtsPlayerTransparency: (Float) -> Unit = {},
     ttsPlayerBlurRadiusDp: Float = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
     onSetTtsPlayerBlurRadiusDp: (Float) -> Unit = {},
+    ttsPlayerDepth: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
+    onSetTtsPlayerDepth: (Float) -> Unit = {},
     onSetAndroidEngine: (String?) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
@@ -365,6 +367,8 @@ fun TtsSettingsScreen(
                 onSetTransparency = onSetTtsPlayerTransparency,
                 blurRadiusDp = ttsPlayerBlurRadiusDp,
                 onSetBlurRadiusDp = onSetTtsPlayerBlurRadiusDp,
+                depth = ttsPlayerDepth,
+                onSetDepth = onSetTtsPlayerDepth,
                 chrome = chrome,
             )
 
@@ -598,6 +602,8 @@ private fun TtsPlayerStyleCard(
     onSetTransparency: (Float) -> Unit,
     blurRadiusDp: Float,
     onSetBlurRadiusDp: (Float) -> Unit,
+    depth: Float,
+    onSetDepth: (Float) -> Unit,
     chrome: QuietChromeTokens,
 ) {
     val clampedDim =
@@ -606,14 +612,18 @@ private fun TtsPlayerStyleCard(
         transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY)
     val clampedBlur =
         blurRadiusDp.coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP)
+    val clampedDepth =
+        depth.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH)
     val dimPercent = (clampedDim * PERCENT_SCALE).roundToInt()
     val transparencyPercent = (clampedTransparency * PERCENT_SCALE).roundToInt()
+    val depthPercent = (clampedDepth * PERCENT_SCALE).roundToInt()
     QuietGroupCard(chrome = chrome) {
         TtsPlayerStylePreview(
             ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
             dimLevel = clampedDim,
             transparency = clampedTransparency,
             blurRadiusDp = clampedBlur,
+            depth = clampedDepth,
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
@@ -731,6 +741,39 @@ private fun TtsPlayerStyleCard(
             valueRange = ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY..ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY,
             defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
         )
+        QuietHairlineDivider(chrome)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(UiR.string.tts_player_depth),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (abs(clampedDepth - ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH) > STYLE_RESET_EPSILON) {
+                    TextButton(onClick = { onSetDepth(ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH) }) {
+                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                    }
+                }
+                Text(
+                    text = "$depthPercent%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = chrome.accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        QuietThinSlider(
+            value = clampedDepth,
+            onValueChange = onSetDepth,
+            chrome = chrome,
+            valueRange = ReaderSettings.MIN_TTS_PLAYER_DEPTH..ReaderSettings.MAX_TTS_PLAYER_DEPTH,
+            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
+        )
     }
 }
 
@@ -740,6 +783,7 @@ private fun TtsPlayerStylePreview(
     dimLevel: Float,
     transparency: Float,
     blurRadiusDp: Float,
+    depth: Float,
     chrome: QuietChromeTokens,
 ) {
     val backdropState = rememberQuietGlassBackdropState()
@@ -806,12 +850,18 @@ private fun TtsPlayerStylePreview(
                 shape = RoundedCornerShape(18.dp),
                 color = playerChrome.surface.copy(alpha = surfaceAlpha),
                 contentColor = playerChrome.ink,
-                border = BorderStroke(1.dp, playerChrome.border),
+                border =
+                    if (depth > 0.01f) {
+                        BorderStroke((0.5f + depth * 0.7f).dp, playerChrome.border.copy(alpha = (0.25f + depth * 0.75f).coerceIn(0f, 1f)))
+                    } else {
+                        null
+                    },
                 tonalElevation = 0.dp,
-                shadowElevation = 6.dp,
+                shadowElevation = (depth * 14f).dp,
                 lightAlpha = surfaceAlpha,
                 darkAlpha = surfaceAlpha,
                 blurRadius = blurRadiusDp.dp,
+                sheenStrength = depth * 1.4f,
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

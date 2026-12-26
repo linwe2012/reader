@@ -1050,6 +1050,7 @@
     <string name="tts_player_dimness">暗さ</string>
     <string name="tts_player_transparency">透明度</string>
     <string name="tts_player_blur_radius">ぼかし半径</string>
+    <string name="tts_player_depth">立体感</string>
     <string name="tts_player_style_frosted_short">すりガラス</string>
     <string name="tts_player_style_solid_short">不透明</string>
     <string name="reader_locate_current_chapter_cd">現在の章へ移動</string>
@@ -1068,4 +1069,15 @@
     <string name="theme_artwork_rays">光線</string>
     <string name="reader_chapters_sort_normal_cd">正順 — タップして章を逆順にする</string>
     <string name="reader_chapters_sort_reverse_cd">逆順 — タップして正順に戻す</string>
+    <string name="reader_line_height_short">行間</string>
+    <string name="reader_paragraph_short">段落</string>
+    <string name="reader_char_gap_short">字間</string>
+    <string name="reader_side_margin_short">左右余白</string>
+    <string name="reader_top_margin_short">上下余白</string>
+    <string name="reader_align_short">揃え</string>
+    <string name="reader_align_left">左揃え</string>
+    <string name="reader_align_right">右揃え</string>
+    <string name="reader_script_short">字体</string>
+    <string name="reader_cols_short">段組</string>
+    <string name="reader_hyphen_short">ハイフン</string>
 </resources>

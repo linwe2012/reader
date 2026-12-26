@@ -1,14 +1,9 @@
 package com.linleon.reader.feature.reader
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,13 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -35,10 +26,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.abs
@@ -577,112 +566,5 @@ private fun DrawScope.drawHorizontalCaliper(
     drawLine(color, Offset(rightX, y - tickHalf), Offset(rightX, y + tickHalf), strokeWidth = strokePx, cap = StrokeCap.Round)
     if (span > 1.dp.toPx()) {
         drawLine(color, Offset(leftX, y), Offset(rightX, y), strokeWidth = strokePx, cap = StrokeCap.Round)
-    }
-}
-
-/**
- * Compact Quiet Reader floating pill shown near the bottom while the settings sheet is ghosted
- * during a layout slider drag. Displays only the active metric icon, label, live value, and
- * miniature progress bar (with default tick and bipolar origin support).
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ReaderLayoutGhostBar(
-    activeDrag: ActiveLayoutDrag,
-    chrome: QuietChromeTokens,
-    modifier: Modifier = Modifier,
-) {
-    QuietGlassSurface(
-        chrome = chrome,
-        modifier =
-            modifier
-                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                .padding(horizontal = 24.dp, vertical = 18.dp)
-                .fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = chrome.surface.copy(alpha = 0.94f),
-        contentColor = chrome.ink,
-        border = BorderStroke(1.dp, chrome.border),
-        tonalElevation = 0.dp,
-        shadowElevation = 10.dp,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LayoutMetricIcon(
-                    metric = activeDrag.metric,
-                    tint = chrome.accent,
-                )
-                Text(
-                    text = activeDrag.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = chrome.ink,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = activeDrag.valueText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chrome.accent,
-                )
-            }
-            Canvas(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-            ) {
-                val trackHeight = 3.5.dp.toPx()
-                val centerY = size.height / 2f
-                val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-                val clampedFrac = activeDrag.fraction.coerceIn(0f, 1f)
-                val thumbX = size.width * clampedFrac
-
-                drawRoundRect(
-                    color = chrome.inkMuted.copy(alpha = 0.22f),
-                    topLeft = Offset(0f, centerY - trackHeight / 2f),
-                    size = Size(size.width, trackHeight),
-                    cornerRadius = corner,
-                )
-
-                val fillLeft: Float
-                val fillWidth: Float
-                val originFrac = activeDrag.bipolarOriginFraction
-                if (originFrac != null) {
-                    val originX = size.width * originFrac.coerceIn(0f, 1f)
-                    fillLeft = minOf(originX, thumbX)
-                    fillWidth = abs(thumbX - originX)
-                } else {
-                    fillLeft = 0f
-                    fillWidth = thumbX
-                }
-                if (fillWidth > 0f) {
-                    drawRoundRect(
-                        color = chrome.accent,
-                        topLeft = Offset(fillLeft, centerY - trackHeight / 2f),
-                        size = Size(fillWidth, trackHeight),
-                        cornerRadius = corner,
-                    )
-                }
-
-                val defaultX = size.width * activeDrag.defaultFraction.coerceIn(0f, 1f)
-                val tickW = 1.75.dp.toPx()
-                val tickH = 8.dp.toPx()
-                drawRoundRect(
-                    color = chrome.inkMuted.copy(alpha = 0.65f),
-                    topLeft = Offset(defaultX - tickW / 2f, centerY - tickH / 2f),
-                    size = Size(tickW, tickH),
-                    cornerRadius = CornerRadius(tickW / 2f, tickW / 2f),
-                )
-            }
-        }
     }
 }

@@ -119,6 +119,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -403,16 +404,12 @@ fun ReaderScreen(
         animationSpec = tween(durationMillis = if (isGhostingLayout) 180 else 220),
         label = "layout drag hud ghost alpha",
     )
-    val hudGhostShiftPx by animateFloatAsState(
-        targetValue = if (isGhostingLayout) 28f else 0f,
-        animationSpec = tween(durationMillis = if (isGhostingLayout) 180 else 220),
-        label = "layout drag hud ghost shift",
-    )
     val handleLayoutDragChange: (ActiveLayoutDrag?) -> Unit = { drag ->
         if (drag != null) lastLayoutDrag = drag
         activeLayoutDrag = drag
     }
     var activeSearchIdx by remember { mutableIntStateOf(0) }
+    var bottomDrawerHeightPx by remember { mutableFloatStateOf(0f) }
     var searchReturnState by remember(state.book?.id) { mutableStateOf(SearchReturnState()) }
     val book = state.book
     val analyzedTextBook = state.analyzedTextBook
@@ -614,13 +611,13 @@ fun ReaderScreen(
             ReaderControlItem.VOICE -> {
                 if (voiceDrawerContent == null) {
                     callbacks.onOpenTts()
-                } else if (openPanelAsPopover) {
-                    activePopover = if (activePopover == ReaderDrawerTab.VOICE) null else ReaderDrawerTab.VOICE
                 } else {
+                    if (!state.showOverlay) callbacks.onToggleOverlay()
                     if (activeDrawerTab == ReaderDrawerTab.VOICE && drawerDetent != DrawerDetent.COLLAPSED) {
                         activeDrawerTab = ReaderDrawerTab.CHAPTERS
                         drawerDetent = DrawerDetent.COLLAPSED
                     } else {
+                        activePopover = null
                         activeDrawerTab = ReaderDrawerTab.VOICE
                         if (drawerDetent == DrawerDetent.COLLAPSED) drawerDetent = DrawerDetent.HALF
                     }
@@ -831,6 +828,7 @@ fun ReaderScreen(
             (1f - state.settings.sanitizedTtsPlayerTransparency)
                 .coerceIn(TTS_PLAYER_MIN_SURFACE_ALPHA, 1f)
         val ttsBlurRadius = state.settings.sanitizedTtsPlayerBlurRadiusDp.dp
+        val ttsDepth = state.settings.sanitizedTtsPlayerDepth
         CompositionLocalProvider(
             LocalQuietGlassEnabled provides readerGlassEnabled,
             LocalQuietGlassBackdrop provides backdropState,
@@ -1081,49 +1079,6 @@ fun ReaderScreen(
                 }
             }
 
-            // Compact TTS mini-player bar replacing the bottom footer in player mode
-            AnimatedVisibility(
-                visible = isTtsPlayerActive && hasReadableContent && !state.showOverlay && !state.focusModeEnabled,
-                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
-                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                val miniChapterLabel =
-                    state.currentLocator?.title?.takeIf { it.isNotBlank() }
-                        ?: state.book?.effectiveTitle.orEmpty()
-                val miniPercent = (state.currentProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                val miniBattery = rememberBatteryPercent(state.settings.showFooterBattery)
-                val miniClock = rememberFormattedClock(state.settings.footerTimeFormat)
-                CompositionLocalProvider(LocalQuietGlassEnabled provides ttsGlassEnabled) {
-                    ReaderTtsMiniPlayerBar(
-                        ttsState = ttsState,
-                        chrome = chrome,
-                        isOledDark = isOledDark,
-                        dimLevel = state.settings.sanitizedTtsPlayerDimLevel,
-                        transparency = state.settings.sanitizedTtsPlayerTransparency,
-                        blurRadius = ttsBlurRadius,
-                        chapterLabel = miniChapterLabel,
-                        progressLabel = "$miniPercent%",
-                        progressionFraction = state.currentProgression.toFloat().coerceIn(0f, 1f),
-                        batteryPercent = miniBattery,
-                        clockLabel = miniClock,
-                        ttsFontScaleMultiplier = ttsFontScaleMultiplier,
-                        onResetFontScale = { ttsFontScaleMultiplier = 1f },
-                        showBackToPlaying = !ttsAutoFollow && activeTtsSentence != null,
-                        onBackToPlaying = ::jumpToActiveTtsSentence,
-                        onPlayPause = callbacks.onTtsPlayPause,
-                        onSkipPrevious = callbacks.onTtsSkipPrevious,
-                        onSkipNext = callbacks.onTtsSkipNext,
-                        onStop = callbacks.onTtsStop,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-
             // Borderless floating pill to jump back to pre-search reading location while reading
             AnimatedVisibility(
                 visible =
@@ -1353,11 +1308,7 @@ fun ReaderScreen(
                         searchExpanded = false
                         callbacks.onOpenLookup(q)
                     },
-                    modifier =
-                        Modifier.graphicsLayer {
-                            alpha = hudGhostAlpha
-                            translationY = -hudGhostShiftPx
-                        },
+                    modifier = Modifier.graphicsLayer { alpha = hudGhostAlpha },
                 )
             }
 
@@ -1444,6 +1395,8 @@ fun ReaderScreen(
                         onOpenGestureStudio = callbacks.onOpenGestureStudio,
                         onOpenCustomizeControls = { showCustomizeControls = true },
                         onLayoutDragChange = handleLayoutDragChange,
+                        activeLayoutDragMetric = activeLayoutDrag?.metric,
+                        hudGhostAlpha = hudGhostAlpha,
                         isTtsPlayerActive = isTtsPlayerActive,
                         ttsState = ttsState,
                         onTtsPlayPause = callbacks.onTtsPlayPause,
@@ -1453,11 +1406,77 @@ fun ReaderScreen(
                         voiceDrawerContent = voiceDrawerContent,
                         surfaceAlpha = if (isVoiceDrawer) ttsSurfaceAlpha else null,
                         blurRadius = if (isVoiceDrawer) ttsBlurRadius else 22.dp,
+                        depth = if (isVoiceDrawer) ttsDepth else null,
+                        onTotalDrawerHeightPxChanged = { bottomDrawerHeightPx = it },
+                    )
+                }
+            }
+
+            // Compact TTS mini-player bar stays above the overlay scrim & lifts smoothly above the bottom drawer when HUD opens.
+            val navBarBottomPx = with(LocalDensity.current) { WindowInsets.navigationBarsIgnoringVisibility.getBottom(this).toFloat() }
+            val voiceDrawerExpanded =
+                state.showOverlay &&
+                    activeDrawerTab == ReaderDrawerTab.VOICE &&
+                    drawerDetent != DrawerDetent.COLLAPSED
+            val showMiniPlayerBar =
+                isTtsPlayerActive &&
+                    hasReadableContent &&
+                    !state.focusModeEnabled &&
+                    !voiceDrawerExpanded
+            val targetMiniLiftPx =
+                if (state.showOverlay && hasReadableContent && !voiceDrawerExpanded) {
+                    (bottomDrawerHeightPx - navBarBottomPx).coerceAtLeast(0f)
+                } else {
+                    0f
+                }
+            val animatedMiniLiftPx by animateFloatAsState(
+                targetValue = targetMiniLiftPx,
+                animationSpec = tween(durationMillis = 240, easing = HudSlideEasing),
+                label = "tts_mini_player_lift",
+            )
+            AnimatedVisibility(
+                visible = showMiniPlayerBar,
+                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { translationY = -animatedMiniLiftPx },
+            ) {
+                val miniChapterLabel =
+                    state.currentLocator?.title?.takeIf { it.isNotBlank() }
+                        ?: state.book?.effectiveTitle.orEmpty()
+                val miniPercent = (state.currentProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                val miniBattery = rememberBatteryPercent(state.settings.showFooterBattery)
+                val miniClock = rememberFormattedClock(state.settings.footerTimeFormat)
+                CompositionLocalProvider(LocalQuietGlassEnabled provides ttsGlassEnabled) {
+                    ReaderTtsMiniPlayerBar(
+                        ttsState = ttsState,
+                        chrome = chrome,
+                        isOledDark = isOledDark,
+                        dimLevel = state.settings.sanitizedTtsPlayerDimLevel,
+                        transparency = state.settings.sanitizedTtsPlayerTransparency,
+                        blurRadius = ttsBlurRadius,
+                        depth = ttsDepth,
+                        chapterLabel = miniChapterLabel,
+                        progressLabel = "$miniPercent%",
+                        progressionFraction = state.currentProgression.toFloat().coerceIn(0f, 1f),
+                        batteryPercent = miniBattery,
+                        clockLabel = miniClock,
+                        ttsFontScaleMultiplier = ttsFontScaleMultiplier,
+                        onResetFontScale = { ttsFontScaleMultiplier = 1f },
+                        showBackToPlaying = !ttsAutoFollow && activeTtsSentence != null,
+                        onBackToPlaying = ::jumpToActiveTtsSentence,
+                        onOpenControls = { triggerControl(ReaderControlItem.VOICE, openPanelAsPopover = false) },
+                        onPlayPause = callbacks.onTtsPlayPause,
+                        onSkipPrevious = callbacks.onTtsSkipPrevious,
+                        onSkipNext = callbacks.onTtsSkipNext,
+                        onStop = callbacks.onTtsStop,
                         modifier =
-                            Modifier.graphicsLayer {
-                                alpha = hudGhostAlpha
-                                translationY = hudGhostShiftPx
-                            },
+                            Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -1481,15 +1500,11 @@ fun ReaderScreen(
                         chrome = popoverChrome,
                         surfaceAlpha = if (isVoicePopover) ttsSurfaceAlpha else null,
                         blurRadius = if (isVoicePopover) ttsBlurRadius else 22.dp,
+                        surfaceAlphaMultiplier = hudGhostAlpha,
+                        chromeAlpha = hudGhostAlpha,
                         maxHeight = (screenHeight * POPOVER_MAX_HEIGHT_RATIO).coerceAtLeast(320.dp),
                         onDismiss = { activePopover = null },
-                        modifier =
-                            Modifier
-                                .align(Alignment.Center)
-                                .graphicsLayer {
-                                    alpha = hudGhostAlpha
-                                    translationY = hudGhostShiftPx
-                                },
+                        modifier = Modifier.align(Alignment.Center),
                     ) {
                         when (popoverTab) {
                             ReaderDrawerTab.CHAPTERS -> {
@@ -1553,6 +1568,8 @@ fun ReaderScreen(
                                         showCustomizeControls = true
                                     },
                                     onLayoutDragChange = handleLayoutDragChange,
+                                    activeLayoutDragMetric = activeLayoutDrag?.metric,
+                                    hudGhostAlpha = hudGhostAlpha,
                                     modifier = Modifier.fillMaxWidth().height((screenHeight * 0.56f).coerceIn(300.dp, 520.dp)),
                                 )
                             }
@@ -1586,7 +1603,7 @@ fun ReaderScreen(
                     expanded = floatingLightExpanded,
                     onExpandedChange = { floatingLightExpanded = it },
                     onUpdateSettings = callbacks.onUpdateSettings,
-                    modifier = Modifier.align(Alignment.CenterStart),
+                    modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = hudGhostAlpha },
                 )
             }
 
@@ -1734,20 +1751,6 @@ fun ReaderScreen(
                     ReaderLayoutLiveGuides(
                         activeDrag = drag,
                         settings = state.settings,
-                        chrome = chrome,
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = isGhostingLayout && hasReadableContent,
-                enter = fadeIn(animationSpec = tween(150)),
-                exit = fadeOut(animationSpec = tween(180)),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                lastLayoutDrag?.let { drag ->
-                    ReaderLayoutGhostBar(
-                        activeDrag = drag,
                         chrome = chrome,
                     )
                 }
@@ -2295,6 +2298,8 @@ private fun QuietReaderBottomDrawer(
     onOpenGestureStudio: () -> Unit,
     onOpenCustomizeControls: () -> Unit,
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
+    activeLayoutDragMetric: LayoutDragMetric? = null,
+    hudGhostAlpha: Float = 1f,
     isTtsPlayerActive: Boolean = false,
     ttsState: com.linleon.reader.model.TtsUiState =
         com.linleon.reader.model
@@ -2306,6 +2311,8 @@ private fun QuietReaderBottomDrawer(
     voiceDrawerContent: (@Composable (QuietChromeTokens) -> Unit)?,
     surfaceAlpha: Float? = null,
     blurRadius: Dp = 22.dp,
+    depth: Float? = null,
+    onTotalDrawerHeightPxChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.reader_reading_progress)
@@ -2415,13 +2422,19 @@ private fun QuietReaderBottomDrawer(
             (fromBar + ReaderDrawerTab.entries).distinct()
         }
 
+    val bgAlphaScale = hudGhostAlpha.coerceIn(0f, 1f)
     val innerDrawerBg =
-        if (LocalQuietGlassEnabled.current || surfaceAlpha != null) Color.Transparent else chrome.surface
+        if (LocalQuietGlassEnabled.current || surfaceAlpha != null) {
+            Color.Transparent
+        } else {
+            chrome.surface.copy(alpha = chrome.surface.alpha * bgAlphaScale)
+        }
     QuietGlassSurface(
         chrome = chrome,
         modifier =
             modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -2432,8 +2445,10 @@ private fun QuietReaderBottomDrawer(
         lightAlpha = surfaceAlpha ?: 0.72f,
         darkAlpha = surfaceAlpha ?: 0.68f,
         blurRadius = blurRadius,
+        sheenStrength = if (depth != null) depth * 1.4f else 1f,
+        surfaceAlphaMultiplier = bgAlphaScale,
         tonalElevation = 0.dp,
-        shadowElevation = 14.dp,
+        shadowElevation = if (depth != null) (depth * 18f).dp else 14.dp,
     ) {
         Column(
             modifier =
@@ -2448,6 +2463,7 @@ private fun QuietReaderBottomDrawer(
                     Modifier
                         .fillMaxWidth()
                         .height(30.dp)
+                        .graphicsLayer { alpha = hudGhostAlpha }
                         .then(handleDragModifier)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -2523,7 +2539,7 @@ private fun QuietReaderBottomDrawer(
                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                     )
                                 }
-                                // Progress scrubber (or compact TTS player controls when in player mode) anchored at the bottom
+                                // Progress scrubber anchored at the bottom (floating TTS mini-player rides above the drawer).
                                 Column(
                                     modifier =
                                         Modifier
@@ -2537,19 +2553,7 @@ private fun QuietReaderBottomDrawer(
                                             ),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    if (isTtsPlayerActive) {
-                                        ReaderTtsCompactControlsRow(
-                                            ttsState = ttsState,
-                                            chrome = chrome,
-                                            chapterLabel = chapterLabel,
-                                            progressLabel = "$percent%",
-                                            onPlayPause = onTtsPlayPause,
-                                            onSkipPrevious = onTtsSkipPrevious,
-                                            onSkipNext = onTtsSkipNext,
-                                            onStop = onTtsStop,
-                                            modifier = Modifier.fillMaxWidth().then(handleDragModifier),
-                                        )
-                                    } else {
+                                    run {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().then(handleDragModifier),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2610,6 +2614,8 @@ private fun QuietReaderBottomDrawer(
                                 onOpenGestureStudio = onOpenGestureStudio,
                                 onOpenCustomizeControls = onOpenCustomizeControls,
                                 onLayoutDragChange = onLayoutDragChange,
+                                activeLayoutDragMetric = activeLayoutDragMetric,
+                                hudGhostAlpha = hudGhostAlpha,
                                 previewRevealFraction = drawerExpandFraction,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -2635,7 +2641,11 @@ private fun QuietReaderBottomDrawer(
 
             // Customizable Bottom Tab Bar with smooth horizontally sliding active indicator
             if (showTabRow) {
-                HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = chrome.borderSubtle,
+                    modifier = Modifier.graphicsLayer { alpha = hudGhostAlpha },
+                )
                 val activeControlIndex =
                     bottomControls.indexOfFirst { item ->
                         when (item) {
@@ -2646,7 +2656,13 @@ private fun QuietReaderBottomDrawer(
                             else -> false
                         }
                     }
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                BoxWithConstraints(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .graphicsLayer { alpha = hudGhostAlpha },
+                ) {
                     val slotWidth = maxWidth / bottomControls.size.coerceAtLeast(1)
                     val indicatorWidth = 24.dp
                     Row(
@@ -3823,6 +3839,7 @@ private fun ReaderTtsMiniPlayerBar(
     dimLevel: Float,
     transparency: Float,
     blurRadius: Dp = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP.dp,
+    depth: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
     chapterLabel: String,
     progressLabel: String,
     progressionFraction: Float,
@@ -3832,6 +3849,7 @@ private fun ReaderTtsMiniPlayerBar(
     onResetFontScale: () -> Unit,
     showBackToPlaying: Boolean,
     onBackToPlaying: () -> Unit,
+    onOpenControls: () -> Unit = {},
     onPlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -3845,6 +3863,19 @@ private fun ReaderTtsMiniPlayerBar(
     val surfaceAlpha =
         (1f - transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY))
             .coerceIn(TTS_PLAYER_MIN_SURFACE_ALPHA, 1f)
+    val clampedDepth = depth.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH)
+    val cardShadowDp = (clampedDepth * 21f).dp
+    val pillShadowDp = (clampedDepth * 12f).dp
+    val sheenStrength = clampedDepth * 1.4f
+    val borderStroke =
+        if (clampedDepth > 0.01f) {
+            BorderStroke(
+                (0.5f + clampedDepth * 0.55f).dp,
+                playerChrome.border.copy(alpha = (0.25f + clampedDepth * 0.75f).coerceIn(0f, 1f)),
+            )
+        } else {
+            null
+        }
     val showFontReset = kotlin.math.abs(ttsFontScaleMultiplier - 1f) > 0.02f
     val anyFloatingPill = showBackToPlaying || showFontReset
     val animatedProgress by animateFloatAsState(
@@ -3901,8 +3932,9 @@ private fun ReaderTtsMiniPlayerBar(
                         lightAlpha = surfaceAlpha,
                         darkAlpha = surfaceAlpha,
                         blurRadius = blurRadius,
-                        border = BorderStroke(0.85.dp, playerChrome.border),
-                        shadowElevation = TTS_PLAYER_PILL_SHADOW_DP.dp,
+                        border = borderStroke,
+                        shadowElevation = pillShadowDp,
+                        sheenStrength = sheenStrength,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
@@ -3942,8 +3974,9 @@ private fun ReaderTtsMiniPlayerBar(
                         lightAlpha = surfaceAlpha,
                         darkAlpha = surfaceAlpha,
                         blurRadius = blurRadius,
-                        border = BorderStroke(0.85.dp, playerChrome.border),
-                        shadowElevation = TTS_PLAYER_PILL_SHADOW_DP.dp,
+                        border = borderStroke,
+                        shadowElevation = pillShadowDp,
+                        sheenStrength = sheenStrength,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
@@ -3990,9 +4023,10 @@ private fun ReaderTtsMiniPlayerBar(
             lightAlpha = surfaceAlpha,
             darkAlpha = surfaceAlpha,
             blurRadius = blurRadius,
-            border = BorderStroke(0.85.dp, playerChrome.border),
-            shadowElevation = TTS_PLAYER_CARD_SHADOW_DP.dp,
-            modifier = Modifier.fillMaxWidth(),
+            border = borderStroke,
+            shadowElevation = cardShadowDp,
+            sheenStrength = sheenStrength,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onOpenControls),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 ReaderTtsCompactControlsRow(

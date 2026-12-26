@@ -41,6 +41,7 @@ data class TtsSentence(
     val index: Int,
     val text: String,
     val locator: LocatorData,
+    val startOffset: Int = 0,
 )
 
 /** Installed Android TextToSpeech engine package and display label. */

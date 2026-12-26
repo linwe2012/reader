@@ -291,6 +291,9 @@ class DataStoreReaderSettingsRepository(
             ttsPlayerBlurRadiusDp =
                 (prefs[KEY_TTS_PLAYER_BLUR_RADIUS_DP] ?: defaults.ttsPlayerBlurRadiusDp)
                     .coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP),
+            ttsPlayerDepth =
+                (prefs[KEY_TTS_PLAYER_DEPTH] ?: defaults.ttsPlayerDepth)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH),
             readerBottomBarItems =
                 prefs[KEY_READER_BOTTOM_BAR_ITEMS]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -505,6 +508,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_TTS_PLAYER_DIM_LEVEL] = settings.sanitizedTtsPlayerDimLevel
         prefs[KEY_TTS_PLAYER_TRANSPARENCY] = settings.sanitizedTtsPlayerTransparency
         prefs[KEY_TTS_PLAYER_BLUR_RADIUS_DP] = settings.sanitizedTtsPlayerBlurRadiusDp
+        prefs[KEY_TTS_PLAYER_DEPTH] = settings.sanitizedTtsPlayerDepth
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
@@ -640,6 +644,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_TTS_PLAYER_DIM_LEVEL = floatPreferencesKey("tts_player_dim_level")
         private val KEY_TTS_PLAYER_TRANSPARENCY = floatPreferencesKey("tts_player_transparency")
         private val KEY_TTS_PLAYER_BLUR_RADIUS_DP = floatPreferencesKey("tts_player_blur_radius_dp")
+        private val KEY_TTS_PLAYER_DEPTH = floatPreferencesKey("tts_player_depth")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
