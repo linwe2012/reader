@@ -95,6 +95,7 @@ data class FileScanScreenCallbacks(
     val onStartScan: () -> Unit,
     val onAddFolder: () -> Unit,
     val onRescanFolder: (FolderScanConfig) -> Unit,
+    val onToggleFolderEnabled: (String, Boolean) -> Unit = { _, _ -> },
     val onRemoveFolder: (String) -> Unit,
     val onRequestAllFilesAccess: () -> Unit,
     val onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
@@ -206,6 +207,7 @@ fun FileScanScreen(
                 chrome = chrome,
                 onAddFolder = callbacks.onAddFolder,
                 onRescanFolder = callbacks.onRescanFolder,
+                onToggleFolderEnabled = callbacks.onToggleFolderEnabled,
                 onRemoveFolder = callbacks.onRemoveFolder,
             )
 
@@ -584,6 +586,7 @@ private fun CustomFoldersCard(
     chrome: QuietChromeTokens,
     onAddFolder: () -> Unit,
     onRescanFolder: (FolderScanConfig) -> Unit,
+    onToggleFolderEnabled: (String, Boolean) -> Unit,
     onRemoveFolder: (String) -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
@@ -592,7 +595,7 @@ private fun CustomFoldersCard(
                 text = stringResource(UiR.string.scan_custom_folders_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = chrome.inkMuted,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
         } else {
             folders.forEachIndexed { index, folder ->
@@ -602,6 +605,7 @@ private fun CustomFoldersCard(
                 CustomFolderRow(
                     folder = folder,
                     chrome = chrome,
+                    onToggleEnabled = { enabled -> onToggleFolderEnabled(folder.treeUri, enabled) },
                     onRescan = { onRescanFolder(folder) },
                     onRemove = { onRemoveFolder(folder.treeUri) },
                 )
@@ -612,7 +616,6 @@ private fun CustomFoldersCard(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 44.dp)
                     .quietPressHighlight(
                         chrome = chrome,
                         onClick = onAddFolder,
@@ -620,7 +623,6 @@ private fun CustomFoldersCard(
                         bleedVertical = 4.dp,
                     ).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier =
@@ -642,6 +644,7 @@ private fun CustomFoldersCard(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = chrome.accent,
+                modifier = Modifier.padding(start = 12.dp),
             )
         }
     }
@@ -651,48 +654,81 @@ private fun CustomFoldersCard(
 private fun CustomFolderRow(
     folder: FolderScanConfig,
     chrome: QuietChromeTokens,
+    onToggleEnabled: (Boolean) -> Unit,
     onRescan: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val enabled = folder.isEnabled
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietPressHighlight(
+                    chrome = chrome,
+                    onClick = { onToggleEnabled(!enabled) },
+                    bleedHorizontal = 8.dp,
+                    bleedVertical = 4.dp,
+                ).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsIconBadge(Lucide.Folder, chrome)
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                text = folder.displayName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = chrome.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text =
-                    if (folder.lastScannedAtEpochMs != null) {
-                        stringResource(UiR.string.scan_delta_enabled)
-                    } else {
-                        stringResource(UiR.string.scan_ready)
-                    },
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-            )
+        Row(
+            modifier = Modifier.weight(1f).alpha(if (enabled) 1f else DISABLED_OPTION_ALPHA),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingsIconBadge(Lucide.Folder, chrome)
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    text = folder.displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text =
+                        when {
+                            !enabled -> stringResource(UiR.string.label_disabled)
+                            folder.lastScannedAtEpochMs != null -> stringResource(UiR.string.scan_delta_enabled)
+                            else -> stringResource(UiR.string.scan_ready)
+                        },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+            }
         }
-        IconButton(onClick = onRescan) {
-            Icon(
-                Lucide.RefreshCw,
-                contentDescription = stringResource(UiR.string.scan_rescan_folder),
-                modifier = Modifier.size(18.dp),
-                tint = chrome.inkMuted,
-            )
-        }
-        IconButton(onClick = onRemove) {
-            Icon(
-                Lucide.Trash2,
-                contentDescription = stringResource(UiR.string.scan_remove_folder),
-                modifier = Modifier.size(18.dp),
-                tint = chrome.inkMuted,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            IconButton(
+                onClick = onRescan,
+                enabled = enabled,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    Lucide.RefreshCw,
+                    contentDescription = stringResource(UiR.string.scan_rescan_folder),
+                    modifier = Modifier.size(16.dp),
+                    tint = chrome.inkMuted.copy(alpha = if (enabled) 1f else DISABLED_OPTION_ALPHA),
+                )
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    Lucide.Trash2,
+                    contentDescription = stringResource(UiR.string.scan_remove_folder),
+                    modifier = Modifier.size(16.dp),
+                    tint = chrome.inkMuted,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            QuietSoftSwitch(
+                checked = enabled,
+                onCheckedChange = onToggleEnabled,
+                chrome = chrome,
             )
         }
     }

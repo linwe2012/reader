@@ -639,7 +639,11 @@ class MainActivity : AppCompatActivity() {
                                         navController.navigate(ROUTE_NOTES)
                                     },
                                     onOpenStats = {
-                                        navController.navigate(ROUTE_STATS)
+                                        if (tabMode && "stats" in uiState.readerSettings.libraryBarItems) {
+                                            activeTab = "stats"
+                                        } else {
+                                            navController.navigate(ROUTE_STATS)
+                                        }
                                     },
                                     onOpenSearch = {
                                         navController.navigate(ROUTE_SEARCH)
@@ -779,6 +783,30 @@ class MainActivity : AppCompatActivity() {
                                                     },
                                                 )
                                             }
+                                            "stats" -> {
+                                                val allBookmarks by bookmarkRepository
+                                                    .observeAllBookmarks()
+                                                    .collectAsStateWithLifecycle(
+                                                        initialValue = emptyList(),
+                                                    )
+                                                val allDailyStats by readingStatsRepository
+                                                    .observeAllDailyStats()
+                                                    .collectAsStateWithLifecycle(
+                                                        initialValue = emptyList(),
+                                                    )
+                                                com.linleon.reader.feature.library.ReadingStatsScreen(
+                                                    books = uiState.books,
+                                                    bookmarks = allBookmarks,
+                                                    bookProgressMap = uiState.bookProgressMap,
+                                                    dailyStats = allDailyStats,
+                                                    coverStyleFor = uiState.readerSettings::coverStyleFor,
+                                                    showBackButton = false,
+                                                    onBack = { activeTab = "library" },
+                                                    onOpenBook = { book ->
+                                                        openBookWithStage(book)
+                                                    },
+                                                )
+                                            }
                                             "settings" -> {
                                                 SettingsScreen(
                                                     showBackButton = false,
@@ -838,6 +866,9 @@ class MainActivity : AppCompatActivity() {
                                                     onOpenNotes = {
                                                         navController.navigate(ROUTE_NOTES)
                                                     },
+                                                    onOpenReadingStats = {
+                                                        navController.navigate(ROUTE_STATS)
+                                                    },
                                                     onOpenToolbox = {
                                                         navController.navigate(ROUTE_TOOLBOX)
                                                     },
@@ -869,6 +900,7 @@ class MainActivity : AppCompatActivity() {
                                             onCollections = { activeTab = "collections" },
                                             onSources = { activeTab = "sources" },
                                             onToolbox = { activeTab = "toolbox" },
+                                            onStats = { activeTab = "stats" },
                                             onSettings = { activeTab = "settings" },
                                         )
                                     }
@@ -956,6 +988,9 @@ class MainActivity : AppCompatActivity() {
                                 },
                                 onOpenNotes = {
                                     navController.navigate(ROUTE_NOTES)
+                                },
+                                onOpenReadingStats = {
+                                    navController.navigate(ROUTE_STATS)
                                 },
                                 onOpenToolbox = {
                                     navController.navigate(ROUTE_TOOLBOX)
@@ -1679,6 +1714,7 @@ class MainActivity : AppCompatActivity() {
                                         onStartScan = libraryViewModel::onStartDeltaScan,
                                         onAddFolder = { folderPicker.launch(null) },
                                         onRescanFolder = libraryViewModel::onRescanFolder,
+                                        onToggleFolderEnabled = libraryViewModel::onToggleFolderEnabled,
                                         onRemoveFolder = libraryViewModel::onDeleteFolderConfig,
                                         onRequestAllFilesAccess = {
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

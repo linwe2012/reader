@@ -40,6 +40,7 @@
     <string name="nav_collections">合集</string>
     <string name="nav_sources">书源</string>
     <string name="nav_toolbox">工具箱</string>
+    <string name="nav_stats">统计</string>
     <string name="nav_settings">设置</string>
     <string name="library_all">全部</string>
     <string name="library_add_collection">+ 合集</string>
@@ -1009,4 +1010,5 @@
     <string name="tts_speed_short">语速</string>
     <string name="tts_decrease_cd">降低%1$s</string>
     <string name="tts_increase_cd">提高%1$s</string>
+    <string name="settings_stats_sub">阅读时长、连续天数、阅读速度与活动趋势</string>
 </resources>

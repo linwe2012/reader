@@ -54,6 +54,7 @@ class RoomFolderScanRepository(
                     .toSet(),
             excludedPatterns = excludedPatternsEncoded.split('\n').map { it.trim() }.filter { it.isNotEmpty() },
             lastScannedAtEpochMs = lastScannedAtEpochMs,
+            isEnabled = isEnabled,
         )
 
     private fun FolderScanConfig.toEntity(): FolderScanConfigEntity =
@@ -69,6 +70,7 @@ class RoomFolderScanRepository(
             excludedPathsEncoded = excludedPaths.joinToString("\n"),
             excludedPatternsEncoded = excludedPatterns.joinToString("\n"),
             lastScannedAtEpochMs = lastScannedAtEpochMs,
+            isEnabled = isEnabled,
         )
 }
 

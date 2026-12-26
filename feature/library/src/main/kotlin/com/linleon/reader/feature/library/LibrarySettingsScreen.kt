@@ -572,6 +572,7 @@ fun LibrarySettingsScreen(
                                 "collections" to stringResource(UiR.string.nav_collections),
                                 "sources" to stringResource(UiR.string.nav_sources),
                                 "toolbox" to stringResource(UiR.string.nav_toolbox),
+                                "stats" to stringResource(UiR.string.nav_stats),
                                 "settings" to stringResource(UiR.string.nav_settings),
                             )
                         for ((key, label) in barOptions) {

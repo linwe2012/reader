@@ -151,12 +151,13 @@ internal data class LibraryOverflowMenuState(
     val showSources: Boolean,
     val showToolbox: Boolean,
     val showNotes: Boolean,
+    val showStats: Boolean,
     val showNewCollection: Boolean,
     val showSettings: Boolean,
 ) {
     /** Shows `+` only when the menu contains solely scan, import book, import folder, and optionally remote sources. */
     val showPlusIcon: Boolean
-        get() = !showCollections && !showToolbox && !showNotes && !showNewCollection && !showSettings
+        get() = !showCollections && !showToolbox && !showNotes && !showStats && !showNewCollection && !showSettings
 }
 
 internal fun computeLibraryOverflowMenuState(
@@ -169,11 +170,13 @@ internal fun computeLibraryOverflowMenuState(
     val showSources = "sources" !in activeBarItems
     val showToolbox = "toolbox" !in activeBarItems
     val showSettings = "settings" !in activeBarItems
+    val showStats = "stats" !in activeBarItems && showSettings
     return LibraryOverflowMenuState(
         showCollections = showCollections,
         showSources = showSources,
         showToolbox = showToolbox,
         showNotes = showSettings,
+        showStats = showStats,
         showNewCollection = showCollections,
         showSettings = showSettings,
     )
@@ -481,14 +484,16 @@ fun LibraryScreen(
                                             },
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.stats_title)) },
-                                        leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onOpenStats()
-                                        },
-                                    )
+                                    if (overflowState.showStats) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.stats_title)) },
+                                            leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenStats()
+                                            },
+                                        )
+                                    }
                                     if (overflowState.showNewCollection) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(UiR.string.new_collection)) },
@@ -547,6 +552,7 @@ fun LibraryScreen(
                         onCollections = { showCollectionsPickerDialog = true },
                         onSources = callbacks.onOpenSources,
                         onToolbox = callbacks.onOpenToolbox,
+                        onStats = callbacks.onOpenStats,
                         onSettings = callbacks.onOpenAppSettings,
                     )
                 }
@@ -1630,6 +1636,7 @@ fun LibraryBottomBar(
     modifier: Modifier = Modifier,
     activeKey: String = "library",
     onToolbox: () -> Unit = {},
+    onStats: () -> Unit = {},
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -1675,6 +1682,15 @@ fun LibraryBottomBar(
                         label = stringResource(UiR.string.nav_toolbox),
                         selected = activeKey == "toolbox",
                         onClick = onToolbox,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if ("stats" in enabledItems) {
+                    LibraryBarItem(
+                        icon = Lucide.Clock,
+                        label = stringResource(UiR.string.nav_stats),
+                        selected = activeKey == "stats",
+                        onClick = onStats,
                         modifier = Modifier.weight(1f),
                     )
                 }

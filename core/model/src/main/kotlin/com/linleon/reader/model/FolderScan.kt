@@ -15,6 +15,7 @@ data class FolderScanConfig(
     val excludedPaths: Set<String> = emptySet(),
     val excludedPatterns: List<String> = emptyList(),
     val lastScannedAtEpochMs: Long? = null,
+    val isEnabled: Boolean = true,
 )
 
 /** Single file evaluated during a folder scan preview. */

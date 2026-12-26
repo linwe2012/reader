@@ -40,6 +40,7 @@
     <string name="nav_collections">Colecciones</string>
     <string name="nav_sources">Fuentes</string>
     <string name="nav_toolbox">Herramientas</string>
+    <string name="nav_stats">Estadísticas</string>
     <string name="nav_settings">Ajustes</string>
     <string name="library_all">Todos</string>
     <string name="library_add_collection">+ Colección</string>
@@ -1009,4 +1010,5 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="tts_speed_short">Veloc.</string>
     <string name="tts_decrease_cd">Disminuir %1$s</string>
     <string name="tts_increase_cd">Aumentar %1$s</string>
+    <string name="settings_stats_sub">Tiempo de lectura, rachas, velocidad y actividad</string>
 </resources>

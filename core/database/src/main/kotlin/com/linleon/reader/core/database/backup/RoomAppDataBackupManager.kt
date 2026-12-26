@@ -161,6 +161,7 @@ class RoomAppDataBackupManager(
                     excludedPathsEncoded = obj.optString("excludedPathsEncoded", ""),
                     excludedPatternsEncoded = obj.optString("excludedPatternsEncoded", ""),
                     lastScannedAtEpochMs = obj.optLongOrNull("lastScannedAtEpochMs"),
+                    isEnabled = obj.optBoolean("isEnabled", true),
                 ),
             )
             count += 1
@@ -819,7 +820,8 @@ class RoomAppDataBackupManager(
                         .put("includeHiddenFolders", f.includeHiddenFolders)
                         .put("excludedPathsEncoded", f.excludedPathsEncoded)
                         .put("excludedPatternsEncoded", f.excludedPatternsEncoded)
-                        .put("lastScannedAtEpochMs", f.lastScannedAtEpochMs ?: JSONObject.NULL),
+                        .put("lastScannedAtEpochMs", f.lastScannedAtEpochMs ?: JSONObject.NULL)
+                        .put("isEnabled", f.isEnabled),
                 )
             }
         }

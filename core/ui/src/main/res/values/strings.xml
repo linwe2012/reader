@@ -40,6 +40,7 @@
     <string name="nav_collections">Collections</string>
     <string name="nav_sources">Sources</string>
     <string name="nav_toolbox">Toolbox</string>
+    <string name="nav_stats">Stats</string>
     <string name="nav_settings">Settings</string>
     <string name="library_all">All</string>
     <string name="library_add_collection">+ Collection</string>
@@ -1009,4 +1010,5 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="tts_speed_short">Speed</string>
     <string name="tts_decrease_cd">Decrease %1$s</string>
     <string name="tts_increase_cd">Increase %1$s</string>
+    <string name="settings_stats_sub">Reading time, streaks, speed, and activity trends</string>
 </resources>

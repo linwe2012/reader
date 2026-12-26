@@ -18,6 +18,7 @@ class LibraryOverflowMenuStateTest {
         assertFalse(state.showCollections)
         assertFalse(state.showToolbox)
         assertFalse(state.showNotes)
+        assertFalse(state.showStats)
         assertFalse(state.showNewCollection)
         assertFalse(state.showSettings)
     }
@@ -35,6 +36,7 @@ class LibraryOverflowMenuStateTest {
         assertFalse(state.showCollections)
         assertFalse(state.showToolbox)
         assertFalse(state.showNotes)
+        assertFalse(state.showStats)
         assertFalse(state.showNewCollection)
         assertFalse(state.showSettings)
     }
@@ -49,6 +51,7 @@ class LibraryOverflowMenuStateTest {
             )
         assertFalse(missingToolbox.showPlusIcon)
         assertTrue(missingToolbox.showToolbox)
+        assertFalse(missingToolbox.showStats)
 
         val missingCollections =
             computeLibraryOverflowMenuState(
@@ -69,17 +72,30 @@ class LibraryOverflowMenuStateTest {
         assertFalse(missingSettings.showPlusIcon)
         assertTrue(missingSettings.showSettings)
         assertTrue(missingSettings.showNotes)
+        assertTrue(missingSettings.showStats)
+
+        val missingSettingsWithStatsTab =
+            computeLibraryOverflowMenuState(
+                isTabMode = true,
+                showBottomBar = true,
+                barItems = setOf("collections", "sources", "toolbox", "stats"),
+            )
+        assertFalse(missingSettingsWithStatsTab.showPlusIcon)
+        assertTrue(missingSettingsWithStatsTab.showSettings)
+        assertTrue(missingSettingsWithStatsTab.showNotes)
+        assertFalse(missingSettingsWithStatsTab.showStats)
 
         val barHidden =
             computeLibraryOverflowMenuState(
                 isTabMode = false,
                 showBottomBar = false,
-                barItems = setOf("collections", "sources", "toolbox", "settings"),
+                barItems = setOf("collections", "sources", "toolbox", "stats", "settings"),
             )
         assertFalse(barHidden.showPlusIcon)
         assertTrue(barHidden.showSources)
         assertTrue(barHidden.showToolbox)
         assertTrue(barHidden.showNotes)
+        assertTrue(barHidden.showStats)
         assertTrue(barHidden.showSettings)
     }
 }

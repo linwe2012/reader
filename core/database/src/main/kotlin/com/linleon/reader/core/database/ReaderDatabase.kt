@@ -34,7 +34,7 @@ import com.linleon.reader.core.database.entity.SourceProfileEntity
         BookHeadingConfigEntity::class,
         ReadingStatsDailyEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class ReaderDatabase : RoomDatabase() {
@@ -147,6 +147,15 @@ abstract class ReaderDatabase : RoomDatabase() {
                     )
                     db.execSQL(
                         "CREATE INDEX IF NOT EXISTS `index_reading_stats_daily_book_id` ON `reading_stats_daily` (`book_id`)",
+                    )
+                }
+            }
+
+        val MIGRATION_5_6 =
+            object : Migration(5, 6) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE `folder_scan_configs` ADD COLUMN `is_enabled` INTEGER NOT NULL DEFAULT 1",
                     )
                 }
             }

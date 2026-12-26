@@ -208,6 +208,8 @@ data class FolderScanConfigEntity(
     val excludedPatternsEncoded: String,
     @ColumnInfo(name = "last_scanned_at")
     val lastScannedAtEpochMs: Long?,
+    @ColumnInfo(name = "is_enabled", defaultValue = "1")
+    val isEnabled: Boolean = true,
 )
 
 @Entity(

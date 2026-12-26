@@ -82,6 +82,7 @@ fun ReadingStatsScreen(
     onBack: () -> Unit,
     onOpenBook: (Book) -> Unit,
     modifier: Modifier = Modifier,
+    showBackButton: Boolean = true,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -233,13 +234,16 @@ fun ReadingStatsScreen(
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.stats_title),
+                onTitleClick = if (showBackButton) onBack else null,
                 navigationIcon = {
-                    ReaderBackButton(onClick = onBack) {
-                        Icon(
-                            Lucide.ArrowLeft,
-                            contentDescription = stringResource(UiR.string.action_back),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
+                    if (showBackButton) {
+                        ReaderBackButton(onClick = onBack) {
+                            Icon(
+                                Lucide.ArrowLeft,
+                                contentDescription = stringResource(UiR.string.action_back),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
                     }
                 },
             )

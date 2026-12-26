@@ -40,6 +40,7 @@
     <string name="nav_collections">Collections</string>
     <string name="nav_sources">Sources</string>
     <string name="nav_toolbox">Outils</string>
+    <string name="nav_stats">Stats</string>
     <string name="nav_settings">Paramètres</string>
     <string name="library_all">Tout</string>
     <string name="library_add_collection">+ Collection</string>
@@ -1009,4 +1010,5 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="tts_speed_short">Vitesse</string>
     <string name="tts_decrease_cd">Réduire %1$s</string>
     <string name="tts_increase_cd">Augmenter %1$s</string>
+    <string name="settings_stats_sub">Temps de lecture, séries, vitesse et activité</string>
 </resources>

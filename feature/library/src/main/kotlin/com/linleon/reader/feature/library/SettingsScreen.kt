@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.DatabaseBackup
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
@@ -105,6 +106,7 @@ fun SettingsScreen(
     onOpenLocalAiSettings: () -> Unit = {},
     onOpenDictionarySettings: () -> Unit = {},
     onOpenNotes: () -> Unit = {},
+    onOpenReadingStats: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
     onOpenLibrarySettings: () -> Unit = {},
     onOpenBackupRestore: () -> Unit = {},
@@ -397,6 +399,14 @@ fun SettingsScreen(
                     subtitle = stringResource(UiR.string.notes_settings_sub),
                     chrome = chrome,
                     onClick = onOpenNotes,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
+                    icon = Lucide.Clock,
+                    title = stringResource(UiR.string.stats_title),
+                    subtitle = stringResource(UiR.string.settings_stats_sub),
+                    chrome = chrome,
+                    onClick = onOpenReadingStats,
                 )
             }
 

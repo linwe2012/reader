@@ -70,6 +70,7 @@ object AppModule {
                 ReaderDatabase.MIGRATION_2_3,
                 ReaderDatabase.MIGRATION_3_4,
                 ReaderDatabase.MIGRATION_4_5,
+                ReaderDatabase.MIGRATION_5_6,
             ).fallbackToDestructiveMigration(dropAllTables = false)
             .build()
 

@@ -344,7 +344,7 @@ class LibraryViewModel(
             }
 
             if (currentSettings.scanInSelectedFolders) {
-                val savedFolders = uiState.value.folderScanConfigs
+                val savedFolders = uiState.value.folderScanConfigs.filter { it.isEnabled }
                 for (folder in savedFolders) {
                     val effective =
                         folder.copy(
@@ -368,6 +368,19 @@ class LibraryViewModel(
             statusFlow.value =
                 "Scan complete: +$totalImported new, $totalUpdated updated, $totalSkipped unchanged"
             isImportingFlow.value = false
+        }
+    }
+
+    fun onToggleFolderEnabled(
+        treeUri: String,
+        enabled: Boolean,
+    ) {
+        viewModelScope.launch {
+            val current =
+                folderScanRepository?.getConfig(treeUri)
+                    ?: uiState.value.folderScanConfigs.firstOrNull { it.treeUri == treeUri }
+                    ?: return@launch
+            folderScanRepository?.saveConfig(current.copy(isEnabled = enabled))
         }
     }
 
