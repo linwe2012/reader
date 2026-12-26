@@ -1265,6 +1265,47 @@ class ReaderViewModel(
         }
     }
 
+    /** Saves an EPUB highlight, underline, or note anchored to its exact Readium [LocatorData]. */
+    fun addReadiumAnnotation(
+        kind: AnnotationKind,
+        locator: LocatorData,
+        selectedText: String,
+        noteText: String = "",
+    ) {
+        val clean = selectedText.trim()
+        if (clean.isEmpty()) return
+        val effectiveLocator = locator.copy(highlightText = clean, rawJson = null)
+        val rawLocatorJson = locator.rawJson?.takeIf { it.isNotBlank() } ?: effectiveLocator.toJson()
+        val chapterTitle =
+            locator.title
+                ?.takeIf { it.isNotBlank() }
+                ?: _uiState.value.currentLocator
+                    ?.title
+                    ?.takeIf { it.isNotBlank() }
+                ?: locator.href
+        val progression =
+            (locator.totalProgression ?: locator.progression ?: _uiState.value.currentProgression)
+                .coerceIn(0.0, 1.0)
+        val bookmark =
+            Bookmark(
+                id = UUID.randomUUID().toString(),
+                bookId = bookId,
+                locatorJson = rawLocatorJson,
+                chapterTitle =
+                    BookmarkAnnotationCodec.encodeChapterTitle(
+                        kind = kind,
+                        chapterTitle = chapterTitle,
+                        noteText = noteText,
+                    ),
+                excerpt = clean,
+                progression = progression,
+                createdAtEpochMs = System.currentTimeMillis(),
+            )
+        viewModelScope.launch {
+            bookmarkRepository.addBookmark(bookmark)
+        }
+    }
+
     fun updateAnnotation(
         bookmark: Bookmark,
         kind: AnnotationKind,

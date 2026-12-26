@@ -2168,6 +2168,7 @@ class MainActivity : AppCompatActivity() {
                         onLocatorChanged = readerViewModel::onLocatorChanged,
                         onVisibleLineRangeChanged = readerViewModel::onVisibleLineRangeChanged,
                         onAddTextAnnotation = readerViewModel::addTextAnnotation,
+                        onAddReadiumAnnotation = readerViewModel::addReadiumAnnotation,
                         onUpdateAnnotation = readerViewModel::updateAnnotation,
                         onToggleOverlay = readerViewModel::toggleOverlay,
                         onToggleBookmark = readerViewModel::toggleBookmarkAtCurrentPosition,

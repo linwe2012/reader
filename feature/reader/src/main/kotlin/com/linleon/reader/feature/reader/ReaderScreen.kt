@@ -199,6 +199,7 @@ data class ReaderScreenCallbacks(
     val onLocatorChanged: (LocatorData) -> Unit,
     val onVisibleLineRangeChanged: (Int, Int) -> Unit = { _, _ -> },
     val onAddTextAnnotation: (AnnotationKind, Int, String, String) -> Unit = { _, _, _, _ -> },
+    val onAddReadiumAnnotation: (AnnotationKind, LocatorData, String, String) -> Unit = { _, _, _, _ -> },
     val onUpdateAnnotation: (Bookmark, AnnotationKind, String) -> Unit = { _, _, _ -> },
     val onToggleOverlay: () -> Unit,
     val onToggleBookmark: () -> Unit,
@@ -355,6 +356,7 @@ fun ReaderScreen(
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf<NoteEditorDraft?>(null) }
+    var pendingNoteLocator by remember { mutableStateOf<LocatorData?>(null) }
     var searchExpanded by remember { mutableStateOf(false) }
     var extraDimExpanded by remember { mutableStateOf(false) }
     var activeLayoutDrag by remember { mutableStateOf<ActiveLayoutDrag?>(null) }
@@ -807,6 +809,7 @@ fun ReaderScreen(
                         callbacks.onAddTextAnnotation(kind, line, text, "")
                     },
                     onOpenNoteForSelection = { line, text ->
+                        pendingNoteLocator = null
                         noteDraft =
                             NoteEditorDraft(
                                 selectedText = text,
@@ -864,6 +867,20 @@ fun ReaderScreen(
                         ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
                     },
                     autoScrollToHighlight = ttsAutoFollow,
+                    annotations = state.bookmarks,
+                    onSelectionLookup = callbacks.onOpenLookup,
+                    onAddReadiumAnnotation = { kind, locator, text ->
+                        callbacks.onAddReadiumAnnotation(kind, locator, text, "")
+                    },
+                    onOpenNoteForReadiumSelection = { locator, text ->
+                        pendingNoteLocator = locator
+                        noteDraft =
+                            NoteEditorDraft(
+                                selectedText = text,
+                                lineIndex = 0,
+                                initialKind = AnnotationKind.HIGHLIGHT,
+                            )
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -1276,6 +1293,7 @@ fun ReaderScreen(
                             ?.removePrefix("line:")
                             ?.toIntOrNull()
                             ?: 0
+                    pendingNoteLocator = null
                     noteDraft =
                         NoteEditorDraft(
                             selectedText = bm.excerpt,
@@ -1352,6 +1370,7 @@ fun ReaderScreen(
                                         ?.removePrefix("line:")
                                         ?.toIntOrNull()
                                         ?: 0
+                                pendingNoteLocator = null
                                 noteDraft =
                                     NoteEditorDraft(
                                         selectedText = bm.excerpt,
@@ -1477,11 +1496,22 @@ fun ReaderScreen(
             NoteEditorBottomSheet(
                 draft = activeNoteDraft,
                 chrome = chrome,
-                onDismiss = { noteDraft = null },
+                onDismiss = {
+                    noteDraft = null
+                    pendingNoteLocator = null
+                },
                 onSave = { kind, noteText ->
                     val existing = activeNoteDraft.editingBookmark
+                    val readiumLocator = pendingNoteLocator
                     if (existing != null) {
                         callbacks.onUpdateAnnotation(existing, kind, noteText)
+                    } else if (readiumLocator != null) {
+                        callbacks.onAddReadiumAnnotation(
+                            kind,
+                            readiumLocator,
+                            activeNoteDraft.selectedText,
+                            noteText,
+                        )
                     } else {
                         callbacks.onAddTextAnnotation(
                             kind,
@@ -1491,12 +1521,14 @@ fun ReaderScreen(
                         )
                     }
                     noteDraft = null
+                    pendingNoteLocator = null
                 },
                 onDelete =
                     activeNoteDraft.editingBookmark?.let { existing ->
                         {
                             callbacks.onDeleteBookmark(existing.id)
                             noteDraft = null
+                            pendingNoteLocator = null
                         }
                     },
             )
