@@ -415,15 +415,15 @@ class MobiToEpubConverterTest {
                 val totalSize = 12 + payloadSize
                 ByteArrayOutputStream(totalSize)
                     .apply {
-                    write("EXTH".toByteArray(StandardCharsets.US_ASCII))
-                    write(intToBytesBE(totalSize))
-                    write(intToBytesBE(exthRecords.size))
-                    for ((type, data) in exthRecords) {
-                        write(intToBytesBE(type))
-                        write(intToBytesBE(8 + data.size))
-                        write(data)
-                    }
-                }.toByteArray()
+                        write("EXTH".toByteArray(StandardCharsets.US_ASCII))
+                        write(intToBytesBE(totalSize))
+                        write(intToBytesBE(exthRecords.size))
+                        for ((type, data) in exthRecords) {
+                            write(intToBytesBE(type))
+                            write(intToBytesBE(8 + data.size))
+                            write(data)
+                        }
+                    }.toByteArray()
             }
 
         val fullNameOffset = 16 + mobiHeaderSize + exthBytes.size
