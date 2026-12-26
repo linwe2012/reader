@@ -1276,7 +1276,8 @@ object MobiToEpubConverter {
             }
         result.onFailure {
             tempFile.delete()
-        }.getOrThrow()
+        }
+        result.getOrThrow()
     }
 
     private fun writeEpubEntries(
@@ -1356,8 +1357,10 @@ object MobiToEpubConverter {
         zip.closeEntry()
     }
 
-    private fun chapterFileName(index: Int): String =
-        "chapter_${(index + 1).toString().padStart(CHAPTER_PAD_WIDTH, '0')}.xhtml"
+    private fun chapterFileName(index: Int): String {
+        val number = (index + 1).toString().padStart(CHAPTER_PAD_WIDTH, '0')
+        return "chapter_$number.xhtml"
+    }
 
     private fun xmlEscape(raw: String): String =
         buildString(raw.length + ESCAPE_EXTRA_CAPACITY) {

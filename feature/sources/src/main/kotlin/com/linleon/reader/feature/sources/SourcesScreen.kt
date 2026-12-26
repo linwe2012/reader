@@ -564,7 +564,12 @@ private fun sourceTypeLabel(type: SourceType): String =
     )
 
 private fun breadcrumbLabel(pathOrUrl: String): String {
-    val normalized = pathOrUrl.replace('\\', '/').substringBefore('#').substringBefore('?').trimEnd('/')
+    val normalized =
+        pathOrUrl
+            .replace('\\', '/')
+            .substringBefore('#')
+            .substringBefore('?')
+            .trimEnd('/')
     val segment = normalized.substringAfterLast('/')
     return runCatching { URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8.name()) }
         .getOrDefault(segment)

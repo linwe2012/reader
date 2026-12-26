@@ -179,7 +179,11 @@ class ReadiumPublicationSession(
         val cacheKey = book.checksumSha256?.ifBlank { null } ?: book.id.value
         val cachedEpub = File(convertedDir, "$cacheKey.epub")
 
-        val localFile = book.localFilePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf(File::isFile)
+        val localFile =
+            book.localFilePath
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+                ?.takeIf(File::isFile)
         if (localFile != null) {
             val isStale =
                 !cachedEpub.exists() ||

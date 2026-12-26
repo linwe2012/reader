@@ -144,7 +144,12 @@ class ReadiumMetadataExtractor(
         uri: Uri,
         fallbackTitle: String,
     ): ExtractedBookMetadata {
-        val directFile = uri.takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf(File::isFile)
+        val directFile =
+            uri
+                .takeIf { it.scheme == "file" }
+                ?.path
+                ?.let(::File)
+                ?.takeIf(File::isFile)
         val tempFile =
             if (directFile != null) {
                 null

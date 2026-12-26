@@ -310,11 +310,13 @@ class MobiToEpubConverterTest {
 
             val drmRes = MobiToEpubConverter.convertToEpub(drmFile, out)
             assertTrue(drmRes.isFailure)
-            assertTrue(drmRes.exceptionOrNull()?.message.orEmpty().contains("DRM", ignoreCase = true))
+            val drmMessage = drmRes.exceptionOrNull()?.message.orEmpty()
+            assertTrue(drmMessage.contains("DRM", ignoreCase = true))
 
             val huffRes = MobiToEpubConverter.convertToEpub(huffFile, out)
             assertTrue(huffRes.isFailure)
-            assertTrue(huffRes.exceptionOrNull()?.message.orEmpty().contains("HUFF", ignoreCase = true))
+            val huffMessage = huffRes.exceptionOrNull()?.message.orEmpty()
+            assertTrue(huffMessage.contains("HUFF", ignoreCase = true))
 
             val truncRes = MobiToEpubConverter.convertToEpub(shortFile, out)
             assertTrue(truncRes.isFailure)
@@ -411,7 +413,8 @@ class MobiToEpubConverterTest {
             } else {
                 val payloadSize = exthRecords.sumOf { 8 + it.second.size }
                 val totalSize = 12 + payloadSize
-                ByteArrayOutputStream(totalSize).apply {
+                ByteArrayOutputStream(totalSize)
+                    .apply {
                     write("EXTH".toByteArray(StandardCharsets.US_ASCII))
                     write(intToBytesBE(totalSize))
                     write(intToBytesBE(exthRecords.size))
@@ -500,8 +503,7 @@ class MobiToEpubConverterTest {
             }
     }
 
-    private fun intToBytesBE(value: Int): ByteArray =
-        ByteArray(4).also { writeUInt32BE(it, 0, value) }
+    private fun intToBytesBE(value: Int): ByteArray = ByteArray(4).also { writeUInt32BE(it, 0, value) }
 
     private fun writeUInt16BE(
         target: ByteArray,
