@@ -6,6 +6,7 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.MobiToEpubConverter
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +64,12 @@ class ReadiumPublicationSession(
         withContext(Dispatchers.IO) {
             runCatching {
                 val targetUrl =
-                    resolveAbsoluteUrl(book)
-                        ?: error("Book file is not accessible locally")
+                    if (book.format.isKindleFormat) {
+                        resolveOrConvertKindleBook(book).toUrl()
+                    } else {
+                        resolveAbsoluteUrl(book)
+                            ?: error("Book file is not accessible locally")
+                    }
 
                 val asset =
                     when (val result = assetRetriever.retrieve(targetUrl)) {
@@ -133,6 +138,52 @@ class ReadiumPublicationSession(
             sentences
         }
 
+    private fun resolveOrConvertKindleBook(book: Book): File {
+        val convertedDir = File(context.cacheDir, CONVERTED_EPUBS_DIR_NAME).apply { mkdirs() }
+        val cacheKey = book.checksumSha256?.ifBlank { null } ?: book.id.value
+        val cachedEpub = File(convertedDir, "$cacheKey.epub")
+
+        val localFile = book.localFilePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf(File::isFile)
+        if (localFile != null) {
+            val isStale =
+                !cachedEpub.exists() ||
+                    cachedEpub.length() == 0L ||
+                    localFile.lastModified() > cachedEpub.lastModified()
+            if (isStale) {
+                MobiToEpubConverter
+                    .convertToEpub(
+                        sourceFile = localFile,
+                        outputFile = cachedEpub,
+                        fallbackTitle = book.title,
+                    ).getOrThrow()
+            }
+            return cachedEpub
+        }
+
+        if (cachedEpub.exists() && cachedEpub.length() > 0L) {
+            return cachedEpub
+        }
+
+        val tempSource = File.createTempFile("kindle_src_", ".tmp", convertedDir)
+        return try {
+            val input =
+                context.contentResolver.openInputStream(book.sourceUri.toUri())
+                    ?: error("Book file is not accessible locally")
+            input.use { stream ->
+                tempSource.outputStream().use { out -> stream.copyTo(out) }
+            }
+            MobiToEpubConverter
+                .convertToEpub(
+                    sourceFile = tempSource,
+                    outputFile = cachedEpub,
+                    fallbackTitle = book.title,
+                ).getOrThrow()
+            cachedEpub
+        } finally {
+            tempSource.delete()
+        }
+    }
+
     private fun resolveAbsoluteUrl(book: Book): AbsoluteUrl? {
         val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
         if (localPath != null) {
@@ -165,6 +216,7 @@ class ReadiumPublicationSession(
     }
 
     companion object {
+        private const val CONVERTED_EPUBS_DIR_NAME = "converted_epubs"
         private const val MAX_TTS_SENTENCES = 2_000
         private const val MAX_SENTENCE_CHARS = 300
         private val SENTENCE_SPLIT_REGEX = Regex("(?<=[.!?。！？；;])\\s*")

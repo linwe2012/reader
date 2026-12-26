@@ -14,9 +14,16 @@ class RoadmapContractsTest {
         assertEquals(BookFormat.TXT, BookFormat.fromMimeOrName("text/plain", "novel.txt"))
         assertEquals(BookFormat.MARKDOWN, BookFormat.fromMimeOrName("text/markdown", "notes.md"))
         assertEquals(BookFormat.MARKDOWN, BookFormat.fromMimeOrName(null, "guide.markdown"))
+        assertEquals(BookFormat.MOBI, BookFormat.fromMimeOrName("application/x-mobipocket-ebook", "book.mobi"))
+        assertEquals(BookFormat.MOBI, BookFormat.fromMimeOrName(null, "legacy.prc"))
+        assertEquals(BookFormat.AZW3, BookFormat.fromMimeOrName("application/vnd.amazon.ebook", "book.azw3"))
+        assertEquals(BookFormat.AZW3, BookFormat.fromMimeOrName("application/x-mobipocket-ebook", "book.kf8"))
         assertTrue(BookFormat.TXT.isPlainOrMarkdown)
         assertTrue(BookFormat.MARKDOWN.isPlainOrMarkdown)
         assertFalse(BookFormat.EPUB.isPlainOrMarkdown)
+        assertTrue(BookFormat.MOBI.isKindleFormat)
+        assertTrue(BookFormat.AZW3.isKindleFormat)
+        assertFalse(BookFormat.EPUB.isKindleFormat)
     }
 
     @Test

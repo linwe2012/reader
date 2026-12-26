@@ -160,7 +160,11 @@ class SafBookImporter(
                     append("OR LOWER($nameCol) LIKE '%.pdf' ")
                     append("OR LOWER($nameCol) LIKE '%.txt' ")
                     append("OR LOWER($nameCol) LIKE '%.md' ")
-                    append("OR LOWER($nameCol) LIKE '%.markdown'")
+                    append("OR LOWER($nameCol) LIKE '%.markdown' ")
+                    append("OR LOWER($nameCol) LIKE '%.mobi' ")
+                    append("OR LOWER($nameCol) LIKE '%.azw3' ")
+                    append("OR LOWER($nameCol) LIKE '%.kf8' ")
+                    append("OR LOWER($nameCol) LIKE '%.prc'")
                     append(")")
                     if (downloadsOnly) {
                         val relCol = MediaStore.Files.FileColumns.RELATIVE_PATH

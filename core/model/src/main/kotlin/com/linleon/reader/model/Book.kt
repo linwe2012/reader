@@ -21,10 +21,15 @@ enum class BookFormat(
     PDF("application/pdf", "pdf"),
     TXT("text/plain", "txt"),
     MARKDOWN("text/markdown", "md"),
+    MOBI("application/x-mobipocket-ebook", "mobi"),
+    AZW3("application/vnd.amazon.ebook", "azw3"),
     ;
 
     val isPlainOrMarkdown: Boolean
         get() = this == TXT || this == MARKDOWN
+
+    val isKindleFormat: Boolean
+        get() = this == MOBI || this == AZW3
 
     companion object {
         fun fromMimeOrName(
@@ -36,6 +41,10 @@ enum class BookFormat(
             return when {
                 normalizedMime.contains("epub") || normalizedName.endsWith(".epub") -> EPUB
                 normalizedMime.contains("pdf") || normalizedName.endsWith(".pdf") -> PDF
+                normalizedName.endsWith(".azw3") || normalizedName.endsWith(".kf8") -> AZW3
+                normalizedName.endsWith(".mobi") || normalizedName.endsWith(".prc") -> MOBI
+                normalizedMime.contains("vnd.amazon.ebook") -> AZW3
+                normalizedMime.contains("x-mobipocket-ebook") -> MOBI
                 normalizedMime.contains("markdown") ||
                     normalizedName.endsWith(".md") ||
                     normalizedName.endsWith(".markdown") -> MARKDOWN
