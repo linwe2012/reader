@@ -73,9 +73,15 @@ object PublicOpdsCatalogs {
         profiles: List<SourceProfile>,
         catalog: PublicOpdsCatalog,
     ): SourceProfile? {
-        val targetUrl = catalog.url.trim().trimEnd('/').lowercase()
+        val targetUrl = normalizeUrl(catalog.url)
         return profiles.firstOrNull { profile ->
-            profile.id == catalog.id || profile.hostOrUrl.trim().trimEnd('/').lowercase() == targetUrl
+            profile.id == catalog.id || normalizeUrl(profile.hostOrUrl) == targetUrl
         }
     }
+
+    private fun normalizeUrl(raw: String): String =
+        raw
+            .trim()
+            .trimEnd('/')
+            .lowercase()
 }
