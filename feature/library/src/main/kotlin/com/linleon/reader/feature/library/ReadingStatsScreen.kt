@@ -578,6 +578,7 @@ fun ReadingStatsScreen(
                                         BookFormat.PDF -> "PDF"
                                         BookFormat.TXT -> "TXT"
                                         BookFormat.MARKDOWN -> "Markdown"
+                                        BookFormat.CBZ -> "CBZ"
                                     },
                                 valueText = "$count",
                                 fraction = count.toFloat() / totalBooks.toFloat(),

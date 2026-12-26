@@ -98,6 +98,7 @@ import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
 import com.linleon.reader.feature.reader.ReaderViewModel
+import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionarySettingsScreen
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
@@ -203,6 +204,7 @@ class MainActivity : AppCompatActivity() {
 
     private var activeNavigatorController: ReaderNavigatorController? = null
     private var activeTextNavigatorController: TextReaderNavigatorController? = null
+    private var activeComicNavigatorController: ComicReaderNavigatorController? = null
     private var activeReaderViewModel: ReaderViewModel? = null
     private var volumeKeyAction: VolumeKeyAction = VolumeKeyAction.PAGE_TURN
     private var invertVolumeKeys: Boolean = false
@@ -479,6 +481,7 @@ class MainActivity : AppCompatActivity() {
                                 if (!bookStageController.isBookMounted) {
                                     activeNavigatorController = null
                                     activeTextNavigatorController = null
+                                    activeComicNavigatorController = null
                                     activeReaderViewModel = null
                                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                     window.attributes =
@@ -571,6 +574,8 @@ class MainActivity : AppCompatActivity() {
                                             arrayOf(
                                                 "application/epub+zip",
                                                 "application/pdf",
+                                                "application/vnd.comicbook+zip",
+                                                "application/x-cbz",
                                                 "text/plain",
                                                 "text/markdown",
                                                 "*/*",
@@ -1901,6 +1906,7 @@ class MainActivity : AppCompatActivity() {
             )
         val navigatorController = remember(rawBookId) { ReaderNavigatorController() }
         val textNavigatorController = remember(rawBookId) { TextReaderNavigatorController() }
+        val comicNavigatorController = remember(rawBookId) { ComicReaderNavigatorController() }
         val state by readerViewModel.uiState.collectAsStateWithLifecycle()
         val openedPub by readerViewModel.openedPublication.collectAsStateWithLifecycle()
         val ttsState by ttsController.state.collectAsStateWithLifecycle(initialValue = TtsUiState())
@@ -1908,6 +1914,7 @@ class MainActivity : AppCompatActivity() {
 
         activeNavigatorController = navigatorController
         activeTextNavigatorController = textNavigatorController
+        activeComicNavigatorController = comicNavigatorController
         activeReaderViewModel = readerViewModel
         volumeKeyAction = state.settings.gestureConfig.volumeKeyAction
         invertVolumeKeys = state.settings.gestureConfig.invertVolumeKeys
@@ -2093,6 +2100,7 @@ class MainActivity : AppCompatActivity() {
                 openedPublication = openedPub,
                 navigatorController = navigatorController,
                 textNavigatorController = textNavigatorController,
+                comicNavigatorController = comicNavigatorController,
                 ttsState = ttsState,
                 isOpeningTransition = isOpeningTransition,
                 isForegroundOnTop = isForegroundOnTop,
@@ -2327,9 +2335,11 @@ class MainActivity : AppCompatActivity() {
     ): Boolean {
         val nav = activeNavigatorController
         val textNav = activeTextNavigatorController
+        val comicNav = activeComicNavigatorController
         val readerVm = activeReaderViewModel
         val action = volumeKeyAction
-        if (!isTtsAudioActive && (nav != null || textNav != null) && action != VolumeKeyAction.SYSTEM_VOLUME) {
+        val hasNavigator = nav != null || textNav != null || comicNav != null
+        if (!isTtsAudioActive && hasNavigator && action != VolumeKeyAction.SYSTEM_VOLUME) {
             val isDown =
                 when (keyCode) {
                     KeyEvent.KEYCODE_VOLUME_DOWN -> true
@@ -2337,7 +2347,7 @@ class MainActivity : AppCompatActivity() {
                     else -> return super.onKeyDown(keyCode, event)
                 }
             val forward = if (invertVolumeKeys) !isDown else isDown
-            handleVolumeAction(action, forward, nav, textNav, readerVm)
+            handleVolumeAction(action, forward, nav, textNav, comicNav, readerVm)
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -2348,22 +2358,24 @@ class MainActivity : AppCompatActivity() {
         forward: Boolean,
         nav: ReaderNavigatorController?,
         textNav: TextReaderNavigatorController?,
+        comicNav: ComicReaderNavigatorController?,
         readerVm: ReaderViewModel?,
     ) {
-        val isText =
+        val format =
             readerVm
                 ?.uiState
                 ?.value
                 ?.book
                 ?.format
-                ?.isPlainOrMarkdown == true
+        val isText = format?.isPlainOrMarkdown == true
+        val isComic = format?.isComic == true
         when (action) {
             VolumeKeyAction.SYSTEM_VOLUME -> Unit
             VolumeKeyAction.PAGE_TURN -> {
-                if (isText) {
-                    if (forward) textNav?.goForward() else textNav?.goBackward()
-                } else {
-                    if (forward) nav?.goForward(animated = true) else nav?.goBackward(animated = true)
+                when {
+                    isComic -> if (forward) comicNav?.goForward() else comicNav?.goBackward()
+                    isText -> if (forward) textNav?.goForward() else textNav?.goBackward()
+                    else -> if (forward) nav?.goForward(animated = true) else nav?.goBackward(animated = true)
                 }
             }
             VolumeKeyAction.CHAPTER_JUMP -> {
@@ -2373,12 +2385,13 @@ class MainActivity : AppCompatActivity() {
                 if (toc.isEmpty()) return
                 val currentIdx = toc.indexOfFirst { it.href == ui.currentLocator?.href }.takeIf { it >= 0 } ?: 0
                 val target = toc[(currentIdx + if (forward) 1 else -1).coerceIn(0, toc.lastIndex)]
-                if (isText) {
-                    textNav?.goToLine(target.href.removePrefix("line:").toIntOrNull() ?: 0)
-                } else {
-                    vm.openedPublication.value?.let { pub ->
-                        nav?.goToHref(target.href, pub, animated = ui.settings.animatePageTurns)
-                    }
+                when {
+                    isComic -> comicNav?.goToPage(target.href.removePrefix("page:").toIntOrNull() ?: 0)
+                    isText -> textNav?.goToLine(target.href.removePrefix("line:").toIntOrNull() ?: 0)
+                    else ->
+                        vm.openedPublication.value?.let { pub ->
+                            nav?.goToHref(target.href, pub, animated = ui.settings.animatePageTurns)
+                        }
                 }
             }
             VolumeKeyAction.BRIGHTNESS -> {

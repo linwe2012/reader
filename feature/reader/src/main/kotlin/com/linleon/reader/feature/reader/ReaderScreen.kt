@@ -86,6 +86,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,6 +148,9 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.comic.ComicBookReaderView
+import com.linleon.reader.feature.reader.comic.ComicDirectionTogglePill
+import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
@@ -166,8 +170,10 @@ import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
+import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TocItem
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
@@ -233,6 +239,7 @@ fun ReaderScreen(
     navigatorController: ReaderNavigatorController,
     callbacks: ReaderScreenCallbacks,
     textNavigatorController: TextReaderNavigatorController = remember { TextReaderNavigatorController() },
+    comicNavigatorController: ComicReaderNavigatorController = remember { ComicReaderNavigatorController() },
     ttsState: com.linleon.reader.model.TtsUiState =
         com.linleon.reader.model
             .TtsUiState(),
@@ -365,7 +372,10 @@ fun ReaderScreen(
     val analyzedTextBook = state.analyzedTextBook
     val headingRuleConfig = state.headingRuleConfig
     val isTextBook = analyzedTextBook != null && book?.format?.isPlainOrMarkdown == true
-    val hasReadableContent = openedPublication != null || isTextBook
+    val isComicBook =
+        book?.format?.isComic == true && (state.comicArchivePath != null || state.comicLoadFailed)
+    val hasReadableContent = openedPublication != null || isTextBook || isComicBook
+    var comicRtl by rememberSaveable(book?.id?.value) { mutableStateOf(false) }
     val inlineAnnotations =
         remember(state.bookmarks) {
             state.bookmarks.mapNotNull { bm ->
@@ -441,27 +451,46 @@ fun ReaderScreen(
         }
 
     fun selectTocItem(item: TocItem) {
-        if (isTextBook) {
-            val line = item.href.removePrefix("line:").toIntOrNull() ?: 0
-            textNavigatorController.goToLine(line)
-        } else if (openedPublication != null) {
-            navigatorController.goToHref(item.href, openedPublication, state.settings.animatePageTurns)
+        when {
+            isComicBook -> {
+                val page = item.href.removePrefix("page:").toIntOrNull() ?: 0
+                comicNavigatorController.goToPage(page)
+            }
+            isTextBook -> {
+                val line = item.href.removePrefix("line:").toIntOrNull() ?: 0
+                textNavigatorController.goToLine(line)
+            }
+            openedPublication != null -> {
+                navigatorController.goToHref(item.href, openedPublication, state.settings.animatePageTurns)
+            }
         }
         drawerDetent = DrawerDetent.COLLAPSED
         activePopover = null
     }
 
     fun selectBookmarkItem(bookmark: Bookmark) {
-        if (isTextBook) {
-            val decoded = LocatorCodec.decode(bookmark.locatorJson)
-            val line = decoded?.href?.removePrefix("line:")?.toIntOrNull()
-            if (line != null) {
-                textNavigatorController.goToLine(line)
-            } else {
-                textNavigatorController.goToProgression(bookmark.progression)
+        when {
+            isComicBook -> {
+                val decoded = LocatorCodec.decode(bookmark.locatorJson)
+                val page = decoded?.href?.removePrefix("page:")?.toIntOrNull()
+                if (page != null) {
+                    comicNavigatorController.goToPage(page)
+                } else {
+                    comicNavigatorController.goToProgression(bookmark.progression)
+                }
             }
-        } else {
-            navigatorController.goToLocatorJson(bookmark.locatorJson, state.settings.animatePageTurns)
+            isTextBook -> {
+                val decoded = LocatorCodec.decode(bookmark.locatorJson)
+                val line = decoded?.href?.removePrefix("line:")?.toIntOrNull()
+                if (line != null) {
+                    textNavigatorController.goToLine(line)
+                } else {
+                    textNavigatorController.goToProgression(bookmark.progression)
+                }
+            }
+            else -> {
+                navigatorController.goToLocatorJson(bookmark.locatorJson, state.settings.animatePageTurns)
+            }
         }
         drawerDetent = DrawerDetent.COLLAPSED
         activePopover = null
@@ -560,18 +589,18 @@ fun ReaderScreen(
             ReaderAction.NONE -> Unit
             ReaderAction.PREVIOUS_PAGE -> {
                 if (state.showOverlay) callbacks.onToggleOverlay()
-                if (isTextBook) {
-                    textNavigatorController.goBackward()
-                } else {
-                    navigatorController.goBackward(state.settings.animatePageTurns)
+                when {
+                    isComicBook -> comicNavigatorController.goBackward()
+                    isTextBook -> textNavigatorController.goBackward()
+                    else -> navigatorController.goBackward(state.settings.animatePageTurns)
                 }
             }
             ReaderAction.NEXT_PAGE -> {
                 if (state.showOverlay) callbacks.onToggleOverlay()
-                if (isTextBook) {
-                    textNavigatorController.goForward()
-                } else {
-                    navigatorController.goForward(state.settings.animatePageTurns)
+                when {
+                    isComicBook -> comicNavigatorController.goForward()
+                    isTextBook -> textNavigatorController.goForward()
+                    else -> navigatorController.goForward(state.settings.animatePageTurns)
                 }
             }
             ReaderAction.PREVIOUS_CHAPTER -> jumpRelativeChapter(-1)
@@ -717,6 +746,28 @@ fun ReaderScreen(
                     retryLabel = stringResource(UiR.string.reader_back_to_library),
                     onRetry = callbacks.onBack,
                 )
+            isComicBook -> {
+                ComicBookReaderView(
+                    archiveFile = state.comicArchivePath?.let(::File),
+                    pages = state.comicPages,
+                    loadFailed = state.comicLoadFailed,
+                    format = book.format,
+                    settings = state.settings,
+                    initialLocator = state.currentLocator,
+                    controller = comicNavigatorController,
+                    isRtl = comicRtl,
+                    onLocatorChanged = ::handleReaderLocatorChanged,
+                    onToggleOverlay = callbacks.onToggleOverlay,
+                    onReaderAction = ::executeReaderAction,
+                    onBack = callbacks.onBack,
+                    backgroundColor = palette.backgroundColor,
+                    showFooterCounter =
+                        state.settings.showFooterBar &&
+                            !state.showOverlay &&
+                            !state.focusModeEnabled,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             isTextBook -> {
                 TextBookReaderView(
                     analyzedBook = analyzedTextBook,
@@ -966,6 +1017,24 @@ fun ReaderScreen(
             )
         }
 
+        // RTL manga / LTR comic direction toggle pill docked below top bar when overlay is open.
+        if (
+            isComicBook &&
+            state.showOverlay &&
+            state.settings.readingMode == ReadingMode.PAGINATED_HORIZONTAL &&
+            state.comicPages.isNotEmpty()
+        ) {
+            ComicDirectionTogglePill(
+                isRtl = comicRtl,
+                onToggle = { comicRtl = !comicRtl },
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                        .padding(top = 68.dp, end = 16.dp),
+            )
+        }
+
         // Harmonized Quiet Reader Top Overlay Bar (smooth slide + fade, visibility-independent insets)
         AnimatedVisibility(
             visible = state.showOverlay,
@@ -1121,17 +1190,20 @@ fun ReaderScreen(
                     }
                 },
                 onSeekProgression = { fraction ->
-                    if (isTextBook) {
-                        textNavigatorController.goToProgression(fraction.toDouble())
-                    } else if (openedPublication != null) {
-                        val order = openedPublication.publication.readingOrder
-                        if (order.isNotEmpty()) {
-                            val targetIndex = (fraction * (order.size - 1)).roundToInt().coerceIn(0, order.lastIndex)
-                            navigatorController.goToHref(
-                                href = order[targetIndex].href.toString(),
-                                publication = openedPublication,
-                                animated = false,
-                            )
+                    when {
+                        isComicBook -> comicNavigatorController.goToProgression(fraction.toDouble())
+                        isTextBook -> textNavigatorController.goToProgression(fraction.toDouble())
+                        openedPublication != null -> {
+                            val order = openedPublication.publication.readingOrder
+                            if (order.isNotEmpty()) {
+                                val targetIndex =
+                                    (fraction * (order.size - 1)).roundToInt().coerceIn(0, order.lastIndex)
+                                navigatorController.goToHref(
+                                    href = order[targetIndex].href.toString(),
+                                    publication = openedPublication,
+                                    animated = false,
+                                )
+                            }
                         }
                     }
                 },
@@ -1239,7 +1311,7 @@ fun ReaderScreen(
                         ReaderStyleDrawerContent(
                             settings = state.settings,
                             chrome = chrome,
-                            isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF,
+                            isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
                             sampleText = state.samplePreviewText,
                             keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                             onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
@@ -2180,7 +2252,8 @@ private fun QuietReaderBottomDrawer(
                             ReaderStyleDrawerContent(
                                 settings = state.settings,
                                 chrome = chrome,
-                                isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF,
+                                isFixedLayout =
+                                    state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
                                 sampleText = state.samplePreviewText,
                                 keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                                 onExtendKeepScreenOn = onExtendKeepScreenOn,

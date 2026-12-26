@@ -965,4 +965,12 @@
     <string name="stats_time_left">残り約 %1$s</string>
     <string name="stats_formats_title">形式別の内訳</string>
     <string name="stats_top_authors">よく読む著者</string>
+    <string name="comic_direction_ltr">左開き</string>
+    <string name="comic_direction_rtl">右開き · 漫画</string>
+    <string name="comic_direction_toggle_cd">ページ送り方向を切り替え</string>
+    <string name="comic_page_cd">コミック %1$d / %2$d ページ</string>
+    <string name="comic_empty_archive">この CBZ アーカイブに対応画像が見つかりませんでした。</string>
+    <string name="comic_corrupted_archive">この CBZ アーカイブを開けませんでした。ファイルが破損しているかアクセスできません。</string>
+    <string name="comic_page_decode_error">%1$d ページを表示できませんでした</string>
+    <string name="comic_page_counter">%1$d / %2$d</string>
 </resources>

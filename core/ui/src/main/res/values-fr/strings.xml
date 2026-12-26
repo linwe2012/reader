@@ -971,4 +971,12 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="stats_time_left">%1$s restants</string>
     <string name="stats_formats_title">Formats de la bibliothèque</string>
     <string name="stats_top_authors">Auteurs principaux</string>
+    <string name="comic_direction_ltr">G→D</string>
+    <string name="comic_direction_rtl">D→G · Manga</string>
+    <string name="comic_direction_toggle_cd">Changer le sens de lecture</string>
+    <string name="comic_page_cd">Page %1$d sur %2$d</string>
+    <string name="comic_empty_archive">Aucune image compatible trouvée dans cette archive CBZ.</string>
+    <string name="comic_corrupted_archive">Impossible d\'ouvrir cette archive CBZ. Le fichier est peut-être corrompu ou inaccessible.</string>
+    <string name="comic_page_decode_error">Impossible d\'afficher la page %1$d</string>
+    <string name="comic_page_counter">%1$d / %2$d</string>
 </resources>

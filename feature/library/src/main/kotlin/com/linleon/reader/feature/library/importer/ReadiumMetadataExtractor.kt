@@ -2,9 +2,11 @@ package com.linleon.reader.feature.library.importer
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.ComicArchiveExtractor
 import com.linleon.reader.model.TextBookAnalyzer
 import com.linleon.reader.model.TextEncodingDetector
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +29,7 @@ data class ExtractedBookMetadata(
     val coverPath: String?,
 )
 
-/** Extracts EPUB/PDF metadata and caches cover bitmaps off the main thread via Readium. */
+/** Extracts EPUB/PDF/CBZ metadata and caches cover bitmaps off the main thread. */
 class ReadiumMetadataExtractor(
     private val context: Context,
 ) {
@@ -84,6 +86,9 @@ class ReadiumMetadataExtractor(
                     if (TextEncodingDetector.looksGarbled(suggested)) fallbackTitle else suggested
                 return@withContext ExtractedBookMetadata(title = safeTitle, author = "", coverPath = null)
             }
+            if (format.isComic) {
+                return@withContext extractCbzMetadata(bookId, uri, fallbackTitle)
+            }
             val absoluteUrl =
                 uri.toUrl() as? org.readium.r2.shared.util.AbsoluteUrl
                     ?: return@withContext ExtractedBookMetadata(fallbackTitle, "", null)
@@ -130,6 +135,74 @@ class ReadiumMetadataExtractor(
             }
         }
 
+    private fun extractCbzMetadata(
+        bookId: BookId,
+        uri: Uri,
+        fallbackTitle: String,
+    ): ExtractedBookMetadata {
+        val localFile =
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                File(requireNotNull(uri.path)).takeIf { it.isFile && it.canRead() }
+            } else {
+                null
+            }
+        var tempFile: File? = null
+        val archiveFile =
+            localFile ?: run {
+                val created =
+                    runCatching {
+                        val file = File.createTempFile(CBZ_TEMP_PREFIX, CBZ_TEMP_SUFFIX, context.cacheDir)
+                        val input = context.contentResolver.openInputStream(uri)
+                        if (input == null) {
+                            file.delete()
+                            null
+                        } else {
+                            input.use { inp ->
+                                FileOutputStream(file).use { out -> inp.copyTo(out) }
+                            }
+                            file
+                        }
+                    }.getOrNull()
+                tempFile = created
+                created
+            }
+        if (archiveFile == null) {
+            return ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
+        }
+        return try {
+            val firstPage = ComicArchiveExtractor.listPages(archiveFile).getOrNull()?.firstOrNull()
+            val coverPath =
+                firstPage?.let { entryName ->
+                    val bytes = ComicArchiveExtractor.readPageBytes(archiveFile, entryName).getOrNull()
+                    val bitmap = bytes?.let(::decodeSampledCover)
+                    if (bitmap != null) {
+                        try {
+                            saveCoverBitmap(bookId, bitmap)
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    } else {
+                        null
+                    }
+                }
+            ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = coverPath)
+        } finally {
+            tempFile?.delete()
+        }
+    }
+
+    private fun decodeSampledCover(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > COVER_MAX_DIM_PX || bounds.outHeight / sampleSize > COVER_MAX_DIM_PX) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
     private fun saveCoverBitmap(
         bookId: BookId,
         bitmap: Bitmap,
@@ -145,6 +218,9 @@ class ReadiumMetadataExtractor(
     companion object {
         private const val COVERS_DIR_NAME = "covers"
         private const val COVER_QUALITY = 90
+        private const val COVER_MAX_DIM_PX = 800
+        private const val CBZ_TEMP_PREFIX = "cbz_cover_"
+        private const val CBZ_TEMP_SUFFIX = ".cbz"
         private const val TEXT_SAMPLE_BYTES = 8 * 1024
     }
 }

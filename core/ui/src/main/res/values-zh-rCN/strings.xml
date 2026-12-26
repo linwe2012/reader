@@ -971,4 +971,12 @@
     <string name="stats_time_left">预计还需 %1$s</string>
     <string name="stats_formats_title">书库格式分布</string>
     <string name="stats_top_authors">常读作者</string>
+    <string name="comic_direction_ltr">从左向右</string>
+    <string name="comic_direction_rtl">从右向左 · 漫画</string>
+    <string name="comic_direction_toggle_cd">切换翻页方向</string>
+    <string name="comic_page_cd">第 %1$d / %2$d 页</string>
+    <string name="comic_empty_archive">此 CBZ 压缩包中未找到受支持的图片。</string>
+    <string name="comic_corrupted_archive">无法打开此 CBZ 压缩包，文件可能已损坏或无法访问。</string>
+    <string name="comic_page_decode_error">无法显示第 %1$d 页</string>
+    <string name="comic_page_counter">%1$d / %2$d</string>
 </resources>
