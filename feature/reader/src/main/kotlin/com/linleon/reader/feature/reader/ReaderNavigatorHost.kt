@@ -41,7 +41,6 @@ import com.linleon.reader.feature.reader.style.EpubChineseScriptBridge
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
 import com.linleon.reader.feature.reader.text.ChineseScriptConverter
 import com.linleon.reader.model.BookFormat
-import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.CustomFont
