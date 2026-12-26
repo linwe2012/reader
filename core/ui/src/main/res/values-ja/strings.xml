@@ -984,4 +984,19 @@
     <string name="comic_corrupted_archive">この CBZ アーカイブを開けませんでした。ファイルが破損しているかアクセスできません。</string>
     <string name="comic_page_decode_error">%1$d ページを表示できませんでした</string>
     <string name="comic_page_counter">%1$d / %2$d</string>
+    <string name="context_menu_book_details">本の詳細と表紙設定</string>
+    <string name="context_menu_add_to_collection">コレクションに追加</string>
+    <string name="context_menu_select_multiple">複数選択</string>
+    <string name="context_menu_dismiss_cd">メニューを閉じる</string>
+    <string name="library_selected_count">%1$d 冊選択中</string>
+    <string name="library_select_all">すべて選択</string>
+    <string name="library_deselect_all">選択解除</string>
+    <string name="library_exit_selection_cd">選択を終了</string>
+    <string name="library_multi_collection">コレクション</string>
+    <string name="library_multi_details">詳細</string>
+    <string name="library_multi_single_only">1冊のみ</string>
+    <string name="library_multi_remove_title">%1$d 冊の本を削除しますか？</string>
+    <string name="library_multi_remove_body">%1$d 冊の本が Reader から削除されます。元のファイルは削除されません。</string>
+    <string name="library_books_selected_sub">%1$d 冊の本を選択中</string>
+    <string name="library_more_collections_badge">+%1$d</string>
 </resources>

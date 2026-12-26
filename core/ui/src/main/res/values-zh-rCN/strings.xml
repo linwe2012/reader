@@ -990,4 +990,19 @@
     <string name="comic_corrupted_archive">无法打开此 CBZ 压缩包，文件可能已损坏或无法访问。</string>
     <string name="comic_page_decode_error">无法显示第 %1$d 页</string>
     <string name="comic_page_counter">%1$d / %2$d</string>
+    <string name="context_menu_book_details">书籍详情与封面设置</string>
+    <string name="context_menu_add_to_collection">添加到合集</string>
+    <string name="context_menu_select_multiple">批量选择（多选模式）</string>
+    <string name="context_menu_dismiss_cd">关闭菜单</string>
+    <string name="library_selected_count">已选 %1$d 本</string>
+    <string name="library_select_all">全选</string>
+    <string name="library_deselect_all">取消全选</string>
+    <string name="library_exit_selection_cd">退出多选</string>
+    <string name="library_multi_collection">合集</string>
+    <string name="library_multi_details">详情</string>
+    <string name="library_multi_single_only">仅限单本</string>
+    <string name="library_multi_remove_title">移除这 %1$d 本书？</string>
+    <string name="library_multi_remove_body">这 %1$d 本书将从阅读器中移除，本地原文件不会被删除。</string>
+    <string name="library_books_selected_sub">已选择 %1$d 本书</string>
+    <string name="library_more_collections_badge">+%1$d</string>
 </resources>

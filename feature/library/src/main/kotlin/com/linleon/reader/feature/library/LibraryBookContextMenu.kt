@@ -1,0 +1,1296 @@
+package com.linleon.reader.feature.library
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.FolderPlus
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
+import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookCollection
+import com.linleon.reader.model.BookCoverStyle
+import com.linleon.reader.model.LibraryViewMode
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
+import com.linleon.reader.core.ui.R as UiR
+
+/** Pure selection state backing Library multi-select mode. */
+internal data class LibrarySelectionState(
+    val isActive: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
+) {
+    val count: Int get() = selectedIds.size
+    val canOpenDetails: Boolean get() = selectedIds.size == 1
+    val canAct: Boolean get() = selectedIds.isNotEmpty()
+}
+
+internal enum class CollectionMembership {
+    NONE,
+    PARTIAL,
+    ALL,
+}
+
+internal fun enterMultiSelectWith(bookId: String): LibrarySelectionState =
+    LibrarySelectionState(isActive = true, selectedIds = setOf(bookId))
+
+internal fun toggleBookSelection(
+    state: LibrarySelectionState,
+    bookId: String,
+): LibrarySelectionState {
+    val next = if (bookId in state.selectedIds) state.selectedIds - bookId else state.selectedIds + bookId
+    return state.copy(selectedIds = next)
+}
+
+internal fun toggleSelectAll(
+    state: LibrarySelectionState,
+    visibleBookIds: List<String>,
+): LibrarySelectionState {
+    val visibleSet = visibleBookIds.toSet()
+    val allSelected = visibleSet.isNotEmpty() && visibleSet.all { it in state.selectedIds }
+    val next = if (allSelected) state.selectedIds - visibleSet else state.selectedIds + visibleSet
+    return state.copy(selectedIds = next)
+}
+
+internal fun collectionMembershipFor(
+    books: List<Book>,
+    collectionId: String,
+): CollectionMembership {
+    if (books.isEmpty()) return CollectionMembership.NONE
+    val matched = books.count { collectionId in it.collectionIds }
+    return when (matched) {
+        0 -> CollectionMembership.NONE
+        books.size -> CollectionMembership.ALL
+        else -> CollectionMembership.PARTIAL
+    }
+}
+
+internal fun computeBatchCollectionAssignment(
+    currentCollectionIds: Set<String>,
+    collectionId: String,
+    assign: Boolean,
+): Set<String> = if (assign) currentCollectionIds + collectionId else currentCollectionIds - collectionId
+
+/** Geometry and display metadata captured when the user long-presses a book. */
+internal data class BookContextMenuAnchor(
+    val book: Book,
+    val mode: LibraryViewMode,
+    val coverBoundsInRoot: Rect,
+    val rowBoundsInRoot: Rect? = null,
+    val cornerRadiusDp: Float = 10f,
+    val bookmarkCount: Int = 0,
+    val progress: Double = 0.0,
+    val showFormat: Boolean = true,
+    val showRibbons: Boolean = true,
+    val coverStyle: BookCoverStyle = BookCoverStyle(),
+)
+
+private data class ContextMenuPalette(
+    val scrim: Color,
+    val cardBg: Color,
+    val cardBorder: Color,
+    val menuBg: Color,
+    val menuBorder: Color,
+    val divider: Color,
+    val badgeBg: Color,
+    val badgeFg: Color,
+    val goldAccent: Color,
+    val selectAccent: Color,
+    val dangerAccent: Color,
+    val dismissBg: Color,
+    val dismissBorder: Color,
+)
+
+@Composable
+private fun rememberContextMenuPalette(isDark: Boolean): ContextMenuPalette {
+    val scheme = MaterialTheme.colorScheme
+    return remember(isDark, scheme) {
+        if (isDark) {
+            ContextMenuPalette(
+                scrim = Color.Black.copy(alpha = 0.64f),
+                cardBg = Color(0xFF282C34),
+                cardBorder = Color.White.copy(alpha = 0.11f),
+                menuBg = Color(0xFF1E2229).copy(alpha = 0.94f),
+                menuBorder = Color.White.copy(alpha = 0.12f),
+                divider = Color.White.copy(alpha = 0.08f),
+                badgeBg = Color(0xFF3A3328),
+                badgeFg = Color(0xFFDFC69B),
+                goldAccent = Color(0xFFC4A87B),
+                selectAccent = Color(0xFF6BB8F2),
+                dangerAccent = Color(0xFFE06C65),
+                dismissBg = Color(0xFF282C34),
+                dismissBorder = Color.White.copy(alpha = 0.14f),
+            )
+        } else {
+            ContextMenuPalette(
+                scrim = Color(0xFF1E1A16).copy(alpha = 0.42f),
+                cardBg = scheme.surface,
+                cardBorder = scheme.outlineVariant,
+                menuBg = scheme.surface.copy(alpha = 0.97f),
+                menuBorder = scheme.outlineVariant,
+                divider = scheme.outlineVariant.copy(alpha = 0.7f),
+                badgeBg = scheme.secondaryContainer,
+                badgeFg = scheme.onSecondaryContainer,
+                goldAccent = Color(0xFF8C6B3B),
+                selectAccent = Color(0xFF25689D),
+                dangerAccent = scheme.error,
+                dismissBg = scheme.surface,
+                dismissBorder = scheme.outlineVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Floating long-press context menu overlay with mode-specific entrance & reverse dismiss motion:
+ * - Grid: cover flies smoothly from its grid slot into the preview card cover slot.
+ * - List: focused list row glides smoothly from its row bounds into the centered preview card slot.
+ * - Bookshelf: standing spine pulls forward and turns 3D around Y to reveal the front cover.
+ */
+@Composable
+internal fun LibraryBookContextMenuOverlay(
+    anchor: BookContextMenuAnchor,
+    collections: List<BookCollection>,
+    rootOriginInRoot: Offset,
+    progress: Animatable<Float, *>,
+    onDismissComplete: () -> Unit,
+    onOpenDetails: (Book) -> Unit,
+    onAddToCollection: (Book) -> Unit,
+    onSelectMultiple: (Book) -> Unit,
+    onRemove: (Book) -> Unit,
+) {
+    val isDark = LocalReaderIsDark.current
+    val palette = rememberContextMenuPalette(isDark)
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    var targetPreviewBoundsInRoot by remember(anchor) { mutableStateOf<Rect?>(null) }
+    var targetCoverBoundsInRoot by remember(anchor) { mutableStateOf<Rect?>(null) }
+    var isClosing by remember(anchor) { mutableStateOf(false) }
+
+    val openDurationMs = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 460 else 360
+    val closeDurationMs = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 320 else 240
+    val targetsReady = targetPreviewBoundsInRoot != null && targetCoverBoundsInRoot != null
+
+    LaunchedEffect(anchor, targetsReady) {
+        if (targetsReady && !isClosing && progress.value < 0.001f) {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = openDurationMs, easing = ContextMenuEase),
+            )
+        }
+    }
+
+    fun dismissWithAction(afterDismiss: (() -> Unit)? = null) {
+        if (isClosing) return
+        isClosing = true
+        scope.launch {
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = closeDurationMs, easing = ContextMenuDismissEase),
+            )
+            onDismissComplete()
+            afterDismiss?.invoke()
+        }
+    }
+
+    BackHandler(enabled = true) {
+        dismissWithAction()
+    }
+
+    val matchedCollections =
+        remember(anchor.book.collectionIds, collections) {
+            collections.filter { it.id in anchor.book.collectionIds }
+        }
+    val subtitleText =
+        remember(anchor.book.format, anchor.book.formattedReadingTime) {
+            val fmt = anchor.book.format.extension.uppercase()
+            val time = anchor.book.formattedReadingTime
+            if (time != null) "$fmt · $time" else fmt
+        }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Dimmed backdrop scrim (pairs with API 31+ BlurEffect on the underlying Scaffold).
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                    .background(palette.scrim)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { dismissWithAction() },
+                    ),
+        )
+
+        // Centered preview card + action menu + circular dismiss button (measured for exact flight targets).
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 360.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val previewTarget = targetPreviewBoundsInRoot
+                val previewOrigin = anchor.rowBoundsInRoot
+                val isListMorph = anchor.mode == LibraryViewMode.LIST && previewOrigin != null && previewTarget != null
+
+                // Preview card (measures the destination bounds for all three modes).
+                Surface(
+                    shape = RoundedCornerShape(PREVIEW_CARD_RADIUS_DP.dp),
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, palette.cardBorder),
+                    shadowElevation = 0.dp,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                val rect = coords.boundsInRoot()
+                                if (rect.width > 0f && rect.height > 0f && targetPreviewBoundsInRoot == null) {
+                                    targetPreviewBoundsInRoot = rect
+                                }
+                            }.graphicsLayer {
+                                val p = progress.value.coerceIn(0f, 1f)
+                                if (isListMorph) {
+                                    val src = previewOrigin!!
+                                    val dst = previewTarget!!
+                                    val srcCenter = src.center
+                                    val dstCenter = dst.center
+                                    val sx = (src.width / dst.width.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
+                                    val sy = (src.height / dst.height.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
+                                    val lift = 1f + sin(p * PI.toFloat()) * 0.035f
+                                    translationX = lerpFloat(srcCenter.x - dstCenter.x, 0f, p)
+                                    translationY = lerpFloat(srcCenter.y - dstCenter.y, 0f, p)
+                                    scaleX = lerpFloat(sx, 1f, p) * lift
+                                    scaleY = lerpFloat(sy, 1f, p) * lift
+                                    alpha = if (targetsReady) (0.35f + 0.65f * p).coerceIn(0f, 1f) else 0f
+                                    shadowElevation = with(density) { (18f * p).dp.toPx() }
+                                } else {
+                                    val cardAlpha = ((p - 0.14f) / 0.56f).coerceIn(0f, 1f)
+                                    alpha = if (targetsReady) cardAlpha else 0f
+                                    val dy = with(density) { 18.dp.toPx() } * (1f - p)
+                                    translationY = dy
+                                    val s = lerpFloat(0.95f, 1f, p)
+                                    scaleX = s
+                                    scaleY = s
+                                    shadowElevation = with(density) { (14f * cardAlpha).dp.toPx() }
+                                }
+                            },
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Cover slot placeholder measured for pixel-accurate hero landing.
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(width = PREVIEW_COVER_WIDTH_DP.dp, height = PREVIEW_COVER_HEIGHT_DP.dp)
+                                    .onGloballyPositioned { coords ->
+                                        val rect = coords.boundsInRoot()
+                                        if (rect.width > 0f && rect.height > 0f && targetCoverBoundsInRoot == null) {
+                                            targetCoverBoundsInRoot = rect
+                                        }
+                                    }.graphicsLayer {
+                                        // During flight the dedicated floating hero layer renders the cover.
+                                        alpha = if (isListMorph) 1f else 0f
+                                    },
+                        ) {
+                            if (isListMorph) {
+                                BookCoverThumbnail(
+                                    book = anchor.book,
+                                    compact = true,
+                                    cornerRadius = 8.dp,
+                                    coverStyle = anchor.coverStyle,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = anchor.book.effectiveTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (matchedCollections.isNotEmpty()) {
+                                CollectionBadgeRow(
+                                    collections = matchedCollections,
+                                    badgeBg = palette.badgeBg,
+                                    badgeFg = palette.badgeFg,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Action menu card matching the quiet floating list layout.
+                Surface(
+                    shape = RoundedCornerShape(PREVIEW_CARD_RADIUS_DP.dp),
+                    color = palette.menuBg,
+                    border = BorderStroke(1.dp, palette.menuBorder),
+                    shadowElevation = 0.dp,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val p = progress.value.coerceIn(0f, 1f)
+                                val startAt = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 0.24f else 0.16f
+                                val menuP = ((p - startAt) / (1f - startAt)).coerceIn(0f, 1f)
+                                val eased = ContextMenuEase.transform(menuP)
+                                alpha = if (targetsReady) eased else 0f
+                                translationY = with(density) { 26.dp.toPx() } * (1f - eased)
+                                val s = lerpFloat(0.95f, 1f, eased)
+                                scaleX = s
+                                scaleY = s
+                                shadowElevation = with(density) { (18f * eased).dp.toPx() }
+                            },
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        ContextMenuActionRow(
+                            icon = Lucide.Pencil,
+                            iconTint = palette.goldAccent,
+                            label = stringResource(UiR.string.context_menu_book_details),
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            showChevron = true,
+                            onClick = { dismissWithAction { onOpenDetails(anchor.book) } },
+                        )
+                        HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
+                        ContextMenuActionRow(
+                            icon = Lucide.FolderPlus,
+                            iconTint = palette.goldAccent,
+                            label = stringResource(UiR.string.context_menu_add_to_collection),
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            showChevron = true,
+                            onClick = { dismissWithAction { onAddToCollection(anchor.book) } },
+                        )
+                        HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
+                        ContextMenuActionRow(
+                            icon = Lucide.CircleCheck,
+                            iconTint = palette.selectAccent,
+                            label = stringResource(UiR.string.context_menu_select_multiple),
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            showChevron = false,
+                            onClick = { dismissWithAction { onSelectMultiple(anchor.book) } },
+                        )
+                        HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
+                        ContextMenuActionRow(
+                            icon = Lucide.Trash2,
+                            iconTint = palette.dangerAccent,
+                            label = stringResource(UiR.string.library_remove_from_library),
+                            labelColor = palette.dangerAccent,
+                            showChevron = false,
+                            onClick = { dismissWithAction { onRemove(anchor.book) } },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
+
+                // Subtle circular dismiss button below the menu.
+                Surface(
+                    shape = CircleShape,
+                    color = palette.dismissBg,
+                    border = BorderStroke(1.dp, palette.dismissBorder),
+                    modifier =
+                        Modifier
+                            .size(48.dp)
+                            .graphicsLayer {
+                                val p = progress.value.coerceIn(0f, 1f)
+                                val btnP = ((p - 0.34f) / 0.66f).coerceIn(0f, 1f)
+                                alpha = if (targetsReady) btnP else 0f
+                                val s = lerpFloat(0.84f, 1f, btnP)
+                                scaleX = s
+                                scaleY = s
+                                shadowElevation = with(density) { (12f * btnP).dp.toPx() }
+                            }.clip(CircleShape)
+                            .clickable(onClick = { dismissWithAction() }),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Lucide.ChevronDown,
+                            contentDescription = stringResource(UiR.string.context_menu_dismiss_cd),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Dedicated floating hero cover for Grid (fly-to-slot) and Bookshelf (3D spine turn).
+        val coverTarget = targetCoverBoundsInRoot
+        if (coverTarget != null && anchor.mode != LibraryViewMode.LIST) {
+            if (anchor.mode == LibraryViewMode.SPINE_SHELF) {
+                ShelfSpineTurnHero(
+                    anchor = anchor,
+                    targetBoundsInRoot = coverTarget,
+                    rootOriginInRoot = rootOriginInRoot,
+                    progress = progress,
+                    isDark = isDark,
+                )
+            } else {
+                GridCoverFlyHero(
+                    anchor = anchor,
+                    targetBoundsInRoot = coverTarget,
+                    rootOriginInRoot = rootOriginInRoot,
+                    progress = progress,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridCoverFlyHero(
+    anchor: BookContextMenuAnchor,
+    targetBoundsInRoot: Rect,
+    rootOriginInRoot: Offset,
+    progress: Animatable<Float, *>,
+) {
+    val density = LocalDensity.current
+    val src = anchor.coverBoundsInRoot.translate(-rootOriginInRoot.x, -rootOriginInRoot.y)
+    val dst = targetBoundsInRoot.translate(-rootOriginInRoot.x, -rootOriginInRoot.y)
+    val dstWidthDp = with(density) { dst.width.toDp() }
+    val dstHeightDp = with(density) { dst.height.toDp() }
+
+    Box(
+        modifier =
+            Modifier
+                .size(width = dstWidthDp, height = dstHeightDp)
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    val sx = (src.width / dst.width.coerceAtLeast(1f)).coerceIn(0.25f, 3.0f)
+                    val sy = (src.height / dst.height.coerceAtLeast(1f)).coerceIn(0.25f, 3.0f)
+                    val liftBump = 1f + sin(p * PI.toFloat()) * 0.08f
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    translationX = lerpFloat(src.center.x, dst.center.x, p) - dst.width / 2f
+                    translationY = lerpFloat(src.center.y, dst.center.y, p) - dst.height / 2f
+                    scaleX = lerpFloat(sx, 1f, p) * liftBump
+                    scaleY = lerpFloat(sy, 1f, p) * liftBump
+                    shadowElevation = with(density) { (16f * sin(p * PI.toFloat())).dp.toPx() }
+                    clip = true
+                    shape = RoundedCornerShape(lerpFloat(anchor.cornerRadiusDp, 8f, p).dp)
+                },
+    ) {
+        BookCoverThumbnail(
+            book = anchor.book,
+            compact = false,
+            cornerRadius = 8.dp,
+            coverStyle = anchor.coverStyle,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun ShelfSpineTurnHero(
+    anchor: BookContextMenuAnchor,
+    targetBoundsInRoot: Rect,
+    rootOriginInRoot: Offset,
+    progress: Animatable<Float, *>,
+    isDark: Boolean,
+) {
+    val density = LocalDensity.current
+    val src = anchor.coverBoundsInRoot.translate(-rootOriginInRoot.x, -rootOriginInRoot.y)
+    val dst = targetBoundsInRoot.translate(-rootOriginInRoot.x, -rootOriginInRoot.y)
+    val spineWidthDp = with(density) { src.width.toDp() }.coerceAtLeast(28.dp)
+    val spineHeightDp = with(density) { src.height.toDp() }.coerceAtLeast(100.dp)
+    val coverWidthDp = with(density) { dst.width.toDp() }
+    val coverHeightDp = with(density) { dst.height.toDp() }
+    val cameraDist = 16f * density.density
+
+    // Spine face rotates away from viewer (0 -> -90°).
+    Box(
+        modifier =
+            Modifier
+                .size(width = spineWidthDp, height = spineHeightDp)
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    val turnP = ContextMenuTurnEase.transform((p / 0.72f).coerceIn(0f, 1f))
+                    val arc = sin(p * PI.toFloat())
+                    val hopY = with(density) { -12.dp.toPx() } * arc
+                    val popScale = 1f + arc * 0.14f
+                    val targetHeightScale = (dst.height / src.height.coerceAtLeast(1f)).coerceIn(0.45f, 1.5f)
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    cameraDistance = cameraDist
+                    translationX = lerpFloat(src.center.x, dst.center.x, p) - src.width / 2f
+                    translationY = lerpFloat(src.center.y, dst.center.y, p) + hopY - src.height / 2f
+                    scaleX = popScale
+                    scaleY = lerpFloat(1f, targetHeightScale, p) * popScale
+                    rotationY = -90f * turnP
+                    alpha = 1f - ((turnP - 0.38f) / 0.14f).coerceIn(0f, 1f)
+                    shadowElevation = with(density) { (18f * arc).dp.toPx() }
+                },
+    ) {
+        BookSpineFace(
+            book = anchor.book,
+            height = spineHeightDp,
+            progress = anchor.progress,
+            showFormat = anchor.showFormat,
+            isDark = isDark,
+            bookmarkCount = anchor.bookmarkCount,
+            showBookmarkRibbons = anchor.showRibbons,
+            spineWidth = spineWidthDp,
+            coverStyle = anchor.coverStyle,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Subtle darkening as the spine turns edge-on.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val turnP = ContextMenuTurnEase.transform((progress.value / 0.72f).coerceIn(0f, 1f))
+                        alpha = turnP * 0.45f
+                    }.background(Color.Black),
+        )
+    }
+
+    // Front cover rotates into view (+90° -> 0°) with a subtle sheen sweep.
+    Box(
+        modifier =
+            Modifier
+                .size(width = coverWidthDp, height = coverHeightDp)
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    val turnP = ContextMenuTurnEase.transform(((p - 0.18f) / 0.68f).coerceIn(0f, 1f))
+                    val arc = sin(p * PI.toFloat())
+                    val hopY = with(density) { -12.dp.toPx() } * arc
+                    val popScale = 1f + arc * 0.14f
+                    val startHeightScale = (src.height / dst.height.coerceAtLeast(1f)).coerceIn(0.6f, 2.4f)
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    cameraDistance = cameraDist
+                    translationX = lerpFloat(src.center.x, dst.center.x, p) - dst.width / 2f
+                    translationY = lerpFloat(src.center.y, dst.center.y, p) + hopY - dst.height / 2f
+                    scaleX = lerpFloat(0.76f, 1f, turnP) * popScale
+                    scaleY = lerpFloat(startHeightScale, 1f, p) * popScale
+                    rotationY = 90f * (1f - turnP)
+                    alpha = ((turnP - 0.04f) / 0.16f).coerceIn(0f, 1f)
+                    shadowElevation = with(density) { (18f * arc).dp.toPx() }
+                    clip = true
+                    shape = RoundedCornerShape(8.dp)
+                },
+    ) {
+        BookCoverThumbnail(
+            book = anchor.book,
+            compact = false,
+            cornerRadius = 8.dp,
+            coverStyle = anchor.coverStyle,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Specular sheen gliding across the jacket as it swings toward the viewer.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val sweepP = ((p - 0.24f) / 0.62f).coerceIn(0f, 1f)
+                        alpha = sin(sweepP * PI.toFloat()) * 0.55f
+                        translationX = lerpFloat(-dst.width * 0.7f, dst.width * 0.7f, sweepP)
+                    }.background(
+                        Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.45f to Color.White.copy(alpha = 0.28f),
+                            0.7f to Color.White.copy(alpha = 0.06f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CollectionBadgeRow(
+    collections: List<BookCollection>,
+    badgeBg: Color,
+    badgeFg: Color,
+) {
+    val shown = collections.take(2)
+    val overflow = collections.size - shown.size
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        shown.forEach { collection ->
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = badgeBg,
+            ) {
+                Text(
+                    text = collection.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+            }
+        }
+        if (overflow > 0) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = badgeBg,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.library_more_collections_badge, overflow),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeFg,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextMenuActionRow(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    labelColor: Color,
+    showChevron: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)),
+                    onClick = onClick,
+                ).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (showChevron) {
+            Icon(
+                imageVector = Lucide.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/** Circular selection indicator shown on Grid, List, and Bookshelf items during multi-select mode. */
+@Composable
+internal fun LibrarySelectionBadge(
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    sizeDp: Dp = 24.dp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier =
+            modifier
+                .size(sizeDp)
+                .shadow(elevation = if (selected) 4.dp else 1.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(if (selected) scheme.primary else Color.Black.copy(alpha = 0.30f))
+                .border(
+                    width = if (selected) 0.dp else 1.6.dp,
+                    color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.85f),
+                    shape = CircleShape,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = Lucide.Check,
+                contentDescription = null,
+                tint = scheme.onPrimary,
+                modifier = Modifier.size(sizeDp * 0.6f),
+            )
+        }
+    }
+}
+
+/** Top bar displayed strictly while multi-select mode is active (keeps normal top bar unchanged). */
+@Composable
+internal fun LibraryMultiSelectTopBar(
+    selectedCount: Int,
+    allVisibleSelected: Boolean,
+    onExit: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        tonalElevation = 0.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.xs, vertical = spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            IconButton(onClick = onExit) {
+                Icon(
+                    imageVector = Lucide.X,
+                    contentDescription = stringResource(UiR.string.library_exit_selection_cd),
+                )
+            }
+            Text(
+                text = stringResource(UiR.string.library_selected_count, selectedCount),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            QuietChoicePill(
+                label =
+                    stringResource(
+                        if (allVisibleSelected) {
+                            UiR.string.library_deselect_all
+                        } else {
+                            UiR.string.library_select_all
+                        },
+                    ),
+                selected = allVisibleSelected,
+                onClick = onToggleSelectAll,
+                modifier = Modifier.padding(end = spacing.xs),
+            )
+        }
+    }
+}
+
+/** Bottom contextual 3-button action bar replacing bottom nav while multi-select mode is active. */
+@Composable
+internal fun LibraryMultiSelectActionBar(
+    selection: LibrarySelectionState,
+    onAddToCollection: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val detailsHint =
+        if (selection.count > 1) {
+            stringResource(UiR.string.library_multi_single_only)
+        } else {
+            stringResource(UiR.string.library_multi_details)
+        }
+    Surface(
+        color = scheme.surface,
+        contentColor = scheme.onSurface,
+        tonalElevation = 0.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(color = scheme.outlineVariant)
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MultiSelectActionButton(
+                    icon = Lucide.FolderPlus,
+                    label = stringResource(UiR.string.library_multi_collection),
+                    tint = scheme.onSurface,
+                    enabled = selection.canAct,
+                    onClick = onAddToCollection,
+                    modifier = Modifier.weight(1f),
+                )
+                MultiSelectActionButton(
+                    icon = Lucide.Pencil,
+                    label = detailsHint,
+                    tint = scheme.onSurface,
+                    enabled = selection.canOpenDetails,
+                    onClick = onOpenDetails,
+                    modifier = Modifier.weight(1f),
+                )
+                MultiSelectActionButton(
+                    icon = Lucide.Trash2,
+                    label = stringResource(UiR.string.action_remove),
+                    tint = scheme.error,
+                    enabled = selection.canAct,
+                    onClick = onRemove,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiSelectActionButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val alpha = if (enabled) 1f else 0.36f
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true, color = tint.copy(alpha = 0.12f)),
+                    onClick = onClick,
+                ).padding(vertical = 8.dp, horizontal = 4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint.copy(alpha = alpha),
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint.copy(alpha = alpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Bottom sheet for assigning one or more books to existing collections or creating a new collection. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LibraryCollectionBottomSheet(
+    targetBooks: List<Book>,
+    collections: List<BookCollection>,
+    onToggleCollection: (String, Boolean) -> Unit,
+    onCreateCollection: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val spacing = LocalReaderSpacing.current
+    val scheme = MaterialTheme.colorScheme
+    var newName by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = scheme.surface,
+        contentColor = scheme.onSurface,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.md)
+                    .padding(bottom = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(UiR.string.context_menu_add_to_collection),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                val subtitle =
+                    if (targetBooks.size == 1) {
+                        targetBooks.first().effectiveTitle
+                    } else {
+                        stringResource(UiR.string.library_books_selected_sub, targetBooks.size)
+                    }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (collections.isEmpty()) {
+                Text(
+                    text = stringResource(UiR.string.library_assign_collections_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = spacing.xs),
+                )
+            } else {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                ) {
+                    collections.forEachIndexed { index, collection ->
+                        val membership = collectionMembershipFor(targetBooks, collection.id)
+                        val isFullyAssigned = membership == CollectionMembership.ALL
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onToggleCollection(collection.id, !isFullyAssigned)
+                                    }.padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.FolderOpen,
+                                contentDescription = null,
+                                tint = if (isFullyAssigned) scheme.primary else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = collection.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = collection.bookCount.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            CollectionMembershipIndicator(membership = membership)
+                        }
+                        if (index < collections.lastIndex) {
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = scheme.outlineVariant)
+
+            // Quick inline collection creator.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                QuietTextInput(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = stringResource(UiR.string.library_collection_name),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        val trimmed = newName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onCreateCollection(trimmed)
+                            newName = ""
+                        }
+                    },
+                    enabled = newName.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(UiR.string.action_create))
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(stringResource(UiR.string.action_done))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionMembershipIndicator(membership: CollectionMembership) {
+    val scheme = MaterialTheme.colorScheme
+    when (membership) {
+        CollectionMembership.ALL -> {
+            Icon(
+                imageVector = Lucide.CircleCheck,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        CollectionMembership.PARTIAL -> {
+            Box(
+                modifier =
+                    Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .border(1.8.dp, scheme.primary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(width = 9.dp, height = 2.dp)
+                            .background(scheme.primary, RoundedCornerShape(1.dp)),
+                )
+            }
+        }
+        CollectionMembership.NONE -> {
+            Box(
+                modifier =
+                    Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .border(1.6.dp, scheme.outlineVariant, CircleShape),
+            )
+        }
+    }
+}
+
+/** Confirmation bottom sheet for removing one or more books from the library without deleting local files. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LibraryDeleteConfirmSheet(
+    targetBooks: List<Book>,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val spacing = LocalReaderSpacing.current
+    val scheme = MaterialTheme.colorScheme
+    val isSingle = targetBooks.size == 1
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = scheme.surface,
+        contentColor = scheme.onSurface,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.md)
+                    .padding(bottom = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(scheme.error.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Lucide.Trash2,
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text =
+                        if (isSingle) {
+                            stringResource(UiR.string.library_remove_confirm_title)
+                        } else {
+                            stringResource(UiR.string.library_multi_remove_title, targetBooks.size)
+                        },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text =
+                    if (isSingle) {
+                        stringResource(
+                            UiR.string.library_remove_confirm_body,
+                            targetBooks.first().effectiveTitle,
+                        )
+                    } else {
+                        stringResource(UiR.string.library_multi_remove_body, targetBooks.size)
+                    },
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(UiR.string.action_cancel))
+                }
+                Button(
+                    onClick = onConfirm,
+                    shape = RoundedCornerShape(12.dp),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = scheme.error,
+                            contentColor = scheme.onError,
+                        ),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(UiR.string.action_remove))
+                }
+            }
+        }
+    }
+}
+
+private fun lerpFloat(
+    start: Float,
+    stop: Float,
+    fraction: Float,
+): Float = start + (stop - start) * fraction
+
+private const val PREVIEW_CARD_RADIUS_DP = 20
+private const val PREVIEW_COVER_WIDTH_DP = 72
+private const val PREVIEW_COVER_HEIGHT_DP = 104
+private val ContextMenuEase = CubicBezierEasing(0.22f, 0.90f, 0.28f, 1.0f)
+private val ContextMenuTurnEase = CubicBezierEasing(0.26f, 0.85f, 0.24f, 1.0f)
+private val ContextMenuDismissEase = CubicBezierEasing(0.32f, 0.0f, 0.67f, 0.0f)

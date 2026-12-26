@@ -990,4 +990,19 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="comic_corrupted_archive">Unable to open this CBZ archive. The file may be corrupted or inaccessible.</string>
     <string name="comic_page_decode_error">Could not display page %1$d</string>
     <string name="comic_page_counter">%1$d / %2$d</string>
+    <string name="context_menu_book_details">Book details &amp; cover settings</string>
+    <string name="context_menu_add_to_collection">Add to collection</string>
+    <string name="context_menu_select_multiple">Select multiple</string>
+    <string name="context_menu_dismiss_cd">Close menu</string>
+    <string name="library_selected_count">%1$d selected</string>
+    <string name="library_select_all">Select all</string>
+    <string name="library_deselect_all">Deselect all</string>
+    <string name="library_exit_selection_cd">Exit selection</string>
+    <string name="library_multi_collection">Collection</string>
+    <string name="library_multi_details">Details</string>
+    <string name="library_multi_single_only">Single only</string>
+    <string name="library_multi_remove_title">Remove %1$d books?</string>
+    <string name="library_multi_remove_body">%1$d books will be removed from Reader. Original files will not be deleted.</string>
+    <string name="library_books_selected_sub">%1$d books selected</string>
+    <string name="library_more_collections_badge">+%1$d</string>
 </resources>

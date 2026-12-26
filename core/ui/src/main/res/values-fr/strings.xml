@@ -990,4 +990,19 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="comic_corrupted_archive">Impossible d\'ouvrir cette archive CBZ. Le fichier est peut-être corrompu ou inaccessible.</string>
     <string name="comic_page_decode_error">Impossible d\'afficher la page %1$d</string>
     <string name="comic_page_counter">%1$d / %2$d</string>
+    <string name="context_menu_book_details">Détails et couverture du livre</string>
+    <string name="context_menu_add_to_collection">Ajouter à une collection</string>
+    <string name="context_menu_select_multiple">Sélection multiple</string>
+    <string name="context_menu_dismiss_cd">Fermer le menu</string>
+    <string name="library_selected_count">%1$d sélectionnés</string>
+    <string name="library_select_all">Tout sélectionner</string>
+    <string name="library_deselect_all">Tout désélectionner</string>
+    <string name="library_exit_selection_cd">Quitter la sélection</string>
+    <string name="library_multi_collection">Collection</string>
+    <string name="library_multi_details">Détails</string>
+    <string name="library_multi_single_only">Un seul</string>
+    <string name="library_multi_remove_title">Supprimer %1$d livres ?</string>
+    <string name="library_multi_remove_body">%1$d livres seront retirés de Reader. Les fichiers d\'origine ne seront pas supprimés.</string>
+    <string name="library_books_selected_sub">%1$d livres sélectionnés</string>
+    <string name="library_more_collections_badge">+%1$d</string>
 </resources>

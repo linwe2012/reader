@@ -1,6 +1,10 @@
 package com.linleon.reader.feature.library
 
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,21 +57,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -74,6 +85,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -127,6 +140,7 @@ import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
 import com.linleon.reader.core.ui.R as UiR
@@ -210,14 +224,35 @@ fun LibraryScreen(
     isTabMode: Boolean = false,
     transitionHooks: LibraryTransitionHooks = LibraryTransitionHooks(),
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
+    onMultiSelectChanged: (Boolean) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showSearch by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var showCollectionsPickerDialog by remember { mutableStateOf(false) }
+    var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var selectionState by remember { mutableStateOf(LibrarySelectionState()) }
+    var contextMenuAnchor by remember { mutableStateOf<BookContextMenuAnchor?>(null) }
+    val contextMenuProgress = remember { Animatable(0f) }
+    var collectionSheetBookIds by remember { mutableStateOf<List<String>?>(null) }
+    var deleteConfirmBooks by remember { mutableStateOf<List<Book>?>(null) }
+
+    LaunchedEffect(selectionState.isActive) {
+        onMultiSelectChanged(selectionState.isActive)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onMultiSelectChanged(false) }
+    }
+
+    BackHandler(enabled = selectionState.isActive && contextMenuAnchor == null) {
+        selectionState = LibrarySelectionState()
+    }
 
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
@@ -225,229 +260,416 @@ fun LibraryScreen(
         callbacks.onDismissStatus()
     }
 
-    Scaffold(
-        modifier = modifier,
-        snackbarHost = { QuietSnackbarHost(snackbarHostState) },
-        topBar = {
-            ReaderTopBar(
-                title = stringResource(UiR.string.library_title),
-                actions = {
-                    IconButton(onClick = callbacks.onOpenSearch) {
-                        Icon(
-                            imageVector = Lucide.Search,
-                            contentDescription = stringResource(UiR.string.library_search_cd),
-                        )
-                    }
-                    IconButton(onClick = callbacks.onToggleViewMode) {
-                        Icon(
-                            imageVector =
-                                when (state.viewMode) {
-                                    LibraryViewMode.GRID -> Lucide.List
-                                    LibraryViewMode.LIST -> Lucide.Library
-                                    LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
-                                },
-                            contentDescription = stringResource(UiR.string.library_switch_layout_cd),
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Lucide.ArrowUpDown, contentDescription = stringResource(UiR.string.library_sort_books_cd))
-                        }
-                        SortDropdownMenu(
-                            expanded = showSortMenu,
-                            current = state.query.sortOrder,
-                            onDismiss = { showSortMenu = false },
-                            onSelect = {
-                                showSortMenu = false
-                                callbacks.onSortOrderChanged(it)
-                            },
-                        )
-                    }
-                    Box {
-                        val overflowState =
-                            computeLibraryOverflowMenuState(
-                                isTabMode = isTabMode,
-                                showBottomBar = state.readerSettings.showLibraryBottomBar,
-                                barItems = state.readerSettings.libraryBarItems,
-                            )
-                        val showPlusIcon = overflowState.showPlusIcon
-                        IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(
-                                imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
-                                contentDescription =
-                                    stringResource(
-                                        if (showPlusIcon) {
-                                            UiR.string.library_add_book_or_folder_cd
-                                        } else {
-                                            UiR.string.library_more_actions_cd
-                                        },
-                                    ),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false },
-                            shape = RoundedCornerShape(14.dp),
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 6.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.library_file_scan)) },
-                                leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onOpenFileScan()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.import_book)) },
-                                leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onPickFile()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.import_folder)) },
-                                leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onPickFolder()
-                                },
-                            )
-                            if (overflowState.showCollections) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.nav_collections)) },
-                                    leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showCollectionsPickerDialog = true
-                                    },
-                                )
-                            }
-                            if (overflowState.showSources) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.remote_sources)) },
-                                    leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onOpenSources()
-                                    },
-                                )
-                            }
-                            if (overflowState.showToolbox) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.nav_toolbox)) },
-                                    leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onOpenToolbox()
-                                    },
-                                )
-                            }
-                            if (overflowState.showNotes) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.notes_title)) },
-                                    leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onOpenNotes()
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.stats_title)) },
-                                leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    callbacks.onOpenStats()
-                                },
-                            )
-                            if (overflowState.showNewCollection) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.new_collection)) },
-                                    leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showCreateCollectionDialog = true
-                                    },
-                                )
-                            }
-                            if (overflowState.showSettings) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.settings_and_updates)) },
-                                    leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onOpenAppSettings()
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
+    fun openContextMenu(
+        book: Book,
+        mode: LibraryViewMode,
+        coverBounds: Rect,
+        rowBounds: Rect?,
+        cornerRadiusDp: Float,
+    ) {
+        if (transitionHooks.activeBookId != null || contextMenuAnchor != null) return
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val anchor =
+            BookContextMenuAnchor(
+                book = book,
+                mode = mode,
+                coverBoundsInRoot = coverBounds,
+                rowBoundsInRoot = rowBounds,
+                cornerRadiusDp = cornerRadiusDp,
+                bookmarkCount = state.bookmarkCounts[book.id.value] ?: 0,
+                progress = state.bookProgressMap[book.id.value] ?: 0.0,
+                showFormat = state.readerSettings.librarySpineShowFormat,
+                showRibbons = state.readerSettings.librarySpineShowRibbons,
+                coverStyle = state.readerSettings.coverStyleFor(book.id.value),
             )
-        },
-        bottomBar = {
-            if (!isTabMode && state.readerSettings.showLibraryBottomBar) {
-                LibraryBottomBar(
-                    enabledItems = state.readerSettings.libraryBarItems,
-                    activeKey = "library",
-                    onLibrary = { callbacks.onCollectionSelected(null) },
-                    onCollections = { showCollectionsPickerDialog = true },
-                    onSources = callbacks.onOpenSources,
-                    onToolbox = callbacks.onOpenToolbox,
-                    onSettings = callbacks.onOpenAppSettings,
-                )
-            }
-        },
-    ) { innerPadding ->
-        Column(
+        scope.launch {
+            contextMenuProgress.snapTo(0f)
+            contextMenuAnchor = anchor
+        }
+    }
+
+    fun toggleSelection(book: Book) {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        selectionState = toggleBookSelection(selectionState, book.id.value)
+    }
+
+    val visibleBookIds = remember(state.books) { state.books.map { it.id.value } }
+    val allVisibleSelected =
+        visibleBookIds.isNotEmpty() && visibleBookIds.all { it in selectionState.selectedIds }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    rootOriginInRoot = coords.boundsInRoot().topLeft
+                },
+    ) {
+        Scaffold(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
-        ) {
-            if (state.isImporting) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            if (showSearch) {
-                QuietSearchBox(
-                    value = state.query.searchText,
-                    onValueChange = callbacks.onSearchTextChanged,
-                    placeholder = stringResource(UiR.string.library_search_placeholder),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                    .graphicsLayer {
+                        val p =
+                            if (contextMenuAnchor != null) {
+                                contextMenuProgress.value.coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                        if (p <= 0.0005f) {
+                            scaleX = 1f
+                            scaleY = 1f
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                renderEffect = null
+                            }
+                            return@graphicsLayer
+                        }
+                        val scale = 1f - 0.035f * p
+                        scaleX = scale
+                        scaleY = scale
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val radiusPx = with(density) { 10.dp.toPx() } * p
+                            renderEffect =
+                                if (radiusPx > 0.4f) {
+                                    BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+                                } else {
+                                    null
+                                }
+                        }
+                    },
+            snackbarHost = { QuietSnackbarHost(snackbarHostState) },
+            topBar = {
+                if (selectionState.isActive) {
+                    LibraryMultiSelectTopBar(
+                        selectedCount = selectionState.count,
+                        allVisibleSelected = allVisibleSelected,
+                        onExit = { selectionState = LibrarySelectionState() },
+                        onToggleSelectAll = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            selectionState = toggleSelectAll(selectionState, visibleBookIds)
+                        },
+                    )
+                } else {
+                    ReaderTopBar(
+                        title = stringResource(UiR.string.library_title),
+                        actions = {
+                            IconButton(onClick = callbacks.onOpenSearch) {
+                                Icon(
+                                    imageVector = Lucide.Search,
+                                    contentDescription = stringResource(UiR.string.library_search_cd),
+                                )
+                            }
+                            IconButton(onClick = callbacks.onToggleViewMode) {
+                                Icon(
+                                    imageVector =
+                                        when (state.viewMode) {
+                                            LibraryViewMode.GRID -> Lucide.List
+                                            LibraryViewMode.LIST -> Lucide.Library
+                                            LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
+                                        },
+                                    contentDescription = stringResource(UiR.string.library_switch_layout_cd),
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(
+                                        Lucide.ArrowUpDown,
+                                        contentDescription = stringResource(UiR.string.library_sort_books_cd),
+                                    )
+                                }
+                                SortDropdownMenu(
+                                    expanded = showSortMenu,
+                                    current = state.query.sortOrder,
+                                    onDismiss = { showSortMenu = false },
+                                    onSelect = {
+                                        showSortMenu = false
+                                        callbacks.onSortOrderChanged(it)
+                                    },
+                                )
+                            }
+                            Box {
+                                val overflowState =
+                                    computeLibraryOverflowMenuState(
+                                        isTabMode = isTabMode,
+                                        showBottomBar = state.readerSettings.showLibraryBottomBar,
+                                        barItems = state.readerSettings.libraryBarItems,
+                                    )
+                                val showPlusIcon = overflowState.showPlusIcon
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
+                                        contentDescription =
+                                            stringResource(
+                                                if (showPlusIcon) {
+                                                    UiR.string.library_add_book_or_folder_cd
+                                                } else {
+                                                    UiR.string.library_more_actions_cd
+                                                },
+                                            ),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 6.dp,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.library_file_scan)) },
+                                        leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onOpenFileScan()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.import_book)) },
+                                        leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onPickFile()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.import_folder)) },
+                                        leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onPickFolder()
+                                        },
+                                    )
+                                    if (overflowState.showCollections) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.nav_collections)) },
+                                            leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showCollectionsPickerDialog = true
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showSources) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.remote_sources)) },
+                                            leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenSources()
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showToolbox) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.nav_toolbox)) },
+                                            leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenToolbox()
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showNotes) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.notes_title)) },
+                                            leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenNotes()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.stats_title)) },
+                                        leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onOpenStats()
+                                        },
+                                    )
+                                    if (overflowState.showNewCollection) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.new_collection)) },
+                                            leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showCreateCollectionDialog = true
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showSettings) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.settings_and_updates)) },
+                                            leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenAppSettings()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            bottomBar = {
+                if (selectionState.isActive) {
+                    LibraryMultiSelectActionBar(
+                        selection = selectionState,
+                        onAddToCollection = {
+                            collectionSheetBookIds = selectionState.selectedIds.toList()
+                        },
+                        onOpenDetails = {
+                            val singleId =
+                                selectionState.selectedIds.firstOrNull()
+                                    ?: return@LibraryMultiSelectActionBar
+                            val book =
+                                state.books.firstOrNull { it.id.value == singleId }
+                                    ?: return@LibraryMultiSelectActionBar
+                            selectionState = LibrarySelectionState()
+                            callbacks.onOpenBookDetail(book)
+                        },
+                        onRemove = {
+                            val targets = state.books.filter { it.id.value in selectionState.selectedIds }
+                            if (targets.isNotEmpty()) {
+                                deleteConfirmBooks = targets
+                            }
+                        },
+                    )
+                } else if (!isTabMode && state.readerSettings.showLibraryBottomBar) {
+                    LibraryBottomBar(
+                        enabledItems = state.readerSettings.libraryBarItems,
+                        activeKey = "library",
+                        onLibrary = { callbacks.onCollectionSelected(null) },
+                        onCollections = { showCollectionsPickerDialog = true },
+                        onSources = callbacks.onOpenSources,
+                        onToolbox = callbacks.onOpenToolbox,
+                        onSettings = callbacks.onOpenAppSettings,
+                    )
+                }
+            },
+        ) { innerPadding ->
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+            ) {
+                if (state.isImporting) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (showSearch && !selectionState.isActive) {
+                    QuietSearchBox(
+                        value = state.query.searchText,
+                        onValueChange = callbacks.onSearchTextChanged,
+                        placeholder = stringResource(UiR.string.library_search_placeholder),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                    )
+                }
+                if (!selectionState.isActive) {
+                    CollectionChipsBar(
+                        collections = state.collections,
+                        selectedId = state.query.selectedCollectionId,
+                        onSelect = callbacks.onCollectionSelected,
+                        onCreateClick = { showCreateCollectionDialog = true },
+                    )
+                }
+                LibraryContentBody(
+                    state = state,
+                    transitionHooks = transitionHooks,
+                    selectionMode = selectionState.isActive,
+                    selectedIds = selectionState.selectedIds,
+                    contextHiddenBookId = contextMenuAnchor?.book?.id?.value,
+                    onRegisterLaunchAnchor = onRegisterLaunchAnchor,
+                    onBookClick = { book ->
+                        if (selectionState.isActive) {
+                            toggleSelection(book)
+                        } else if (book.isLocallyReadable) {
+                            callbacks.onOpenBook(book)
+                        } else if (book.isRemote) {
+                            callbacks.onDownloadBook(book)
+                        } else {
+                            callbacks.onRefreshBook(book.id)
+                        }
+                    },
+                    onBookLongPressWithBounds = { book, mode, coverBounds, rowBounds, cornerRadiusDp ->
+                        if (selectionState.isActive) {
+                            toggleSelection(book)
+                        } else {
+                            openContextMenu(book, mode, coverBounds, rowBounds, cornerRadiusDp)
+                        }
+                    },
+                    onImportClick = callbacks.onPickFile,
+                    onRetry = callbacks.onDismissStatus,
                 )
             }
-            CollectionChipsBar(
+        }
+
+        val activeAnchor = contextMenuAnchor
+        if (activeAnchor != null) {
+            LibraryBookContextMenuOverlay(
+                anchor = activeAnchor,
                 collections = state.collections,
-                selectedId = state.query.selectedCollectionId,
-                onSelect = callbacks.onCollectionSelected,
-                onCreateClick = { showCreateCollectionDialog = true },
-            )
-            LibraryContentBody(
-                state = state,
-                transitionHooks = transitionHooks,
-                onRegisterLaunchAnchor = onRegisterLaunchAnchor,
-                onBookClick = { book ->
-                    if (book.isLocallyReadable) {
-                        callbacks.onOpenBook(book)
-                    } else if (book.isRemote) {
-                        callbacks.onDownloadBook(book)
-                    } else {
-                        callbacks.onRefreshBook(book.id)
-                    }
+                rootOriginInRoot = rootOriginInRoot,
+                progress = contextMenuProgress,
+                onDismissComplete = { contextMenuAnchor = null },
+                onOpenDetails = { book -> callbacks.onOpenBookDetail(book) },
+                onAddToCollection = { book -> collectionSheetBookIds = listOf(book.id.value) },
+                onSelectMultiple = { book ->
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    selectionState = enterMultiSelectWith(book.id.value)
                 },
-                onBookLongPress = callbacks.onOpenBookDetail,
-                onImportClick = callbacks.onPickFile,
-                onRetry = callbacks.onDismissStatus,
+                onRemove = { book -> deleteConfirmBooks = listOf(book) },
             )
         }
+    }
+
+    val activeCollectionIds = collectionSheetBookIds
+    if (activeCollectionIds != null) {
+        val targetBooks =
+            remember(activeCollectionIds, state.books) {
+                val idSet = activeCollectionIds.toSet()
+                state.books.filter { it.id.value in idSet }
+            }
+        if (targetBooks.isNotEmpty()) {
+            LibraryCollectionBottomSheet(
+                targetBooks = targetBooks,
+                collections = state.collections,
+                onToggleCollection = { collectionId, assign ->
+                    targetBooks.forEach { book ->
+                        val next = computeBatchCollectionAssignment(book.collectionIds, collectionId, assign)
+                        callbacks.onSetCollections(book.id, next)
+                    }
+                },
+                onCreateCollection = callbacks.onCreateCollection,
+                onDismiss = { collectionSheetBookIds = null },
+            )
+        } else {
+            LaunchedEffect(activeCollectionIds) {
+                collectionSheetBookIds = null
+            }
+        }
+    }
+
+    val pendingDeleteBooks = deleteConfirmBooks
+    if (pendingDeleteBooks != null && pendingDeleteBooks.isNotEmpty()) {
+        LibraryDeleteConfirmSheet(
+            targetBooks = pendingDeleteBooks,
+            onConfirm = {
+                deleteConfirmBooks = null
+                pendingDeleteBooks.forEach { book -> callbacks.onRemoveBook(book.id) }
+                if (selectionState.isActive) {
+                    selectionState = LibrarySelectionState()
+                }
+            },
+            onDismiss = { deleteConfirmBooks = null },
+        )
     }
 
     if (showCollectionsPickerDialog) {
@@ -536,9 +758,12 @@ fun LibraryScreen(
 private fun LibraryContentBody(
     state: LibraryUiState,
     transitionHooks: LibraryTransitionHooks,
+    selectionMode: Boolean,
+    selectedIds: Set<String>,
+    contextHiddenBookId: String?,
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit,
     onBookClick: (Book) -> Unit,
-    onBookLongPress: (Book) -> Unit,
+    onBookLongPressWithBounds: (Book, LibraryViewMode, Rect, Rect?, Float) -> Unit,
     onImportClick: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -625,7 +850,12 @@ private fun LibraryContentBody(
                                         null
                                     },
                             ),
-                        hideCoverProvider = { isTargetBook && transitionHooks.hideTappedItemProvider() },
+                        hideCoverProvider = {
+                            (isTargetBook && transitionHooks.hideTappedItemProvider()) ||
+                                contextHiddenBookId == book.id.value
+                        },
+                        selectionMode = selectionMode,
+                        selected = book.id.value in selectedIds,
                         onCoverBoundsChanged = { coords ->
                             onRegisterLaunchAnchor(
                                 BookLaunchAnchor(
@@ -641,7 +871,16 @@ private fun LibraryContentBody(
                         },
                         coverStyle = state.readerSettings.coverStyleFor(book.id.value),
                         onClick = { onBookClick(book) },
-                        onLongClick = { onBookLongPress(book) },
+                        onLongClick = {},
+                        onLongClickWithBounds = { coverBounds ->
+                            onBookLongPressWithBounds(
+                                book,
+                                LibraryViewMode.GRID,
+                                coverBounds,
+                                null,
+                                book.faceRadius(visuals.coverRadiusDp.toFloat()),
+                            )
+                        },
                     )
                 }
             }
@@ -653,7 +892,10 @@ private fun LibraryContentBody(
                 bookProgressMap = state.bookProgressMap,
                 bookmarkCounts = state.bookmarkCounts,
                 onBookClick = onBookClick,
-                onBookLongPress = onBookLongPress,
+                onBookLongPress = {},
+                onBookLongPressWithBounds = { book, spineBounds ->
+                    onBookLongPressWithBounds(book, LibraryViewMode.SPINE_SHELF, spineBounds, null, 10f)
+                },
                 bookCoverStyles = settings.bookCoverStyles,
                 spineWidth = settings.librarySpineWidth,
                 showRibbons = settings.librarySpineShowRibbons,
@@ -662,6 +904,9 @@ private fun LibraryContentBody(
                 animateReordering =
                     settings.animateBookOpenTransition &&
                         state.query.sortOrder == LibrarySortOrder.LAST_OPENED,
+                selectionMode = selectionMode,
+                selectedIds = selectedIds,
+                contextHiddenBookId = contextHiddenBookId,
                 transitionHooks = transitionHooks,
                 onRegisterLaunchAnchor = onRegisterLaunchAnchor,
             )
@@ -701,6 +946,9 @@ private fun LibraryContentBody(
                                     },
                             ),
                         hideCoverProvider = { isTargetBook && transitionHooks.hideTappedItemProvider() },
+                        hideRowProvider = { contextHiddenBookId == book.id.value },
+                        selectionMode = selectionMode,
+                        selected = book.id.value in selectedIds,
                         titleExitProgressProvider =
                             if (isTargetListBook) {
                                 transitionHooks.listTitleExitProgressProvider
@@ -722,7 +970,16 @@ private fun LibraryContentBody(
                         },
                         coverStyle = state.readerSettings.coverStyleFor(book.id.value),
                         onClick = { onBookClick(book) },
-                        onLongClick = { onBookLongPress(book) },
+                        onLongClick = {},
+                        onLongClickWithBounds = { coverBounds, rowBounds ->
+                            onBookLongPressWithBounds(
+                                book,
+                                LibraryViewMode.LIST,
+                                coverBounds,
+                                rowBounds,
+                                book.faceRadius(thumbRadiusDp),
+                            )
+                        },
                     )
                 }
             }
@@ -873,8 +1130,11 @@ internal fun BookGridCard(
     modifier: Modifier = Modifier,
     compactGrid: Boolean = false,
     coverStyle: BookCoverStyle = BookCoverStyle(),
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
     hideCoverProvider: () -> Boolean = { false },
     onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
+    onLongClickWithBounds: ((Rect) -> Unit)? = null,
 ) {
     val spacing = LocalReaderSpacing.current
     val readTimeLabel = if (visuals.showReadTime) book.formattedReadingTime else null
@@ -887,15 +1147,27 @@ internal fun BookGridCard(
     val cardShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(cardRadius)
     val cardInteraction = remember { MutableInteractionSource() }
     val isCardPressed by cardInteraction.collectIsPressedAsState()
+    var latestCoverBounds by remember { mutableStateOf(Rect.Zero) }
     val cardScale by animateFloatAsState(
-        targetValue = if (isCardPressed) 0.965f else 1f,
+        targetValue =
+            when {
+                isCardPressed -> 0.965f
+                selectionMode && selected -> 0.965f
+                else -> 1f
+            },
         animationSpec = tween(durationMillis = 180, easing = CardPressEasing),
         label = "cardScale",
     )
     Surface(
         shape = cardShape,
         color = if (visuals.frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
-        border = if (visuals.frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border =
+            when {
+                !visuals.frameless && selectionMode && selected ->
+                    BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                visuals.frameless -> null
+                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            },
         modifier =
             modifier
                 .fillMaxWidth()
@@ -904,7 +1176,13 @@ internal fun BookGridCard(
                     interactionSource = cardInteraction,
                     indication = null,
                     onClick = onClick,
-                    onLongClick = onLongClick,
+                    onLongClick = {
+                        if (onLongClickWithBounds != null) {
+                            onLongClickWithBounds(latestCoverBounds)
+                        } else {
+                            onLongClick()
+                        }
+                    },
                 ).graphicsLayer {
                     scaleX = cardScale
                     scaleY = cardScale
@@ -917,21 +1195,48 @@ internal fun BookGridCard(
                 else -> spacing.xs
             }
         Column(modifier = Modifier.padding(contentPadding)) {
-            BookCoverThumbnail(
-                book = book,
-                compact = compactGrid && visuals.showTitle,
-                cornerRadius = coverRadius,
-                progressBar = if (showProgressBar) progress.toFloat() else null,
-                coverStyle = coverStyle,
+            Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .aspectRatio(visuals.coverAspectRatio)
-                        .onGloballyPositioned { coords ->
-                            if (!isCardPressed) onCoverBoundsChanged(coords)
-                        }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
-                        .clip(RoundedCornerShape(coverRadius)),
-            )
+                        .aspectRatio(visuals.coverAspectRatio),
+            ) {
+                BookCoverThumbnail(
+                    book = book,
+                    compact = compactGrid && visuals.showTitle,
+                    cornerRadius = coverRadius,
+                    progressBar = if (showProgressBar) progress.toFloat() else null,
+                    coverStyle = coverStyle,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { coords ->
+                                latestCoverBounds = coords.boundsInRoot()
+                                if (!isCardPressed) onCoverBoundsChanged(coords)
+                            }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
+                            .clip(RoundedCornerShape(coverRadius))
+                            .then(
+                                if (visuals.frameless && selectionMode && selected) {
+                                    Modifier.border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(coverRadius),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                )
+                if (selectionMode) {
+                    LibrarySelectionBadge(
+                        selected = selected,
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp),
+                    )
+                }
+            }
             if (hasAnyText) {
                 Spacer(Modifier.height(if (compactGrid) 5.dp else spacing.xs))
             }
@@ -993,9 +1298,13 @@ internal fun BookListRow(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     coverStyle: BookCoverStyle = BookCoverStyle(),
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
     hideCoverProvider: () -> Boolean = { false },
+    hideRowProvider: () -> Boolean = { false },
     titleExitProgressProvider: () -> Float = { 0f },
     onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
+    onLongClickWithBounds: ((Rect, Rect) -> Unit)? = null,
 ) {
     val spacing = LocalReaderSpacing.current
     val readTimeLabel = if (visuals.showReadTime) book.formattedReadingTime else null
@@ -1004,32 +1313,63 @@ internal fun BookListRow(
     val hasBadgeRow = visuals.showFormat || visuals.showStatus || showProgressBadge || readTimeLabel != null
     val thumbRadius = book.faceRadius((visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).toFloat()).dp
     val rowRadius = (visuals.coverRadiusDp + 2).coerceAtLeast(4).dp
-    val rowShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(rowRadius)
+    val rowShape =
+        if (visuals.frameless && !(selectionMode && selected)) {
+            RectangleShape
+        } else {
+            RoundedCornerShape(rowRadius)
+        }
     val thumbHeight = 74.dp
     val thumbWidth = (74f * visuals.coverAspectRatio).coerceIn(44f, 64f).dp
     val rowInteraction = remember { MutableInteractionSource() }
     val isRowPressed by rowInteraction.collectIsPressedAsState()
+    var latestCoverBounds by remember { mutableStateOf(Rect.Zero) }
+    var latestRowBounds by remember { mutableStateOf(Rect.Zero) }
     val rowScale by animateFloatAsState(
-        targetValue = if (isRowPressed) 0.975f else 1f,
+        targetValue =
+            when {
+                isRowPressed -> 0.975f
+                selectionMode && selected -> 0.985f
+                else -> 1f
+            },
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "rowScale",
     )
     Surface(
         shape = rowShape,
-        color = if (visuals.frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
-        border = if (visuals.frameless) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color =
+            when {
+                selectionMode && selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                visuals.frameless -> Color.Transparent
+                else -> MaterialTheme.colorScheme.surface
+            },
+        border =
+            when {
+                selectionMode && selected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                visuals.frameless -> null
+                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            },
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(rowShape)
+                .onGloballyPositioned { coords ->
+                    latestRowBounds = coords.boundsInRoot()
+                }.clip(rowShape)
                 .combinedClickable(
                     interactionSource = rowInteraction,
                     indication = null,
                     onClick = onClick,
-                    onLongClick = onLongClick,
+                    onLongClick = {
+                        if (onLongClickWithBounds != null) {
+                            onLongClickWithBounds(latestCoverBounds, latestRowBounds)
+                        } else {
+                            onLongClick()
+                        }
+                    },
                 ).graphicsLayer {
                     scaleX = rowScale
                     scaleY = rowScale
+                    alpha = if (hideRowProvider()) 0f else 1f
                 },
     ) {
         Row(
@@ -1049,6 +1389,7 @@ internal fun BookListRow(
                     Modifier
                         .size(width = thumbWidth, height = thumbHeight)
                         .onGloballyPositioned { coords ->
+                            latestCoverBounds = coords.boundsInRoot()
                             if (!isRowPressed) onCoverBoundsChanged(coords)
                         }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(thumbRadius)),
@@ -1110,6 +1451,10 @@ internal fun BookListRow(
                         }
                     }
                 }
+            }
+            if (selectionMode) {
+                Spacer(Modifier.width(spacing.xs))
+                LibrarySelectionBadge(selected = selected)
             }
         }
     }

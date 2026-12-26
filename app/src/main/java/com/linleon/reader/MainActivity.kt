@@ -680,6 +680,7 @@ class MainActivity : AppCompatActivity() {
                                 latestBookmarkCounts = uiState.bookmarkCounts
                             }
                             val libraryTransitionHooks = bookStageController.buildLibraryTransitionHooks()
+                            var isLibraryMultiSelectActive by remember { mutableStateOf(false) }
 
                             if (!tabMode) {
                                 LibraryScreen(
@@ -689,6 +690,7 @@ class MainActivity : AppCompatActivity() {
                                     isTabMode = false,
                                     transitionHooks = libraryTransitionHooks,
                                     onRegisterLaunchAnchor = coverBoundsRegistry::register,
+                                    onMultiSelectChanged = { isLibraryMultiSelectActive = it },
                                 )
                             } else {
                                 val sourcesViewModel: SourcesViewModel =
@@ -854,19 +856,22 @@ class MainActivity : AppCompatActivity() {
                                                     isTabMode = true,
                                                     transitionHooks = libraryTransitionHooks,
                                                     onRegisterLaunchAnchor = coverBoundsRegistry::register,
+                                                    onMultiSelectChanged = { isLibraryMultiSelectActive = it },
                                                 )
                                             }
                                         }
                                     }
-                                    com.linleon.reader.feature.library.LibraryBottomBar(
-                                        enabledItems = uiState.readerSettings.libraryBarItems,
-                                        activeKey = activeTab,
-                                        onLibrary = { activeTab = "library" },
-                                        onCollections = { activeTab = "collections" },
-                                        onSources = { activeTab = "sources" },
-                                        onToolbox = { activeTab = "toolbox" },
-                                        onSettings = { activeTab = "settings" },
-                                    )
+                                    if (!isLibraryMultiSelectActive || activeTab != "library") {
+                                        com.linleon.reader.feature.library.LibraryBottomBar(
+                                            enabledItems = uiState.readerSettings.libraryBarItems,
+                                            activeKey = activeTab,
+                                            onLibrary = { activeTab = "library" },
+                                            onCollections = { activeTab = "collections" },
+                                            onSources = { activeTab = "sources" },
+                                            onToolbox = { activeTab = "toolbox" },
+                                            onSettings = { activeTab = "settings" },
+                                        )
+                                    }
                                 }
                             }
                         }

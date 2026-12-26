@@ -38,7 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -101,6 +104,10 @@ fun BookshelfSpineView(
     showProgress: Boolean = true,
     transitionHooks: LibraryTransitionHooks = LibraryTransitionHooks(),
     animateReordering: Boolean = false,
+    selectionMode: Boolean = false,
+    selectedIds: Set<String> = emptySet(),
+    contextHiddenBookId: String? = null,
+    onBookLongPressWithBounds: ((Book, Rect) -> Unit)? = null,
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
@@ -222,8 +229,17 @@ fun BookshelfSpineView(
                                     showFormat = showFormat,
                                     isDark = isDark,
                                     coverStyle = bookCoverStyles[slot.book.id.value] ?: BookCoverStyle(),
+                                    selectionMode = selectionMode,
+                                    selected = slot.book.id.value in selectedIds,
                                     onClick = { onBookClick(slot.book) },
                                     onLongClick = { onBookLongPress(slot.book) },
+                                    onLongClickWithBounds = { rect ->
+                                        if (onBookLongPressWithBounds != null) {
+                                            onBookLongPressWithBounds(slot.book, rect)
+                                        } else {
+                                            onBookLongPress(slot.book)
+                                        }
+                                    },
                                     onSpineBoundsChanged = { coords ->
                                         val rect = coords.boundsInRoot()
                                         onRegisterLaunchAnchor(
@@ -252,14 +268,21 @@ fun BookshelfSpineView(
                                                     }
                                                 }
                                             }.shelfNeighborParting(
-                                                isTargetBook = transitionHooks.activeBookId == slot.book.id.value,
+                                                isTargetBook =
+                                                    transitionHooks.activeBookId == slot.book.id.value ||
+                                                        contextHiddenBookId == slot.book.id.value,
                                                 clearancePlacement = clearancePositions[slot.book.id.value],
                                                 groupClearance = groupClearance,
                                                 groupProgress = { groupProgress?.value ?: 0f },
                                                 currentRowIndex = rowIndex,
                                                 activeTransition = transitionHooks.activeSpineTransition,
                                                 partingProgressProvider = transitionHooks.shelfPartingProgressProvider,
-                                                hideTappedProvider = transitionHooks.hideTappedItemProvider,
+                                                hideTappedProvider = {
+                                                    val isOpeningTarget =
+                                                        transitionHooks.activeBookId == slot.book.id.value
+                                                    (isOpeningTarget && transitionHooks.hideTappedItemProvider()) ||
+                                                        contextHiddenBookId == slot.book.id.value
+                                                },
                                             ),
                                 )
                             }
@@ -504,12 +527,16 @@ private fun BookSpineItem(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     coverStyle: BookCoverStyle = BookCoverStyle(),
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClickWithBounds: ((Rect) -> Unit)? = null,
     onSpineBoundsChanged: (LayoutCoordinates) -> Unit = {},
 ) {
     // Tactile hover lift (-4dp, +7% brightness) and press micro-bounce (-1dp, 0.985f scale).
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
+    var latestBounds by remember { mutableStateOf(Rect.Zero) }
     val liftY by animateDpAsState(
         targetValue =
             when {
@@ -525,7 +552,12 @@ private fun BookSpineItem(
         label = "spineLift",
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.985f else 1f,
+        targetValue =
+            when {
+                isPressed -> 0.985f
+                selectionMode && selected -> 0.965f
+                else -> 1f
+            },
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "spineScale",
     )
@@ -542,8 +574,10 @@ private fun BookSpineItem(
             Modifier
                 .width(width)
                 .height(height)
-                .onGloballyPositioned { coords -> onSpineBoundsChanged(coords) }
-                .then(modifier)
+                .onGloballyPositioned { coords ->
+                    latestBounds = coords.boundsInRoot()
+                    onSpineBoundsChanged(coords)
+                }.then(modifier)
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     translationY = liftY.toPx()
@@ -551,11 +585,23 @@ private fun BookSpineItem(
                     scaleY = pressScale
                 }.shadow(elevation = 4.dp, shape = spineShape)
                 .clip(spineShape)
-                .combinedClickable(
+                .then(
+                    if (selectionMode && selected) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, spineShape)
+                    } else {
+                        Modifier
+                    },
+                ).combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick,
-                    onLongClick = onLongClick,
+                    onLongClick = {
+                        if (onLongClickWithBounds != null) {
+                            onLongClickWithBounds(latestBounds)
+                        } else {
+                            onLongClick()
+                        }
+                    },
                 ),
     ) {
         BookSpineFace(
@@ -576,6 +622,16 @@ private fun BookSpineItem(
                     Modifier
                         .fillMaxSize()
                         .background(Color.White.copy(alpha = 0.07f)),
+            )
+        }
+        if (selectionMode) {
+            LibrarySelectionBadge(
+                selected = selected,
+                sizeDp = 20.dp,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp),
             )
         }
     }
