@@ -62,6 +62,7 @@ import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkNoteCodec
 import com.linleon.reader.model.BookmarkNoteKind
+import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.core.ui.R as UiR
 
@@ -350,25 +351,93 @@ private fun NoteStyleToggleChip(
     }
 }
 
-/** Search hit returned by [ReaderTextSearch]. */
+/** Search hit returned by in-book search (whole-book TXT, Markdown, EPUB, PDF, or TOC fallback). */
 data class TextSearchMatch(
     val lineIndex: Int,
     val snippet: String,
     val chapterTitle: String,
     val progression: Double,
+    val locatorJson: String? = null,
+    val tocHref: String? = null,
+    val matchStart: Int = -1,
+    val matchEnd: Int = -1,
 )
 
+/** Reading position captured before the user jumps to a search result. */
+data class SearchReturnAnchor(
+    val locator: LocatorData,
+    val chapterTitle: String,
+    val progression: Double,
+)
+
+/**
+ * Tracks the pre-search reading origin so the user can always jump back to where they were
+ * before searching — even after jumping between multiple hits or changing the search query.
+ */
+data class SearchReturnState(
+    val anchor: SearchReturnAnchor? = null,
+    val hasJumpedFromSearch: Boolean = false,
+) {
+    val canReturn: Boolean
+        get() = anchor != null && hasJumpedFromSearch
+
+    /** Captures the pre-search origin only if one is not already anchored. */
+    fun captureOriginIfAbsent(
+        locator: LocatorData?,
+        chapterTitle: String,
+        progression: Double,
+    ): SearchReturnState {
+        if (anchor != null || locator == null) return this
+        return copy(
+            anchor =
+                SearchReturnAnchor(
+                    locator = locator,
+                    chapterTitle = chapterTitle,
+                    progression = progression.coerceIn(0.0, 1.0),
+                ),
+        )
+    }
+
+    /** Marks that the user jumped to a search result, preserving the first pre-search origin. */
+    fun onSearchJump(
+        currentLocator: LocatorData?,
+        currentChapterTitle: String,
+        currentProgression: Double,
+    ): SearchReturnState {
+        val anchored = captureOriginIfAbsent(currentLocator, currentChapterTitle, currentProgression)
+        return if (anchored.anchor != null) {
+            anchored.copy(hasJumpedFromSearch = true)
+        } else {
+            anchored
+        }
+    }
+
+    /** Clears an un-jumped origin when closing search, but keeps it if the user jumped. */
+    fun onSearchClosed(): SearchReturnState = if (hasJumpedFromSearch) this else SearchReturnState()
+
+    /** Clears the return anchor after jumping back or dismissing the pill. */
+    fun clear(): SearchReturnState = SearchReturnState()
+}
+
 object ReaderTextSearch {
-    private const val MAX_RESULTS = 80
+    const val DEFAULT_MAX_RESULTS = 200
     private const val SNIPPET_RADIUS = 36
+
+    /** CJK / non-ASCII queries are meaningful at 1 character; pure Latin/ASCII requires 2+. */
+    fun isQueryReady(query: String): Boolean {
+        val needle = query.trim()
+        if (needle.isEmpty()) return false
+        return needle.length >= 2 || needle.any { it.code > 0x7F }
+    }
 
     fun search(
         analyzedBook: AnalyzedTextBook,
         query: String,
         totalLines: Int? = null,
+        maxResults: Int = DEFAULT_MAX_RESULTS,
     ): List<TextSearchMatch> {
         val needle = query.trim()
-        if (needle.length < 2) return emptyList()
+        if (!isQueryReady(needle) || maxResults <= 0) return emptyList()
         val matches = mutableListOf<TextSearchMatch>()
         val denom = (totalLines ?: analyzedBook.blocks.lastOrNull()?.lineIndex ?: 1).coerceAtLeast(1)
 
@@ -376,14 +445,19 @@ object ReaderTextSearch {
             val raw = blockPlainText(block)
             if (raw.isEmpty()) continue
             var searchFrom = 0
-            while (matches.size < MAX_RESULTS) {
+            while (matches.size < maxResults) {
                 val idx = raw.indexOf(needle, startIndex = searchFrom, ignoreCase = true)
                 if (idx < 0) break
                 val start = (idx - SNIPPET_RADIUS).coerceAtLeast(0)
                 val end = (idx + needle.length + SNIPPET_RADIUS).coerceAtMost(raw.length)
                 val prefix = if (start > 0) "…" else ""
                 val suffix = if (end < raw.length) "…" else ""
-                val snippet = prefix + raw.substring(start, end).replace('\n', ' ').trim() + suffix
+                val rawSlice = raw.substring(start, end).replace('\n', ' ')
+                val leadingTrim = rawSlice.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+                val body = rawSlice.trim()
+                val snippet = prefix + body + suffix
+                val matchStart = (prefix.length + (idx - start) - leadingTrim).coerceIn(0, snippet.length)
+                val matchEnd = (matchStart + needle.length).coerceIn(matchStart, snippet.length)
                 val chapter =
                     analyzedBook.headings
                         .lastOrNull { it.lineIndex <= block.lineIndex }
@@ -396,10 +470,12 @@ object ReaderTextSearch {
                         snippet = snippet,
                         chapterTitle = chapter,
                         progression = prog,
+                        matchStart = matchStart,
+                        matchEnd = matchEnd,
                     )
                 searchFrom = idx + needle.length.coerceAtLeast(1)
             }
-            if (matches.size >= MAX_RESULTS) break
+            if (matches.size >= maxResults) break
         }
         return matches
     }

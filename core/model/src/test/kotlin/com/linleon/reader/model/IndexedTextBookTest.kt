@@ -176,4 +176,52 @@ class IndexedTextBookTest {
             assertTrue(midWin.endByteOffset < index.fileSizeBytes)
         }
     }
+
+    @Test
+    fun searchAllStreamsAcrossAllChunksAndResolvesChaptersAndOffsets() {
+        val content =
+            buildString {
+                repeat(25) { ch ->
+                    appendLine("Chapter ${ch + 1}")
+                    repeat(8) { p ->
+                        if (ch == 0 && p == 2) {
+                            appendLine("Opening clue: 围棋终局在此。")
+                        } else if (ch == 12 && p == 4) {
+                            appendLine("Middle mention of 围棋终局 in chapter thirteen.")
+                        } else if (ch == 24 && p == 6) {
+                            appendLine("Final chapter echoes 围棋终局 at the very end.")
+                        } else {
+                            appendLine("Filler paragraph $p in chapter ${ch + 1} with ordinary narrative text.")
+                        }
+                    }
+                }
+            }
+        val bookFile = tempFolder.newFile("whole_book_search.txt")
+        bookFile.writeText(content, Charsets.UTF_8)
+
+        val config = HeadingRuleConfig(BookId("search-book"), preset = HeadingPreset.ENGLISH_CHAPTER)
+        FileSeekableTextSource(bookFile).use { source ->
+            val index = TextBookIndexer.buildIndex(source, "whole_book_search.txt", config, targetChunkBytes = 512)
+            assertTrue("Expected multiple chunks", index.chunkCount > 5)
+
+            val session = IndexedTextBookSession(source, index, windowRadiusChunks = 0)
+            val hits = session.searchAll("围棋终局", maxResults = 50)
+            assertEquals(3, hits.size)
+            assertEquals("Chapter 1", hits[0].chapterTitle)
+            assertEquals("Chapter 13", hits[1].chapterTitle)
+            assertEquals("Chapter 25", hits[2].chapterTitle)
+            for (hit in hits) {
+                assertEquals("围棋终局", hit.snippet.substring(hit.matchStartInSnippet, hit.matchEndInSnippet))
+            }
+
+            // Single CJK character query works, while single ASCII character returns empty.
+            val singleCjkHits = session.searchAll("终", maxResults = 10)
+            assertEquals(3, singleCjkHits.size)
+            assertTrue(session.searchAll("a", maxResults = 10).isEmpty())
+
+            // Respects maxResults cap.
+            val capped = session.searchAll("Filler", maxResults = 5)
+            assertEquals(5, capped.size)
+        }
+    }
 }

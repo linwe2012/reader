@@ -55,7 +55,7 @@ import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThemeSwatchCapsules
@@ -235,13 +235,9 @@ fun SettingsScreen(
                     )
                 }
                 QuietHairlineDivider(chrome)
-                Text(
-                    stringResource(UiR.string.settings_app_theme),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
                 val modes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK)
-                QuietSegmentedControl(
+                QuietSegmentedRow(
+                    title = stringResource(UiR.string.settings_app_theme),
                     items =
                         listOf(
                             stringResource(UiR.string.reader_theme_system),

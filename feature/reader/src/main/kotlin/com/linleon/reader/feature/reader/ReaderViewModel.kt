@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,6 +95,10 @@ data class ReaderUiState(
     val llmSuggestionResult: LlmSuggestionResult? = null,
     val aiAvailability: LocalAiAvailability? = null,
     val aiPatternStatus: String? = null,
+    val searchQuery: String = "",
+    val searchMatches: List<TextSearchMatch> = emptyList(),
+    val isSearching: Boolean = false,
+    val searchHasMore: Boolean = false,
     val statusMessage: String? = null,
 ) {
     val isCurrentPositionBookmarked: Boolean
@@ -182,6 +187,7 @@ class ReaderViewModel(
     private var keepAwakeJob: Job? = null
     private var readingTimerJob: Job? = null
     private var windowJob: Job? = null
+    private var searchJob: Job? = null
     private var activeTextSession: IndexedTextBookSession? = null
     private var pendingLocator: LocatorData? = null
     private var ghostAnchorLine: Int? = null
@@ -1425,6 +1431,13 @@ class ReaderViewModel(
         sentenceText: String,
     ) {
         val controller = ttsController ?: return
+        val currentState =
+            (controller.state as? StateFlow<com.linleon.reader.model.TtsUiState>)?.value?.playbackState
+        if (currentState == com.linleon.reader.model.TtsPlaybackState.IDLE ||
+            currentState == com.linleon.reader.model.TtsPlaybackState.ERROR
+        ) {
+            return
+        }
         if (controller.jumpToTextMatch(lineIndex, href, sentenceText)) {
             return
         }
@@ -1556,6 +1569,168 @@ class ReaderViewModel(
         }
     }
 
+    fun onSearchQueryChanged(query: String) {
+        val needle = query.trim()
+        searchJob?.cancel()
+        if (!ReaderTextSearch.isQueryReady(needle)) {
+            _uiState.update {
+                it.copy(
+                    searchQuery = query,
+                    searchMatches = emptyList(),
+                    isSearching = false,
+                    searchHasMore = false,
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                searchQuery = query,
+                isSearching = true,
+            )
+        }
+        searchJob =
+            viewModelScope.launch {
+                delay(SEARCH_DEBOUNCE_MS)
+                val limitPlusOne = MAX_SEARCH_RESULTS + 1
+                val session = activeTextSession
+                val analyzed = _uiState.value.analyzedTextBook
+                val opened = _openedPublication.value
+                val rawMatches: List<TextSearchMatch> =
+                    when {
+                        session != null -> {
+                            withContext(Dispatchers.IO) {
+                                session
+                                    .searchAll(
+                                        query = needle,
+                                        maxResults = limitPlusOne,
+                                        isCancelled = { !isActive },
+                                    ).map { hit ->
+                                        TextSearchMatch(
+                                            lineIndex = hit.lineIndex,
+                                            snippet = hit.snippet,
+                                            chapterTitle = hit.chapterTitle,
+                                            progression = hit.progression,
+                                            matchStart = hit.matchStartInSnippet,
+                                            matchEnd = hit.matchEndInSnippet,
+                                        )
+                                    }
+                            }
+                        }
+                        analyzed != null -> {
+                            withContext(Dispatchers.Default) {
+                                ReaderTextSearch.search(
+                                    analyzedBook = analyzed,
+                                    query = needle,
+                                    totalLines = _uiState.value.textWindow?.totalLines,
+                                    maxResults = limitPlusOne,
+                                )
+                            }
+                        }
+                        opened != null -> {
+                            val locators =
+                                runCatching {
+                                    publicationSession.searchPublication(
+                                        publication = opened.publication,
+                                        query = needle,
+                                        maxResults = limitPlusOne,
+                                    )
+                                }.getOrNull()
+                            if (locators != null) {
+                                locators.map { loc -> buildReadiumSearchMatch(loc, needle) }
+                            } else {
+                                _uiState.value.tocItems
+                                    .filter { it.title.contains(needle, ignoreCase = true) }
+                                    .take(limitPlusOne)
+                                    .map { item ->
+                                        val start = item.title.indexOf(needle, ignoreCase = true)
+                                        TextSearchMatch(
+                                            lineIndex = -1,
+                                            snippet = item.title,
+                                            chapterTitle = "",
+                                            progression = 0.0,
+                                            tocHref = item.href,
+                                            matchStart = start,
+                                            matchEnd = if (start >= 0) start + needle.length else -1,
+                                        )
+                                    }
+                            }
+                        }
+                        else -> emptyList()
+                    }
+                if (!isActive) return@launch
+                val hasMore = rawMatches.size > MAX_SEARCH_RESULTS
+                val trimmed = if (hasMore) rawMatches.take(MAX_SEARCH_RESULTS) else rawMatches
+                _uiState.update { cur ->
+                    if (cur.searchQuery.trim() != needle) {
+                        cur
+                    } else {
+                        cur.copy(
+                            searchMatches = trimmed,
+                            isSearching = false,
+                            searchHasMore = hasMore,
+                        )
+                    }
+                }
+            }
+    }
+
+    fun clearBookSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                searchMatches = emptyList(),
+                isSearching = false,
+                searchHasMore = false,
+            )
+        }
+    }
+
+    private fun buildReadiumSearchMatch(
+        locator: LocatorData,
+        needle: String,
+    ): TextSearchMatch {
+        val before =
+            locator.textBefore
+                .orEmpty()
+                .replace('\n', ' ')
+                .trimStart()
+        val highlight = locator.highlightText.orEmpty().replace('\n', ' ')
+        val after =
+            locator.textAfter
+                .orEmpty()
+                .replace('\n', ' ')
+                .trimEnd()
+        val combined =
+            if (highlight.isNotEmpty()) {
+                before + highlight + after
+            } else {
+                (before + after).ifBlank { locator.title.orEmpty() }
+            }
+        val matchStart: Int
+        val matchEnd: Int
+        if (highlight.isNotEmpty()) {
+            matchStart = before.length.coerceIn(0, combined.length)
+            matchEnd = (matchStart + highlight.length).coerceIn(matchStart, combined.length)
+        } else {
+            val idx = combined.indexOf(needle, ignoreCase = true)
+            matchStart = idx
+            matchEnd = if (idx >= 0) (idx + needle.length).coerceAtMost(combined.length) else -1
+        }
+        val progression = (locator.totalProgression ?: locator.progression ?: 0.0).coerceIn(0.0, 1.0)
+        return TextSearchMatch(
+            lineIndex = -1,
+            snippet = combined.ifBlank { needle },
+            chapterTitle = locator.title.orEmpty(),
+            progression = progression,
+            locatorJson = locator.toJson(),
+            matchStart = matchStart,
+            matchEnd = matchEnd,
+        )
+    }
+
     fun dismissStatus() {
         _uiState.update { it.copy(statusMessage = null) }
     }
@@ -1564,6 +1739,7 @@ class ReaderViewModel(
         readingTimerJob?.cancel()
         keepAwakeJob?.cancel()
         windowJob?.cancel()
+        searchJob?.cancel()
         flushProgressNow()
         activeTextSession?.close()
         activeTextSession = null
@@ -1574,6 +1750,8 @@ class ReaderViewModel(
 
     companion object {
         private const val DEFAULT_DEBOUNCE_MS = 500L
+        private const val SEARCH_DEBOUNCE_MS = 180L
+        private const val MAX_SEARCH_RESULTS = 200
         private const val BOOKMARK_MATCH_TOLERANCE = 0.015
         private const val GHOST_BOOKMARK_SCROLL_LINES = 5
         private const val LINE_HREF_PREFIX = "line:"

@@ -540,6 +540,10 @@
     <string name="reader_search_prev">前の一致</string>
     <string name="reader_search_next">次の一致</string>
     <string name="reader_search_no_match">一致するテキストが見つかりません。</string>
+    <string name="reader_search_searching">本全体を検索中…</string>
+    <string name="reader_search_return_origin">検索前の位置に戻る</string>
+    <string name="reader_search_return_origin_pct">検索前 · %1$d%%</string>
+    <string name="reader_search_dismiss_return">戻るショートカットを閉じる</string>
     <string name="reader_lookup_dictionary">辞書で調べる</string>
     <string name="reader_more_options">その他のオプション</string>
     <string name="reader_switch_day_paper">デイペーパーに切替</string>

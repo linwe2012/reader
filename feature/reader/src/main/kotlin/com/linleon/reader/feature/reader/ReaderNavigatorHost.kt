@@ -318,6 +318,10 @@ fun ReaderNavigatorHost(
                                                         pendingTapJob.value = null
                                                         lastSentenceTapMs.value = 0L
                                                         lastSentenceTapText.value = null
+                                                        webView.evaluateJavascript(
+                                                            "window.getSelection && window.getSelection().removeAllRanges();",
+                                                            null,
+                                                        )
                                                         latestOnTtsTapSentence?.invoke(latestActiveHref, sentence)
                                                     } else {
                                                         lastSentenceTapMs.value = now

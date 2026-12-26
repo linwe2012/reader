@@ -2229,6 +2229,8 @@ class MainActivity : AppCompatActivity() {
                         onTtsSkipNext = ttsController::skipNext,
                         onTtsStop = ttsController::stop,
                         onTtsTapSentence = readerViewModel::jumpToTtsSentence,
+                        onSearchQueryChanged = readerViewModel::onSearchQueryChanged,
+                        onClearSearch = readerViewModel::clearBookSearch,
                     ),
             )
 

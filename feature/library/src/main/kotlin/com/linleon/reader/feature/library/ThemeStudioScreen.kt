@@ -87,6 +87,7 @@ import com.linleon.reader.core.ui.components.QuietPaletteSlider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.CustomTextureStore
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
@@ -166,8 +167,8 @@ fun ThemeStudioScreen(
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            QuietSegmentedControl(
-                items = listOf(stringResource(UiR.string.theme_studio_tab_presets), stringResource(UiR.string.theme_studio_tab_custom)),
+            QuietUnderlineTabs(
+                labels = listOf(stringResource(UiR.string.theme_studio_tab_presets), stringResource(UiR.string.theme_studio_tab_custom)),
                 selectedIndex = studioTab,
                 onSelect = { studioTab = it },
                 chrome = chrome,

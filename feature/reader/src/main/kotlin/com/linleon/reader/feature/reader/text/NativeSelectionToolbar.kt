@@ -3,6 +3,8 @@ package com.linleon.reader.feature.reader.text
 import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -36,12 +38,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -154,11 +159,63 @@ internal fun ReaderSelectionHost(
             }
         }
 
+    val viewConfig = LocalViewConfiguration.current
     CompositionLocalProvider(
         LocalClipboard provides capturingClipboard,
         LocalTextContextMenuToolbarProvider provides contextMenuProvider,
     ) {
-        Box(modifier = Modifier.onGloballyPositioned { anchorCoords = it }) {
+        Box(
+            modifier =
+                Modifier
+                    .onGloballyPositioned { anchorCoords = it }
+                    .pointerInput(viewConfig) {
+                        var lastQuickTapUpMs = 0L
+                        var lastQuickTapPos = Offset.Zero
+                        val doubleTapSlop = viewConfig.touchSlop * 4f
+                        val doubleTapWindowMs = viewConfig.doubleTapTimeoutMillis + 60L
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val now = System.currentTimeMillis()
+                            val isDoubleTap =
+                                lastQuickTapUpMs > 0L &&
+                                    (now - lastQuickTapUpMs) <= doubleTapWindowMs &&
+                                    (down.position - lastQuickTapPos).getDistance() <= doubleTapSlop
+                            if (isDoubleTap) {
+                                // Consume second tap so SelectionContainer only triggers on long-press, not double-tap.
+                                down.consume()
+                                lastQuickTapUpMs = 0L
+                                while (true) {
+                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                    event.changes.forEach { it.consume() }
+                                    if (event.changes.none { it.pressed }) break
+                                }
+                                return@awaitEachGesture
+                            }
+                            val downTime = now
+                            var maxDrag = 0f
+                            var multiTouch = false
+                            while (true) {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } > 1) multiTouch = true
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change != null) {
+                                    val dist = (change.position - down.position).getDistance()
+                                    if (dist > maxDrag) maxDrag = dist
+                                }
+                                if (event.changes.none { it.pressed }) {
+                                    val upTime = System.currentTimeMillis()
+                                    if (!multiTouch && maxDrag < viewConfig.touchSlop && (upTime - downTime) < 280L) {
+                                        lastQuickTapUpMs = upTime
+                                        lastQuickTapPos = down.position
+                                    } else {
+                                        lastQuickTapUpMs = 0L
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    },
+        ) {
             SelectionContainer {
                 content()
             }

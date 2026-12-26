@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -14,8 +15,14 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -101,6 +108,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,10 +144,14 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
+import com.linleon.reader.core.ui.components.QuietPopupMenu
+import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
+import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSearchBox
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
@@ -223,6 +236,8 @@ data class ReaderScreenCallbacks(
     val onTtsSkipNext: () -> Unit = {},
     val onTtsStop: () -> Unit = {},
     val onTtsTapSentence: (lineIndex: Int?, href: String?, sentenceText: String) -> Unit = { _, _, _ -> },
+    val onSearchQueryChanged: (String) -> Unit = {},
+    val onClearSearch: () -> Unit = {},
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -290,7 +305,7 @@ fun ReaderScreen(
         if (state.book?.format?.isPlainOrMarkdown == true) {
             val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
             if (line != null) {
-                textNavigatorController.goToLine(line)
+                textNavigatorController.goToLine(line, onlyIfOffscreen = true)
             }
         } else {
             navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
@@ -359,13 +374,14 @@ fun ReaderScreen(
         if (drag != null) lastLayoutDrag = drag
         activeLayoutDrag = drag
     }
-    var searchQuery by remember { mutableStateOf("") }
     var activeSearchIdx by remember { mutableIntStateOf(0) }
+    var searchReturnState by remember(state.book?.id) { mutableStateOf(SearchReturnState()) }
     val book = state.book
     val analyzedTextBook = state.analyzedTextBook
     val headingRuleConfig = state.headingRuleConfig
     val isTextBook = analyzedTextBook != null && book?.format?.isPlainOrMarkdown == true
     val hasReadableContent = openedPublication != null || isTextBook
+    val currentChapterTitle = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: ""
     val inlineAnnotations =
         remember(state.bookmarks) {
             state.bookmarks.mapNotNull { bm ->
@@ -386,23 +402,6 @@ fun ReaderScreen(
                     text = bm.excerpt,
                     note = BookmarkAnnotationCodec.noteOf(bm),
                 )
-            }
-        }
-    val textSearchMatches =
-        remember(analyzedTextBook, searchQuery, state.textWindow?.totalLines, searchExpanded) {
-            if (searchExpanded && analyzedTextBook != null) {
-                ReaderTextSearch.search(analyzedTextBook, searchQuery, state.textWindow?.totalLines)
-            } else {
-                emptyList()
-            }
-        }
-    val tocSearchMatches =
-        remember(state.tocItems, searchQuery, isTextBook, searchExpanded) {
-            val needle = searchQuery.trim()
-            if (searchExpanded && !isTextBook && needle.length >= 2) {
-                state.tocItems.filter { it.title.contains(needle, ignoreCase = true) }.take(20)
-            } else {
-                emptyList()
             }
         }
 
@@ -449,6 +448,47 @@ fun ReaderScreen(
         }
         drawerDetent = DrawerDetent.COLLAPSED
         activePopover = null
+    }
+
+    fun jumpToSearchMatch(match: TextSearchMatch) {
+        // Record the pre-search location once before the first jump; subsequent jumps keep it intact.
+        searchReturnState =
+            searchReturnState.onSearchJump(
+                currentLocator = state.currentLocator,
+                currentChapterTitle = currentChapterTitle,
+                currentProgression = state.currentProgression,
+            )
+        when {
+            match.lineIndex >= 0 -> textNavigatorController.goToLine(match.lineIndex)
+            match.locatorJson != null ->
+                navigatorController.goToLocatorJson(match.locatorJson, state.settings.animatePageTurns)
+            match.tocHref != null ->
+                state.tocItems.firstOrNull { it.href == match.tocHref }?.let(::selectTocItem)
+        }
+    }
+
+    fun returnToPreSearchLocation() {
+        val anchor = searchReturnState.anchor ?: return
+        if (isTextBook) {
+            val line =
+                anchor.locator.href
+                    .takeIf { it.startsWith("line:") }
+                    ?.removePrefix("line:")
+                    ?.toIntOrNull()
+            if (line != null) {
+                textNavigatorController.goToLine(line)
+            } else {
+                textNavigatorController.goToProgression(anchor.progression)
+            }
+        } else {
+            navigatorController.goToLocatorJson(anchor.locator.toJson(), state.settings.animatePageTurns)
+        }
+        searchReturnState = searchReturnState.clear()
+        if (searchExpanded) {
+            searchExpanded = false
+            activeSearchIdx = 0
+            callbacks.onClearSearch()
+        }
     }
 
     fun selectBookmarkItem(bookmark: Bookmark) {
@@ -531,9 +571,16 @@ fun ReaderScreen(
                 searchExpanded = !searchExpanded
                 if (searchExpanded) {
                     extraDimExpanded = false
+                    searchReturnState =
+                        searchReturnState.captureOriginIfAbsent(
+                            locator = state.currentLocator,
+                            chapterTitle = currentChapterTitle,
+                            progression = state.currentProgression,
+                        )
                 } else {
-                    searchQuery = ""
                     activeSearchIdx = 0
+                    callbacks.onClearSearch()
+                    searchReturnState = searchReturnState.onSearchClosed()
                 }
             }
             ReaderControlItem.LOOKUP -> callbacks.onOpenLookup("")
@@ -589,6 +636,12 @@ fun ReaderScreen(
                 if (!state.showOverlay) callbacks.onToggleOverlay()
                 extraDimExpanded = false
                 searchExpanded = true
+                searchReturnState =
+                    searchReturnState.captureOriginIfAbsent(
+                        locator = state.currentLocator,
+                        chapterTitle = currentChapterTitle,
+                        progression = state.currentProgression,
+                    )
             }
             ReaderAction.TOGGLE_BOOKMARK -> callbacks.onToggleBookmark()
             ReaderAction.OPEN_VOICE -> {
@@ -641,6 +694,10 @@ fun ReaderScreen(
             showOverflowMenu = false
             extraDimExpanded = false
             activeLayoutDrag = null
+            if (searchExpanded) {
+                searchExpanded = false
+                searchReturnState = searchReturnState.onSearchClosed()
+            }
         }
     }
 
@@ -679,8 +736,9 @@ fun ReaderScreen(
             floatingLightExpanded -> floatingLightExpanded = false
             searchExpanded -> {
                 searchExpanded = false
-                searchQuery = ""
                 activeSearchIdx = 0
+                callbacks.onClearSearch()
+                searchReturnState = searchReturnState.onSearchClosed()
             }
             extraDimExpanded -> extraDimExpanded = false
         }
@@ -761,6 +819,7 @@ fun ReaderScreen(
                     isTtsPlayerActive = isTtsPlayerActive,
                     activeTtsSentence = activeTtsSentence,
                     onTtsTapSentence = { lineIdx, text ->
+                        if (!isTtsPlayerActive) return@TextBookReaderView
                         ttsAutoFollow = true
                         callbacks.onTtsTapSentence(lineIdx, null, text)
                     },
@@ -795,6 +854,7 @@ fun ReaderScreen(
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightHex = ttsHighlightHex,
                     onTtsTapSentence = { href, text ->
+                        if (!isTtsPlayerActive) return@ReaderNavigatorHost
                         ttsAutoFollow = true
                         callbacks.onTtsTapSentence(null, href, text)
                     },
@@ -905,6 +965,7 @@ fun ReaderScreen(
                 chrome = chrome,
                 chapterLabel = miniChapterLabel,
                 progressLabel = "$miniPercent%",
+                progressionFraction = state.currentProgression.toFloat().coerceIn(0f, 1f),
                 batteryPercent = miniBattery,
                 clockLabel = miniClock,
                 ttsFontScaleMultiplier = ttsFontScaleMultiplier,
@@ -921,6 +982,79 @@ fun ReaderScreen(
                         .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
             )
+        }
+
+        // Borderless floating pill to jump back to pre-search reading location while reading
+        AnimatedVisibility(
+            visible =
+                searchReturnState.canReturn &&
+                    hasReadableContent &&
+                    !state.showOverlay &&
+                    !state.focusModeEnabled &&
+                    !isTtsPlayerActive,
+            enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+            exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            val anchor = searchReturnState.anchor
+            if (anchor != null) {
+                val originPct = (anchor.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                Surface(
+                    shape = CircleShape,
+                    color = chrome.surface.copy(alpha = 0.96f),
+                    contentColor = chrome.ink,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 6.dp,
+                    modifier =
+                        Modifier
+                            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                            .padding(bottom = 24.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .clip(CircleShape)
+                                    .clickable { returnToPreSearchLocation() }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.RotateCcw,
+                                contentDescription = null,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.accent,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable { searchReturnState = searchReturnState.clear() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Lucide.X,
+                                contentDescription = stringResource(UiR.string.reader_search_dismiss_return),
+                                tint = chrome.inkMuted,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Kindle-style top-right bookmark ribbon (solid when bookmarked, empty outline for 5-line scroll undo)
@@ -1042,42 +1176,38 @@ fun ReaderScreen(
                 onRequestConvertUtf8 = { showConvertUtf8Dialog = true },
                 onRequestWhyUtf8 = { showWhyUtf8Dialog = true },
                 searchExpanded = searchExpanded,
-                searchQuery = searchQuery,
-                searchMatchCount = if (isTextBook) textSearchMatches.size else tocSearchMatches.size,
+                searchQuery = state.searchQuery,
+                searchMatches = state.searchMatches,
+                isSearching = state.isSearching,
+                searchHasMore = state.searchHasMore,
                 activeSearchIdx = activeSearchIdx,
+                canReturnToOrigin = searchReturnState.canReturn,
+                originProgression = searchReturnState.anchor?.progression ?: 0.0,
+                onReturnToOrigin = ::returnToPreSearchLocation,
                 onSearchQueryChange = { q ->
-                    searchQuery = q
                     activeSearchIdx = 0
+                    callbacks.onSearchQueryChanged(q)
                 },
                 onCloseSearch = {
                     searchExpanded = false
-                    searchQuery = ""
                     activeSearchIdx = 0
+                    callbacks.onClearSearch()
+                    searchReturnState = searchReturnState.onSearchClosed()
                 },
                 onStepSearch = { delta ->
-                    val count = if (isTextBook) textSearchMatches.size else tocSearchMatches.size
-                    if (count > 0) {
-                        val nextIdx = (activeSearchIdx + delta + count) % count
+                    val matches = state.searchMatches
+                    if (matches.isNotEmpty()) {
+                        val nextIdx = (activeSearchIdx + delta + matches.size) % matches.size
                         activeSearchIdx = nextIdx
-                        if (isTextBook) {
-                            textNavigatorController.goToLine(textSearchMatches[nextIdx].lineIndex)
-                        } else {
-                            selectTocItem(tocSearchMatches[nextIdx])
-                        }
+                        jumpToSearchMatch(matches[nextIdx])
                     }
                 },
-                textSearchMatches = textSearchMatches,
-                tocSearchMatches = tocSearchMatches,
-                onSelectTextMatch = { idx, match ->
+                onSelectSearchMatch = { idx, match ->
                     activeSearchIdx = idx
-                    textNavigatorController.goToLine(match.lineIndex)
-                },
-                onSelectTocMatch = { idx, item ->
-                    activeSearchIdx = idx
-                    selectTocItem(item)
+                    jumpToSearchMatch(match)
                 },
                 onLookupSearchQuery = {
-                    val q = searchQuery.trim()
+                    val q = state.searchQuery.trim()
                     searchExpanded = false
                     callbacks.onOpenLookup(q)
                 },
@@ -1485,15 +1615,17 @@ private fun QuietReaderTopOverlayBar(
     onRequestWhyUtf8: () -> Unit = {},
     searchExpanded: Boolean = false,
     searchQuery: String = "",
-    searchMatchCount: Int = 0,
+    searchMatches: List<TextSearchMatch> = emptyList(),
+    isSearching: Boolean = false,
+    searchHasMore: Boolean = false,
     activeSearchIdx: Int = 0,
+    canReturnToOrigin: Boolean = false,
+    originProgression: Double = 0.0,
+    onReturnToOrigin: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onCloseSearch: () -> Unit = {},
     onStepSearch: (Int) -> Unit = {},
-    textSearchMatches: List<TextSearchMatch> = emptyList(),
-    tocSearchMatches: List<TocItem> = emptyList(),
-    onSelectTextMatch: (Int, TextSearchMatch) -> Unit = { _, _ -> },
-    onSelectTocMatch: (Int, TocItem) -> Unit = { _, _ -> },
+    onSelectSearchMatch: (Int, TextSearchMatch) -> Unit = { _, _ -> },
     onLookupSearchQuery: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -1538,11 +1670,20 @@ private fun QuietReaderTopOverlayBar(
                             onValueChange = onSearchQueryChange,
                             placeholder = stringResource(UiR.string.reader_search_placeholder),
                             chrome = chrome,
+                            autoFocus = true,
+                            onSearch = {
+                                if (searchMatches.isNotEmpty()) {
+                                    val targetIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
+                                    onSelectSearchMatch(targetIdx, searchMatches[targetIdx])
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                         )
-                        if (searchMatchCount > 0) {
+                        if (searchMatches.isNotEmpty()) {
+                            val clampedIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
+                            val countSuffix = if (searchHasMore) "+" else ""
                             Text(
-                                text = "${activeSearchIdx + 1}/$searchMatchCount",
+                                text = "${clampedIdx + 1}/${searchMatches.size}$countSuffix",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = chrome.inkMuted,
                                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -1566,63 +1707,115 @@ private fun QuietReaderTopOverlayBar(
                             Icon(Lucide.X, contentDescription = stringResource(UiR.string.library_close_search), tint = chrome.inkMuted)
                         }
                     }
-                    if (searchQuery.trim().length >= 2) {
-                        if (textSearchMatches.isNotEmpty()) {
+                    if (canReturnToOrigin) {
+                        val originPct = (originProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                        Row(
+                            modifier =
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(chrome.accentSoft)
+                                    .clickable(onClick = onReturnToOrigin)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.RotateCcw,
+                                contentDescription = null,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.accent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (ReaderTextSearch.isQueryReady(searchQuery)) {
+                        if (isSearching && searchMatches.isEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                LinearProgressIndicator(
+                                    color = chrome.accent,
+                                    trackColor = chrome.groupBg,
+                                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.reader_search_searching),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                )
+                            }
+                        } else if (searchMatches.isNotEmpty()) {
                             LazyColumn(
-                                modifier = Modifier.fillMaxWidth().height(168.dp),
+                                modifier = Modifier.fillMaxWidth().height(210.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                itemsIndexed(textSearchMatches) { idx, match ->
+                                itemsIndexed(searchMatches) { idx, match ->
                                     val selected = idx == activeSearchIdx
+                                    val pct = (match.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                                    val highlightedSnippet =
+                                        remember(match.snippet, match.matchStart, match.matchEnd, chrome.accent, chrome.accentSoft) {
+                                            buildAnnotatedString {
+                                                append(match.snippet)
+                                                if (match.matchStart in 0 until match.matchEnd && match.matchEnd <= match.snippet.length) {
+                                                    addStyle(
+                                                        SpanStyle(
+                                                            color = chrome.accent,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            background = chrome.accentSoft,
+                                                        ),
+                                                        start = match.matchStart,
+                                                        end = match.matchEnd,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     Column(
                                         modifier =
                                             Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(if (selected) chrome.accentSoft else chrome.groupBg)
-                                                .clickable { onSelectTextMatch(idx, match) }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                .clickable { onSelectSearchMatch(idx, match) }
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        if (match.chapterTitle.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                             Text(
-                                                text = match.chapterTitle,
+                                                text = match.chapterTitle.ifBlank { "$pct%" },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = chrome.accent,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                             )
+                                            if (match.chapterTitle.isNotBlank()) {
+                                                Text(
+                                                    text = "$pct%",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = chrome.inkMuted,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                         Text(
-                                            text = match.snippet,
+                                            text = highlightedSnippet,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = chrome.ink,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                }
-                            }
-                        } else if (tocSearchMatches.isNotEmpty()) {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().height(140.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                itemsIndexed(tocSearchMatches) { idx, item ->
-                                    val selected = idx == activeSearchIdx
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (selected) chrome.accent else chrome.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (selected) chrome.accentSoft else chrome.groupBg)
-                                                .clickable { onSelectTocMatch(idx, item) }
-                                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    )
                                 }
                             }
                         } else {
@@ -1690,27 +1883,24 @@ private fun QuietReaderTopOverlayBar(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        DropdownMenu(
+                        QuietPopupMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { onShowOverflowChange(false) },
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = chrome.surface,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 8.dp,
-                            border = BorderStroke(1.dp, chrome.border),
+                            chrome = chrome,
                         ) {
                             // Group 1: Reading tools (customizable overflow actions)
                             overflowControls.forEach { item ->
-                                DropdownMenuItem(
-                                    text = { Text(item.localizedLabel(), color = chrome.ink) },
+                                QuietPopupMenuItem(
+                                    text = item.localizedLabel(),
                                     leadingIcon = {
                                         ReaderControlIcon(
                                             item = item,
                                             isBookmarked = isBookmarked,
                                             tint = chrome.inkMuted,
-                                            iconSize = 18.dp,
+                                            iconSize = QUIET_POPUP_MENU_ICON_SIZE,
                                         )
                                     },
+                                    chrome = chrome,
                                     onClick = {
                                         onShowOverflowChange(false)
                                         onTriggerOverflowControl(item)
@@ -1718,41 +1908,28 @@ private fun QuietReaderTopOverlayBar(
                                 )
                             }
                             if (overflowControls.isNotEmpty()) {
-                                HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+                                QuietPopupMenuDivider(chrome)
                             }
 
                             // Group 2: Display & lighting
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            if (isDarkPaper) UiR.string.reader_switch_day_paper else UiR.string.reader_switch_warm_night,
-                                        ),
-                                        color = chrome.ink,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isDarkPaper) Lucide.Sun else Lucide.Moon,
-                                        contentDescription = null,
-                                        tint = chrome.inkMuted,
-                                    )
-                                },
+                            QuietPopupMenuItem(
+                                text =
+                                    stringResource(
+                                        if (isDarkPaper) UiR.string.reader_switch_day_paper else UiR.string.reader_switch_warm_night,
+                                    ),
+                                icon = if (isDarkPaper) Lucide.Sun else Lucide.Moon,
+                                chrome = chrome,
                                 onClick = {
                                     onShowOverflowChange(false)
                                     onFlipDayNight()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.settings_extra_dim), color = chrome.ink) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Lucide.Moon,
-                                        contentDescription = null,
-                                        tint = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
-                                    )
-                                },
-                                trailingIcon = {
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.settings_extra_dim),
+                                icon = Lucide.Moon,
+                                iconTint = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
+                                chrome = chrome,
+                                trailingContent = {
                                     Text(
                                         text =
                                             if (extraDimEnabled) {
@@ -1760,7 +1937,7 @@ private fun QuietReaderTopOverlayBar(
                                             } else {
                                                 stringResource(UiR.string.label_off)
                                             },
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
                                     )
                                 },
@@ -1769,46 +1946,35 @@ private fun QuietReaderTopOverlayBar(
                                     onOpenExtraDim()
                                 },
                             )
-                            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+                            QuietPopupMenuDivider(chrome)
 
                             // Group 3: Book info, notes & file utilities
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.search_book_details_cd), color = chrome.ink) },
-                                leadingIcon = { Icon(Lucide.Info, contentDescription = null, tint = chrome.inkMuted) },
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.search_book_details_cd),
+                                icon = Lucide.Info,
+                                chrome = chrome,
                                 onClick = {
                                     onShowOverflowChange(false)
                                     onOpenBookDetail()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.notes_title), color = chrome.ink) },
-                                leadingIcon = { Icon(Lucide.Pencil, contentDescription = null, tint = chrome.inkMuted) },
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.notes_title),
+                                icon = Lucide.Pencil,
+                                chrome = chrome,
                                 onClick = {
                                     onShowOverflowChange(false)
                                     onOpenNotes()
                                 },
                             )
                             if (needsUtf8Conversion && detectedTextCharset != null) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(
-                                                text = stringResource(UiR.string.reader_convert_novel_utf8),
-                                                color = chrome.ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "$detectedTextCharset → UTF-8", // i18n-ignore
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = chrome.accent,
-                                            )
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Icon(Lucide.RefreshCw, contentDescription = null, tint = chrome.accent)
-                                    },
-                                    trailingIcon = {
+                                QuietPopupMenuItem(
+                                    text = stringResource(UiR.string.reader_convert_novel_utf8),
+                                    subtitle = "$detectedTextCharset → UTF-8", // i18n-ignore
+                                    icon = Lucide.RefreshCw,
+                                    iconTint = chrome.accent,
+                                    chrome = chrome,
+                                    trailingContent = {
                                         IconButton(
                                             onClick = {
                                                 onShowOverflowChange(false)
@@ -1820,7 +1986,7 @@ private fun QuietReaderTopOverlayBar(
                                                 Lucide.Info,
                                                 contentDescription = stringResource(UiR.string.utf8_why_title),
                                                 tint = chrome.inkMuted,
-                                                modifier = Modifier.size(17.dp),
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     },
@@ -1831,31 +1997,32 @@ private fun QuietReaderTopOverlayBar(
                                 )
                             }
                             if (hasRemoteSource) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.reader_redownload_remote), color = chrome.ink) },
-                                    leadingIcon = { Icon(Lucide.Download, contentDescription = null, tint = chrome.inkMuted) },
+                                QuietPopupMenuItem(
+                                    text = stringResource(UiR.string.reader_redownload_remote),
+                                    icon = Lucide.Download,
+                                    chrome = chrome,
                                     onClick = {
                                         onShowOverflowChange(false)
                                         onRedownload()
                                     },
                                 )
                             }
-                            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+                            QuietPopupMenuDivider(chrome)
 
                             // Group 4: Reader & app settings
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.reader_customize_reader), color = chrome.ink) },
-                                leadingIcon = {
-                                    Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = chrome.inkMuted)
-                                },
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.reader_customize_reader),
+                                icon = Lucide.SlidersHorizontal,
+                                chrome = chrome,
                                 onClick = {
                                     onShowOverflowChange(false)
                                     onOpenCustomizeControls()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(UiR.string.reader_global_settings), color = chrome.ink) },
-                                leadingIcon = { Icon(Lucide.Settings, contentDescription = null, tint = chrome.inkMuted) },
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.reader_global_settings),
+                                icon = Lucide.Settings,
+                                chrome = chrome,
                                 onClick = {
                                     onShowOverflowChange(false)
                                     onOpenSettings()
@@ -2126,8 +2293,6 @@ private fun QuietReaderBottomDrawer(
                                             chrome = chrome,
                                             chapterLabel = chapterLabel,
                                             progressLabel = "$percent%",
-                                            batteryPercent = null,
-                                            clockLabel = "",
                                             onPlayPause = onTtsPlayPause,
                                             onSkipPrevious = onTtsSkipPrevious,
                                             onSkipNext = onTtsSkipNext,
@@ -2403,8 +2568,8 @@ private fun QuietChaptersDrawerPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (bookmarks.isNotEmpty()) {
-            QuietSegmentedControl(
-                items =
+            QuietUnderlineTabs(
+                labels =
                     listOf(
                         stringResource(UiR.string.reader_tab_chapters_count, tocItems.size),
                         stringResource(UiR.string.reader_tab_bookmarks_count, bookmarks.size),
@@ -2413,7 +2578,6 @@ private fun QuietChaptersDrawerPanel(
                 onSelect = { mode = it },
                 chrome = chrome,
             )
-            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
         }
         LazyColumn(
             state = listState,
@@ -2949,6 +3113,7 @@ private fun ReaderTtsMiniPlayerBar(
     chrome: QuietChromeTokens,
     chapterLabel: String,
     progressLabel: String,
+    progressionFraction: Float,
     batteryPercent: Int?,
     clockLabel: String,
     ttsFontScaleMultiplier: Float,
@@ -2962,93 +3127,193 @@ private fun ReaderTtsMiniPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val showFontReset = kotlin.math.abs(ttsFontScaleMultiplier - 1f) > 0.02f
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = chrome.surface.copy(alpha = 0.96f),
-        border = BorderStroke(0.75.dp, chrome.border),
-        shadowElevation = 4.dp,
+    val anyFloatingPill = showBackToPlaying || showFontReset
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressionFraction.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "tts_player_progress",
+    )
+    Column(
         modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        // Floating centered action pills above the player card (0, 1, or 2 pills with smooth transitions)
+        AnimatedVisibility(
+            visible = anyFloatingPill,
+            enter =
+                fadeIn(tween(200)) +
+                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 2 } +
+                    expandVertically(tween(240, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom),
+            exit =
+                fadeOut(tween(160)) +
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 } +
+                    shrinkVertically(tween(180, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Bottom),
         ) {
-            ReaderTtsCompactControlsRow(
-                ttsState = ttsState,
-                chrome = chrome,
-                chapterLabel = chapterLabel,
-                progressLabel = progressLabel,
-                batteryPercent = batteryPercent,
-                clockLabel = clockLabel,
-                onPlayPause = onPlayPause,
-                onSkipPrevious = onSkipPrevious,
-                onSkipNext = onSkipNext,
-                onStop = onStop,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (showFontReset || showBackToPlaying) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier =
+                    Modifier
+                        .padding(bottom = 10.dp)
+                        .animateContentSize(
+                            animationSpec =
+                                spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                        ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AnimatedVisibility(
+                    visible = showBackToPlaying,
+                    enter =
+                        fadeIn(tween(200)) +
+                            scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.88f) +
+                            expandHorizontally(tween(220, easing = FastOutSlowInEasing), expandFrom = Alignment.CenterHorizontally),
+                    exit =
+                        fadeOut(tween(150)) +
+                            scaleOut(tween(150), targetScale = 0.88f) +
+                            shrinkHorizontally(tween(160, easing = FastOutSlowInEasing), shrinkTowards = Alignment.CenterHorizontally),
                 ) {
-                    if (showBackToPlaying) {
-                        Surface(
-                            onClick = onBackToPlaying,
-                            shape = RoundedCornerShape(10.dp),
-                            color = chrome.accent.copy(alpha = 0.14f),
-                            border = BorderStroke(0.75.dp, chrome.accent.copy(alpha = 0.30f)),
+                    Surface(
+                        onClick = onBackToPlaying,
+                        shape = CircleShape,
+                        color = chrome.surface.copy(alpha = 0.94f),
+                        border = BorderStroke(0.85.dp, chrome.accent.copy(alpha = 0.42f)),
+                        shadowElevation = 4.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.Volume2,
-                                    contentDescription = stringResource(UiR.string.tts_back_to_playing),
-                                    tint = chrome.accent,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                                Text(
-                                    text = stringResource(UiR.string.tts_back_to_playing),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.accent,
-                                    maxLines = 1,
-                                )
-                            }
+                            CrosshairTargetIcon(
+                                tint = chrome.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = stringResource(UiR.string.tts_back_to_playing),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.accent,
+                                maxLines = 1,
+                            )
                         }
                     }
-                    if (showFontReset) {
-                        Surface(
-                            onClick = onResetFontScale,
-                            shape = RoundedCornerShape(10.dp),
-                            color = chrome.accent.copy(alpha = 0.12f),
-                            border = BorderStroke(0.75.dp, chrome.accent.copy(alpha = 0.28f)),
+                }
+                AnimatedVisibility(
+                    visible = showFontReset,
+                    enter =
+                        fadeIn(tween(200)) +
+                            scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.88f) +
+                            expandHorizontally(tween(220, easing = FastOutSlowInEasing), expandFrom = Alignment.CenterHorizontally),
+                    exit =
+                        fadeOut(tween(150)) +
+                            scaleOut(tween(150), targetScale = 0.88f) +
+                            shrinkHorizontally(tween(160, easing = FastOutSlowInEasing), shrinkTowards = Alignment.CenterHorizontally),
+                ) {
+                    Surface(
+                        onClick = onResetFontScale,
+                        shape = CircleShape,
+                        color = chrome.surface.copy(alpha = 0.94f),
+                        border = BorderStroke(0.85.dp, chrome.border),
+                        shadowElevation = 4.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.RotateCcw,
-                                    contentDescription = stringResource(UiR.string.tts_reset_font_size_cd),
-                                    tint = chrome.accent,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                                Text(
-                                    text = "${(ttsFontScaleMultiplier * PERCENT_SCALE).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.accent,
-                                    maxLines = 1,
-                                )
-                            }
+                            Text(
+                                text = "Aa", // i18n-ignore
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.accent,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${(ttsFontScaleMultiplier * PERCENT_SCALE).roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.ink,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "·", // i18n-ignore
+                                style = MaterialTheme.typography.labelMedium,
+                                color = chrome.inkMuted,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = stringResource(UiR.string.action_reset),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = chrome.inkMuted,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
             }
         }
+
+        // Media-player card with integrated top progress bar
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = chrome.surface.copy(alpha = 0.96f),
+            border = BorderStroke(0.85.dp, chrome.border),
+            shadowElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .background(chrome.ink.copy(alpha = 0.10f)),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(animatedProgress.coerceAtLeast(0.005f))
+                                .height(2.5.dp)
+                                .background(chrome.accent),
+                    )
+                }
+                ReaderTtsCompactControlsRow(
+                    ttsState = ttsState,
+                    chrome = chrome,
+                    chapterLabel = chapterLabel,
+                    progressLabel = progressLabel,
+                    batteryPercent = batteryPercent,
+                    clockLabel = clockLabel,
+                    onPlayPause = onPlayPause,
+                    onSkipPrevious = onSkipPrevious,
+                    onSkipNext = onSkipNext,
+                    onStop = onStop,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CrosshairTargetIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = 1.4.dp.toPx()
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = size.minDimension * 0.28f
+        drawCircle(color = tint, radius = r, center = Offset(cx, cy), style = Stroke(width = strokeWidth))
+        val tickStart = r + strokeWidth * 0.6f
+        val tickEnd = size.minDimension * 0.48f
+        drawLine(tint, Offset(cx, cy - tickStart), Offset(cx, cy - tickEnd), strokeWidth, cap = StrokeCap.Round)
+        drawLine(tint, Offset(cx, cy + tickStart), Offset(cx, cy + tickEnd), strokeWidth, cap = StrokeCap.Round)
+        drawLine(tint, Offset(cx - tickStart, cy), Offset(cx - tickEnd, cy), strokeWidth, cap = StrokeCap.Round)
+        drawLine(tint, Offset(cx + tickStart, cy), Offset(cx + tickEnd, cy), strokeWidth, cap = StrokeCap.Round)
     }
 }
 
@@ -3056,10 +3321,10 @@ private fun ReaderTtsMiniPlayerBar(
 private fun ReaderTtsCompactControlsRow(
     ttsState: com.linleon.reader.model.TtsUiState,
     chrome: QuietChromeTokens,
-    chapterLabel: String,
-    progressLabel: String,
-    batteryPercent: Int?,
-    clockLabel: String,
+    chapterLabel: String = "",
+    progressLabel: String = "",
+    batteryPercent: Int? = null,
+    clockLabel: String = "",
     onPlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -3067,31 +3332,57 @@ private fun ReaderTtsCompactControlsRow(
     modifier: Modifier = Modifier,
 ) {
     val isPlaying = ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.PLAYING
+    val speedText = "${"%.1f".format(ttsState.speechRate)}×"
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(modifier = Modifier.weight(1f).padding(start = 2.dp, end = 4.dp)) {
+        IconButton(onClick = onStop, modifier = Modifier.size(36.dp)) {
+            Icon(
+                imageVector = Lucide.X,
+                contentDescription = stringResource(UiR.string.tts_mini_player_exit),
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = chapterLabel.ifBlank { stringResource(UiR.string.read_aloud) },
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = chrome.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (progressLabel.isNotBlank()) {
                     Text(
                         text = progressLabel,
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.accent,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "·", // i18n-ignore
+                        style = MaterialTheme.typography.labelSmall,
                         color = chrome.inkMuted,
                         maxLines = 1,
                     )
                 }
+                Text(
+                    text = speedText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.inkMuted,
+                    maxLines = 1,
+                )
                 if (batteryPercent != null) {
                     BatteryLevelIcon(
                         percent = batteryPercent,
@@ -3108,43 +3399,35 @@ private fun ReaderTtsCompactControlsRow(
                 }
             }
         }
-        IconButton(onClick = onSkipPrevious, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onSkipPrevious, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = Lucide.SkipBack,
                 contentDescription = stringResource(UiR.string.tts_prev_sentence),
                 tint = chrome.ink,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
         Surface(
             onClick = onPlayPause,
             shape = CircleShape,
             color = chrome.accent,
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(46.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
                     contentDescription = stringResource(if (isPlaying) UiR.string.tts_pause_speech else UiR.string.tts_play_speech),
                     tint = chrome.surface,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
-        IconButton(onClick = onSkipNext, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onSkipNext, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = Lucide.SkipForward,
                 contentDescription = stringResource(UiR.string.tts_next_sentence),
                 tint = chrome.ink,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-        IconButton(onClick = onStop, modifier = Modifier.size(34.dp)) {
-            Icon(
-                imageVector = Lucide.Square,
-                contentDescription = stringResource(UiR.string.tts_mini_player_exit),
-                tint = chrome.inkMuted,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }

@@ -78,6 +78,7 @@ private object CoverMaterialCache {
 
     private class Tile(
         private val bitmap: Bitmap,
+        denseScale: Float = 1.7f,
     ) {
         private fun scaled(scale: Float): BitmapShader =
             BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
@@ -89,7 +90,7 @@ private object CoverMaterialCache {
         // Each shader has its own immutable local matrix; the bitmap is shared.
         private val normal = scaled(1f)
         private val phone = scaled(1.3f)
-        private val dense = scaled(1.7f)
+        private val dense = scaled(denseScale)
 
         fun forDensity(density: Float): BitmapShader =
             when {
@@ -290,7 +291,7 @@ private object CoverMaterialCache {
                     var tone = (center - neighbors).coerceIn(-0.16f, 0.16f) * 193.2f
                     tone += (luma(ao[idx]) - 0.7f).coerceIn(-0.3f, 0.3f) * 3f
                     lightPixels[idx] = shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, 20.0, 98.9f, 17.25f, 1.15f)
-                    darkPixels[idx] = shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, 20.0, 98.9f, 17.25f, 1.48f)
+                    darkPixels[idx] = shadeReliefPixel(nx, ny, tone * 1.34f, lx, ly, lz, hx, hz, 20.0, 132.92f, 17.25f, 1.48f)
                 }
             }
             val lightBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -298,7 +299,9 @@ private object CoverMaterialCache {
             lightBmp.setPixels(lightPixels, 0, w, 0, 0, w, h)
             darkBmp.setPixels(darkPixels, 0, w, 0, 0, w, h)
             val lightShader = Tile(lightBmp)
-            val darkShader = Tile(darkBmp)
+            // Keep the fine fibers legible on dense displays without allocating
+            // another bitmap or changing the cover's underlying color.
+            val darkShader = Tile(darkBmp, denseScale = 1.85f)
             lightShader to darkShader
         } finally {
             decoded.forEach { it.recycle() }
@@ -568,15 +571,15 @@ internal fun ClothboundGeneratedCover(
                 var titleLayout by remember(book.effectiveTitle, titleSize, compact) {
                     mutableStateOf<TextLayoutResult?>(null)
                 }
-                val insetInk = lerp(bgColor, Color.Black, 0.48f).copy(alpha = 0.58f)
-                val bevelInk = lerp(fgColor, Color.White, 0.30f).copy(alpha = 0.26f)
+                val insetInk = lerp(bgColor, Color.Black, 0.48f).copy(alpha = 0.68f)
+                val bevelInk = lerp(fgColor, Color.White, 0.30f).copy(alpha = 0.30f)
                 Text(
                     text = book.effectiveTitle,
                     color = fgColor,
                     modifier =
                         Modifier.drawWithContent {
                             titleLayout?.let { layout ->
-                                val bevel = minOf(0.65.dp.toPx(), titleSize.sp.toPx() * 0.05f)
+                                val bevel = minOf(0.8.dp.toPx(), titleSize.sp.toPx() * 0.055f)
                                 drawText(layout, color = insetInk, topLeft = Offset(0f, -bevel))
                                 drawText(layout, color = bevelInk, topLeft = Offset(0f, bevel * 0.42f))
                             }

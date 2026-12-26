@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,17 +75,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsControllerCompat
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSearchBox
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
+import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -949,7 +955,6 @@ private fun LayoutTabContent(
     }
 
     QuietGroupCard(chrome = chrome) {
-        Text(stringResource(UiR.string.reader_alignment), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
         val alignments = TextAlignment.entries
         val alignLabels =
             listOf(
@@ -958,7 +963,8 @@ private fun LayoutTabContent(
                 stringResource(UiR.string.reader_align_center),
                 stringResource(UiR.string.reader_align_end),
             )
-        QuietSegmentedControl(
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_alignment),
             items = alignLabels,
             selectedIndex = alignments.indexOf(settings.textAlignment).coerceAtLeast(0),
             onSelect = { idx ->
@@ -974,9 +980,9 @@ private fun LayoutTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        Text(stringResource(UiR.string.reader_columns), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
         val columnModes = listOf(ColumnMode.AUTO, ColumnMode.ONE_COLUMN, ColumnMode.TWO_COLUMNS)
-        QuietSegmentedControl(
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_columns),
             items =
                 listOf(
                     stringResource(UiR.string.label_auto),
@@ -988,9 +994,9 @@ private fun LayoutTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        Text(stringResource(UiR.string.reader_chinese_script), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
         val scriptModes = com.linleon.reader.model.ChineseScriptMode.entries
-        QuietSegmentedControl(
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_chinese_script),
             items = scriptModes.map { it.shortLabel },
             selectedIndex = scriptModes.indexOf(settings.chineseScriptMode).coerceAtLeast(0),
             onSelect = { idx -> onUpdateSettings { it.copy(chineseScriptMode = scriptModes[idx]) } },
@@ -1011,8 +1017,8 @@ private fun NavigationTabContent(
     onOpenCustomizeControls: () -> Unit = {},
 ) {
     QuietGroupCard(chrome = chrome) {
-        Text(stringResource(UiR.string.reader_reading_mode), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        QuietSegmentedControl(
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_reading_mode),
             items = listOf(stringResource(UiR.string.reader_mode_paginated), stringResource(UiR.string.reader_mode_scroll)),
             selectedIndex = if (settings.readingMode == ReadingMode.PAGINATED_HORIZONTAL) 0 else 1,
             onSelect = { idx ->
@@ -1022,11 +1028,6 @@ private fun NavigationTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        Text(
-            text = stringResource(UiR.string.reader_page_turn_style),
-            style = MaterialTheme.typography.titleSmall,
-            color = chrome.ink,
-        )
         val turnStyles = listOf(PageTurnStyle.FLIP_3D, PageTurnStyle.SLIDE, PageTurnStyle.NONE)
         val effectiveTurnStyle =
             if (!settings.animatePageTurns) {
@@ -1034,7 +1035,8 @@ private fun NavigationTabContent(
             } else {
                 settings.pageTurnStyle
             }
-        QuietSegmentedControl(
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_page_turn_style),
             items =
                 listOf(
                     stringResource(UiR.string.reader_turn_3d_flip),
@@ -1101,23 +1103,35 @@ private fun NavigationTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        OutlinedButton(
+        ReaderSettingsNavRow(
+            icon = Lucide.SlidersHorizontal,
+            title = stringResource(UiR.string.settings_gestures),
+            subtitle =
+                stringResource(
+                    UiR.string.settings_gestures_sub,
+                    settings.gestureConfig.preset.localizedLabel(),
+                    settings.gestureConfig.leftEdgeDrag.localizedLabel(),
+                ),
+            chrome = chrome,
             onClick = onOpenGestureStudio,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, chrome.border),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(UiR.string.settings_gestures), color = chrome.ink)
-        }
+        )
         QuietHairlineDivider(chrome)
-        OutlinedButton(
+        ReaderSettingsNavRow(
+            icon = Lucide.LayoutGrid,
+            title = stringResource(UiR.string.reader_customize_bars),
+            subtitle =
+                if (settings.showReaderBottomTabBar) {
+                    stringResource(
+                        UiR.string.settings_reader_layout_sub,
+                        settings.readerTopBarItems.size,
+                        settings.readerBottomBarItems.size,
+                    )
+                } else {
+                    stringResource(UiR.string.settings_reader_layout_hidden_sub)
+                },
+            chrome = chrome,
             onClick = onOpenCustomizeControls,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, chrome.border),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(UiR.string.reader_customize_bars), color = chrome.ink)
-        }
+        )
     }
 
     QuietGroupCard(chrome = chrome) {
@@ -1146,6 +1160,63 @@ private fun NavigationTabContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderSettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietPressHighlight(
+                    chrome = chrome,
+                    onClick = onClick,
+                    bleedHorizontal = 8.dp,
+                    bleedVertical = 4.dp,
+                ).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(chrome.card),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = chrome.accent,
+            )
+        }
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+        }
+        Icon(
+            imageVector = Lucide.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = chrome.inkMuted,
+        )
     }
 }
 

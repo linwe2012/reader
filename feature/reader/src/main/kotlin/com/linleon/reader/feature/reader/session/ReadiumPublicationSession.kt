@@ -9,6 +9,7 @@ import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.readium.adapter.pdfium.document.PdfiumDocumentFactory
@@ -18,6 +19,7 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.publication.services.content.content
+import org.readium.r2.shared.publication.services.search.search
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.asset.Asset
@@ -133,6 +135,40 @@ class ReadiumPublicationSession(
             sentences
         }
 
+    /**
+     * Full-book search across a Readium EPUB/PDF publication.
+     * Returns `null` if the publication does not support full-text search (caller can fall back to TOC).
+     */
+    @OptIn(ExperimentalReadiumApi::class)
+    suspend fun searchPublication(
+        publication: Publication,
+        query: String,
+        maxResults: Int = MAX_SEARCH_RESULTS,
+    ): List<LocatorData>? =
+        withContext(Dispatchers.IO) {
+            val needle = query.trim()
+            if (needle.isEmpty()) return@withContext emptyList()
+            val iterator = publication.search(needle) ?: return@withContext null
+            val results = mutableListOf<LocatorData>()
+            try {
+                while (results.size < maxResults) {
+                    ensureActive()
+                    val collection =
+                        when (val next = iterator.next()) {
+                            is Try.Success -> next.value ?: break
+                            is Try.Failure -> break
+                        }
+                    for (locator in collection.locators) {
+                        results += toLocatorData(locator)
+                        if (results.size >= maxResults) break
+                    }
+                }
+            } finally {
+                runCatching { iterator.close() }
+            }
+            results
+        }
+
     private fun resolveAbsoluteUrl(book: Book): AbsoluteUrl? {
         val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
         if (localPath != null) {
@@ -166,6 +202,7 @@ class ReadiumPublicationSession(
 
     companion object {
         private const val MAX_TTS_SENTENCES = 2_000
+        private const val MAX_SEARCH_RESULTS = 200
         private const val MAX_SENTENCE_CHARS = 300
         private val SENTENCE_SPLIT_REGEX = Regex("(?<=[.!?。！？；;])\\s*")
 

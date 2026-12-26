@@ -41,9 +41,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -52,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -397,7 +402,18 @@ fun QuietSegmentedControl(
     onSelect: (Int) -> Unit,
     chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = true,
 ) {
+    if (!fillWidth) {
+        CompactQuietSegmentedControl(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            chrome = chrome,
+            modifier = modifier,
+        )
+        return
+    }
     val count = items.size.coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, count - 1)
     val trackShape = RoundedCornerShape(12.dp)
@@ -476,6 +492,167 @@ fun QuietSegmentedControl(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompactQuietSegmentedControl(
+    items: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val count = items.size.coerceAtLeast(1)
+    val clampedIndex = selectedIndex.coerceIn(0, count - 1)
+    val trackShape = RoundedCornerShape(12.dp)
+    val pillShape = RoundedCornerShape(9.dp)
+    val trackFill =
+        if (chrome.isDark) {
+            Color.Black.copy(alpha = 0.28f)
+        } else {
+            chrome.ink.copy(alpha = 0.07f)
+        }
+    val segmentGap = 2.dp
+    val density = LocalDensity.current
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+    val segmentWidthsPx =
+        remember(count) {
+            mutableStateListOf<Int>().apply { repeat(count) { add(0) } }
+        }
+    val gapPx = with(density) { segmentGap.toPx() }
+    val targetOffsetDp =
+        with(density) {
+            (segmentWidthsPx.take(clampedIndex).sum() + clampedIndex * gapPx).toDp()
+        }
+    val targetWidthDp =
+        with(density) {
+            segmentWidthsPx.getOrElse(clampedIndex) { 0 }.toDp()
+        }
+    val pillOffset by animateDpAsState(
+        targetValue = targetOffsetDp,
+        animationSpec =
+            spring(
+                stiffness = Spring.StiffnessMediumLow,
+                dampingRatio = Spring.DampingRatioNoBouncy,
+            ),
+        label = "quiet compact segmented pill offset",
+    )
+    val pillWidth by animateDpAsState(
+        targetValue = targetWidthDp,
+        animationSpec =
+            spring(
+                stiffness = Spring.StiffnessMediumLow,
+                dampingRatio = Spring.DampingRatioNoBouncy,
+            ),
+        label = "quiet compact segmented pill width",
+    )
+
+    Box(
+        modifier =
+            modifier
+                .clip(trackShape)
+                .background(trackFill, trackShape)
+                .padding(3.dp),
+    ) {
+        if (rowHeightPx > 0 && pillWidth > 0.dp) {
+            Surface(
+                shape = pillShape,
+                color = chrome.card,
+                shadowElevation = if (chrome.isDark) 0.dp else 1.dp,
+                tonalElevation = 0.dp,
+                modifier =
+                    Modifier
+                        .offset(x = pillOffset)
+                        .width(pillWidth)
+                        .height(with(density) { rowHeightPx.toDp() }),
+            ) {}
+        }
+        Row(
+            modifier = Modifier.onSizeChanged { rowHeightPx = it.height },
+            horizontalArrangement = Arrangement.spacedBy(segmentGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { index, label ->
+                val active = index == clampedIndex
+                val textColor by animateColorAsState(
+                    targetValue = if (active) chrome.ink else chrome.inkMuted,
+                    label = "quiet compact segmented text",
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .onSizeChanged { size ->
+                                if (index < segmentWidthsPx.size) {
+                                    segmentWidthsPx[index] = size.width
+                                }
+                            }.clip(pillShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(index) }
+                            .padding(vertical = 6.dp, horizontal = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Inline settings row with a left-aligned label (and optional subtitle) and a right-aligned
+ * compact [QuietSegmentedControl].
+ */
+@Composable
+fun QuietSegmentedRow(
+    title: String,
+    items: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        QuietSegmentedControl(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            chrome = chrome,
+            fillWidth = false,
+        )
     }
 }
 
@@ -721,7 +898,7 @@ fun QuietUnderlineTabs(
     labels: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    chrome: QuietChromeTokens,
+    chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
     modifier: Modifier = Modifier,
 ) {
     val count = labels.size.coerceAtLeast(1)
@@ -757,7 +934,7 @@ fun QuietUnderlineTabs(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                     ) { onSelect(index) }
-                                    .padding(top = 6.dp, bottom = 8.dp),
+                                    .padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -765,6 +942,8 @@ fun QuietUnderlineTabs(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                 color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -826,11 +1005,20 @@ fun QuietSearchBox(
     chrome: QuietChromeTokens? = null,
     enabled: Boolean = true,
     showClearButton: Boolean = true,
+    autoFocus: Boolean = false,
     onSearch: (() -> Unit)? = null,
     onClear: (() -> Unit)? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
     val inkColor = chrome?.ink ?: MaterialTheme.colorScheme.onSurface
     val mutedColor = chrome?.inkMuted ?: MaterialTheme.colorScheme.onSurfaceVariant
     val accentColor = chrome?.accent ?: MaterialTheme.colorScheme.primary
@@ -879,6 +1067,7 @@ fun QuietSearchBox(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .focusRequester(focusRequester)
                         .onFocusChanged { isFocused = it.isFocused },
             )
             if (value.isEmpty()) {

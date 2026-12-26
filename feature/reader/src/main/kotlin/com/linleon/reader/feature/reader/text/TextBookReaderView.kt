@@ -129,12 +129,15 @@ import kotlin.math.floor
 
 /** Controller allowing parent TOC, bookmarks, scrubber, and volume keys to navigate TXT/Markdown books. */
 class TextReaderNavigatorController {
-    internal var jumpToLine: ((Int) -> Unit)? = null
+    internal var jumpToLine: ((Int, Boolean) -> Unit)? = null
     internal var jumpToProgression: ((Double) -> Unit)? = null
     internal var stepPage: ((Int) -> Unit)? = null
 
-    fun goToLine(lineIndex: Int) {
-        jumpToLine?.invoke(lineIndex)
+    fun goToLine(
+        lineIndex: Int,
+        onlyIfOffscreen: Boolean = false,
+    ) {
+        jumpToLine?.invoke(lineIndex, onlyIfOffscreen)
     }
 
     fun goToProgression(progression: Double) {
@@ -165,6 +168,12 @@ private data class RenderedPage(
     val firstLineIndex: Int,
     val charOffsetInLine: Int,
     val progression: Double,
+)
+
+/** Inputs corresponding to the current pages, including the synchronous initial layout. */
+private class PaginationInput(
+    var blocks: List<TextBlock>,
+    var metrics: PageMetrics,
 )
 
 /**
@@ -264,15 +273,15 @@ fun TextBookReaderView(
     val latestOnAddAnnotation by rememberUpdatedState(onAddAnnotation)
     val latestOnOpenNote by rememberUpdatedState(onOpenNoteForSelection)
     val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
+    var isSelectionToolbarVisible by remember { mutableStateOf(false) }
+    val scrollTextureWithText =
+        settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL && settings.scrollBackgroundTextureWithText
+    val verticalTextureScrollPx = remember { mutableFloatStateOf(0f) }
     val latestIsTtsPlayerActive by rememberUpdatedState(isTtsPlayerActive)
     val latestOnTtsTapSentence by rememberUpdatedState(onTtsTapSentence)
     val latestTtsDoubleTapToJump by rememberUpdatedState(ttsDoubleTapToJump)
     val latestOnTtsPinchFontScale by rememberUpdatedState(onTtsPinchFontScale)
     val latestOnUserScrollDuringTts by rememberUpdatedState(onUserScrollDuringTts)
-    var isSelectionToolbarVisible by remember { mutableStateOf(false) }
-    val scrollTextureWithText =
-        settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL && settings.scrollBackgroundTextureWithText
-    val verticalTextureScrollPx = remember { mutableFloatStateOf(0f) }
     val textureScrollConnection =
         remember {
             object : NestedScrollConnection {
@@ -315,6 +324,11 @@ fun TextBookReaderView(
         }
     var readerRootOrigin by remember { mutableStateOf(Offset.Zero) }
     val blockHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
+    LaunchedEffect(isTtsPlayerActive) {
+        if (!isTtsPlayerActive) {
+            blockHitTargets.clear()
+        }
+    }
 
     val isImmersive = settings.fullScreenMode || focusModeEnabled
     val readerInsets =
@@ -609,6 +623,7 @@ fun TextBookReaderView(
                             paginateBlocksForViewport(analyzedBook.blocks, metrics),
                         )
                     }
+                    val paginationInput = remember { PaginationInput(analyzedBook.blocks, metrics) }
                     val pagerState =
                         rememberPagerState(
                             initialPage =
@@ -618,9 +633,15 @@ fun TextBookReaderView(
                         )
 
                     LaunchedEffect(analyzedBook.blocks, metrics) {
+                        // The first pages were already calculated above for the pager's
+                        // initial position. Reuse them while these inputs still match.
                         val repaginated =
-                            withContext(Dispatchers.Default) {
-                                paginateBlocksForViewport(analyzedBook.blocks, metrics)
+                            if (paginationInput.blocks === analyzedBook.blocks && paginationInput.metrics == metrics) {
+                                pages
+                            } else {
+                                withContext(Dispatchers.Default) {
+                                    paginateBlocksForViewport(analyzedBook.blocks, metrics)
+                                }
                             }
                         val targetLine = pendingJumpLine ?: anchorLine
                         val targetChar = if (pendingJumpLine != null) 0 else anchorCharOffset
@@ -628,6 +649,8 @@ fun TextBookReaderView(
                             resolvePageForAnchor(repaginated, targetLine, targetChar)
                                 .coerceIn(0, (repaginated.size - 1).coerceAtLeast(0))
                         pages = repaginated
+                        paginationInput.blocks = analyzedBook.blocks
+                        paginationInput.metrics = metrics
                         if (pendingJumpLine != null) {
                             anchorLine = targetLine
                             anchorCharOffset = 0
@@ -639,7 +662,7 @@ fun TextBookReaderView(
                     }
 
                     LaunchedEffect(controller, pages, textWindow) {
-                        controller.jumpToLine = { line ->
+                        controller.jumpToLine = { line, _ ->
                             if (textWindow != null && line !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
                                 pendingJumpLine = line
                                 anchorLine = line
@@ -1048,15 +1071,20 @@ fun TextBookReaderView(
                 }
 
                 LaunchedEffect(controller, blocks, textWindow) {
-                    controller.jumpToLine = { line ->
+                    controller.jumpToLine = { line, onlyIfOffscreen ->
                         if (textWindow != null && line !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
                             pendingScrollLine = line
                             scrollAnchorLine = line
                             onRequestWindowForLine?.invoke(line)
                         } else {
                             val targetIdx = blocks.indexOfFirst { it.lineIndex >= line }.coerceAtLeast(0)
-                            scrollAnchorLine = line
-                            scope.launch { listState.scrollToItem(targetIdx) }
+                            val alreadyVisible =
+                                onlyIfOffscreen &&
+                                    listState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                            if (!alreadyVisible) {
+                                scrollAnchorLine = line
+                                scope.launch { listState.scrollToItem(targetIdx) }
+                            }
                         }
                     }
                     controller.jumpToProgression = { prog ->
@@ -2099,9 +2127,13 @@ private fun Modifier.drawRoundedTtsHighlight(
             val safeEnd = range.last.coerceIn(safeStart, textLen - 1)
             val startLine = layout.getLineForOffset(safeStart)
             val endLine = layout.getLineForOffset(safeEnd)
-            val padH = 3.dp.toPx()
-            val padV = 1.dp.toPx()
-            val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            val padH = 6.dp.toPx()
+            val padV = 2.5.dp.toPx()
+            val radius = CornerRadius(9.dp.toPx(), 9.dp.toPx())
+            val borderColor = color.copy(alpha = (color.alpha * 1.45f).coerceAtMost(0.55f))
+            val borderStroke =
+                androidx.compose.ui.graphics.drawscope
+                    .Stroke(width = 0.85.dp.toPx())
             for (line in startLine..endLine) {
                 val lineStart = maxOf(safeStart, layout.getLineStart(line))
                 val lineEndExclusive = layout.getLineEnd(line, visibleEnd = true)
@@ -2119,11 +2151,19 @@ private fun Modifier.drawRoundedTtsHighlight(
                     val bottom = layout.getLineBottom(line) + padV
                     val left = (minLeft - padH).coerceAtLeast(0f)
                     val right = (maxRight + padH).coerceAtMost(size.width)
+                    val rectSize = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f))
                     drawRoundRect(
                         color = color,
                         topLeft = Offset(left, top),
-                        size = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f)),
+                        size = rectSize,
                         cornerRadius = radius,
+                    )
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset(left, top),
+                        size = rectSize,
+                        cornerRadius = radius,
+                        style = borderStroke,
                     )
                 }
             }

@@ -211,12 +211,18 @@ internal fun ReaderControlIcon(
         ReaderControlItem.CHAPTERS ->
             Icon(Lucide.List, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.STYLE ->
-            Text(
-                text = "Aa", // i18n-ignore
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = tint,
-            )
+            Box(
+                modifier = Modifier.size(iconSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Aa", // i18n-ignore
+                    fontSize = (iconSize.value * 0.72f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tint,
+                    maxLines = 1,
+                )
+            }
         ReaderControlItem.LIGHTING ->
             Icon(Lucide.Sun, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.VOICE ->

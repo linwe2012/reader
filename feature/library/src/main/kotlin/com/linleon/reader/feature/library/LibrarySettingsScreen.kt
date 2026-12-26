@@ -34,8 +34,9 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -281,19 +282,14 @@ fun LibrarySettingsScreen(
 
             SettingsSectionLabel(stringResource(UiR.string.library_settings_display_section), chrome)
             QuietGroupCard(chrome = chrome) {
-                Text(
-                    text = stringResource(UiR.string.library_settings_view_mode),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = chrome.ink,
-                )
                 val viewModes =
                     listOf(
                         LibraryViewMode.GRID,
                         LibraryViewMode.LIST,
                         LibraryViewMode.SPINE_SHELF,
                     )
-                QuietSegmentedControl(
-                    items =
+                QuietUnderlineTabs(
+                    labels =
                         listOf(
                             stringResource(UiR.string.settings_library_grid),
                             stringResource(UiR.string.settings_library_list),
@@ -304,19 +300,14 @@ fun LibrarySettingsScreen(
                     chrome = chrome,
                 )
                 if (editingShelf) {
-                    QuietHairlineDivider(chrome)
-                    Text(
-                        text = stringResource(UiR.string.library_settings_spine_width),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
                     val spineWidths =
                         listOf(
                             LibrarySpineWidth.COMPACT,
                             LibrarySpineWidth.MEDIUM,
                             LibrarySpineWidth.WIDE,
                         )
-                    QuietSegmentedControl(
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.library_settings_spine_width),
                         items =
                             listOf(
                                 stringResource(UiR.string.library_spine_width_compact),
@@ -360,7 +351,8 @@ fun LibrarySettingsScreen(
                         chrome = chrome,
                     )
                 } else {
-                    if (editingList && settings.libraryListDisplayMode == null && settings.libraryListItems == null) {
+                    val showListInheritHint = editingList && settings.libraryListDisplayMode == null && settings.libraryListItems == null
+                    if (showListInheritHint) {
                         Text(
                             text = stringResource(UiR.string.settings_library_list_matching_grid),
                             style = MaterialTheme.typography.bodySmall,
@@ -368,14 +360,9 @@ fun LibrarySettingsScreen(
                         )
                     }
                     if (!editingList) {
-                        QuietHairlineDivider(chrome)
-                        Text(
-                            text = stringResource(UiR.string.library_settings_grid_columns),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = chrome.ink,
-                        )
                         val colOptions = listOf(0, 2, 3, 4)
-                        QuietSegmentedControl(
+                        QuietSegmentedRow(
+                            title = stringResource(UiR.string.library_settings_grid_columns),
                             items =
                                 listOf(
                                     stringResource(UiR.string.label_auto),
@@ -391,19 +378,17 @@ fun LibrarySettingsScreen(
                             chrome = chrome,
                         )
                     }
-                    QuietHairlineDivider(chrome)
-                    Text(
-                        text = stringResource(UiR.string.settings_library_display),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
+                    if (!editingList || showListInheritHint) {
+                        QuietHairlineDivider(chrome)
+                    }
                     val displayModes =
                         listOf(
                             LibraryCardDisplayMode.CUSTOM,
                             LibraryCardDisplayMode.TITLE_ONLY,
                             LibraryCardDisplayMode.COVER_ONLY,
                         )
-                    QuietSegmentedControl(
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.settings_library_display),
                         items =
                             listOf(
                                 stringResource(UiR.string.settings_library_display_custom),
@@ -471,18 +456,14 @@ fun LibrarySettingsScreen(
                         }
                         if ("progress" in activeItems) {
                             QuietHairlineDivider(chrome)
-                            Text(
-                                text = stringResource(UiR.string.library_settings_progress_style),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = chrome.ink,
-                            )
                             val progressStyles =
                                 listOf(
                                     LibraryProgressStyle.BADGE,
                                     LibraryProgressStyle.BAR,
                                     LibraryProgressStyle.BOTH,
                                 )
-                            QuietSegmentedControl(
+                            QuietSegmentedRow(
+                                title = stringResource(UiR.string.library_settings_progress_style),
                                 items =
                                     listOf(
                                         stringResource(UiR.string.library_progress_style_badge),
@@ -498,18 +479,14 @@ fun LibrarySettingsScreen(
                         }
                     }
                     QuietHairlineDivider(chrome)
-                    Text(
-                        text = stringResource(UiR.string.settings_library_card_frame),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
                     val frameModes =
                         listOf(
                             LibraryCardFrameMode.AUTO,
                             LibraryCardFrameMode.FRAMELESS,
                             LibraryCardFrameMode.CARD,
                         )
-                    QuietSegmentedControl(
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.settings_library_card_frame),
                         items =
                             listOf(
                                 stringResource(UiR.string.settings_library_frame_auto),
@@ -530,18 +507,14 @@ fun LibrarySettingsScreen(
                         chrome = chrome,
                     )
                     QuietHairlineDivider(chrome)
-                    Text(
-                        text = stringResource(UiR.string.library_settings_cover_ratio),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
                     val ratios =
                         listOf(
                             LibraryCoverRatio.STANDARD,
                             LibraryCoverRatio.TALL,
                             LibraryCoverRatio.SQUARE,
                         )
-                    QuietSegmentedControl(
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.library_settings_cover_ratio),
                         items =
                             listOf(
                                 stringResource(UiR.string.library_cover_ratio_standard),
@@ -555,11 +528,6 @@ fun LibrarySettingsScreen(
                         chrome = chrome,
                     )
                     QuietHairlineDivider(chrome)
-                    Text(
-                        text = stringResource(UiR.string.library_settings_cover_corners),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
                     val cornerPresets = listOf(COVER_RADIUS_SHARP, COVER_RADIUS_SOFT, COVER_RADIUS_ROUNDED)
                     val selectedCornerIndex =
                         when {
@@ -567,7 +535,8 @@ fun LibrarySettingsScreen(
                             settings.sanitizedLibraryCoverRadiusDp >= 14 -> 2
                             else -> 1
                         }
-                    QuietSegmentedControl(
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.library_settings_cover_corners),
                         items =
                             listOf(
                                 stringResource(UiR.string.library_cover_corners_sharp),

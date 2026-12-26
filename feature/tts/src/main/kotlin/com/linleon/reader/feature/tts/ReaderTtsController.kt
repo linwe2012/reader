@@ -45,6 +45,7 @@ class ReaderTtsController(
     private var sentences: List<TtsSentence> = emptyList()
     private var sleepTimerJob: Job? = null
     private var pausedByAudioFocus = false
+    private var playbackGeneration = 0L
 
     init {
         TtsServiceRegistry.attach(this)
@@ -103,6 +104,7 @@ class ReaderTtsController(
     }
 
     override fun pause() {
+        playbackGeneration++
         activeEngine().stop()
         _state.update {
             if (it.playbackState == TtsPlaybackState.PLAYING || it.playbackState == TtsPlaybackState.BUFFERING) {
@@ -114,8 +116,10 @@ class ReaderTtsController(
     }
 
     override fun stop() {
+        playbackGeneration++
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        sentences = emptyList()
         androidEngine.stop()
         offlineEngine.stop()
         onAudioFocusRequest(false)
@@ -123,6 +127,9 @@ class ReaderTtsController(
         _state.update {
             it.copy(
                 playbackState = TtsPlaybackState.IDLE,
+                currentSentence = null,
+                sentenceIndex = 0,
+                totalSentences = 0,
                 sleepTimerRemainingMinutes = null,
                 errorMessage = null,
             )
@@ -434,6 +441,7 @@ class ReaderTtsController(
         }
         val spokenSentence =
             if (spokenText == sentence.text) sentence else sentence.copy(text = spokenText)
+        val gen = ++playbackGeneration
         val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
         _state.update {
             it.copy(
@@ -452,6 +460,7 @@ class ReaderTtsController(
             pitch = current.pitch,
             onStarted = {
                 scope.launch {
+                    if (gen != playbackGeneration) return@launch
                     _state.update {
                         if (it.playbackState == TtsPlaybackState.BUFFERING) {
                             it.copy(playbackState = TtsPlaybackState.PLAYING)
@@ -463,6 +472,7 @@ class ReaderTtsController(
             },
             onFinished = {
                 scope.launch {
+                    if (gen != playbackGeneration) return@launch
                     if (_state.value.playbackState == TtsPlaybackState.PLAYING) {
                         val next = index + 1
                         if (next < sentences.size) {
@@ -475,6 +485,7 @@ class ReaderTtsController(
             },
             onError = { message ->
                 scope.launch {
+                    if (gen != playbackGeneration) return@launch
                     _state.update {
                         it.copy(
                             playbackState = TtsPlaybackState.ERROR,

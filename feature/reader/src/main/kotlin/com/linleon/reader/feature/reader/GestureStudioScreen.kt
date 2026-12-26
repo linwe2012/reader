@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietGroupCard
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.localizedLabel
@@ -149,8 +149,8 @@ fun GestureStudioScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            QuietSegmentedControl(
-                items = listOf(stringResource(UiR.string.gesture_mode_horizontal), stringResource(UiR.string.gesture_mode_vertical)),
+            QuietUnderlineTabs(
+                labels = listOf(stringResource(UiR.string.gesture_mode_horizontal), stringResource(UiR.string.gesture_mode_vertical)),
                 selectedIndex = if (editingVertical) 1 else 0,
                 onSelect = { idx -> editingVertical = idx == 1 },
                 chrome = chrome,

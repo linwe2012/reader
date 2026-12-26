@@ -546,6 +546,10 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="reader_search_prev">Previous match</string>
     <string name="reader_search_next">Next match</string>
     <string name="reader_search_no_match">No matching text found.</string>
+    <string name="reader_search_searching">Searching book…</string>
+    <string name="reader_search_return_origin">Return to before search</string>
+    <string name="reader_search_return_origin_pct">Before search · %1$d%%</string>
+    <string name="reader_search_dismiss_return">Dismiss return shortcut</string>
     <string name="reader_lookup_dictionary">Look up in Dictionary</string>
     <string name="reader_more_options">More options</string>
     <string name="reader_switch_day_paper">Switch to day paper</string>

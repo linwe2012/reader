@@ -316,6 +316,16 @@ data class TextBookIndex(
     }
 }
 
+/** Single whole-book text search hit returned by [TextBookIndexer.searchAll]. */
+data class TextBookSearchHit(
+    val lineIndex: Int,
+    val snippet: String,
+    val chapterTitle: String,
+    val progression: Double,
+    val matchStartInSnippet: Int,
+    val matchEndInSnippet: Int,
+)
+
 /** A decoded contiguous slice of chunks ready for fast viewport pagination. */
 data class TextBookWindow(
     val startChunk: Int,
@@ -772,6 +782,117 @@ object TextBookIndexer {
         return decodeLenientBytes(buf, read, charset)
     }
 
+    /**
+     * Streams across every chunk of [source] to search the entire TXT book with O(chunk) memory.
+     * Supports 1-character queries for non-ASCII (e.g. CJK) and 2+ characters for pure ASCII.
+     */
+    fun searchAll(
+        source: SeekableTextSource,
+        index: TextBookIndex,
+        query: String,
+        maxResults: Int = DEFAULT_SEARCH_MAX_RESULTS,
+        snippetRadius: Int = DEFAULT_SEARCH_SNIPPET_RADIUS,
+        isCancelled: () -> Boolean = { false },
+    ): List<TextBookSearchHit> {
+        val needle = query.trim()
+        if (needle.isEmpty() || maxResults <= 0) return emptyList()
+        val hasNonAscii = needle.any { it.code > 0x7F }
+        if (!hasNonAscii && needle.length < 2) return emptyList()
+
+        val charset = runCatching { Charset.forName(index.charsetName) }.getOrDefault(Charsets.UTF_8)
+        val hits = mutableListOf<TextBookSearchHit>()
+        val totalLines = index.totalLines.coerceAtLeast(1)
+        val headings = index.headings
+        var buf = ByteArray(0)
+
+        for (chunkIdx in 0 until index.chunkCount) {
+            if (isCancelled() || hits.size >= maxResults) break
+            val startByte = index.chunkStartBytes[chunkIdx]
+            val endByte = index.chunkEndByte(chunkIdx)
+            val byteLen = (endByte - startByte).coerceAtLeast(0L).toInt()
+            if (byteLen <= 0) continue
+            if (buf.size < byteLen) {
+                buf = ByteArray(byteLen)
+            }
+            var totalRead = 0
+            while (totalRead < byteLen) {
+                if (isCancelled()) return hits
+                val part =
+                    if (totalRead == 0) {
+                        source.readAt(startByte, buf, byteLen)
+                    } else {
+                        val tmp = ByteArray(byteLen - totalRead)
+                        val n = source.readAt(startByte + totalRead, tmp, tmp.size)
+                        if (n > 0) System.arraycopy(tmp, 0, buf, totalRead, n)
+                        n
+                    }
+                if (part <= 0) break
+                totalRead += part
+            }
+            if (totalRead <= 0) continue
+            val decoded = decodeLenientBytes(buf, totalRead, charset)
+            val lines = normalizeWindowLines(decoded)
+            val baseLine = index.chunkStartLines[chunkIdx]
+            for (i in lines.indices) {
+                if (hits.size >= maxResults) break
+                val rawLine = lines[i]
+                if (rawLine.isEmpty()) continue
+                var searchFrom = 0
+                while (hits.size < maxResults) {
+                    val idx = rawLine.indexOf(needle, startIndex = searchFrom, ignoreCase = true)
+                    if (idx < 0) break
+                    val globalLine = baseLine + i
+                    val start = (idx - snippetRadius).coerceAtLeast(0)
+                    val end = (idx + needle.length + snippetRadius).coerceAtMost(rawLine.length)
+                    val prefix = if (start > 0) "…" else ""
+                    val suffix = if (end < rawLine.length) "…" else ""
+                    val rawSlice = rawLine.substring(start, end).replace('\n', ' ')
+                    val leadingTrim = rawSlice.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+                    val body = rawSlice.trim()
+                    val snippet = prefix + body + suffix
+                    val matchStart = (prefix.length + (idx - start) - leadingTrim).coerceIn(0, snippet.length)
+                    val matchEnd = (matchStart + needle.length).coerceIn(matchStart, snippet.length)
+                    val chapter = findHeadingTitleForLine(headings, globalLine)
+                    val progression = (globalLine.toDouble() / totalLines).coerceIn(0.0, 1.0)
+                    hits +=
+                        TextBookSearchHit(
+                            lineIndex = globalLine,
+                            snippet = snippet,
+                            chapterTitle = chapter,
+                            progression = progression,
+                            matchStartInSnippet = matchStart,
+                            matchEndInSnippet = matchEnd,
+                        )
+                    searchFrom = idx + needle.length.coerceAtLeast(1)
+                }
+            }
+        }
+        return hits
+    }
+
+    private fun findHeadingTitleForLine(
+        headings: List<TextHeadingEntry>,
+        lineIndex: Int,
+    ): String {
+        if (headings.isEmpty()) return ""
+        var lo = 0
+        var hi = headings.lastIndex
+        var best = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (headings[mid].lineIndex <= lineIndex) {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return if (best >= 0) headings[best].text else ""
+    }
+
+    private const val DEFAULT_SEARCH_MAX_RESULTS = 200
+    private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
+
     private fun lineSeparatorUnitSize(charset: Charset): Int =
         when (charset.name().uppercase()) {
             "UTF-16LE", "UTF-16BE", "UTF-16" -> 2
@@ -976,6 +1097,19 @@ class IndexedTextBookSession(
     }
 
     fun readSampleText(maxBytes: Int = 128 * 1024): String = TextBookIndexer.readSampleText(source, index, maxBytes)
+
+    fun searchAll(
+        query: String,
+        maxResults: Int = 200,
+        isCancelled: () -> Boolean = { false },
+    ): List<TextBookSearchHit> =
+        TextBookIndexer.searchAll(
+            source = source,
+            index = index,
+            query = query,
+            maxResults = maxResults,
+            isCancelled = isCancelled,
+        )
 
     override fun close() {
         source.close()
