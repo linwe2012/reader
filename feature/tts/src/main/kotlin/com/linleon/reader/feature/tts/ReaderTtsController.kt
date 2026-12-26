@@ -76,7 +76,15 @@ class ReaderTtsController(
     }
 
     override fun play() {
-        if (sentences.isEmpty()) return
+        if (sentences.isEmpty()) {
+            _state.update {
+                it.copy(
+                    playbackState = TtsPlaybackState.ERROR,
+                    errorMessage = "No readable text found for speech",
+                )
+            }
+            return
+        }
         pausedByAudioFocus = false
         onAudioFocusRequest(true)
         onServiceStateChanged(true)
@@ -162,11 +170,19 @@ class ReaderTtsController(
     }
 
     override fun refreshVoices() {
+        val initError = activeEngine().lastInitError()
         _state.update {
             it.copy(
                 availableAndroidEngines = androidEngine.availableAndroidEngines(),
                 selectedAndroidEnginePackage = androidEngine.selectedAndroidEnginePackage(),
                 availableVoices = activeEngine().availableVoices(),
+                errorMessage = initError ?: if (it.playbackState == TtsPlaybackState.ERROR) it.errorMessage else null,
+                playbackState =
+                    when {
+                        initError != null && it.playbackState == TtsPlaybackState.IDLE -> TtsPlaybackState.ERROR
+                        initError == null && it.playbackState == TtsPlaybackState.ERROR -> TtsPlaybackState.IDLE
+                        else -> it.playbackState
+                    },
             )
         }
     }
@@ -182,9 +198,10 @@ class ReaderTtsController(
                 text = text,
                 locator = LocatorData(href = "preview"),
             )
+        val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
         _state.update {
             it.copy(
-                playbackState = TtsPlaybackState.PLAYING,
+                playbackState = initialState,
                 errorMessage = null,
             )
         }
@@ -195,6 +212,17 @@ class ReaderTtsController(
             multilingualMode = current.multilingualMode,
             rate = current.speechRate,
             pitch = current.pitch,
+            onStarted = {
+                scope.launch {
+                    _state.update {
+                        if (it.playbackState == TtsPlaybackState.BUFFERING) {
+                            it.copy(playbackState = TtsPlaybackState.PLAYING)
+                        } else {
+                            it
+                        }
+                    }
+                }
+            },
             onFinished = {
                 scope.launch {
                     _state.update { it.copy(playbackState = TtsPlaybackState.IDLE) }
@@ -219,6 +247,7 @@ class ReaderTtsController(
         _state.update {
             it.copy(
                 engineType = engineType,
+                playbackState = if (wasPlaying && sentences.isEmpty()) TtsPlaybackState.IDLE else it.playbackState,
                 availableVoices =
                     if (engineType == TtsEngineType.SHERPA_ONNX) {
                         offlineEngine.availableVoices()
@@ -229,15 +258,18 @@ class ReaderTtsController(
                 errorMessage = null,
             )
         }
-        if (wasPlaying) play()
+        if (wasPlaying && sentences.isNotEmpty()) play()
     }
 
     override fun setAndroidEngine(packageName: String?) {
         val normalized = packageName?.takeIf { it.isNotBlank() }
-        val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
+        val wasPlaying =
+            _state.value.playbackState == TtsPlaybackState.PLAYING ||
+                _state.value.playbackState == TtsPlaybackState.BUFFERING
         androidEngine.stop()
         _state.update {
             it.copy(
+                playbackState = if (wasPlaying && sentences.isEmpty()) TtsPlaybackState.IDLE else it.playbackState,
                 availableAndroidEngines = androidEngine.availableAndroidEngines(),
                 selectedAndroidEnginePackage = normalized,
                 selectedVoiceId = null,
@@ -246,7 +278,7 @@ class ReaderTtsController(
             )
         }
         androidEngine.selectAndroidEngine(normalized)
-        if (wasPlaying) play()
+        if (wasPlaying && sentences.isNotEmpty()) play()
     }
 
     override fun setSleepTimerMinutes(minutes: Int?) {
@@ -313,9 +345,10 @@ class ReaderTtsController(
                 return
             }
         val current = _state.value
+        val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
         _state.update {
             it.copy(
-                playbackState = TtsPlaybackState.PLAYING,
+                playbackState = initialState,
                 sentenceIndex = index,
                 currentSentence = sentence,
                 errorMessage = null,
@@ -328,6 +361,17 @@ class ReaderTtsController(
             multilingualMode = current.multilingualMode,
             rate = current.speechRate,
             pitch = current.pitch,
+            onStarted = {
+                scope.launch {
+                    _state.update {
+                        if (it.playbackState == TtsPlaybackState.BUFFERING) {
+                            it.copy(playbackState = TtsPlaybackState.PLAYING)
+                        } else {
+                            it
+                        }
+                    }
+                }
+            },
             onFinished = {
                 scope.launch {
                     if (_state.value.playbackState == TtsPlaybackState.PLAYING) {

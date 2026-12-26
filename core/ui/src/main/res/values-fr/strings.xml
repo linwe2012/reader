@@ -471,7 +471,9 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="tts_voice_read_aloud">Lecture vocale</string>
     <string name="tts_tap_play_hint">Appuyez sur lecture pour commencer</string>
     <string name="tts_state_playing">En cours</string>
+    <string name="tts_state_starting">Démarrage…</string>
     <string name="tts_state_paused">En pause</string>
+    <string name="tts_state_error">Erreur</string>
     <string name="tts_state_ready">Prêt</string>
     <string name="tts_prev_sentence">Phrase précédente</string>
     <string name="tts_stop_speech">Arrêter la lecture</string>

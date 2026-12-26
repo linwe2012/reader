@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +86,9 @@ fun TtsDrawerContent(
 ) {
     val context = LocalContext.current
     val isPlaying = state.playbackState == TtsPlaybackState.PLAYING
+    val isBuffering = state.playbackState == TtsPlaybackState.BUFFERING
+    val isError = state.playbackState == TtsPlaybackState.ERROR
+    val isActive = state.playbackState != TtsPlaybackState.IDLE && !isError
 
     val availableLanguages =
         remember(state.availableVoices) {
@@ -135,20 +139,34 @@ fun TtsDrawerContent(
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(chrome.accent)
-                            .clickable { if (isPlaying) onPause() else onPlay() },
+                            .clickable {
+                                when {
+                                    isPlaying -> onPause()
+                                    isBuffering -> onStop()
+                                    else -> onPlay()
+                                }
+                            },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
-                        contentDescription =
-                            if (isPlaying) {
-                                stringResource(UiR.string.tts_pause_speech)
-                            } else {
-                                stringResource(UiR.string.tts_play_speech)
-                            },
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
+                            contentDescription =
+                                if (isPlaying) {
+                                    stringResource(UiR.string.tts_pause_speech)
+                                } else {
+                                    stringResource(UiR.string.tts_play_speech)
+                                },
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -180,18 +198,25 @@ fun TtsDrawerContent(
                     modifier =
                         Modifier
                             .clip(CircleShape)
-                            .background(chrome.card)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .background(
+                                if (isError) {
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                } else {
+                                    chrome.card
+                                },
+                            ).padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text =
                             when (state.playbackState) {
                                 TtsPlaybackState.PLAYING -> stringResource(UiR.string.tts_state_playing)
+                                TtsPlaybackState.BUFFERING -> stringResource(UiR.string.tts_state_starting)
                                 TtsPlaybackState.PAUSED -> stringResource(UiR.string.tts_state_paused)
-                                else -> stringResource(UiR.string.tts_state_ready)
+                                TtsPlaybackState.ERROR -> stringResource(UiR.string.tts_state_error)
+                                TtsPlaybackState.IDLE -> stringResource(UiR.string.tts_state_ready)
                             },
                         style = MaterialTheme.typography.labelSmall,
-                        color = chrome.inkMuted,
+                        color = if (isError) MaterialTheme.colorScheme.error else chrome.inkMuted,
                     )
                 }
             }
@@ -212,8 +237,12 @@ fun TtsDrawerContent(
                 IconButton(onClick = onSkipPrevious) {
                     Icon(Lucide.SkipBack, contentDescription = stringResource(UiR.string.tts_prev_sentence), tint = chrome.ink)
                 }
-                IconButton(onClick = onStop) {
-                    Icon(Lucide.Square, contentDescription = stringResource(UiR.string.tts_stop_speech), tint = chrome.inkMuted)
+                IconButton(onClick = onStop, enabled = isActive) {
+                    Icon(
+                        Lucide.Square,
+                        contentDescription = stringResource(UiR.string.tts_stop_speech),
+                        tint = if (isActive) chrome.ink else chrome.inkMuted.copy(alpha = 0.38f),
+                    )
                 }
                 IconButton(onClick = onSkipNext) {
                     Icon(Lucide.SkipForward, contentDescription = stringResource(UiR.string.tts_next_sentence), tint = chrome.ink)

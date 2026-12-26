@@ -2031,7 +2031,18 @@ class MainActivity : AppCompatActivity() {
                 )
                 TtsControlsSheet(
                     state = ttsState,
-                    onPlay = ttsController::play,
+                    onPlay = {
+                        if (
+                            ttsState.currentSentence == null ||
+                            ttsState.bookId != bookId ||
+                            ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.IDLE ||
+                            ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.ERROR
+                        ) {
+                            readerViewModel.startReadAloud()
+                        } else {
+                            ttsController.play()
+                        }
+                    },
                     onPause = ttsController::pause,
                     onStop = ttsController::stop,
                     onSkipPrevious = ttsController::skipPrevious,

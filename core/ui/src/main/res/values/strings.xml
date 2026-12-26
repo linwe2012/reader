@@ -471,7 +471,9 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="tts_voice_read_aloud">Voice read aloud</string>
     <string name="tts_tap_play_hint">Tap play to start reading</string>
     <string name="tts_state_playing">Playing</string>
+    <string name="tts_state_starting">Starting…</string>
     <string name="tts_state_paused">Paused</string>
+    <string name="tts_state_error">Error</string>
     <string name="tts_state_ready">Ready</string>
     <string name="tts_prev_sentence">Previous sentence</string>
     <string name="tts_stop_speech">Stop speech</string>

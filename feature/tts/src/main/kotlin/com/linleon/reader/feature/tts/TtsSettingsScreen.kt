@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -116,6 +117,7 @@ fun TtsSettingsScreen(
         }
     val sampleText = remember(state.selectedLanguageTag) { sampleSentenceForLanguage(state.selectedLanguageTag) }
     val isPlaying = state.playbackState == TtsPlaybackState.PLAYING
+    val isBuffering = state.playbackState == TtsPlaybackState.BUFFERING
 
     Scaffold(
         modifier = modifier,
@@ -170,16 +172,32 @@ fun TtsSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Button(
-                            onClick = { if (isPlaying) onStopPreview() else onPreviewVoice(sampleText) },
+                            onClick = { if (isPlaying || isBuffering) onStopPreview() else onPreviewVoice(sampleText) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(
-                                imageVector = if (isPlaying) Lucide.Square else Lucide.Play,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            if (isBuffering) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Lucide.Square else Lucide.Play,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(if (isPlaying) UiR.string.tts_stop_preview else UiR.string.tts_test_voice))
+                            Text(
+                                stringResource(
+                                    when {
+                                        isBuffering -> UiR.string.tts_state_starting
+                                        isPlaying -> UiR.string.tts_stop_preview
+                                        else -> UiR.string.tts_test_voice
+                                    },
+                                ),
+                            )
                         }
                     }
                 }

@@ -34,7 +34,15 @@ class ReaderTtsControllerTest {
     ) : SpeechSynthesisEngine {
         var lastSpoken: TtsSentence? = null
         var onFinishedCallback: (() -> Unit)? = null
+        var onStartedCallback: (() -> Unit)? = null
+        var onErrorCallback: ((String) -> Unit)? = null
+        var ready: Boolean = true
+        var initError: String? = null
         var stopCount = 0
+
+        override fun isReady(): Boolean = ready
+
+        override fun lastInitError(): String? = initError
 
         override fun availableVoices(): List<TtsVoice> =
             listOf(
@@ -51,11 +59,31 @@ class ReaderTtsControllerTest {
         ) {
             lastSpoken = sentence
             onFinishedCallback = onFinished
+            onErrorCallback = onError
+        }
+
+        override fun speak(
+            sentence: TtsSentence,
+            voiceId: String?,
+            languageTag: String,
+            multilingualMode: Boolean,
+            rate: Float,
+            pitch: Float,
+            onFinished: () -> Unit,
+            onError: (String) -> Unit,
+            onStarted: () -> Unit,
+        ) {
+            lastSpoken = sentence
+            onFinishedCallback = onFinished
+            onErrorCallback = onError
+            onStartedCallback = onStarted
         }
 
         override fun stop() {
             stopCount += 1
             onFinishedCallback = null
+            onStartedCallback = null
+            onErrorCallback = null
         }
 
         override fun release() = stop()
@@ -115,6 +143,45 @@ class ReaderTtsControllerTest {
 
             controller.stop()
             assertEquals(false, serviceEvents.last())
+        }
+
+    @Test
+    fun surfacesErrorsAndBufferingInsteadOfGettingStuckPlaying() =
+        runTest {
+            val systemEngine = FakeSpeechEngine(TtsEngineType.ANDROID_TTS)
+            val offlineEngine = FakeSpeechEngine(TtsEngineType.SHERPA_ONNX)
+            val controller =
+                ReaderTtsController(
+                    androidEngine = systemEngine,
+                    offlineEngine = offlineEngine,
+                    scope = this,
+                )
+
+            // Playing with no loaded sentences surfaces an explicit error instead of no-oping silently.
+            controller.play()
+            assertEquals(TtsPlaybackState.ERROR, controller.state.value.playbackState)
+            assertNotNull(controller.state.value.errorMessage)
+
+            // Startup init error is surfaced on refreshVoices().
+            systemEngine.initError = "No working Android TextToSpeech engine found"
+            controller.stop()
+            controller.refreshVoices()
+            assertEquals(TtsPlaybackState.ERROR, controller.state.value.playbackState)
+            assertEquals(systemEngine.initError, controller.state.value.errorMessage)
+
+            // Preview while engine is still binding stays BUFFERING until onStarted fires.
+            systemEngine.initError = null
+            systemEngine.ready = false
+            controller.refreshVoices()
+            controller.previewVoice("Hello world")
+            assertEquals(TtsPlaybackState.BUFFERING, controller.state.value.playbackState)
+            systemEngine.onStartedCallback?.invoke()
+            runCurrent()
+            assertEquals(TtsPlaybackState.PLAYING, controller.state.value.playbackState)
+
+            // Switching Android engine during preview (no sentences) returns to IDLE cleanly.
+            controller.setAndroidEngine("com.google.android.tts")
+            assertEquals(TtsPlaybackState.IDLE, controller.state.value.playbackState)
         }
 
     @Test

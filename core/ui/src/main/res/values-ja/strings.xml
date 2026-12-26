@@ -465,7 +465,9 @@
     <string name="tts_voice_read_aloud">音声読み上げ</string>
     <string name="tts_tap_play_hint">再生をタップして読み上げを開始</string>
     <string name="tts_state_playing">再生中</string>
+    <string name="tts_state_starting">起動中…</string>
     <string name="tts_state_paused">一時停止</string>
+    <string name="tts_state_error">エラー</string>
     <string name="tts_state_ready">準備完了</string>
     <string name="tts_prev_sentence">前の文</string>
     <string name="tts_stop_speech">読み上げを停止</string>

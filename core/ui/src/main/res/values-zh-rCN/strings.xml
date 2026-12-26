@@ -471,7 +471,9 @@
     <string name="tts_voice_read_aloud">语音朗读</string>
     <string name="tts_tap_play_hint">点击播放开始朗读</string>
     <string name="tts_state_playing">播放中</string>
+    <string name="tts_state_starting">启动中…</string>
     <string name="tts_state_paused">已暂停</string>
+    <string name="tts_state_error">错误</string>
     <string name="tts_state_ready">就绪</string>
     <string name="tts_prev_sentence">上一句</string>
     <string name="tts_stop_speech">停止朗读</string>
