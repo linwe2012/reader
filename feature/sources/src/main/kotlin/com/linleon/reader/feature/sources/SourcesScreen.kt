@@ -1,8 +1,10 @@
 package com.linleon.reader.feature.sources
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -34,7 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +68,8 @@ import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookIdentity
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.PublicOpdsCatalog
+import com.linleon.reader.model.PublicOpdsCatalogs
 import com.linleon.reader.model.RemoteEntry
 import com.linleon.reader.model.RemoteEntryKind
 import com.linleon.reader.model.SourceProfile
@@ -93,6 +100,7 @@ data class SourcesScreenCallbacks(
     val onSubmitSearch: () -> Unit,
     val onDismissStatus: () -> Unit,
     val onNavigateToBreadcrumb: (Int) -> Unit = {},
+    val onOpenPublicCatalog: (PublicOpdsCatalog) -> Unit = {},
 )
 
 @Composable
@@ -145,17 +153,40 @@ fun SourcesScreen(
                     .padding(innerPadding),
         ) {
             if (state.activeProfile == null) {
-                if (state.profiles.isEmpty()) {
-                    EmptyStateView(
-                        title = stringResource(UiR.string.sources_empty),
-                        actionLabel = stringResource(UiR.string.sources_add),
-                        onAction = { showAddProfileDialog = true },
-                    )
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
+                LazyColumn(
+                    contentPadding = PaddingValues(spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    item(key = "your_sources_header") {
+                        Text(
+                            text = stringResource(UiR.string.sources_your_sources),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (state.profiles.isEmpty()) {
+                        item(key = "empty_sources_hint") {
+                            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(spacing.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                ) {
+                                    Text(
+                                        text = stringResource(UiR.string.sources_empty),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { showAddProfileDialog = true }) {
+                                        Text(stringResource(UiR.string.sources_add))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                         items(state.profiles, key = { it.id }) { profile ->
                             ElevatedCard(
                                 modifier =
@@ -191,6 +222,92 @@ fun SourcesScreen(
                                     IconButton(onClick = { callbacks.onDeleteProfile(profile.id) }) {
                                         Icon(Lucide.Trash2, contentDescription = stringResource(UiR.string.sources_delete))
                                     }
+                                }
+                            }
+                        }
+                    }
+                    item(key = "public_catalogs_header") {
+                        Column(
+                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = spacing.md, bottom = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.sources_public_catalogs),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = stringResource(UiR.string.sources_public_catalogs_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(PublicOpdsCatalogs.items, key = { it.id }) { catalog ->
+                        val isAdded =
+                            remember(state.profiles, catalog) {
+                                PublicOpdsCatalogs.findMatchingProfile(state.profiles, catalog) != null
+                            }
+                        ElevatedCard(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { callbacks.onOpenPublicCatalog(catalog) },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(spacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = catalog.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = "${catalog.languageCode} · ${sourceTypeLabel(catalog.type)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = catalog.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                TextButton(onClick = { callbacks.onOpenPublicCatalog(catalog) }) {
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                if (isAdded) {
+                                                    UiR.string.sources_open_action
+                                                } else {
+                                                    UiR.string.action_add
+                                                },
+                                            ),
+                                    )
                                 }
                             }
                         }

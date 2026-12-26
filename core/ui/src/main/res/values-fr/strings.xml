@@ -1086,4 +1086,8 @@ L\'IA système (AICore) est désactivée ou non prise en charge. Choisissez Auto
     <string name="reader_script_short">Écriture</string>
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Césure</string>
+    <string name="sources_your_sources">Vos sources</string>
+    <string name="sources_public_catalogs">Catalogues publics</string>
+    <string name="sources_public_catalogs_sub">Flux OPDS en libre accès vérifiés — touchez pour ajouter et parcourir</string>
+    <string name="sources_open_action">Ouvrir</string>
 </resources>

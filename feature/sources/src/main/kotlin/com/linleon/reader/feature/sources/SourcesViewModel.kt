@@ -10,6 +10,8 @@ import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.LibraryQuery
+import com.linleon.reader.model.PublicOpdsCatalog
+import com.linleon.reader.model.PublicOpdsCatalogs
 import com.linleon.reader.model.RemoteCatalogPage
 import com.linleon.reader.model.RemoteCatalogRepository
 import com.linleon.reader.model.RemoteEntry
@@ -131,6 +133,20 @@ class SourcesViewModel(
             )
         }
         browsePath(profile.id, null, pushToStack = false)
+    }
+
+    /** Adds a curated public OPDS catalog if missing and opens it for immediate browsing. */
+    fun openPublicCatalog(catalog: PublicOpdsCatalog) {
+        viewModelScope.launch {
+            val existing = PublicOpdsCatalogs.findMatchingProfile(_uiState.value.profiles, catalog)
+            if (existing != null) {
+                openProfile(existing)
+                return@launch
+            }
+            val profile = catalog.toSourceProfile()
+            profileRepository.saveProfile(profile, password = null)
+            openProfile(profile)
+        }
     }
 
     fun openEntry(entry: RemoteEntry) {

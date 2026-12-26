@@ -2,6 +2,7 @@ package com.linleon.reader.core.network.opds
 
 import com.linleon.reader.model.RemoteCatalogPage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
@@ -11,8 +12,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URI
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /** Result of a resumable, verified HTTP download. */
 data class VerifiedDownloadResult(
@@ -62,6 +65,7 @@ class OpdsHttpClient(
         password: String? = null,
     ): RemoteCatalogPage =
         withContext(Dispatchers.IO) {
+            throttleHost(url)
             val request = buildRequest(url, username, password, accept = CATALOG_ACCEPT_HEADER).build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
@@ -345,13 +349,38 @@ class OpdsHttpClient(
         if (metaFile.exists()) metaFile.delete()
     }
 
+    private suspend fun throttleHost(url: String) {
+        val host = runCatching { URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+        if (host.isEmpty()) return
+        val minIntervalMs =
+            if (host == "openlibrary.org" || host.endsWith(".openlibrary.org")) {
+                OPEN_LIBRARY_MIN_INTERVAL_MS
+            } else {
+                DEFAULT_MIN_INTERVAL_MS
+            }
+        val waitMs =
+            synchronized(hostLastRequestMs) {
+                val now = System.currentTimeMillis()
+                val prev = hostLastRequestMs[host] ?: 0L
+                val nextAllowed = prev + minIntervalMs
+                if (now < nextAllowed) {
+                    hostLastRequestMs[host] = nextAllowed
+                    nextAllowed - now
+                } else {
+                    hostLastRequestMs[host] = now
+                    0L
+                }
+            }
+        if (waitMs > 0L) delay(waitMs)
+    }
+
     private fun buildRequest(
         url: String,
         username: String,
         password: String?,
         accept: String? = null,
     ): Request.Builder {
-        val builder = Request.Builder().url(url)
+        val builder = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT)
         if (!accept.isNullOrBlank()) {
             builder.header("Accept", accept)
         }
@@ -363,6 +392,10 @@ class OpdsHttpClient(
 
     companion object {
         const val CATALOG_ACCEPT_HEADER = "application/opds+json, application/atom+xml;q=0.9, */*;q=0.8"
+        const val DEFAULT_USER_AGENT = "ReaderApp/1.0 (Android; mailto:leon.linzw@gmail.com)"
+        private const val OPEN_LIBRARY_MIN_INTERVAL_MS = 350L
+        private const val DEFAULT_MIN_INTERVAL_MS = 80L
+        private val hostLastRequestMs = ConcurrentHashMap<String, Long>()
         private const val BUFFER_SIZE = 32 * 1024
         private const val HTTP_PARTIAL_CONTENT = 206
         private const val HTTP_RANGE_NOT_SATISFIABLE = 416

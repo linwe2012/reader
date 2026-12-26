@@ -1086,4 +1086,8 @@ System AI (AICore) is disabled or unsupported by the OS, so AI heading detection
     <string name="reader_script_short">Script</string>
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Hyphen</string>
+    <string name="sources_your_sources">Your sources</string>
+    <string name="sources_public_catalogs">Public catalogs</string>
+    <string name="sources_public_catalogs_sub">Verified open-access OPDS feeds — tap to add and browse</string>
+    <string name="sources_open_action">Open</string>
 </resources>

@@ -1086,4 +1086,8 @@
     <string name="reader_script_short">字形</string>
     <string name="reader_cols_short">分栏</string>
     <string name="reader_hyphen_short">断字</string>
+    <string name="sources_your_sources">我的书源</string>
+    <string name="sources_public_catalogs">免费公共书库</string>
+    <string name="sources_public_catalogs_sub">已验证可访问的开放 OPDS 书库，轻点即可添加浏览</string>
+    <string name="sources_open_action">打开</string>
 </resources>

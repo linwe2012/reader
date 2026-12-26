@@ -1086,4 +1086,8 @@ La IA del sistema (AICore) está desactivada o no es compatible, por lo que no f
     <string name="reader_script_short">Escritura</string>
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Guiones</string>
+    <string name="sources_your_sources">Tus fuentes</string>
+    <string name="sources_public_catalogs">Catálogos públicos</string>
+    <string name="sources_public_catalogs_sub">Catálogos OPDS de acceso abierto verificados — toca para añadir y explorar</string>
+    <string name="sources_open_action">Abrir</string>
 </resources>
