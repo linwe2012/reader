@@ -37,8 +37,11 @@ import androidx.fragment.app.commitNow
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
+import com.linleon.reader.feature.reader.style.EpubChineseScriptBridge
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
+import com.linleon.reader.feature.reader.text.ChineseScriptConverter
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
@@ -47,10 +50,12 @@ import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TtsSentence
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -433,6 +438,33 @@ fun ReaderNavigatorHost(
                     )
                 injectScriptIntoWebViews(rootView, script)
             }
+
+            // Apply non-destructive Simplified/Traditional Chinese conversion for reflowable EPUBs.
+            LaunchedEffect(
+                settings.chineseScriptMode,
+                activeHref,
+                openedPublication.isFixedLayout,
+                controller.navigator,
+            ) {
+                val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
+                if (openedPublication.isFixedLayout) return@LaunchedEffect
+                val mode = settings.chineseScriptMode
+                if (mode == ChineseScriptMode.ORIGINAL) {
+                    val rootView = epubNav.view?.takeIf { epubNav.isAdded } ?: return@LaunchedEffect
+                    injectScriptIntoWebViews(rootView, EpubChineseScriptBridge.buildRestoreScript())
+                    return@LaunchedEffect
+                }
+                withContext(Dispatchers.IO) {
+                    ChineseScriptConverter.ensureInitialized(context)
+                }
+                delay(CHINESE_SCRIPT_DOM_SETTLE_MS)
+                val rootView = epubNav.view?.takeIf { epubNav.isAdded } ?: return@LaunchedEffect
+                val effectScope = this
+                val extractScript = EpubChineseScriptBridge.buildExtractTextsScript()
+                injectScriptIntoWebViews(rootView, extractScript) { webView, rawResult ->
+                    convertAndApplyToWebView(effectScope, epubNav, webView, rawResult, mode)
+                }
+            }
         }
 
         val activeGesture = settings.effectiveGestureConfig(settings.readingMode)
@@ -508,14 +540,58 @@ private fun encodeCustomFontAsDataUri(font: CustomFont): String? =
 private fun injectScriptIntoWebViews(
     root: View,
     script: String,
+    onResult: ((WebView, String?) -> Unit)? = null,
 ) {
     if (root is WebView) {
-        root.post { root.evaluateJavascript(script, null) }
+        root.post {
+            if (onResult == null) {
+                root.evaluateJavascript(script, null)
+            } else {
+                root.evaluateJavascript(script) { raw ->
+                    onResult(root, raw)
+                }
+            }
+        }
         return
     }
     if (root is ViewGroup) {
         for (i in 0 until root.childCount) {
-            injectScriptIntoWebViews(root.getChildAt(i), script)
+            injectScriptIntoWebViews(root.getChildAt(i), script, onResult)
+        }
+    }
+}
+
+private fun isWebViewReady(
+    scope: CoroutineScope,
+    epubNav: EpubNavigatorFragment,
+    webView: WebView,
+): Boolean = scope.isActive && epubNav.isAdded && epubNav.view != null && webView.isAttachedToWindow
+
+private fun convertAndApplyToWebView(
+    scope: CoroutineScope,
+    epubNav: EpubNavigatorFragment,
+    webView: WebView,
+    rawResult: String?,
+    mode: ChineseScriptMode,
+) {
+    if (!isWebViewReady(scope, epubNav, webView)) return
+    val texts = EpubChineseScriptBridge.parseExtractedTexts(rawResult)
+    if (texts.isEmpty()) return
+    scope.launch {
+        val replacements =
+            withContext(Dispatchers.Default) {
+                EpubChineseScriptBridge.convertBatch(texts, mode)
+            }
+        val applyScript =
+            if (replacements.isEmpty()) {
+                EpubChineseScriptBridge.buildRestoreScript()
+            } else {
+                EpubChineseScriptBridge.buildApplyScript(replacements)
+            }
+        webView.post {
+            if (isWebViewReady(scope, epubNav, webView)) {
+                webView.evaluateJavascript(applyScript, null)
+            }
         }
     }
 }
@@ -655,3 +731,4 @@ private fun buildTapSentenceHitTestScript(
 private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val DOUBLE_TAP_WINDOW_MS = 250L
 private const val SENTENCE_DOUBLE_TAP_MS = 320L
+private const val CHINESE_SCRIPT_DOM_SETTLE_MS = 250L
