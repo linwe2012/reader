@@ -185,9 +185,15 @@ internal object BookCoverPbrRenderer {
                     clearcoat = max(clearcoat, SPOT_UV_CLEARCOAT * titleAlpha)
                 }
 
-                // Metallic Gold Foil: ornate border, filigree, leather gilt rule, gold motif & gilt text
-                val rawGilt = ((giltPx[idx] ushr 24) and 0xFF) / 255f
-                val textGilt = if (masks.isGiltTextLayout) titleAlpha else 0f
+                // Metallic Gold Foil: ornate border, filigree, leather gilt rule, gold motif & gilt text.
+                // Boost partial alpha from hairline gilt strokes so foil stamping remains crisp metallic gold.
+                val rawGilt = (((giltPx[idx] ushr 24) and 0xFF) / 255f * 1.65f).coerceIn(0f, 1f)
+                val textGilt =
+                    if (masks.isGiltTextLayout) {
+                        (titleAlpha * 1.35f).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
                 val giltMask = max(rawGilt, textGilt)
                 if (giltMask > 0.12f && !inObiBand && !inRibbon) {
                     rough = rough * (1f - giltMask) + params.foilRoughness * giltMask

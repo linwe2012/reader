@@ -175,16 +175,25 @@ class BookCoverCacheAndRendererTest {
 
         var sawMetallic = false
         var sawDielectricMatte = false
-        for (y in 0 until bundle.orm.height step 2) {
-            for (x in 0 until bundle.orm.width step 2) {
+        var maxMetal = 0
+        var minRoughOnMetal = 255
+        for (y in 0 until bundle.orm.height) {
+            for (x in 0 until bundle.orm.width) {
                 val px = bundle.orm.getPixel(x, y)
                 val rough = Color.green(px)
                 val metal = Color.blue(px)
+                if (metal > maxMetal) {
+                    maxMetal = metal
+                    minRoughOnMetal = rough
+                }
                 if (metal > 180 && rough < 80) sawMetallic = true
                 if (metal < 10 && rough > 180) sawDielectricMatte = true
             }
         }
-        assertTrue("Expected metallic glossy gold foil pixels", sawMetallic)
+        assertTrue(
+            "Expected metallic glossy gold foil pixels (maxMetal=$maxMetal, rough=$minRoughOnMetal)",
+            sawMetallic,
+        )
         assertTrue("Expected dielectric matte cloth pixels", sawDielectricMatte)
 
         // Obi band (bottom 32%) resets to matte paper with zero metallic reflection.
