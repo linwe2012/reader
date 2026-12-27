@@ -242,6 +242,11 @@ internal fun progressionPageIndex(
     return (progression.coerceIn(0.0, 1.0) * lastPage).toInt().coerceIn(0, lastPage)
 }
 
+internal fun continuousBlockKey(
+    lineIndex: Int,
+    characterOffset: Int,
+): Long = (lineIndex.toLong() shl 32) or characterOffset.toLong()
+
 internal fun textBlockCharacterOffsets(blocks: List<TextBlock>): IntArray {
     val offsets = IntArray(blocks.size)
     for (index in 1 until blocks.size) {
@@ -1717,7 +1722,24 @@ fun TextBookReaderView(
                     remember(blocks, initialLocator?.href, initialLocator?.position, initialLocator?.totalProgression) {
                         resolveInitialBlockIndex(blocks, initialLocator, blockCharacterOffsets)
                     }
-                val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+                val minRowPx =
+                    with(density) {
+                        (baseFontSizeSp * 0.5f)
+                            .sp
+                            .toPx()
+                            .toInt()
+                            .coerceAtLeast(1)
+                    }
+                val start = rememberContinuousStart(controller, blocks, textWindow, minRowPx)
+                val listState =
+                    if (textWindow == null) {
+                        rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+                    } else {
+                        // A saved virtual index belongs to the old window origin only.
+                        remember(controller) { LazyListState(start + initialIndex) }
+                    }
+                val startBoundary = remember(listState, start, minRowPx) { ContinuousStartBoundary(listState, start, minRowPx) }
+                val locatorGate = remember(listState) { ContinuousLocatorGate() }
                 var scrollAnchorLine by remember {
                     mutableStateOf(blocks.getOrNull(initialIndex)?.lineIndex ?: textWindow?.startLineIndex ?: 0)
                 }
@@ -1733,12 +1755,11 @@ fun TextBookReaderView(
                     remember {
                         shouldRestoreContinuousDocumentEnd(initialLocator?.totalProgression, textWindow)
                     }
-                val windowBaseKey = textWindow?.startLineIndex ?: 0
                 val accentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
                 val codeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
 
                 LaunchedEffect(listState, restoreAtDocumentEnd) {
-                    if (restoreAtDocumentEnd) listState.scrollToDocumentEnd(blocks.lastIndex)
+                    if (restoreAtDocumentEnd) listState.scrollToDocumentEnd(start + blocks.lastIndex)
                 }
 
                 // Keep exact reading position when sliding chunk windows or jumping to distant lines.
@@ -1783,9 +1804,9 @@ fun TextBookReaderView(
                             scrollAnchorCharOffset = blockCharacterOffsets.getOrElse(targetIdx) { 0 }
                         }
                         if (requestedProgression >= 1.0 && !textWindow.hasMoreAfter) {
-                            listState.scrollToDocumentEnd(blocks.lastIndex)
+                            listState.scrollToDocumentEnd(start + blocks.lastIndex)
                         } else {
-                            listState.scrollToItem(targetIdx)
+                            listState.scrollToItem(start + targetIdx)
                         }
                         pendingScrollProgression = null
                         pendingScrollLine = null
@@ -1793,6 +1814,11 @@ fun TextBookReaderView(
                         return@LaunchedEffect
                     }
                     val targetLine = pendingScrollLine ?: scrollAnchorLine
+                    if (pendingScrollLine != null && textWindow != null &&
+                        targetLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive
+                    ) {
+                        return@LaunchedEffect
+                    }
                     val targetCharOffset =
                         if (pendingScrollLine != null) pendingScrollCharOffset else scrollAnchorCharOffset
                     val targetIdx =
@@ -1802,13 +1828,13 @@ fun TextBookReaderView(
                         scrollAnchorCharOffset = targetCharOffset
                         pendingScrollLine = null
                         pendingScrollCharOffset = 0
-                        listState.scrollToItem(targetIdx)
+                        listState.scrollToItem(start + targetIdx)
                     } else if (
                         textWindow != null &&
                         !listState.isScrollInProgress &&
-                        kotlin.math.abs(listState.firstVisibleItemIndex - targetIdx) > 1
+                        kotlin.math.abs(listState.firstVisibleItemIndex - start - targetIdx) > 1
                     ) {
-                        listState.scrollToItem(targetIdx)
+                        listState.scrollToItem(start + targetIdx)
                     }
                 }
 
@@ -1828,11 +1854,11 @@ fun TextBookReaderView(
                                 resolveTextBlockIndexForAnchor(blocks, line, charOffset, blockCharacterOffsets)
                             val alreadyVisible =
                                 onlyIfOffscreen &&
-                                    listState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                                    listState.layoutInfo.visibleItemsInfo.any { it.index == start + targetIdx }
                             if (!alreadyVisible) {
                                 scrollAnchorLine = line
                                 scrollAnchorCharOffset = charOffset
-                                scope.launch { listState.scrollToItem(targetIdx) }
+                                scope.launch { listState.scrollToItem(start + targetIdx) }
                             }
                         }
                     }
@@ -1853,15 +1879,19 @@ fun TextBookReaderView(
                             scrollAnchorCharOffset = blockCharacterOffsets.getOrElse(targetIdx) { 0 }
                             scope.launch {
                                 if (clamped >= 1.0) {
-                                    listState.scrollToDocumentEnd(blocks.lastIndex)
+                                    listState.scrollToDocumentEnd(start + blocks.lastIndex)
                                 } else {
-                                    listState.scrollToItem(targetIdx)
+                                    listState.scrollToItem(start + targetIdx)
                                 }
                             }
                         }
                     }
                     controller.stepPage = { delta ->
-                        val target = (listState.firstVisibleItemIndex + delta * 6).coerceIn(0, (blocks.size - 1).coerceAtLeast(0))
+                        val target =
+                            (listState.firstVisibleItemIndex + delta * 6).coerceIn(
+                                start,
+                                start + blocks.lastIndex.coerceAtLeast(0),
+                            )
                         scope.launch {
                             if (settings.animatePageTurns) {
                                 listState.animateScrollToItem(target)
@@ -1873,16 +1903,16 @@ fun TextBookReaderView(
                 }
 
                 LaunchedEffect(listState, blocks, textWindow) {
-                    var lastLocatorEmitMs = 0L
-                    var lastEmittedLine = Int.MIN_VALUE
                     var lastEmittedDocEnd = false
                     var lastProgPermille = -1
                     snapshotFlow {
-                        val first = listState.firstVisibleItemIndex
+                        // A short final window may be bottom-aligned with a reserved
+                        // row above it. Only real rows belong in navigation and progress.
+                        val first = listState.firstVisibleItemIndex.coerceAtLeast(start)
                         val visibleItems = listState.layoutInfo.visibleItemsInfo
                         val itemSize = visibleItems.firstOrNull { it.index == first }?.size ?: 0
                         val scrolling = listState.isScrollInProgress
-                        val rawOffset = listState.firstVisibleItemScrollOffset
+                        val rawOffset = if (first == listState.firstVisibleItemIndex) listState.firstVisibleItemScrollOffset else 0
                         // Quantize sub-item scroll offset while actively scrolling so we don't fire
                         // on every single pixel/frame, then report exact offset once settled.
                         val reportedOffset =
@@ -1893,12 +1923,12 @@ fun TextBookReaderView(
                                 rawOffset
                             }
                         ContinuousListSnapshot(
-                            firstVisibleItemIndex = first,
-                            lastVisibleItemIndex = visibleItems.lastOrNull()?.index ?: first,
+                            firstVisibleItemIndex = first - start,
+                            lastVisibleItemIndex = (visibleItems.lastOrNull()?.index ?: first) - start,
                             firstVisibleItemScrollOffset = reportedOffset,
                             firstVisibleItemSize = itemSize,
                             canScrollForward = listState.canScrollForward,
-                            canScrollBackward = listState.canScrollBackward,
+                            canScrollBackward = first > start || rawOffset > 0,
                             isScrollInProgress = scrolling,
                         )
                     }.distinctUntilChanged()
@@ -1910,6 +1940,21 @@ fun TextBookReaderView(
                             scrollAnchorLine = block.lineIndex
                             scrollAnchorCharOffset = blockCharacterOffsets.getOrElse(idx) { 0 }
                             latestOnVisibleRange?.invoke(block.lineIndex, endBlock.lineIndex)
+                            if (textWindow != null) {
+                                if (textWindow.hasMoreAfter && idx >= blocks.size - WINDOW_PREFETCH_BLOCKS) {
+                                    onRequestWindowShift?.invoke(1, block.lineIndex)
+                                } else if (textWindow.hasMoreBefore && idx <= WINDOW_PREFETCH_BLOCKS) {
+                                    onRequestWindowShift?.invoke(-1, block.lineIndex)
+                                }
+                            }
+                            val reachedDocumentEnd =
+                                continuousScrollReachedDocumentEnd(
+                                    textWindow,
+                                    snapshot.canScrollForward,
+                                    snapshot.canScrollBackward,
+                                )
+                            val nowMs = android.os.SystemClock.uptimeMillis()
+                            if (!locatorGate.shouldEmit(nowMs, snapshot.isScrollInProgress, reachedDocumentEnd)) return@collect
                             val localProg =
                                 if (textWindow != null && textWindow.totalLines > 1) {
                                     (block.lineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
@@ -1921,12 +1966,6 @@ fun TextBookReaderView(
                                         blocks.size,
                                     )
                                 }
-                            val reachedDocumentEnd =
-                                continuousScrollReachedDocumentEnd(
-                                    textWindow,
-                                    snapshot.canScrollForward,
-                                    snapshot.canScrollBackward,
-                                )
                             val totalProg = continuousWindowProgression(localProg, textWindow, reachedDocumentEnd)
                             val headingTitle =
                                 analyzedBook.headings
@@ -1937,39 +1976,24 @@ fun TextBookReaderView(
                                 currentScrollChapter = headingTitle
                             }
                             val progPermille = (totalProg * 1000.0).toInt()
-                            if (progPermille != lastProgPermille || reachedDocumentEnd != lastEmittedDocEnd) {
+                            if (!snapshot.isScrollInProgress || progPermille != lastProgPermille ||
+                                reachedDocumentEnd != lastEmittedDocEnd
+                            ) {
                                 lastProgPermille = progPermille
                                 currentScrollProg = totalProg
                             }
-                            val nowMs = android.os.SystemClock.uptimeMillis()
-                            val shouldEmitLocator =
-                                !snapshot.isScrollInProgress ||
-                                    reachedDocumentEnd != lastEmittedDocEnd ||
-                                    block.lineIndex != lastEmittedLine ||
-                                    (nowMs - lastLocatorEmitMs) >= 180L
-                            if (shouldEmitLocator) {
-                                lastLocatorEmitMs = nowMs
-                                lastEmittedLine = block.lineIndex
-                                lastEmittedDocEnd = reachedDocumentEnd
-                                onLocatorChanged(
-                                    LocatorData(
-                                        href = "line:${block.lineIndex}",
-                                        type = format.mimeType,
-                                        title = headingTitle.ifBlank { null },
-                                        progression = block.progression,
-                                        totalProgression = totalProg,
-                                        position = blockCharacterOffsets.getOrElse(idx) { 0 }.takeIf { it > 0 },
-                                        highlightText = extractExcerpt(block),
-                                    ),
-                                )
-                            }
-                            if (textWindow != null) {
-                                if (textWindow.hasMoreAfter && idx >= blocks.size - WINDOW_PREFETCH_BLOCKS) {
-                                    onRequestWindowShift?.invoke(1, block.lineIndex)
-                                } else if (textWindow.hasMoreBefore && idx <= WINDOW_PREFETCH_BLOCKS) {
-                                    onRequestWindowShift?.invoke(-1, block.lineIndex)
-                                }
-                            }
+                            lastEmittedDocEnd = reachedDocumentEnd
+                            onLocatorChanged(
+                                LocatorData(
+                                    href = "line:${block.lineIndex}",
+                                    type = format.mimeType,
+                                    title = headingTitle.ifBlank { null },
+                                    progression = block.progression,
+                                    totalProgression = totalProg,
+                                    position = blockCharacterOffsets.getOrElse(idx) { 0 }.takeIf { it > 0 },
+                                    highlightText = extractExcerpt(block),
+                                ),
+                            )
                         }
                 }
 
@@ -1987,19 +2011,19 @@ fun TextBookReaderView(
                             onDefine = { selected -> latestOnSelectionLookup(selected) },
                             onHighlight = { selected ->
                                 val visibleBlocks =
-                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index) }
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index - start) }
                                 val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
                                 latestOnAddAnnotation?.invoke(AnnotationKind.HIGHLIGHT, line, selected)
                             },
                             onUnderline = { selected ->
                                 val visibleBlocks =
-                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index) }
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index - start) }
                                 val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
                                 latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
                             },
                             onNote = { selected ->
                                 val visibleBlocks =
-                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index) }
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index - start) }
                                 val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
                                 latestOnOpenNote?.invoke(line, selected)
                             },
@@ -2011,7 +2035,9 @@ fun TextBookReaderView(
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .nestedScroll(textureScrollConnection),
+                                        .nestedScroll(textureScrollConnection)
+                                        .nestedScroll(startBoundary)
+                                        .loadedTextSemantics(listState, start, blocks, blockCharacterOffsets, startBoundary, scope),
                                 contentPadding =
                                     PaddingValues(
                                         start =
@@ -2025,7 +2051,19 @@ fun TextBookReaderView(
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
                             ) {
-                                itemsIndexed(blocks, key = { _, b -> "${windowBaseKey}_${b.index}" }) { _, block ->
+                                reserveContinuousPrefix(start)
+                                itemsIndexed(
+                                    blocks,
+                                    key = { index, block ->
+                                        if (textWindow ==
+                                            null
+                                        ) {
+                                            block.index
+                                        } else {
+                                            continuousBlockKey(block.lineIndex, blockCharacterOffsets[index])
+                                        }
+                                    },
+                                ) { index, block ->
                                     SingleBlockView(
                                         block = block,
                                         format = format,
@@ -2043,7 +2081,8 @@ fun TextBookReaderView(
                                         chineseScriptMode = settings.chineseScriptMode,
                                         activeTtsSentence = activeTtsSentence,
                                         ttsHighlightBgColor = ttsHighlightBgColor,
-                                        hitTargetKey = if (trackBlockTargets) "v_${windowBaseKey}_${block.index}" else "",
+                                        measurementKey = start + index,
+                                        hitTargetKey = if (trackBlockTargets) "v_${start + index}" else "",
                                         blockHitTargets = if (trackBlockTargets) blockHitTargets else null,
                                         onLayoutMeasured = if (isLayoutDragging) ({ layoutGeometryVersion++ }) else null,
                                         irImageLoader = irImageLoader,
@@ -2274,11 +2313,12 @@ private fun SingleBlockView(
     hitTargetKey: String = "",
     blockHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
     onLayoutMeasured: (() -> Unit)? = null,
+    measurementKey: Int = block.index,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
 ) {
     val trackHitTarget = hitTargetKey.isNotEmpty() && blockHitTargets != null
-    var highlightLayout by remember(block.index) { mutableStateOf<TextLayoutResult?>(null) }
-    val measurementRef = remember(block.index) { BlockMeasurementRef() }
+    var highlightLayout by remember(measurementKey) { mutableStateOf<TextLayoutResult?>(null) }
+    val measurementRef = remember(measurementKey) { BlockMeasurementRef() }
     val latestOnLayoutMeasured by rememberUpdatedState(onLayoutMeasured)
     DisposableEffect(hitTargetKey, blockHitTargets) {
         if (trackHitTarget) {

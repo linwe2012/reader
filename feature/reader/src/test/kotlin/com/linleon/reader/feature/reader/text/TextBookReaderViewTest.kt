@@ -17,6 +17,18 @@ import org.junit.Test
 
 class TextBookReaderViewTest {
     @Test
+    fun continuousLocatorSkipsFastLineChangesButFlushesAtRestAndDocumentEnd() {
+        val gate = ContinuousLocatorGate()
+        assertTrue(gate.shouldEmit(0, scrolling = true, atEnd = false))
+        for (ms in 1L..179L) assertFalse(gate.shouldEmit(ms, scrolling = true, atEnd = false))
+        assertTrue(gate.shouldEmit(180, scrolling = true, atEnd = false))
+        assertTrue(gate.shouldEmit(181, scrolling = false, atEnd = false))
+        assertTrue(gate.shouldEmit(182, scrolling = true, atEnd = true))
+        assertFalse(gate.shouldEmit(183, scrolling = true, atEnd = true))
+        assertTrue(gate.shouldEmit(184, scrolling = false, atEnd = true))
+    }
+
+    @Test
     fun cancelledPaginationStopsReadingAtTheNextBlockBoundary() =
         runBlocking {
             var paginationJob: Job? = null

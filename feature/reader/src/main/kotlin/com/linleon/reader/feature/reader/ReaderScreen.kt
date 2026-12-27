@@ -229,6 +229,15 @@ private enum class ReaderDrawerTab { CHAPTERS, STYLE, LIGHTING, VOICE }
 
 private enum class DrawerDetent { COLLAPSED, HALF, FULL }
 
+internal inline fun pageSnapshotSignatureFor(
+    format: BookFormat?,
+    create: () -> PageSnapshotSignature,
+): PageSnapshotSignature? =
+    when (format) {
+        null, BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3 -> create()
+        else -> null
+    }
+
 /** Callbacks exposed by ReaderScreen. */
 data class ReaderScreenCallbacks(
     val onBack: () -> Unit,
@@ -450,30 +459,27 @@ fun ReaderScreen(
             ?.id
             ?.value
             .orEmpty()
-    val isEpubBook =
-        state.book?.format == null ||
-            state.book.format == BookFormat.EPUB ||
-            state.book.format == BookFormat.MOBI ||
-            state.book.format == BookFormat.AZW3
     val snapshotSignature =
-        remember(state.settings, palette.isDark, isLandscape, state.currentLocator) {
-            PageSnapshotSignature.from(
-                settings = state.settings,
-                isDark = palette.isDark,
-                isLandscape = isLandscape,
-                locator = state.currentLocator,
-            )
+        pageSnapshotSignatureFor(book?.format) {
+            remember(state.settings, palette.isDark, isLandscape, state.currentLocator) {
+                PageSnapshotSignature.from(
+                    settings = state.settings,
+                    isDark = palette.isDark,
+                    isLandscape = isLandscape,
+                    locator = state.currentLocator,
+                )
+            }
         }
     var epubFirstPaintReady by remember(effectiveBookId) {
         mutableStateOf(
             effectiveBookId.isNotBlank() && warmEpubPool?.hasWarmFragmentFor(effectiveBookId) == true,
         )
     }
-    var snapshotBitmap by remember(effectiveBookId) {
+    var snapshotBitmap by remember(effectiveBookId, snapshotSignature != null) {
         mutableStateOf(
             if (
                 state.settings.epubLastPageSnapshotEnabled &&
-                isEpubBook &&
+                snapshotSignature != null &&
                 !epubFirstPaintReady &&
                 effectiveBookId.isNotBlank()
             ) {
@@ -483,18 +489,19 @@ fun ReaderScreen(
             },
         )
     }
-    LaunchedEffect(effectiveBookId, snapshotSignature, state.settings.epubLastPageSnapshotEnabled, isEpubBook) {
-        if (
-            !state.settings.epubLastPageSnapshotEnabled ||
-            !isEpubBook ||
-            epubFirstPaintReady ||
-            effectiveBookId.isBlank() ||
-            pageSnapshotCache == null
-        ) {
-            return@LaunchedEffect
-        }
-        if (snapshotBitmap == null) {
-            snapshotBitmap = pageSnapshotCache.load(effectiveBookId, snapshotSignature)
+    if (snapshotSignature != null) {
+        LaunchedEffect(effectiveBookId, snapshotSignature, state.settings.epubLastPageSnapshotEnabled) {
+            if (
+                !state.settings.epubLastPageSnapshotEnabled ||
+                epubFirstPaintReady ||
+                effectiveBookId.isBlank() ||
+                pageSnapshotCache == null
+            ) {
+                return@LaunchedEffect
+            }
+            if (snapshotBitmap == null) {
+                snapshotBitmap = pageSnapshotCache.load(effectiveBookId, snapshotSignature)
+            }
         }
     }
     LaunchedEffect(effectiveBookId, openedPublication) {
@@ -505,7 +512,7 @@ fun ReaderScreen(
     }
     val showSnapshotOverlay =
         snapshotBitmap != null &&
-            isEpubBook &&
+            snapshotSignature != null &&
             state.settings.epubLastPageSnapshotEnabled &&
             !isNativeTextRender &&
             !isComicBook &&
