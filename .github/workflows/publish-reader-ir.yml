@@ -1,0 +1,69 @@
+name: Publish reader-ir
+
+on:
+  push:
+    tags:
+      - 'reader-ir-v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run cargo publish --dry-run without uploading to crates.io'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-reader-ir-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: rust
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test reader-ir across feature combinations
+        run: |
+          cargo test -p reader-ir --no-default-features --lib
+          cargo test -p reader-ir --lib
+          cargo test -p reader-ir --all-features --lib
+
+      - name: Verify tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/reader-ir-v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#reader-ir-v}"
+          CRATE_VERSION="$(cargo metadata --no-deps --format-version 1 | python3 -c "import json,sys; pkgs=json.load(sys.stdin)['packages']; print(next(p['version'] for p in pkgs if p['name']=='reader-ir'))")"
+          echo "Tag version: $TAG_VERSION, Crate version: $CRATE_VERSION"
+          if [ "$TAG_VERSION" != "$CRATE_VERSION" ]; then
+            echo "Error: tag reader-ir-v$TAG_VERSION does not match reader-ir/Cargo.toml version $CRATE_VERSION"
+            exit 1
+          fi
+
+      - name: Dry-run publish
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: cargo publish -p reader-ir --dry-run
+
+      - name: Authenticate with crates.io (Trusted Publishing)
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish reader-ir to crates.io
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish -p reader-ir

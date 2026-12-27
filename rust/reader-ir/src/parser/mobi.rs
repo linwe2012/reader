@@ -2,12 +2,13 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use encoding_rs::WINDOWS_1252;
-use reader_ir::{
-    BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason, TocNode,
+use crate::{
+    BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason, RendererCapabilities,
+    TocNode,
 };
 
-use crate::html::parse_html_to_chapter;
-use crate::txt::estimate_chapter_chars;
+use super::html::parse_html_to_chapter_with_caps;
+use super::txt::estimate_chapter_chars;
 
 pub struct MobiBook {
     pub manifest: BookManifest,
@@ -17,19 +18,41 @@ pub struct MobiBook {
 
 impl MobiBook {
     pub fn open(path: &Path, format_hint: BookFormatKind) -> Result<Self, String> {
+        Self::open_with_caps(path, format_hint, RendererCapabilities::default())
+    }
+
+    pub fn open_with_caps(
+        path: &Path,
+        format_hint: BookFormatKind,
+        caps: RendererCapabilities,
+    ) -> Result<Self, String> {
         let data = std::fs::read(path).map_err(|e| format!("Failed to read MOBI/AZW3: {e}"))?;
         let fallback_title = path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("Untitled")
             .to_string();
-        Self::from_bytes(&data, &fallback_title, format_hint)
+        Self::from_bytes_with_caps(&data, &fallback_title, format_hint, caps)
     }
 
     pub fn from_bytes(
         data: &[u8],
         fallback_title: &str,
         format_hint: BookFormatKind,
+    ) -> Result<Self, String> {
+        Self::from_bytes_with_caps(
+            data,
+            fallback_title,
+            format_hint,
+            RendererCapabilities::default(),
+        )
+    }
+
+    pub fn from_bytes_with_caps(
+        data: &[u8],
+        fallback_title: &str,
+        format_hint: BookFormatKind,
+        caps: RendererCapabilities,
     ) -> Result<Self, String> {
         if data.len() < 78 {
             return Err("File too small to be a PalmDB MOBI/AZW3 book".to_string());
@@ -101,6 +124,8 @@ impl MobiBook {
         let mut title = String::new();
         let mut author = String::new();
         let mut first_image_index = 0xFFFF_FFFFu32;
+        let mut huff_record_offset = 0xFFFF_FFFFu32;
+        let mut huff_record_count = 0u32;
         let mut extra_data_flags = 0u32;
 
         if active_header.len() >= 132 && &active_header[16..20] == b"MOBI" {
@@ -114,6 +139,8 @@ impl MobiBook {
                 );
             }
             first_image_index = read_u32_be(active_header, 108);
+            huff_record_offset = read_u32_be(active_header, 112);
+            huff_record_count = read_u32_be(active_header, 116);
             if active_header.len() >= 244 {
                 extra_data_flags = read_u32_be(active_header, 240);
             }
@@ -134,22 +161,51 @@ impl MobiBook {
             title = fallback_title.to_string();
         }
 
-        if compression == 17480 {
-            return Ok(Self::fallback_book(
-                format,
-                &title,
-                FallbackReason::UnsupportedLayout,
-                "MOBI uses HUFF/CDIC compression; opening in Compatibility mode",
-            ));
-        }
-        if compression != 1 && compression != 2 {
+        let huff_decoder = if compression == 17480 {
+            if huff_record_offset == 0xFFFF_FFFF || huff_record_count < 2 {
+                return Ok(Self::fallback_book(
+                    format,
+                    &title,
+                    FallbackReason::ParseError,
+                    "MOBI HUFF/CDIC header is missing dictionary records",
+                ));
+            }
+            let start = huff_record_offset as usize;
+            let count = huff_record_count as usize;
+            if start + count > num_records {
+                return Ok(Self::fallback_book(
+                    format,
+                    &title,
+                    FallbackReason::ParseError,
+                    "MOBI HUFF/CDIC record range exceeds archive bounds",
+                ));
+            }
+            let huff_rec = record_slice(start)?;
+            let mut cdic_recs = Vec::with_capacity(count - 1);
+            for i in 1..count {
+                cdic_recs.push(record_slice(start + i)?);
+            }
+            match HuffCdicDecoder::new(huff_rec, &cdic_recs) {
+                Ok(dec) => Some(dec),
+                Err(e) => {
+                    return Ok(Self::fallback_book(
+                        format,
+                        &title,
+                        FallbackReason::ParseError,
+                        &format!("HUFF/CDIC decode init failed: {e}"),
+                    ));
+                }
+            }
+        } else if compression == 1 || compression == 2 {
+            None
+        } else {
             return Ok(Self::fallback_book(
                 format,
                 &title,
                 FallbackReason::UnsupportedLayout,
                 &format!("Unsupported PalmDOC compression type {compression}"),
             ));
-        }
+        };
 
         // Decompress text records
         let mut raw_html_bytes: Vec<u8> = Vec::with_capacity(text_record_count * 4096);
@@ -160,8 +216,10 @@ impl MobiBook {
             let trimmed = strip_trailing_entries(rec, extra_data_flags);
             if compression == 1 {
                 raw_html_bytes.extend_from_slice(trimmed);
-            } else {
+            } else if compression == 2 {
                 palmdoc_decompress(trimmed, &mut raw_html_bytes);
+            } else if let Some(ref dec) = huff_decoder {
+                dec.decompress(trimmed, &mut raw_html_bytes);
             }
         }
 
@@ -201,7 +259,7 @@ impl MobiBook {
 
         for (idx, seg) in segments.into_iter().enumerate() {
             let href = format!("mobi:ch{idx}");
-            let mut ch = parse_html_to_chapter(&seg, idx as u32, &href, "");
+            let mut ch = parse_html_to_chapter_with_caps(&seg, idx as u32, &href, "", caps);
             if ch.blocks.is_empty() {
                 continue;
             }
@@ -300,6 +358,146 @@ impl MobiBook {
             .cloned()
             .ok_or_else(|| format!("MOBI image not found: {resource_path}"))
     }
+}
+
+/// Pure-Rust Kindle MOBI/AZW3 HUFF/CDIC decompressor.
+pub(crate) struct HuffCdicDecoder {
+    dict1: [(u8, bool, u64); 256], // (codelen, term, shifted_maxcode)
+    mincode: [u64; 33],
+    maxcode: [u64; 33],
+    phrases: Vec<(bool, Vec<u8>)>, // (is_terminal, bytes)
+}
+
+impl HuffCdicDecoder {
+    pub(crate) fn new(huff: &[u8], cdics: &[&[u8]]) -> Result<Self, String> {
+        if huff.len() < 24 || &huff[0..4] != b"HUFF" {
+            return Err("Invalid HUFF record magic".to_string());
+        }
+        let offset1 = read_u32_be(huff, 16) as usize;
+        let offset2 = read_u32_be(huff, 20) as usize;
+        if offset1 + 256 * 4 > huff.len() || offset2 + 64 * 4 > huff.len() {
+            return Err("HUFF record tables truncated".to_string());
+        }
+
+        let mut dict1 = [(0u8, false, 0u64); 256];
+        for i in 0..256 {
+            let v = read_u32_le(huff, offset1 + i * 4);
+            let codelen = (v & 0x1F) as u8;
+            let term = (v & 0x80) != 0;
+            let raw_max = (v >> 8) as u64;
+            let shifted_max = if codelen == 0 || codelen > 32 {
+                0
+            } else {
+                let shift = 32 - (codelen as u32);
+                ((raw_max + 1) << shift).saturating_sub(1)
+            };
+            dict1[i] = (codelen, term, shifted_max);
+        }
+
+        let mut mincode = [0u64; 33];
+        let mut maxcode = [0u64; 33];
+        for codelen in 1..=32usize {
+            let base = offset2 + (codelen - 1) * 8;
+            let min_raw = read_u32_le(huff, base) as u64;
+            let max_raw = read_u32_le(huff, base + 4) as u64;
+            let shift = 32 - (codelen as u32);
+            mincode[codelen] = min_raw << shift;
+            maxcode[codelen] = ((max_raw + 1) << shift).saturating_sub(1);
+        }
+
+        let mut phrases: Vec<(bool, Vec<u8>)> = Vec::new();
+        for &cdic in cdics {
+            if cdic.len() < 16 || &cdic[0..4] != b"CDIC" {
+                return Err("Invalid CDIC record magic".to_string());
+            }
+            let header_len = read_u32_be(cdic, 4) as usize;
+            let total_phrases = read_u32_be(cdic, 8) as usize;
+            let code_length = read_u32_be(cdic, 12) as usize;
+            if code_length == 0 || code_length > 20 || header_len > cdic.len() {
+                return Err("Invalid CDIC header parameters".to_string());
+            }
+            let max_in_this = 1usize << code_length;
+            let remaining = total_phrases.saturating_sub(phrases.len());
+            let count = max_in_this.min(remaining);
+            for i in 0..count {
+                let off_pos = header_len + i * 2;
+                if off_pos + 2 > cdic.len() {
+                    break;
+                }
+                let rel_off = read_u16_be(cdic, off_pos) as usize;
+                let entry_pos = header_len + rel_off;
+                if entry_pos + 2 > cdic.len() {
+                    phrases.push((true, Vec::new()));
+                    continue;
+                }
+                let blen = read_u16_be(cdic, entry_pos);
+                let is_terminal = (blen & 0x8000) != 0;
+                let slice_len = (blen & 0x7FFF) as usize;
+                let end = (entry_pos + 2 + slice_len).min(cdic.len());
+                phrases.push((is_terminal, cdic[entry_pos + 2..end].to_vec()));
+            }
+        }
+
+        Ok(Self {
+            dict1,
+            mincode,
+            maxcode,
+            phrases,
+        })
+    }
+
+    pub(crate) fn decompress(&self, data: &[u8], out: &mut Vec<u8>) {
+        self.unpack(data, out, 0);
+    }
+
+    fn unpack(&self, data: &[u8], out: &mut Vec<u8>, depth: u8) {
+        if depth > 32 || data.is_empty() {
+            return;
+        }
+        let total_bits = data.len() * 8;
+        let mut bit_pos = 0usize;
+
+        while bit_pos < total_bits {
+            let dw = peek_u32_be(data, bit_pos) as u64;
+            let (mut codelen, term, mut maxc) = self.dict1[(dw >> 24) as usize];
+            if !term {
+                let mut cl = (codelen as usize).max(1);
+                while cl < 32 && dw < self.mincode[cl] {
+                    cl += 1;
+                }
+                codelen = cl as u8;
+                maxc = self.maxcode[cl];
+            }
+            let cl = codelen as usize;
+            if cl == 0 || cl > 32 || bit_pos + cl > total_bits {
+                break;
+            }
+            bit_pos += cl;
+
+            let shift = 32 - (cl as u32);
+            let r = (maxc.saturating_sub(dw) >> shift) as usize;
+            if let Some((is_terminal, bytes)) = self.phrases.get(r) {
+                if *is_terminal {
+                    out.extend_from_slice(bytes);
+                } else {
+                    self.unpack(bytes, out, depth + 1);
+                }
+            }
+        }
+    }
+}
+
+fn peek_u32_be(data: &[u8], bit_pos: usize) -> u32 {
+    let byte_idx = bit_pos >> 3;
+    let bit_off = bit_pos & 7;
+    let mut buf = [0u8; 8];
+    for k in 0..5 {
+        if byte_idx + k < data.len() {
+            buf[k] = data[byte_idx + k];
+        }
+    }
+    let val = u64::from_be_bytes(buf);
+    ((val << bit_off) >> 32) as u32
 }
 
 #[derive(Default)]
@@ -481,6 +679,15 @@ fn read_u16_be(data: &[u8], offset: usize) -> u16 {
 
 fn read_u32_be(data: &[u8], offset: usize) -> u32 {
     u32::from_be_bytes([
+        data[offset],
+        data[offset + 1],
+        data[offset + 2],
+        data[offset + 3],
+    ])
+}
+
+fn read_u32_le(data: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
         data[offset],
         data[offset + 1],
         data[offset + 2],

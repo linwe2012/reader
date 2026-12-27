@@ -2,6 +2,24 @@
 name = "reader-ir"
 version = "0.1.0"
 edition = "2021"
-description = "Platform-independent Book Intermediate Representation (IR) and binary codec"
+description = "A progressive, capability-negotiated e-book IR, binary codec, and multi-format parser framework (EPUB, AZW3/MOBI, Markdown, TXT)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/linwe2012/reader"
+readme = "README.md"
+keywords = ["ebook", "epub", "mobi", "parser", "ir"]
+categories = ["parsing", "text-processing", "encoding"]
+
+[features]
+default = ["parser"]
+parser = ["epub", "mobi", "markdown", "txt"]
+epub = ["dep:zip", "dep:quick-xml", "dep:encoding_rs"]
+mobi = ["txt", "dep:quick-xml"]
+markdown = ["txt"]
+txt = ["dep:encoding_rs"]
+render = ["dep:resvg", "dep:quick-xml"]
 
 [dependencies]
+encoding_rs = { version = "0.8", optional = true }
+quick-xml = { version = "0.37", optional = true }
+zip = { version = "2.2", default-features = false, features = ["deflate"], optional = true }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"], optional = true }

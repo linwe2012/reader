@@ -5,17 +5,19 @@ use std::path::Path;
 
 use quick_xml::events::Event;
 use quick_xml::Reader as XmlReader;
-use reader_ir::{
-    BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason, TocNode,
+use crate::{
+    BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason, RendererCapabilities,
+    TocNode,
 };
 use zip::ZipArchive;
 
-use crate::html::{parse_html_to_chapter, resolve_relative_path};
+use super::html::{parse_html_to_chapter_with_caps, resolve_relative_path};
 
 pub struct EpubBook {
     archive: ZipArchive<File>,
     pub manifest: BookManifest,
     spine_hrefs: Vec<String>,
+    caps: RendererCapabilities,
 }
 
 #[derive(Debug, Clone)]
@@ -27,6 +29,10 @@ struct ManifestItem {
 
 impl EpubBook {
     pub fn open(path: &Path) -> Result<Self, String> {
+        Self::open_with_caps(path, RendererCapabilities::default())
+    }
+
+    pub fn open_with_caps(path: &Path, caps: RendererCapabilities) -> Result<Self, String> {
         let file = File::open(path).map_err(|e| format!("Failed to open EPUB file: {e}"))?;
         let mut archive =
             ZipArchive::new(file).map_err(|e| format!("Invalid EPUB ZIP archive: {e}"))?;
@@ -146,6 +152,7 @@ impl EpubBook {
             archive,
             manifest,
             spine_hrefs,
+            caps,
         })
     }
 
@@ -164,7 +171,13 @@ impl EpubBook {
             .unwrap_or("");
         let html = read_zip_string(&mut self.archive, &href)
             .ok_or_else(|| format!("EPUB chapter not found in archive: {href}"))?;
-        Ok(parse_html_to_chapter(&html, chapter_index, &href, fallback_title))
+        Ok(parse_html_to_chapter_with_caps(
+            &html,
+            chapter_index,
+            &href,
+            fallback_title,
+            self.caps,
+        ))
     }
 
     pub fn load_resource(&mut self, resource_path: &str) -> Result<Vec<u8>, String> {

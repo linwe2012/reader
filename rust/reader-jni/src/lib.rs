@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jint, jlong};
+use jni::sys::{jboolean, jfloat, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
 use reader_ir::codec::{encode_chapter, encode_manifest};
-use reader_ir::BookFormatKind;
-use reader_parser::OpenedBook;
+use reader_ir::render::{render_math_to_png, render_svg_to_png};
+use reader_ir::{BookFormatKind, MathFormat, OpenedBook, RendererCapabilities};
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static BOOKS: OnceLock<Mutex<HashMap<i64, OpenedBook>>> = OnceLock::new();
@@ -30,12 +30,11 @@ fn get_last_error() -> String {
     lock.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeOpenBook(
+fn open_book_internal(
     mut env: JNIEnv,
-    _class: JClass,
     path: JString,
     format_hint: JString,
+    caps: RendererCapabilities,
 ) -> jlong {
     let path_str: String = match env.get_string(&path) {
         Ok(s) => s.into(),
@@ -49,7 +48,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         Err(_) => String::new(),
     };
     let hint = BookFormatKind::from_hint(&hint_str);
-    match OpenedBook::open(&PathBuf::from(&path_str), hint) {
+    match OpenedBook::open_with_caps(&PathBuf::from(&path_str), hint, caps) {
         Ok(book) => {
             let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut map) = books_map().lock() {
@@ -65,6 +64,34 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             0
         }
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeOpenBook(
+    env: JNIEnv,
+    _class: JClass,
+    path: JString,
+    format_hint: JString,
+) -> jlong {
+    open_book_internal(env, path, format_hint, RendererCapabilities::default())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeOpenBookWithCaps(
+    env: JNIEnv,
+    _class: JClass,
+    path: JString,
+    format_hint: JString,
+    supports_svg: jboolean,
+    supports_math: jboolean,
+    max_table_columns: jint,
+) -> jlong {
+    let caps = RendererCapabilities {
+        supports_svg: supports_svg == JNI_TRUE,
+        supports_math: supports_math == JNI_TRUE,
+        max_table_columns: max_table_columns.clamp(0, u16::MAX as i32) as u16,
+    };
+    open_book_internal(env, path, format_hint, caps)
 }
 
 #[no_mangle]
@@ -162,6 +189,69 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         }
     };
     env.byte_array_from_slice(&bytes).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeRenderSvg<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    svg_xml: JString<'local>,
+    max_width_px: jint,
+    ink_color_argb: jint,
+) -> JByteArray<'local> {
+    let svg_str: String = match env.get_string(&svg_xml) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            set_last_error(format!("Invalid SVG string: {e}"));
+            return JByteArray::default();
+        }
+    };
+    match render_svg_to_png(&svg_str, max_width_px.max(32) as u32, ink_color_argb as u32) {
+        Ok(png) => env.byte_array_from_slice(&png).unwrap_or_default(),
+        Err(e) => {
+            set_last_error(e);
+            JByteArray::default()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeRenderMath<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    source: JString<'local>,
+    format_code: jint,
+    display: jboolean,
+    font_size_px: jfloat,
+    max_width_px: jint,
+    ink_color_argb: jint,
+) -> JByteArray<'local> {
+    let src_str: String = match env.get_string(&source) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            set_last_error(format!("Invalid math source string: {e}"));
+            return JByteArray::default();
+        }
+    };
+    let format = MathFormat::from_u8(format_code as u8);
+    match render_math_to_png(
+        &src_str,
+        format,
+        display == JNI_TRUE,
+        font_size_px,
+        max_width_px.max(32) as u32,
+        ink_color_argb as u32,
+    ) {
+        Ok(png) => env.byte_array_from_slice(&png).unwrap_or_default(),
+        Err(e) => {
+            set_last_error(e);
+            JByteArray::default()
+        }
+    }
 }
 
 #[no_mangle]

@@ -1,23 +1,42 @@
 use std::path::Path;
 
-use reader_ir::{
+use crate::{
     Block, BlockStyle, BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason,
-    Inline, InlineStyle, TocNode,
+    Inline, InlineStyle, MathFormat, RendererCapabilities, TocNode,
 };
 
-use crate::txt::{decode_bytes_to_utf8, estimate_chapter_chars, ParsedTextBook};
+use super::txt::{decode_bytes_to_utf8, estimate_chapter_chars, ParsedTextBook};
 
 pub fn parse_markdown(path: &Path) -> Result<ParsedTextBook, String> {
+    parse_markdown_with_caps(path, RendererCapabilities::default())
+}
+
+pub fn parse_markdown_with_caps(
+    path: &Path,
+    caps: RendererCapabilities,
+) -> Result<ParsedTextBook, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("Failed to read Markdown: {e}"))?;
     let fallback_title = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("Untitled")
         .to_string();
-    Ok(parse_markdown_str(&decode_bytes_to_utf8(&bytes), &fallback_title))
+    Ok(parse_markdown_str_with_caps(
+        &decode_bytes_to_utf8(&bytes),
+        &fallback_title,
+        caps,
+    ))
 }
 
 pub fn parse_markdown_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
+    parse_markdown_str_with_caps(raw, fallback_title, RendererCapabilities::default())
+}
+
+pub fn parse_markdown_str_with_caps(
+    raw: &str,
+    fallback_title: &str,
+    caps: RendererCapabilities,
+) -> ParsedTextBook {
     let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.lines().collect();
 
@@ -39,7 +58,7 @@ pub fn parse_markdown_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
             blocks.push(Block::Paragraph {
                 id: String::new(),
                 style: BlockStyle::default(),
-                inlines: parse_inline_md(trimmed),
+                inlines: parse_inline_md(trimmed, caps.supports_math),
             });
         }
     };
@@ -68,6 +87,54 @@ pub fn parse_markdown_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
             continue;
         }
 
+        // Display math block $$...$$
+        if caps.supports_math && trimmed.starts_with("$$") {
+            flush_para(&mut para_buf, &mut blocks);
+            if trimmed.len() >= 4 && trimmed.ends_with("$$") {
+                let expr = trimmed[2..trimmed.len() - 2].trim().to_string();
+                if !expr.is_empty() {
+                    blocks.push(Block::Math {
+                        id: String::new(),
+                        format: MathFormat::Latex,
+                        display: true,
+                        source: expr,
+                    });
+                }
+                i += 1;
+                continue;
+            } else {
+                let mut math_lines = Vec::new();
+                let first_rest = trimmed[2..].trim();
+                if !first_rest.is_empty() {
+                    math_lines.push(first_rest.to_string());
+                }
+                i += 1;
+                while i < lines.len() {
+                    let cur = lines[i].trim();
+                    if let Some(before_end) = cur.strip_suffix("$$") {
+                        let before_end = before_end.trim();
+                        if !before_end.is_empty() {
+                            math_lines.push(before_end.to_string());
+                        }
+                        i += 1;
+                        break;
+                    }
+                    math_lines.push(cur.to_string());
+                    i += 1;
+                }
+                let expr = math_lines.join("\n").trim().to_string();
+                if !expr.is_empty() {
+                    blocks.push(Block::Math {
+                        id: String::new(),
+                        format: MathFormat::Latex,
+                        display: true,
+                        source: expr,
+                    });
+                }
+                continue;
+            }
+        }
+
         if trimmed.is_empty() {
             flush_para(&mut para_buf, &mut blocks);
             i += 1;
@@ -93,7 +160,7 @@ pub fn parse_markdown_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
                 level,
                 id: anchor_id,
                 style: BlockStyle::default(),
-                inlines: parse_inline_md(text),
+                inlines: parse_inline_md(text, caps.supports_math),
             });
             i += 1;
             continue;
@@ -113,7 +180,7 @@ pub fn parse_markdown_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
             blocks.push(Block::BlockQuote {
                 id: String::new(),
                 style: BlockStyle::default(),
-                inlines: parse_inline_md(quoted.trim()),
+                inlines: parse_inline_md(quoted.trim(), caps.supports_math),
             });
             i += 1;
             continue;
@@ -143,7 +210,7 @@ pub fn parse_markdown_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
                 marker,
                 depth: (indent / 2).min(6) as u8,
                 style: BlockStyle::default(),
-                inlines: parse_inline_md(body),
+                inlines: parse_inline_md(body, caps.supports_math),
             });
             i += 1;
             continue;
@@ -260,7 +327,7 @@ fn parse_list_item(trimmed: &str) -> Option<(String, &str)> {
     None
 }
 
-fn parse_inline_md(input: &str) -> Vec<Inline> {
+fn parse_inline_md(input: &str, supports_math: bool) -> Vec<Inline> {
     let mut out = Vec::new();
     let mut buf = String::new();
     let bytes = input.as_bytes();
@@ -274,6 +341,26 @@ fn parse_inline_md(input: &str) -> Vec<Inline> {
     };
 
     while i < len {
+        // Inline math $...$ (avoid $$ and currency like "$5 ")
+        if supports_math
+            && bytes[i] == b'$'
+            && !input[i..].starts_with("$$")
+            && i + 1 < len
+            && !bytes[i + 1].is_ascii_whitespace()
+        {
+            if let Some(end) = input[i + 1..].find('$') {
+                if end > 0 && !bytes[i + end].is_ascii_whitespace() {
+                    let expr = &input[i + 1..i + 1 + end];
+                    flush_buf(&mut buf, &mut out);
+                    out.push(Inline::Math {
+                        format: MathFormat::Latex,
+                        source: expr.to_string(),
+                    });
+                    i += 2 + end;
+                    continue;
+                }
+            }
+        }
         // Bold **...**
         if input[i..].starts_with("**") {
             if let Some(end) = input[i + 2..].find("**") {

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use encoding_rs::{BIG5, GB18030, SHIFT_JIS, UTF_16BE, UTF_16LE, WINDOWS_1252};
-use reader_ir::{
+use crate::{
     Block, BlockStyle, BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason,
     Inline, TocNode,
 };

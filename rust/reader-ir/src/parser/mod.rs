@@ -1,0 +1,376 @@
+#[cfg(feature = "epub")]
+pub mod epub;
+#[cfg(any(feature = "epub", feature = "mobi"))]
+pub mod html;
+#[cfg(feature = "markdown")]
+pub mod markdown;
+#[cfg(feature = "mobi")]
+pub mod mobi;
+#[cfg(feature = "txt")]
+pub mod txt;
+
+use std::path::Path;
+
+use crate::{BookFormatKind, BookManifest, ChapterIr, RendererCapabilities};
+
+#[cfg(feature = "epub")]
+use self::epub::EpubBook;
+#[cfg(feature = "markdown")]
+use self::markdown::parse_markdown_with_caps;
+#[cfg(feature = "mobi")]
+use self::mobi::MobiBook;
+#[cfg(feature = "txt")]
+use self::txt::{parse_txt, ParsedTextBook};
+
+/// Unified handle to an opened e-book across all enabled format frontends.
+pub enum OpenedBook {
+    #[cfg(feature = "epub")]
+    Epub(EpubBook),
+    #[cfg(feature = "mobi")]
+    Mobi(MobiBook),
+    #[cfg(feature = "txt")]
+    Text(ParsedTextBook),
+}
+
+impl OpenedBook {
+    /// Opens a book using the default [`RendererCapabilities`].
+    pub fn open(path: &Path, format_hint: Option<BookFormatKind>) -> Result<Self, String> {
+        Self::open_with_caps(path, format_hint, RendererCapabilities::default())
+    }
+
+    /// Opens a book and negotiates emitted IR blocks against `caps`.
+    pub fn open_with_caps(
+        path: &Path,
+        format_hint: Option<BookFormatKind>,
+        caps: RendererCapabilities,
+    ) -> Result<Self, String> {
+        let format = format_hint.unwrap_or_else(|| detect_format_from_path(path));
+        match format {
+            BookFormatKind::Epub => {
+                #[cfg(feature = "epub")]
+                {
+                    Ok(Self::Epub(EpubBook::open_with_caps(path, caps)?))
+                }
+                #[cfg(not(feature = "epub"))]
+                {
+                    let _ = (path, caps);
+                    Err("EPUB support is disabled (enable the `epub` Cargo feature)".to_string())
+                }
+            }
+            BookFormatKind::Azw3 | BookFormatKind::Mobi => {
+                #[cfg(feature = "mobi")]
+                {
+                    Ok(Self::Mobi(MobiBook::open_with_caps(path, format, caps)?))
+                }
+                #[cfg(not(feature = "mobi"))]
+                {
+                    let _ = (path, caps);
+                    Err("MOBI/AZW3 support is disabled (enable the `mobi` Cargo feature)".to_string())
+                }
+            }
+            BookFormatKind::Markdown => {
+                #[cfg(feature = "markdown")]
+                {
+                    Ok(Self::Text(parse_markdown_with_caps(path, caps)?))
+                }
+                #[cfg(not(feature = "markdown"))]
+                {
+                    let _ = (path, caps);
+                    Err("Markdown support is disabled (enable the `markdown` Cargo feature)".to_string())
+                }
+            }
+            BookFormatKind::Txt => {
+                #[cfg(feature = "txt")]
+                {
+                    Ok(Self::Text(parse_txt(path)?))
+                }
+                #[cfg(not(feature = "txt"))]
+                {
+                    let _ = path;
+                    Err("TXT support is disabled (enable the `txt` Cargo feature)".to_string())
+                }
+            }
+            BookFormatKind::Unknown => {
+                if let Ok(header) = std::fs::read(path) {
+                    #[cfg(feature = "epub")]
+                    if header.starts_with(b"PK\x03\x04") {
+                        return Ok(Self::Epub(EpubBook::open_with_caps(path, caps)?));
+                    }
+                    #[cfg(feature = "mobi")]
+                    if header.len() >= 68 && &header[60..68] == b"BOOKMOBI" {
+                        return Ok(Self::Mobi(MobiBook::open_with_caps(
+                            path,
+                            BookFormatKind::Mobi,
+                            caps,
+                        )?));
+                    }
+                }
+                #[cfg(feature = "txt")]
+                {
+                    Ok(Self::Text(parse_txt(path)?))
+                }
+                #[cfg(not(feature = "txt"))]
+                {
+                    let _ = (path, caps);
+                    Err("Unable to detect format and `txt` fallback feature is disabled".to_string())
+                }
+            }
+        }
+    }
+
+    pub fn manifest(&self) -> &BookManifest {
+        match self {
+            #[cfg(feature = "epub")]
+            Self::Epub(b) => &b.manifest,
+            #[cfg(feature = "mobi")]
+            Self::Mobi(b) => &b.manifest,
+            #[cfg(feature = "txt")]
+            Self::Text(b) => &b.manifest,
+        }
+    }
+
+    pub fn load_chapter(&mut self, chapter_index: u32) -> Result<ChapterIr, String> {
+        match self {
+            #[cfg(feature = "epub")]
+            Self::Epub(b) => b.load_chapter(chapter_index),
+            #[cfg(feature = "mobi")]
+            Self::Mobi(b) => b.load_chapter(chapter_index),
+            #[cfg(feature = "txt")]
+            Self::Text(b) => b
+                .chapters
+                .get(chapter_index as usize)
+                .cloned()
+                .ok_or_else(|| format!("Chapter {chapter_index} out of bounds")),
+        }
+    }
+
+    pub fn load_resource(&mut self, resource_path: &str) -> Result<Vec<u8>, String> {
+        match self {
+            #[cfg(feature = "epub")]
+            Self::Epub(b) => b.load_resource(resource_path),
+            #[cfg(feature = "mobi")]
+            Self::Mobi(b) => b.load_resource(resource_path),
+            #[cfg(feature = "txt")]
+            Self::Text(_) => Err("Text/Markdown books have no embedded binary resources".to_string()),
+        }
+    }
+}
+
+fn detect_format_from_path(path: &Path) -> BookFormatKind {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "epub" => BookFormatKind::Epub,
+        "azw3" | "kf8" => BookFormatKind::Azw3,
+        "mobi" | "prc" => BookFormatKind::Mobi,
+        "md" | "markdown" => BookFormatKind::Markdown,
+        "txt" | "text" => BookFormatKind::Txt,
+        _ => BookFormatKind::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(any(feature = "epub", feature = "mobi", feature = "markdown"))]
+    use crate::{Block, Inline, MathFormat, RendererCapabilities};
+    #[cfg(any(feature = "epub", feature = "mobi"))]
+    use crate::{FallbackReason, InlineStyle};
+
+    #[cfg(any(feature = "epub", feature = "mobi"))]
+    #[test]
+    fn html_parses_rich_inlines_and_blocks() {
+        let html = r##"
+            <html><head><title>Ch 1</title><style>.emph { font-style: italic; font-weight: bold; }</style></head>
+            <body>
+                <h1 id="c1">Chapter One</h1>
+                <p>Hello <b>world</b> and <span class="emph">both</span> &mdash; <a href="#n1">note</a>.</p>
+                <blockquote>A wise quote.</blockquote>
+                <ul><li>First item</li><li>Second item</li></ul>
+                <img src="../images/pic.jpg" alt="Cover" />
+            </body></html>
+        "##;
+        let ch = super::html::parse_html_to_chapter(html, 0, "OEBPS/Text/ch1.xhtml", "");
+        assert_eq!(ch.fallback_reason, FallbackReason::None);
+        assert_eq!(ch.title, "Ch 1");
+        assert!(ch.blocks.len() >= 6);
+        match &ch.blocks[1] {
+            Block::Paragraph { inlines, .. } => {
+                assert!(inlines.iter().any(|i| matches!(
+                    i,
+                    Inline::Text { text, style } if text == "world" && style.has_flag(InlineStyle::BOLD)
+                )));
+                assert!(inlines.iter().any(|i| matches!(
+                    i,
+                    Inline::Text { text, style } if text == "both" && style.has_flag(InlineStyle::BOLD) && style.has_flag(InlineStyle::ITALIC)
+                )));
+                assert!(inlines
+                    .iter()
+                    .any(|i| matches!(i, Inline::Link { href, .. } if href == "#n1")));
+            }
+            other => panic!("Expected paragraph, got {other:?}"),
+        }
+        assert!(ch.blocks.iter().any(|b| matches!(
+            b,
+            Block::Image { resource_path, .. } if resource_path == "OEBPS/images/pic.jpg"
+        )));
+    }
+
+    #[cfg(any(feature = "epub", feature = "mobi"))]
+    #[test]
+    fn html_detects_mathml_fallback_when_disabled_and_emits_math_when_enabled() {
+        let html = r#"<html><body>
+            <p>Inline <math><mi>x</mi><mo>+</mo><mn>1</mn></math> end.</p>
+            <math display="block"><mfrac><mi>a</mi><mi>b</mi></mfrac></math>
+        </body></html>"#;
+
+        let ch_off = super::html::parse_html_to_chapter_with_caps(
+            html,
+            0,
+            "ch.xhtml",
+            "Math",
+            RendererCapabilities {
+                supports_svg: true,
+                supports_math: false,
+                max_table_columns: 5,
+            },
+        );
+        assert_eq!(ch_off.fallback_reason, FallbackReason::MathMl);
+
+        let ch_on = super::html::parse_html_to_chapter_with_caps(
+            html,
+            0,
+            "ch.xhtml",
+            "Math",
+            RendererCapabilities {
+                supports_svg: true,
+                supports_math: true,
+                max_table_columns: 5,
+            },
+        );
+        assert_eq!(ch_on.fallback_reason, FallbackReason::None);
+        assert!(ch_on.blocks.iter().any(|b| matches!(
+            b,
+            Block::Math { format: MathFormat::MathMl, display: true, source, .. }
+            if source.contains("<mfrac>")
+        )));
+        assert!(ch_on.blocks.iter().any(|b| matches!(
+            b,
+            Block::Paragraph { inlines, .. }
+            if inlines.iter().any(|i| matches!(i, Inline::Math { format: MathFormat::MathMl, .. }))
+        )));
+    }
+
+    #[cfg(any(feature = "epub", feature = "mobi"))]
+    #[test]
+    fn html_emits_svg_block_when_enabled() {
+        let html = r#"<html><body>
+            <svg width="200" height="100" viewBox="0 0 200 100"><circle cx="50" cy="50" r="40" /></svg>
+        </body></html>"#;
+        let ch = super::html::parse_html_to_chapter_with_caps(
+            html,
+            0,
+            "ch.xhtml",
+            "Diag",
+            RendererCapabilities {
+                supports_svg: true,
+                supports_math: false,
+                max_table_columns: 5,
+            },
+        );
+        assert_eq!(ch.fallback_reason, FallbackReason::None);
+        assert!(ch.blocks.iter().any(|b| matches!(
+            b,
+            Block::Svg { width_px: 200, height_px: 100, svg_xml, .. }
+            if svg_xml.contains("<circle")
+        )));
+    }
+
+    #[cfg(feature = "markdown")]
+    #[test]
+    fn markdown_parses_headings_code_inlines_and_math() {
+        let md = "# My Book\n\nHello **bold**, `code`, and $E=mc^2$.\n\n$$\n\\frac{a}{b}\n$$\n\n```rust\nfn main() {}\n```\n";
+        let parsed = super::markdown::parse_markdown_str_with_caps(
+            md,
+            "fallback",
+            RendererCapabilities {
+                supports_svg: true,
+                supports_math: true,
+                max_table_columns: 5,
+            },
+        );
+        assert_eq!(parsed.manifest.title, "My Book");
+        assert_eq!(parsed.manifest.toc.len(), 1);
+        assert!(parsed.chapters[0].blocks.iter().any(|b| matches!(
+            b,
+            Block::Math { format: MathFormat::Latex, display: true, source, .. }
+            if source == "\\frac{a}{b}"
+        )));
+        assert!(parsed.chapters[0].blocks.iter().any(|b| matches!(
+            b,
+            Block::Paragraph { inlines, .. }
+            if inlines.iter().any(|i| matches!(i, Inline::Math { format: MathFormat::Latex, source } if source == "E=mc^2"))
+        )));
+    }
+
+    #[cfg(feature = "mobi")]
+    #[test]
+    fn mobi_huff_cdic_decompresses_terminal_and_recursive_phrases() {
+        let mut huff = Vec::new();
+        huff.extend_from_slice(b"HUFF");
+        huff.extend_from_slice(&24u32.to_be_bytes());
+        huff.extend_from_slice(&0u32.to_be_bytes());
+        huff.extend_from_slice(&0u32.to_be_bytes());
+        let offset1 = 24u32;
+        let offset2 = offset1 + 256 * 4;
+        huff.extend_from_slice(&offset1.to_be_bytes());
+        huff.extend_from_slice(&offset2.to_be_bytes());
+        let entry_val: u32 = (2u32 << 8) | 0x80 | 8;
+        for _ in 0..256 {
+            huff.extend_from_slice(&entry_val.to_le_bytes());
+        }
+        for _ in 0..64 {
+            huff.extend_from_slice(&0u32.to_le_bytes());
+        }
+
+        let mut cdic = Vec::new();
+        cdic.extend_from_slice(b"CDIC");
+        cdic.extend_from_slice(&16u32.to_be_bytes());
+        cdic.extend_from_slice(&3u32.to_be_bytes());
+        cdic.extend_from_slice(&4u32.to_be_bytes());
+
+        let p0: &[u8] = b"Hello";
+        let p1: &[u8] = b" World";
+        let p2: &[u8] = &[0x02, 0x01];
+        let off0 = 6u16;
+        let off1 = off0 + 2 + p0.len() as u16;
+        let off2 = off1 + 2 + p1.len() as u16;
+        cdic.extend_from_slice(&off0.to_be_bytes());
+        cdic.extend_from_slice(&off1.to_be_bytes());
+        cdic.extend_from_slice(&off2.to_be_bytes());
+
+        cdic.extend_from_slice(&((0x8000 | p0.len() as u16)).to_be_bytes());
+        cdic.extend_from_slice(p0);
+        cdic.extend_from_slice(&((0x8000 | p1.len() as u16)).to_be_bytes());
+        cdic.extend_from_slice(p1);
+        cdic.extend_from_slice(&(p2.len() as u16).to_be_bytes());
+        cdic.extend_from_slice(p2);
+
+        let dec = super::mobi::HuffCdicDecoder::new(&huff, &[cdic.as_slice()]).expect("valid huff/cdic");
+        let mut out = Vec::new();
+        dec.decompress(&[0x00], &mut out);
+        assert_eq!(out, b"Hello World");
+    }
+
+    #[cfg(feature = "txt")]
+    #[test]
+    fn txt_detects_chinese_chapters() {
+        let raw = "序章\n这是序章的内容。\n\n第一章 开始\n第一段文字。\n第二段文字。";
+        let parsed = super::txt::parse_txt_str(raw, "小说");
+        assert_eq!(parsed.chapters.len(), 2);
+        assert_eq!(parsed.manifest.toc[0].title, "序章");
+        assert_eq!(parsed.manifest.toc[1].title, "第一章 开始");
+    }
+}

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Run Rust unit tests and cross-compile libreader_ir.so for Android arm64-v8a."""
+"""Run Rust unit tests (across feature sets), verify crates.io packaging, and cross-compile libreader_ir.so."""
 
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,14 +23,19 @@ def main():
     cargo_bin = str(Path.home() / ".cargo" / "bin")
     env["PATH"] = f"{cargo_bin}:{TOOLCHAIN_BIN}:{env.get('PATH', '')}"
 
-    # 1. Host unit tests for reader-ir and reader-parser
-    run(["cargo", "test", "-p", "reader-ir", "-p", "reader-parser"], env=env)
+    # 1. Host unit tests across reader-ir feature configurations + reader-jni
+    run(["cargo", "test", "-p", "reader-ir", "--no-default-features", "--lib"], env=env)
+    run(["cargo", "test", "-p", "reader-ir", "--lib"], env=env)
+    run(["cargo", "test", "-p", "reader-ir", "--all-features", "--lib"], env=env)
+    run(["cargo", "test", "-p", "reader-jni", "--lib"], env=env)
 
-    # 2. Cross-compile reader-jni for aarch64-linux-android (API 26 = minSdk)
+    # 2. Verify crates.io package build (dry-run packaging check)
+    run(["cargo", "package", "-p", "reader-ir", "--allow-dirty"], env=env)
+
+    # 3. Cross-compile reader-jni for aarch64-linux-android (API 26 = minSdk)
     linker = TOOLCHAIN_BIN / "aarch64-linux-android26-clang"
     ar = TOOLCHAIN_BIN / "llvm-ar"
     if not linker.exists():
-        # Try darwin-arm64 fallback if NDK ships arm64 prebuilt
         alt_bin = NDK_ROOT / "toolchains" / "llvm" / "prebuilt" / "darwin-arm64" / "bin"
         if (alt_bin / "aarch64-linux-android26-clang").exists():
             linker = alt_bin / "aarch64-linux-android26-clang"

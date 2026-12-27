@@ -2,13 +2,13 @@
 name = "reader-jni"
 version = "0.1.0"
 edition = "2021"
-description = "Thin JNI bridge exposing reader-parser and reader-ir to Android"
+publish = false
+description = "Thin Android JNI bridge exposing reader-ir to com.linleon.reader"
 
 [lib]
 name = "reader_ir"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jni = "0.21"
-reader-ir = { path = "../reader-ir" }
-reader-parser = { path = "../reader-parser" }
+reader-ir = { path = "../reader-ir", features = ["parser", "render"] }

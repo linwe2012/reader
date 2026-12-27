@@ -1,4 +1,32 @@
+//! `reader-ir` is a progressive, capability-negotiated e-book Intermediate Representation (IR),
+//! binary codec (`RBIR`), and multi-format parser framework.
+//!
+//! # Cargo Features
+//! - `default` (`["parser"]`): Enables all format parsers (`epub`, `mobi`, `markdown`, `txt`).
+//! - `default-features = false`: Zero-dependency core IR types and binary `RBIR` codec only.
+//! - `epub`, `mobi`, `markdown`, `txt`: Enable individual format frontends.
+//! - `render`: Enables optional `resvg`-based SVG and V1 MathML/LaTeX → PNG rasterization.
+
 pub mod codec;
+
+#[cfg(any(
+    feature = "epub",
+    feature = "mobi",
+    feature = "markdown",
+    feature = "txt"
+))]
+pub mod parser;
+
+#[cfg(any(
+    feature = "epub",
+    feature = "mobi",
+    feature = "markdown",
+    feature = "txt"
+))]
+pub use parser::OpenedBook;
+
+#[cfg(feature = "render")]
+pub mod render;
 
 /// Format recognized by the Rust parser engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +60,42 @@ impl BookFormatKind {
             "md" | "markdown" | "text/markdown" => Some(Self::Markdown),
             "txt" | "text" | "text/plain" => Some(Self::Txt),
             _ => None,
+        }
+    }
+}
+
+/// Capabilities declared by the host renderer (Android Compose, desktop GPUI, etc.)
+/// so parsers know which IR blocks to emit vs. when to flag a fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RendererCapabilities {
+    pub supports_svg: bool,
+    pub supports_math: bool,
+    pub max_table_columns: u16,
+}
+
+impl Default for RendererCapabilities {
+    fn default() -> Self {
+        Self {
+            supports_svg: true,
+            supports_math: false,
+            max_table_columns: 5,
+        }
+    }
+}
+
+/// Source format of a semantic Math node in the IR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MathFormat {
+    MathMl = 0,
+    Latex = 1,
+}
+
+impl MathFormat {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Latex,
+            _ => Self::MathMl,
         }
     }
 }
@@ -160,6 +224,10 @@ pub enum Inline {
         alt: String,
     },
     LineBreak,
+    Math {
+        source: String,
+        format: MathFormat,
+    },
 }
 
 impl Inline {
@@ -181,6 +249,7 @@ impl Inline {
                 }
             }
             Self::LineBreak => out.push('\n'),
+            Self::Math { source, .. } => out.push_str(source),
         }
     }
 }
@@ -229,6 +298,19 @@ pub enum Block {
     },
     ThematicBreak,
     PageBreak,
+    Svg {
+        id: String,
+        svg_xml: String,
+        width_px: u32,
+        height_px: u32,
+        alt: String,
+    },
+    Math {
+        id: String,
+        source: String,
+        format: MathFormat,
+        display: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

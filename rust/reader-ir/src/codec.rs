@@ -1,10 +1,10 @@
 use crate::{
     Block, BlockStyle, BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason,
-    Inline, InlineStyle, TextAlign, TocNode,
+    Inline, InlineStyle, MathFormat, TextAlign, TocNode,
 };
 
 pub const MAGIC: &[u8; 4] = b"RBIR";
-pub const FORMAT_VERSION: u16 = 1;
+pub const FORMAT_VERSION: u16 = 2;
 
 const KIND_MANIFEST: u8 = 1;
 const KIND_CHAPTER: u8 = 2;
@@ -86,6 +86,11 @@ impl Writer {
                 }
                 Inline::LineBreak => {
                     self.write_u8(4);
+                }
+                Inline::Math { source, format } => {
+                    self.write_u8(5);
+                    self.write_u8(*format as u8);
+                    self.write_str(source);
                 }
             }
         }
@@ -169,6 +174,32 @@ impl Writer {
             }
             Block::PageBreak => {
                 self.write_u8(8);
+            }
+            Block::Svg {
+                id,
+                svg_xml,
+                width_px,
+                height_px,
+                alt,
+            } => {
+                self.write_u8(9);
+                self.write_str(id);
+                self.write_str(svg_xml);
+                self.write_u32(*width_px);
+                self.write_u32(*height_px);
+                self.write_str(alt);
+            }
+            Block::Math {
+                id,
+                source,
+                format,
+                display,
+            } => {
+                self.write_u8(10);
+                self.write_str(id);
+                self.write_u8(*format as u8);
+                self.write_u8(u8::from(*display));
+                self.write_str(source);
             }
         }
     }
@@ -266,6 +297,10 @@ impl<'a> Reader<'a> {
                     alt: self.read_str()?,
                 },
                 4 => Inline::LineBreak,
+                5 => Inline::Math {
+                    format: MathFormat::from_u8(self.read_u8()?),
+                    source: self.read_str()?,
+                },
                 other => return Err(format!("Unknown RBIR inline tag: {other}")),
             };
             out.push(item);
@@ -328,6 +363,19 @@ impl<'a> Reader<'a> {
             }
             7 => Ok(Block::ThematicBreak),
             8 => Ok(Block::PageBreak),
+            9 => Ok(Block::Svg {
+                id: self.read_str()?,
+                svg_xml: self.read_str()?,
+                width_px: self.read_u32()?,
+                height_px: self.read_u32()?,
+                alt: self.read_str()?,
+            }),
+            10 => Ok(Block::Math {
+                id: self.read_str()?,
+                format: MathFormat::from_u8(self.read_u8()?),
+                display: self.read_u8()? != 0,
+                source: self.read_str()?,
+            }),
             other => Err(format!("Unknown RBIR block tag: {other}")),
         }
     }
@@ -369,7 +417,7 @@ pub fn decode_manifest(bytes: &[u8]) -> Result<BookManifest, String> {
         return Err("Invalid RBIR magic header".to_string());
     }
     let version = r.read_u16()?;
-    if version != FORMAT_VERSION {
+    if version != FORMAT_VERSION && version != 1 {
         return Err(format!("Unsupported RBIR version: {version}"));
     }
     let kind = r.read_u8()?;
@@ -440,7 +488,7 @@ pub fn decode_chapter(bytes: &[u8]) -> Result<ChapterIr, String> {
         return Err("Invalid RBIR magic header".to_string());
     }
     let version = r.read_u16()?;
-    if version != FORMAT_VERSION {
+    if version != FORMAT_VERSION && version != 1 {
         return Err(format!("Unsupported RBIR version: {version}"));
     }
     let kind = r.read_u8()?;
@@ -535,6 +583,10 @@ mod tests {
                             base: "漢".to_string(),
                             annotation: "かん".to_string(),
                         },
+                        Inline::Math {
+                            source: "x^2".to_string(),
+                            format: MathFormat::Latex,
+                        },
                     ],
                 },
                 Block::Image {
@@ -548,6 +600,19 @@ mod tests {
                 Block::Table {
                     id: String::new(),
                     rows: vec![vec!["A".to_string(), "B".to_string()]],
+                },
+                Block::Svg {
+                    id: "svg1".to_string(),
+                    svg_xml: "<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>".to_string(),
+                    width_px: 100,
+                    height_px: 100,
+                    alt: "Circle".to_string(),
+                },
+                Block::Math {
+                    id: "m1".to_string(),
+                    source: "<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>".to_string(),
+                    format: MathFormat::MathMl,
+                    display: true,
                 },
                 Block::ThematicBreak,
             ],
