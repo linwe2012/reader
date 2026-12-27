@@ -862,11 +862,13 @@ internal fun ClothboundGeneratedCover(
                 rendered.recycle()
                 return@LaunchedEffect
             }
-            val stored =
-                withContext(Dispatchers.IO) {
-                    GeneratedCoverCache.put(context, cacheKey, rendered, persistToDisk = persistToDisk)
-                }
+            val stored = GeneratedCoverCache.put(context, cacheKey, rendered, persistToDisk = false)
             image = stored
+            if (persistToDisk) {
+                withContext(Dispatchers.IO) {
+                    GeneratedCoverCache.persistDisk(context, cacheKey, rendered)
+                }
+            }
         }
     }
     val isDarkBg = bgColor.luminance() < 0.45f

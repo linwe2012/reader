@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
@@ -28,6 +29,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.pageLeft
 import androidx.compose.ui.semantics.pageRight
@@ -189,6 +191,7 @@ internal fun PageTurnStage(
     val haptic = LocalHapticFeedback.current
     val viewConfig = LocalViewConfiguration.current
     val density = LocalDensity.current.density
+    val hostView = LocalView.current
 
     val latestOnPageCommitted by rememberUpdatedState(onPageCommitted)
     val latestSoundEnabled by rememberUpdatedState(soundEnabled)
@@ -233,7 +236,7 @@ internal fun PageTurnStage(
     var frameTick by remember { mutableLongStateOf(0L) }
     var animSessionId by remember { mutableIntStateOf(0) }
     var bitmapVersion by remember { mutableIntStateOf(0) }
-    var lastFrameDeltaSec by remember { mutableIntStateOf(16) }
+    var lastFrameDeltaSec by remember { mutableFloatStateOf(1f / 120f) }
 
     val controller =
         remember {
@@ -324,17 +327,19 @@ internal fun PageTurnStage(
     // VSync frame loop for release animations and the 0.10s edge-to-finger drag catch-up.
     LaunchedEffect(animSessionId) {
         if (controller.animMode == PageTurnAnimMode.IDLE && !controller.isCatchingUp) return@LaunchedEffect
+        val nominalRefreshHz = hostView.display?.refreshRate?.takeIf { it >= 30f } ?: 60f
+        val initialDt = (1f / nominalRefreshHz).coerceIn(0.001f, 0.05f)
         var prevNanos = 0L
         while (controller.animMode != PageTurnAnimMode.IDLE || controller.isCatchingUp) {
             withFrameNanos { nowNanos ->
                 val dt =
                     if (prevNanos == 0L) {
-                        1f / 60f
+                        initialDt
                     } else {
                         ((nowNanos - prevNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     }
                 prevNanos = nowNanos
-                lastFrameDeltaSec = (dt * 1000f).toInt().coerceIn(4, 50)
+                lastFrameDeltaSec = dt
                 controller.stepFrame(dt)
                 frameTick = nowNanos
             }
@@ -464,7 +469,7 @@ internal fun PageTurnStage(
         val material = paperMaterial
         val rawParams =
             controller.buildRenderParams(
-                deltaSec = lastFrameDeltaSec / 1000f,
+                deltaSec = lastFrameDeltaSec,
                 paperBackColor = renderConfig.backgroundArgb,
                 paperTextureBitmap = material?.textureBitmap,
                 paperNormalBitmap = material?.normalBitmap,

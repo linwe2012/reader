@@ -14,8 +14,12 @@ allow = [
   "cargo", "rustc", "rustup", "cargo-ndk", "cbindgen", "uniffi-bindgen",
   "cmake", "ninja", "pkg-config", "clang",
   "llvm-nm", "llvm-readobj", "llvm-strip", "nm", "objdump", "readelf",
+  "ffmpeg", "ffprobe",
 ]
 
 [devices]
 redmi-k50 = "192.168.31.65:46549"
 redmi-k70 = "192.168.31.237:41301"
+
+[env]
+ANDROID_AVD_HOME = "/Users/leon/src/math/.scratch/reader-fold.HNIOZb/idleperf/avd"

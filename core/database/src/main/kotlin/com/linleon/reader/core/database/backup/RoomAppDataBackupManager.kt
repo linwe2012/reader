@@ -510,6 +510,8 @@ class RoomAppDataBackupManager(
             .put("lastLibraryCollectionId", s.lastLibraryCollectionId ?: JSONObject.NULL)
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
             .put("showFloatingLightingControl", s.showFloatingLightingControl)
+            .put("floatingLightingXFraction", s.sanitizedFloatingLightingXFraction.toDouble())
+            .put("floatingLightingYFraction", s.sanitizedFloatingLightingYFraction.toDouble())
             .put("readerOverlayBlurEnabled", s.readerOverlayBlurEnabled)
             .put("ttsOverlayBlurEnabled", s.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID)
             .put("ttsPlayerGlassStyle", s.ttsPlayerGlassStyle.name)
@@ -721,6 +723,10 @@ class RoomAppDataBackupManager(
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),
             showFloatingLightingControl =
                 o.optBoolean("showFloatingLightingControl", base.showFloatingLightingControl),
+            floatingLightingXFraction =
+                o.optFloat("floatingLightingXFraction", base.floatingLightingXFraction).coerceIn(0f, 1f),
+            floatingLightingYFraction =
+                o.optFloat("floatingLightingYFraction", base.floatingLightingYFraction).coerceIn(0f, 1f),
             readerOverlayBlurEnabled =
                 o.optBoolean("readerOverlayBlurEnabled", base.readerOverlayBlurEnabled),
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,

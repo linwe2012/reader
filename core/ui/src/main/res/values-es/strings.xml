@@ -101,6 +101,8 @@
     <string name="about_release_notes">Novedades</string>
     <string name="about_formats_value">EPUB · PDF · TXT · Markdown</string>
     <string name="about_privacy_title">Local y privado</string>
+    <string name="about_github_title">GitHub</string>
+    <string name="about_github_sub">Código fuente, versiones e incidencias</string>
     <string name="about_version_label">Versión</string>
     <string name="about_section_developer">Desarrollador</string>
     <string name="about_developer_options">Opciones de desarrollador</string>

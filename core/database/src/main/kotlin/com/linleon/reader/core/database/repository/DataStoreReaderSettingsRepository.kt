@@ -302,6 +302,12 @@ class DataStoreReaderSettingsRepository(
             showReaderBottomTabBar = prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] ?: defaults.showReaderBottomTabBar,
             showFloatingLightingControl =
                 prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] ?: defaults.showFloatingLightingControl,
+            floatingLightingXFraction =
+                (prefs[KEY_FLOATING_LIGHTING_X_FRACTION] ?: defaults.floatingLightingXFraction)
+                    .coerceIn(0f, 1f),
+            floatingLightingYFraction =
+                (prefs[KEY_FLOATING_LIGHTING_Y_FRACTION] ?: defaults.floatingLightingYFraction)
+                    .coerceIn(0f, 1f),
             readerOverlayBlurEnabled =
                 prefs[KEY_READER_OVERLAY_BLUR_ENABLED] ?: defaults.readerOverlayBlurEnabled,
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
@@ -562,6 +568,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LAST_LIBRARY_COLLECTION_ID] = settings.lastLibraryCollectionId.orEmpty()
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] = settings.showFloatingLightingControl
+        prefs[KEY_FLOATING_LIGHTING_X_FRACTION] = settings.sanitizedFloatingLightingXFraction
+        prefs[KEY_FLOATING_LIGHTING_Y_FRACTION] = settings.sanitizedFloatingLightingYFraction
         prefs[KEY_READER_OVERLAY_BLUR_ENABLED] = settings.readerOverlayBlurEnabled
         prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
         prefs[KEY_TTS_PLAYER_GLASS_STYLE] = settings.ttsPlayerGlassStyle.name
@@ -728,6 +736,8 @@ class DataStoreReaderSettingsRepository(
         private const val UNSET_LIST_ITEMS = "__UNSET__"
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_SHOW_FLOATING_LIGHTING_CONTROL = booleanPreferencesKey("show_floating_lighting_control")
+        private val KEY_FLOATING_LIGHTING_X_FRACTION = floatPreferencesKey("floating_lighting_x_fraction")
+        private val KEY_FLOATING_LIGHTING_Y_FRACTION = floatPreferencesKey("floating_lighting_y_fraction")
         private val KEY_READER_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("reader_overlay_blur_enabled")
         private val KEY_TTS_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("tts_overlay_blur_enabled")
         private val KEY_TTS_PLAYER_GLASS_STYLE = stringPreferencesKey("tts_player_glass_style")

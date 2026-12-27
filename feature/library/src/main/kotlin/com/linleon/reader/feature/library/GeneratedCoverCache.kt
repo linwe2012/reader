@@ -192,6 +192,14 @@ internal object GeneratedCoverCache {
         return image
     }
 
+    fun persistDisk(
+        context: Context,
+        key: String,
+        bitmap: Bitmap,
+    ) {
+        writeDisk(context, key, bitmap)
+    }
+
     fun putImage(
         context: Context,
         key: String,
@@ -251,18 +259,26 @@ internal object GeneratedCoverCache {
         pbrMemoryCache.put(key, bundle)
         memoryCache.put(key, bundle.previewImage)
         if (persistToDisk) {
-            synchronized(diskLock) {
-                val dir = pbrCacheDir(context)
-                if (!dir.exists()) dir.mkdirs()
-                writePngAtomic(File(dir, "${key}_albedo.png"), bitmaps.albedo)
-                writePngAtomic(File(dir, "${key}_normal.png"), bitmaps.normal)
-                writePngAtomic(File(dir, "${key}_orm.png"), bitmaps.orm)
-                writePngAtomic(File(dir, "${key}_coat.png"), bitmaps.coat)
-                writePngAtomic(File(dir, "${key}_preview.png"), bitmaps.preview)
-                trimPbrDiskLocked(dir)
-            }
+            persistPbrDisk(context, key, bundle)
         }
         return bundle
+    }
+
+    fun persistPbrDisk(
+        context: Context,
+        key: String,
+        bundle: CachedPbrBundle,
+    ) {
+        synchronized(diskLock) {
+            val dir = pbrCacheDir(context)
+            if (!dir.exists()) dir.mkdirs()
+            writePngAtomic(File(dir, "${key}_albedo.png"), bundle.albedo)
+            writePngAtomic(File(dir, "${key}_normal.png"), bundle.normal)
+            writePngAtomic(File(dir, "${key}_orm.png"), bundle.orm)
+            writePngAtomic(File(dir, "${key}_coat.png"), bundle.coat)
+            writePngAtomic(File(dir, "${key}_preview.png"), bundle.preview)
+            trimPbrDiskLocked(dir)
+        }
     }
 
     fun clearMemory() {

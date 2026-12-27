@@ -101,6 +101,8 @@
     <string name="about_release_notes">新機能</string>
     <string name="about_formats_value">EPUB · PDF · TXT · Markdown</string>
     <string name="about_privacy_title">ローカル優先・プライバシー保護</string>
+    <string name="about_github_title">GitHub</string>
+    <string name="about_github_sub">ソースコード・リリース・不具合報告</string>
     <string name="about_version_label">バージョン</string>
     <string name="about_section_developer">開発者</string>
     <string name="about_developer_options">開発者向けオプション</string>

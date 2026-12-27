@@ -312,6 +312,8 @@ data class ReaderSettings(
     val lastLibraryCollectionId: String? = null,
     val showReaderBottomTabBar: Boolean = true,
     val showFloatingLightingControl: Boolean = false,
+    val floatingLightingXFraction: Float = DEFAULT_FLOATING_LIGHTING_X_FRACTION,
+    val floatingLightingYFraction: Float = DEFAULT_FLOATING_LIGHTING_Y_FRACTION,
     val readerOverlayBlurEnabled: Boolean = false,
     val ttsOverlayBlurEnabled: Boolean = true,
     val ttsPlayerGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.FROSTED,
@@ -422,6 +424,12 @@ data class ReaderSettings(
 
     val sanitizedNightWarmthLevel: Float
         get() = nightWarmthLevel.coerceIn(MIN_NIGHT_WARMTH_LEVEL, MAX_NIGHT_WARMTH_LEVEL)
+
+    val sanitizedFloatingLightingXFraction: Float
+        get() = floatingLightingXFraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: DEFAULT_FLOATING_LIGHTING_X_FRACTION
+
+    val sanitizedFloatingLightingYFraction: Float
+        get() = floatingLightingYFraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: DEFAULT_FLOATING_LIGHTING_Y_FRACTION
 
     val sanitizedTtsPlayerDimLevel: Float
         get() = ttsPlayerDimLevel.coerceIn(MIN_TTS_PLAYER_DIM_LEVEL, MAX_TTS_PLAYER_DIM_LEVEL)
@@ -576,6 +584,9 @@ data class ReaderSettings(
         const val MIN_NIGHT_WARMTH_LEVEL = 0.05f
         const val MAX_NIGHT_WARMTH_LEVEL = 0.80f
         const val DEFAULT_NIGHT_WARMTH_LEVEL = 0.40f
+
+        const val DEFAULT_FLOATING_LIGHTING_X_FRACTION = 0f
+        const val DEFAULT_FLOATING_LIGHTING_Y_FRACTION = 0.5f
 
         const val MIN_TTS_PLAYER_DIM_LEVEL = 0.0f
         const val MAX_TTS_PLAYER_DIM_LEVEL = 0.75f

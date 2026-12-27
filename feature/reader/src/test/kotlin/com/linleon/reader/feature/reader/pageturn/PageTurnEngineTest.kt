@@ -348,13 +348,18 @@ class PageTurnEngineTest {
 
         assertEquals(0f, atStart.contactAlpha, 1e-6f)
         assertEquals(0f, atStart.broadAlpha, 1e-6f)
+        assertEquals(0f, atStart.frontFlapAlpha, 1e-6f)
         assertEquals(0f, atEnd.contactAlpha, 1e-6f)
         assertEquals(0f, atEnd.broadAlpha, 1e-6f)
+        assertEquals(0f, atEnd.frontFlapAlpha, 1e-6f)
 
-        assertTrue("Contact width should be 1..3 dp", atMidLight.contactWidthPx / density in 1f..3f)
-        assertTrue("Broad width should be 4..16 dp", atMidLight.broadWidthPx / density in 4f..16f)
+        assertTrue("Contact width should be 2..6 dp", atMidLight.contactWidthPx / density in 2f..6f)
+        assertTrue("Broad width should be 10..40 dp", atMidLight.broadWidthPx / density in 10f..40f)
+        assertTrue("Front flap blur should be 6..20 dp", atMidLight.frontFlapBlurPx / density in 6f..20f)
+        assertTrue("Front flap shadow should be visible at mid-turn", atMidLight.frontFlapAlpha > 0.2f)
         assertTrue("Night mode contact shadow should be softer", atMidDark.contactAlpha < atMidLight.contactAlpha)
         assertTrue("Night mode broad shadow should be softer", atMidDark.broadAlpha < atMidLight.broadAlpha)
+        assertTrue("Night mode front flap shadow should be softer", atMidDark.frontFlapAlpha < atMidLight.frontFlapAlpha)
 
         val atContact = computeCurlShadowParams(0.5f, density, isDark = false, distanceFactor = 0f)
         assertEquals(0f, atContact.offsetPx.x, 1e-6f)

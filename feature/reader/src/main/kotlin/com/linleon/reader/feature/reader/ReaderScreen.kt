@@ -432,6 +432,7 @@ fun ReaderScreen(
         activeLayoutDrag = drag
     }
     var activeSearchIdx by remember { mutableIntStateOf(0) }
+    var topOverlayHeightPx by remember { mutableFloatStateOf(0f) }
     var bottomDrawerHeightPx by remember { mutableFloatStateOf(0f) }
     var searchReturnState by remember(state.book?.id) { mutableStateOf(SearchReturnState()) }
     val book = state.book
@@ -1443,7 +1444,10 @@ fun ReaderScreen(
                         searchExpanded = false
                         callbacks.onOpenLookup(q)
                     },
-                    modifier = Modifier.graphicsLayer { alpha = hudGhostAlpha },
+                    modifier =
+                        Modifier
+                            .onGloballyPositioned { coords -> topOverlayHeightPx = coords.size.height.toFloat() }
+                            .graphicsLayer { alpha = hudGhostAlpha },
                 )
             }
 
@@ -1748,7 +1752,9 @@ fun ReaderScreen(
                     expanded = floatingLightExpanded,
                     onExpandedChange = { floatingLightExpanded = it },
                     onUpdateSettings = callbacks.onUpdateSettings,
-                    modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = hudGhostAlpha },
+                    topObstructionPx = topOverlayHeightPx,
+                    bottomObstructionPx = bottomDrawerHeightPx,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = hudGhostAlpha },
                 )
             }
 

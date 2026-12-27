@@ -42,6 +42,7 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.CoverLightConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -162,37 +163,39 @@ fun PbrBookCoverSurface(
                 GeneratedCoverCache.computeKey(request.copy(compact = false, widthPx = stdW, heightPx = stdH))
             }
         }
-    var bundle by remember(cacheKey, standardFallbackKey) {
-        mutableStateOf(
-            GeneratedCoverCache.getPbrMemory(cacheKey)
-                ?: standardFallbackKey?.let(GeneratedCoverCache::getPbrMemory),
-        )
+    val exactMemoryBundle = remember(cacheKey) { GeneratedCoverCache.getPbrMemory(cacheKey) }
+    val fallbackMemoryBundle = remember(standardFallbackKey) { standardFallbackKey?.let(GeneratedCoverCache::getPbrMemory) }
+    val exactMemoryPreview = remember(cacheKey) { GeneratedCoverCache.getMemory(cacheKey) }
+    val fallbackMemoryPreview = remember(standardFallbackKey) { standardFallbackKey?.let(GeneratedCoverCache::getMemory) }
+
+    // Retain the previous cover for the same book while the new style renders so edits never flash blank.
+    var displayedBundle by remember(book.id.value) { mutableStateOf(exactMemoryBundle ?: fallbackMemoryBundle) }
+    var displayedPreview by remember(book.id.value) { mutableStateOf(exactMemoryPreview ?: fallbackMemoryPreview) }
+    if (exactMemoryBundle != null && displayedBundle !== exactMemoryBundle) {
+        displayedBundle = exactMemoryBundle
+        displayedPreview = exactMemoryBundle.previewImage
+    } else if (displayedBundle == null && fallbackMemoryBundle != null) {
+        displayedBundle = fallbackMemoryBundle
     }
-    var hasExactBundle by remember(cacheKey) {
-        mutableStateOf(GeneratedCoverCache.getPbrMemory(cacheKey) != null)
+    if (exactMemoryPreview != null && displayedPreview !== exactMemoryPreview) {
+        displayedPreview = exactMemoryPreview
     }
-    var restPreview by remember(cacheKey, standardFallbackKey) {
-        mutableStateOf(
-            GeneratedCoverCache.getMemory(cacheKey)
-                ?: standardFallbackKey?.let(GeneratedCoverCache::getMemory),
-        )
-    }
-    if (!hasExactBundle) {
+
+    if (exactMemoryBundle == null) {
         LaunchedEffect(cacheKey, context, persistToDisk) {
-            if (restPreview == null) {
-                val diskPreview = withContext(Dispatchers.IO) { GeneratedCoverCache.getDisk(context, cacheKey) }
-                if (diskPreview != null && isActive) {
-                    restPreview = diskPreview
-                }
-            }
             val fromDisk = withContext(Dispatchers.IO) { GeneratedCoverCache.getPbrDisk(context, cacheKey) }
             if (fromDisk != null) {
                 if (isActive) {
-                    restPreview = fromDisk.previewImage
-                    bundle = fromDisk
-                    hasExactBundle = true
+                    displayedPreview = fromDisk.previewImage
+                    displayedBundle = fromDisk
                 }
                 return@LaunchedEffect
+            }
+            if (displayedPreview == null) {
+                val diskPreview = withContext(Dispatchers.IO) { GeneratedCoverCache.getDisk(context, cacheKey) }
+                if (diskPreview != null && isActive) {
+                    displayedPreview = diskPreview
+                }
             }
             CoverMaterialCache.ensureReady(context)
             if (!isActive) return@LaunchedEffect
@@ -211,15 +214,23 @@ fun PbrBookCoverSurface(
                 rendered.preview.recycle()
                 return@LaunchedEffect
             }
-            val stored =
-                withContext(Dispatchers.IO) {
-                    GeneratedCoverCache.putPbr(context, cacheKey, rendered, persistToDisk = persistToDisk)
+            // Publish to RAM and update the UI immediately; debounce the 5-PNG disk write afterward.
+            val stored = GeneratedCoverCache.putPbr(context, cacheKey, rendered, persistToDisk = false)
+            displayedPreview = stored.previewImage
+            displayedBundle = stored
+            if (persistToDisk) {
+                delay(300L)
+                if (isActive) {
+                    withContext(Dispatchers.IO) {
+                        GeneratedCoverCache.persistPbrDisk(context, cacheKey, stored)
+                    }
                 }
-            restPreview = stored.previewImage
-            bundle = stored
-            hasExactBundle = true
+            }
         }
     }
+
+    val bundle = exactMemoryBundle ?: displayedBundle
+    val restPreview = exactMemoryPreview ?: displayedPreview
 
     val loaded = bundle
     val pbrReady = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && loaded != null

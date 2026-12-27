@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader.pageturn
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -154,11 +155,13 @@ internal data class CurlShadowParams(
     val broadWidthPx: Float,
     val contactAlpha: Float,
     val broadAlpha: Float,
+    val frontFlapAlpha: Float,
+    val frontFlapBlurPx: Float,
     val offsetPx: Offset,
     val endpointFade: Float,
 )
 
-/** Computes tapered contact & broad displaced shadow parameters for normalized visual progress [p]. */
+/** Computes tapered contact, broad receiving-page, and under-flap front-page shadow parameters for [p]. */
 internal fun computeCurlShadowParams(
     p: Float,
     density: Float,
@@ -170,20 +173,24 @@ internal fun computeCurlShadowParams(
     val clampedDistFactor = distanceFactor.coerceIn(0f, 1f)
     val lift = sin(clampedP * PI).toFloat().coerceIn(0f, 1f)
     val endpointFade = curlEndpointFade(clampedP)
-    val heightPx = 12f * safeDensity * lift * clampedDistFactor
+    val heightPx = 14f * safeDensity * lift * clampedDistFactor
     val offsetPx = computeCurlShadowOffsetPx(heightPx)
 
-    val contactWidthPx = (1.2f + 1.8f * lift) * safeDensity
-    val broadWidthPx = (4f + 12f * lift) * safeDensity
+    val contactWidthPx = (2.0f + 3.0f * lift) * safeDensity
+    val broadWidthPx = (10f + 26f * lift) * safeDensity
+    val frontFlapBlurPx = (6f + 12f * lift) * safeDensity
 
-    val contactPeak = if (isDark) 0.09f else 0.15f
-    val broadPeak = if (isDark) (0.06f - 0.035f * lift) else (0.10f - 0.06f * lift)
+    val contactPeak = if (isDark) 0.22f else 0.34f
+    val broadPeak = if (isDark) (0.14f + 0.08f * lift) else (0.22f + 0.14f * lift)
+    val frontFlapPeak = if (isDark) (0.16f + 0.08f * lift) else (0.24f + 0.12f * lift)
 
     return CurlShadowParams(
         contactWidthPx = contactWidthPx,
         broadWidthPx = broadWidthPx,
         contactAlpha = (contactPeak * endpointFade).coerceIn(0f, 1f),
         broadAlpha = (broadPeak.coerceAtLeast(0f) * endpointFade).coerceIn(0f, 1f),
+        frontFlapAlpha = (frontFlapPeak * endpointFade).coerceIn(0f, 1f),
+        frontFlapBlurPx = frontFlapBlurPx,
         offsetPx = offsetPx,
         endpointFade = endpointFade,
     )
@@ -353,7 +360,10 @@ class PhysicalCurlRenderer : PageTurnRenderer {
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val paperTintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val frontFlapShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var cachedFrontBlurKey: Int = -1
+    private var cachedFrontBlurFilter: BlurMaskFilter? = null
 
     private val frontClipPath = Path()
     private val backClipPath = Path()
@@ -503,14 +513,34 @@ class PhysicalCurlRenderer : PageTurnRenderer {
         canvas.drawBitmap(fromPage, srcRect, dstRect, bitmapPaint)
         canvas.restore()
 
-        // 3. Cast shadows behind the reflected sheet, constrained to the receiving page (d >= 0).
         val shadowParams = computeCurlShadowParams(p, params.density, params.isDark)
         if (shadowParams.endpointFade > 0.001f) {
+            // 3a. Drop shadow cast by the lifted curled flap onto the first page (fromPage, d <= 0).
+            if (shadowParams.frontFlapAlpha > 0.002f) {
+                val blurPx = shadowParams.frontFlapBlurPx.coerceAtLeast(1f)
+                val blurKey = (blurPx * 2f).roundToInt()
+                if (blurKey != cachedFrontBlurKey) {
+                    cachedFrontBlurKey = blurKey
+                    cachedFrontBlurFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                }
+                frontFlapShadowPaint.maskFilter = cachedFrontBlurFilter
+                frontFlapShadowPaint.alpha = (shadowParams.frontFlapAlpha * 255f).roundToInt().coerceIn(0, 255)
+
+                canvas.save()
+                canvas.clipRect(dstRect)
+                canvas.clipPath(frontClipPath)
+                canvas.translate(shadowParams.offsetPx.x, shadowParams.offsetPx.y)
+                canvas.concat(reflectMatrix)
+                canvas.drawRect(dstRect, frontFlapShadowPaint)
+                canvas.restore()
+            }
+
+            // 3b. Cast shadows onto the revealed second page (toPage, d >= 0) behind the curl.
             canvas.save()
             canvas.clipRect(dstRect)
             canvas.clipPath(backClipPath)
 
-            // 3a. Two-band tapered displaced shadow under the fixed upper-left light (mid-lift + full-lift).
+            // Two-band tapered displaced shadow under the fixed upper-left light (mid-lift + full-lift).
             if (shadowParams.broadAlpha > 0.002f) {
                 // Full-lift soft outer penumbra (distanceFactor = 1.0).
                 val oxOuter = mx + shadowParams.offsetPx.x
@@ -518,7 +548,7 @@ class PhysicalCurlRenderer : PageTurnRenderer {
                 setUnitGradientMatrix(oxOuter, oyOuter, nx, ny, shadowParams.broadWidthPx)
                 broadShadowGradient.setLocalMatrix(gradientMatrix)
                 shadowPaint.shader = broadShadowGradient
-                shadowPaint.alpha = (shadowParams.broadAlpha * 0.65f * 255f).roundToInt().coerceIn(0, 255)
+                shadowPaint.alpha = (shadowParams.broadAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255)
                 canvas.drawRect(dstRect, shadowPaint)
 
                 // Mid-lift tighter band bridging contact to lifted sheet (distanceFactor = 0.45).
@@ -527,11 +557,11 @@ class PhysicalCurlRenderer : PageTurnRenderer {
                 setUnitGradientMatrix(oxMid, oyMid, nx, ny, shadowParams.broadWidthPx * 0.55f)
                 broadShadowGradient.setLocalMatrix(gradientMatrix)
                 shadowPaint.shader = broadShadowGradient
-                shadowPaint.alpha = (shadowParams.broadAlpha * 0.45f * 255f).roundToInt().coerceIn(0, 255)
+                shadowPaint.alpha = (shadowParams.broadAlpha * 0.50f * 255f).roundToInt().coerceIn(0, 255)
                 canvas.drawRect(dstRect, shadowPaint)
             }
 
-            // 3b. Narrow contact shadow right along the crease.
+            // Crisp contact shadow right along the crease.
             if (shadowParams.contactAlpha > 0.002f) {
                 setUnitGradientMatrix(mx, my, nx, ny, shadowParams.contactWidthPx)
                 contactShadowGradient.setLocalMatrix(gradientMatrix)

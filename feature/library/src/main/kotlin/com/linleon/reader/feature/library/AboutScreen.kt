@@ -42,7 +42,7 @@ import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.FileText
-import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.Github
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.ShieldCheck
@@ -62,9 +62,6 @@ import com.linleon.reader.core.ui.R as UiR
  */
 @Composable
 fun AboutScreen(
-    bookCount: Int,
-    folderCount: Int,
-    savedThemeCount: Int,
     updateState: UpdateCheckUiState,
     onBack: () -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
@@ -186,32 +183,6 @@ fun AboutScreen(
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                 }
-
-                QuietHairlineDivider(chrome)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AboutStatTile(
-                        value = bookCount.toString(),
-                        label = stringResource(UiR.string.backup_stat_books),
-                        chrome = chrome,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AboutStatTile(
-                        value = folderCount.toString(),
-                        label = stringResource(UiR.string.backup_stat_folders),
-                        chrome = chrome,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AboutStatTile(
-                        value = savedThemeCount.toString(),
-                        label = stringResource(UiR.string.backup_stat_themes),
-                        chrome = chrome,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
             }
 
             // Software updates card
@@ -233,26 +204,23 @@ fun AboutScreen(
                     Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(
                             text =
-                                when {
-                                    updateState.isChecking -> stringResource(UiR.string.about_checking)
-                                    hasUpdate ->
-                                        stringResource(
-                                            UiR.string.settings_update_available,
-                                            update.version,
-                                        )
-                                    else -> stringResource(UiR.string.about_up_to_date)
+                                if (hasUpdate) {
+                                    stringResource(UiR.string.settings_update_available, update.version)
+                                } else {
+                                    stringResource(UiR.string.about_up_to_date)
                                 },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = if (hasUpdate) chrome.accent else chrome.ink,
                         )
-                        Text(
-                            text =
-                                updateState.statusMessage
-                                    ?: stringResource(UiR.string.about_installed_version, updateState.currentVersion),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
+                        val statusSubtitle = updateState.statusMessage?.takeIf { it.isNotBlank() }
+                        if (statusSubtitle != null) {
+                            Text(
+                                text = statusSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                        }
                     }
                 }
 
@@ -318,12 +286,6 @@ fun AboutScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = stringResource(UiR.string.about_new_version, update.title, update.version),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = chrome.ink,
-                        )
                         if (update.notes.isNotBlank()) {
                             Column(
                                 modifier =
@@ -416,17 +378,37 @@ fun AboutScreen(
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)
-                AboutInfoRow(
-                    icon = Lucide.Info,
-                    title = stringResource(UiR.string.about_version_label),
-                    subtitle =
-                        if (updateState.isDebugBuild) {
-                            "v${updateState.currentVersion} · Debug" // i18n-ignore
-                        } else {
-                            "v${updateState.currentVersion}" // i18n-ignore
-                        },
-                    chrome = chrome,
-                )
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .quietCardRowHighlight(
+                                chrome = chrome,
+                                onClick = { onOpenUpdateUrl(ABOUT_GITHUB_REPO_URL) },
+                            ).padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsIconBadge(Lucide.Github, chrome)
+                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(
+                            text = stringResource(UiR.string.about_github_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.about_github_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                    Icon(
+                        imageVector = Lucide.ExternalLink,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = chrome.inkMuted,
+                    )
+                }
             }
 
             // Developer options card
@@ -443,37 +425,6 @@ fun AboutScreen(
 
             Spacer(Modifier.height(spacing.lg))
         }
-    }
-}
-
-@Composable
-private fun AboutStatTile(
-    value: String,
-    label: String,
-    chrome: QuietChromeTokens,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(chrome.card)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = chrome.ink,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = chrome.inkMuted,
-            maxLines = 1,
-        )
     }
 }
 
@@ -506,3 +457,4 @@ private fun AboutInfoRow(
 }
 
 private const val ABOUT_MAX_NOTES_LEN = 600
+private const val ABOUT_GITHUB_REPO_URL = "https://github.com/linwe2012/reader"

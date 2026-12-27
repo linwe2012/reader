@@ -284,6 +284,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        applyHighestSupportedRefreshRate()
         scheduleEpubEngineWarmUp()
         window.decorView.post { warmEpubPool.attachToActivity(this) }
         setContent {
@@ -1681,9 +1682,6 @@ class MainActivity : AppCompatActivity() {
                                 val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
 
                                 AboutScreen(
-                                    bookCount = uiState.books.size,
-                                    folderCount = uiState.folderScanConfigs.size,
-                                    savedThemeCount = uiState.readerSettings.savedThemePresets.size,
                                     updateState = uiState.updateState,
                                     onBack = { navController.popBackStack() },
                                     onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
@@ -2915,7 +2913,48 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyHighestSupportedRefreshRate()
         activeReaderViewModel?.setForegroundActive(true)
+    }
+
+    /**
+     * Requests the highest refresh-rate display mode matching the current physical resolution
+     * so scrolling, WebView rendering, and page/book animations run at 90/120/144Hz whenever
+     * the panel supports it.
+     */
+    private fun applyHighestSupportedRefreshRate() {
+        val currentDisplay =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+
+        val activeMode = currentDisplay.mode
+        val bestMode =
+            currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == activeMode.physicalWidth &&
+                        it.physicalHeight == activeMode.physicalHeight
+                }.maxByOrNull { it.refreshRate }
+                ?: currentDisplay.supportedModes.maxByOrNull { it.refreshRate }
+
+        if (bestMode != null) {
+            val attrs = window.attributes
+            if (attrs.preferredDisplayModeId != bestMode.modeId ||
+                attrs.preferredRefreshRate != bestMode.refreshRate
+            ) {
+                attrs.preferredDisplayModeId = bestMode.modeId
+                attrs.preferredRefreshRate = bestMode.refreshRate
+                window.attributes = attrs
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.frameRateBoostOnTouchEnabled = true
+            window.decorView.requestedFrameRate = android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        }
     }
 
     override fun onPause() {
