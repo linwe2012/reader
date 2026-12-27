@@ -10,11 +10,12 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** Synchronized 4-map PBR bundle plus rest-angle pre-lit preview matching the GPU AGSL shader. */
+/** Synchronized 5-map PBR bundle (`albedo`, `normal`, `orm`, `coat`, `preview`) matching the GPU AGSL shader. */
 internal class PbrCoverBitmaps(
     val albedo: Bitmap,
     val normal: Bitmap,
     val orm: Bitmap,
+    val coat: Bitmap,
     val preview: Bitmap,
 )
 
@@ -22,7 +23,8 @@ internal class PbrCoverBitmaps(
  * Synthesizes physically based cover maps from [BookCoverRenderer] and [PbrMaterialTile]:
  * - `albedo`: unlit base color modulated subtly by material micro-tone
  * - `normal`: tangent-space OpenGL normal combining material grain + relief/deboss/stitch/rib gradients
- * - `orm`: packed RGBA (`R = AO`, `G = Roughness`, `B = Metallic`, `A = Clearcoat`)
+ * - `orm`: opaque packed RGB (`R = AO`, `G = Roughness`, `B = Metallic`, `A = 255`) to avoid alpha premultiplication
+ * - `coat`: opaque grayscale clearcoat intensity (`R = G = B = Clearcoat`, `A = 255`)
  * - `preview`: CPU Cook-Torrance GGX evaluation at rest angle (`rotY = 0`)
  *
  * Also models Obi belly-band physics: the bottom 32% band resets to matte paper and flattens the
@@ -70,6 +72,7 @@ internal object BookCoverPbrRenderer {
         val outAlbedo = IntArray(count)
         val outNormal = IntArray(count)
         val outOrm = IntArray(count)
+        val outCoat = IntArray(count)
         val outPreview = IntArray(count)
 
         val tileSize = tile?.size ?: 1
@@ -212,13 +215,8 @@ internal object BookCoverPbrRenderer {
 
                 outAlbedo[idx] = rgbByte(aR, aG, aB)
                 outNormal[idx] = rgbByte(nnx * 0.5f + 0.5f, nny * 0.5f + 0.5f, nnz * 0.5f + 0.5f)
-                outOrm[idx] =
-                    Color.argb(
-                        toByte(clearcoat),
-                        toByte(ao),
-                        toByte(rough),
-                        toByte(metallic),
-                    )
+                outOrm[idx] = rgbByte(ao, rough, metallic)
+                outCoat[idx] = rgbByte(clearcoat, clearcoat, clearcoat)
                 outPreview[idx] =
                     shadeRestPixel(
                         aR = aR,
@@ -250,10 +248,18 @@ internal object BookCoverPbrRenderer {
         normalOut.setPixels(outNormal, 0, w, 0, 0, w, h)
         val ormOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         ormOut.setPixels(outOrm, 0, w, 0, 0, w, h)
+        val coatOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        coatOut.setPixels(outCoat, 0, w, 0, 0, w, h)
         val previewOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         previewOut.setPixels(outPreview, 0, w, 0, 0, w, h)
         albedoBmp.recycle()
-        return PbrCoverBitmaps(albedo = albedoOut, normal = normalOut, orm = ormOut, preview = previewOut)
+        return PbrCoverBitmaps(
+            albedo = albedoOut,
+            normal = normalOut,
+            orm = ormOut,
+            coat = coatOut,
+            preview = previewOut,
+        )
     }
 
     private fun isInRibbon(

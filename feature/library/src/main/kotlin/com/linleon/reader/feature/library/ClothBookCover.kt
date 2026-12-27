@@ -655,6 +655,7 @@ internal fun ClothboundGeneratedCover(
                     bundle.albedo.recycle()
                     bundle.normal.recycle()
                     bundle.orm.recycle()
+                    bundle.coat.recycle()
                     bundle.preview
                 }
             if (!isActive) {

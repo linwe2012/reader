@@ -173,6 +173,7 @@ class BookCoverCacheAndRendererTest {
         assertEquals(ornate.widthPx, bundle.albedo.width)
         assertEquals(ornate.widthPx, bundle.normal.width)
         assertEquals(ornate.widthPx, bundle.orm.width)
+        assertEquals(ornate.widthPx, bundle.coat.width)
         assertEquals(ornate.widthPx, bundle.preview.width)
 
         var sawMetallic = false
@@ -182,6 +183,7 @@ class BookCoverCacheAndRendererTest {
         for (y in 0 until bundle.orm.height) {
             for (x in 0 until bundle.orm.width) {
                 val px = bundle.orm.getPixel(x, y)
+                assertEquals(255, Color.alpha(px))
                 val rough = Color.green(px)
                 val metal = Color.blue(px)
                 if (metal > maxMetal) {
@@ -208,14 +210,19 @@ class BookCoverCacheAndRendererTest {
                 ),
             )
         val obiBundle = BookCoverPbrRenderer.renderBundle(obiReq, tile = null)
-        val bandPx = obiBundle.orm.getPixel(obiReq.widthPx / 2, (obiReq.heightPx * 0.85f).toInt())
+        val bandX = obiReq.widthPx / 2
+        val bandY = (obiReq.heightPx * 0.85f).toInt()
+        val bandPx = obiBundle.orm.getPixel(bandX, bandY)
+        val bandCoatPx = obiBundle.coat.getPixel(bandX, bandY)
+        assertEquals(255, Color.alpha(bandPx))
         assertEquals(0, Color.blue(bandPx))
         assertTrue("Expected matte paper roughness under Obi band", Color.green(bandPx) > 200)
-        assertEquals(0, Color.alpha(bandPx))
+        assertEquals(255, Color.alpha(bandCoatPx))
+        assertEquals(0, Color.red(bandCoatPx))
     }
 
     @Test
-    fun pbrDiskCachePersistsFourMapsAndEvictsOldest() {
+    fun pbrDiskCachePersistsMapsAndEvictsOldest() {
         val req = sampleRequest(BookCoverStyle(frame = BookCoverFrame.ORNATE, goldFoilEnabled = true))
         val key = GeneratedCoverCache.computeKey(req)
         val bitmaps = BookCoverPbrRenderer.renderBundle(req, tile = null)
@@ -229,6 +236,7 @@ class BookCoverCacheAndRendererTest {
         assertEquals(req.widthPx, restored?.albedo?.width)
         assertEquals(req.widthPx, restored?.normal?.width)
         assertEquals(req.widthPx, restored?.orm?.width)
+        assertEquals(req.widthPx, restored?.coat?.width)
         assertEquals(req.widthPx, restored?.preview?.width)
 
         for (i in 0 until GeneratedCoverCache.MAX_PBR_DISK_SETS + 3) {

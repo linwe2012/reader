@@ -126,6 +126,7 @@ fun PbrBookCoverSurface(
                 rendered.albedo.recycle()
                 rendered.normal.recycle()
                 rendered.orm.recycle()
+                rendered.coat.recycle()
                 rendered.preview.recycle()
                 return@LaunchedEffect
             }
@@ -195,6 +196,10 @@ private fun AgslPbrCanvas(
         remember(bundle) {
             BitmapShader(bundle.orm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
+    val coatShader =
+        remember(bundle) {
+            BitmapShader(bundle.coat, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
     val paint = remember(shader) { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val matrix = remember { Matrix() }
 
@@ -216,10 +221,12 @@ private fun AgslPbrCanvas(
         albedoShader.setLocalMatrix(matrix)
         normalShader.setLocalMatrix(matrix)
         ormShader.setLocalMatrix(matrix)
+        coatShader.setLocalMatrix(matrix)
 
         shader.setInputShader("uAlbedo", albedoShader)
         shader.setInputShader("uNormal", normalShader)
         shader.setInputShader("uOrm", ormShader)
+        shader.setInputShader("uCoat", coatShader)
         shader.setFloatUniform("uResolution", w, h)
         shader.setFloatUniform("uRotYRad", (rotationYDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uTiltXRad", (tiltXDegProvider() * PI / 180.0).toFloat())
@@ -238,6 +245,7 @@ private const val COVER_PBR_AGSL = """
     uniform shader uAlbedo;
     uniform shader uNormal;
     uniform shader uOrm;
+    uniform shader uCoat;
     uniform float2 uResolution;
     uniform float uRotYRad;
     uniform float uTiltXRad;
@@ -300,6 +308,7 @@ private const val COVER_PBR_AGSL = """
         half4 aS = uAlbedo.eval(fragCoord);
         half4 nS = uNormal.eval(fragCoord);
         half4 oS = uOrm.eval(fragCoord);
+        half4 cS = uCoat.eval(fragCoord);
 
         if (uInspectMode > 0.5 && uInspectMode < 1.5) return half4(aS.rgb, half(1.0));
         if (uInspectMode >= 1.5 && uInspectMode < 2.5) return half4(half3(oS.g), half(1.0));
@@ -314,7 +323,7 @@ private const val COVER_PBR_AGSL = """
         float ao = float(oS.r);
         float roughness = float(oS.g);
         float metallic = float(oS.b);
-        float clearcoat = float(oS.a);
+        float clearcoat = float(cS.r);
 
         float3 F0 = mix(float3(0.04), albedoLin, metallic);
         float3 Lkey = normalize(float3(0.32, -0.36, 0.88));
