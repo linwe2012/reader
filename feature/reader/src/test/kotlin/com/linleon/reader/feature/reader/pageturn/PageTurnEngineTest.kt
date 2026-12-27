@@ -88,14 +88,57 @@ class PageTurnEngineTest {
         controller.onDragEnd(velocityXPxPerSec = -120f)
         assertEquals(PageTurnAnimMode.SPRING_BACK, controller.animMode)
 
-        var safety = 0
-        while (controller.stepFrame(1f / 60f) && safety < 200) {
-            safety++
+        var frames = 0
+        var prevProgress = controller.progress
+        while (controller.stepFrame(1f / 60f) && frames < 200) {
+            frames++
+            assertTrue("Progress should decrease monotonically during fall-back", controller.progress <= prevProgress + 1e-4f)
+            prevProgress = controller.progress
         }
+        assertTrue("Fall-back animation should glide smoothly over >= 10 frames (got $frames)", frames >= 10)
         assertEquals(PageTurnAnimMode.IDLE, controller.animMode)
         assertEquals(0f, controller.progress, 1e-4f)
         assertEquals(2, controller.currentPage)
         assertEquals(null, committedPage)
+    }
+
+    @Test
+    fun pageTurnController_dragStart_catchesUpFromRightEdgeOver100ms() {
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 5,
+                initialStyle = PageTurnStyle.PHYSICAL_CURL,
+            )
+        controller.updateViewport(1000f, 1800f)
+
+        assertTrue(controller.onDragStart(Offset(600f, 900f), initialDx = -20f))
+        controller.onDragMove(Offset(560f, 900f))
+        assertTrue(controller.isCatchingUp)
+        assertEquals(1000f, controller.displayedPointerPx.x, 1e-2f)
+
+        // Halfway through 0.10s catch-up, displayed pointer is between right edge and finger.
+        assertTrue(controller.stepFrame(0.05f))
+        assertTrue(controller.displayedPointerPx.x in 561f..999f)
+
+        // After 0.10s total, displayed pointer reaches finger 1:1.
+        assertFalse(controller.stepFrame(0.06f))
+        assertFalse(controller.isCatchingUp)
+        assertEquals(560f, controller.displayedPointerPx.x, 1e-2f)
+    }
+
+    @Test
+    fun pageTurnController_buildRenderParams_forwardsShowBackFaceText() {
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 3,
+                initialStyle = PageTurnStyle.PHYSICAL_CURL,
+            )
+        val hidden = controller.buildRenderParams(deltaSec = 0.016f, paperBackColor = 0xFFF5F1E8.toInt(), showBackFaceText = false)
+        val shown = controller.buildRenderParams(deltaSec = 0.016f, paperBackColor = 0xFFF5F1E8.toInt(), showBackFaceText = true)
+        assertFalse(hidden.showBackFaceText)
+        assertTrue(shown.showBackFaceText)
     }
 
     @Test
@@ -242,5 +285,392 @@ class PageTurnEngineTest {
         assertTrue("Expected negative X normal tilt (r < 120), got r=$r", r < 120)
         assertEquals(128, g)
         assertTrue("Expected positive Z normal component (b > 128), got b=$b", b > 128)
+    }
+
+    @Test
+    fun physicalCurlLighting_normalsAreFiniteAndUnitAcrossFoldAngles() {
+        val angles = listOf(0f, 0.3f, 0.785398f, 1.570796f, 2.3f, 3.1415926f)
+        val us = listOf(0f, 0.1f, 0.3f, 0.5f, 0.75f, 0.95f, 1f)
+        for (angle in angles) {
+            val nx = kotlin.math.cos(angle)
+            val ny = kotlin.math.sin(angle)
+            for (u in us) {
+                val (bx, by, bz) = computeCurlCrestNormal(nx, ny, u)
+                assertTrue("bx must be finite", bx.isFinite())
+                assertTrue("by must be finite", by.isFinite())
+                assertTrue("bz must be finite", bz.isFinite())
+                val len = kotlin.math.sqrt(bx * bx + by * by + bz * bz)
+                assertEquals("Bend normal must be unit length", 1f, len, 1e-4f)
+            }
+        }
+        val (fx, fy, fz) = computeCurlCrestNormal(0.6f, 0.8f, 1f)
+        assertEquals(0f, fx, 1e-5f)
+        assertEquals(0f, fy, 1e-5f)
+        assertEquals(1f, fz, 1e-5f)
+    }
+
+    @Test
+    fun physicalCurlLighting_overlayRespectsEndpointsBandAndDarkModeCaps() {
+        assertEquals(0f, computeCurlCrestOverlayAlpha(1f, 0f, 0.2f, 0f, isDark = false), 1e-6f)
+        assertEquals(0f, computeCurlCrestOverlayAlpha(1f, 0f, 0.2f, 1f, isDark = false), 1e-6f)
+        assertEquals(0f, computeCurlCrestOverlayAlpha(1f, 0f, 1f, 0.5f, isDark = false), 1e-6f)
+        assertEquals(0f, computeCurlCrestOverlayAlpha(-0.6f, 0.8f, 1f, 0.5f, isDark = true), 1e-6f)
+
+        var sawPositive = false
+        var sawNegative = false
+        for (angle in listOf(0f, 0.5f, 1.0f, 1.57f, 2.2f, 3.14f, 4.0f, 5.2f)) {
+            val nx = kotlin.math.cos(angle)
+            val ny = kotlin.math.sin(angle)
+            for (u in listOf(0f, 0.15f, 0.35f, 0.6f, 0.85f)) {
+                val lightAlpha = computeCurlCrestOverlayAlpha(nx, ny, u, 0.5f, isDark = false)
+                val darkAlpha = computeCurlCrestOverlayAlpha(nx, ny, u, 0.5f, isDark = true)
+                assertTrue("Light alpha out of bounds: $lightAlpha", lightAlpha in -CURL_MAX_DARKEN_LIGHT..CURL_MAX_BRIGHTEN_LIGHT)
+                assertTrue("Dark alpha out of bounds: $darkAlpha", darkAlpha in -CURL_MAX_DARKEN_DARK..CURL_MAX_BRIGHTEN_DARK)
+                if (lightAlpha > 1e-4f) sawPositive = true
+                if (lightAlpha < -1e-4f) sawNegative = true
+            }
+        }
+        assertTrue("Expected at least one brightened orientation under upper-left light", sawPositive)
+        assertTrue("Expected at least one darkened orientation under upper-left light", sawNegative)
+    }
+
+    @Test
+    fun physicalCurlShadow_offsetMatchesFixedUpperLeftLightAndFadesAtEndpoints() {
+        val density = 2.5f
+        val offset12Dp = computeCurlShadowOffsetPx(12f * density)
+        assertEquals(4.62f, offset12Dp.x / density, 0.15f)
+        assertEquals(8.46f, offset12Dp.y / density, 0.15f)
+
+        val atStart = computeCurlShadowParams(0f, density, isDark = false)
+        val atMidLight = computeCurlShadowParams(0.5f, density, isDark = false)
+        val atMidDark = computeCurlShadowParams(0.5f, density, isDark = true)
+        val atEnd = computeCurlShadowParams(1f, density, isDark = false)
+
+        assertEquals(0f, atStart.contactAlpha, 1e-6f)
+        assertEquals(0f, atStart.broadAlpha, 1e-6f)
+        assertEquals(0f, atEnd.contactAlpha, 1e-6f)
+        assertEquals(0f, atEnd.broadAlpha, 1e-6f)
+
+        assertTrue("Contact width should be 1..3 dp", atMidLight.contactWidthPx / density in 1f..3f)
+        assertTrue("Broad width should be 4..16 dp", atMidLight.broadWidthPx / density in 4f..16f)
+        assertTrue("Night mode contact shadow should be softer", atMidDark.contactAlpha < atMidLight.contactAlpha)
+        assertTrue("Night mode broad shadow should be softer", atMidDark.broadAlpha < atMidLight.broadAlpha)
+    }
+
+    @Test
+    fun pageTurnController_backwardRenderParams_invertsVisualProgressOnceAndForwardsDensityAndDark() {
+        val controller =
+            PageTurnController(
+                initialPage = 3,
+                totalPages = 6,
+                initialStyle = PageTurnStyle.PHYSICAL_CURL,
+            )
+        controller.updateViewport(1000f, 1800f)
+        assertTrue(controller.onDragStart(Offset(80f, 900f), initialDx = 30f))
+        assertEquals(PageTurnDirection.PREVIOUS, controller.direction)
+        controller.onDragMove(Offset(470f, 900f))
+        val rawProgress = controller.progress
+        val params =
+            controller.buildRenderParams(
+                deltaSec = 0.016f,
+                paperBackColor = 0xFF1A1A1A.toInt(),
+                density = 3.0f,
+                isDark = true,
+            )
+        assertEquals(1f - rawProgress, params.progress, 1e-5f)
+        assertEquals(3.0f, params.density, 1e-5f)
+        assertTrue(params.isDark)
+
+        controller.cancelActiveTurn()
+        assertEquals(PageTurnAnimMode.IDLE, controller.animMode)
+        assertEquals(0f, controller.progress, 1e-6f)
+        assertEquals(3, controller.currentPage)
+    }
+
+    @Test
+    fun physicalCurlGeometry_fallbackConvergesToMinusWidthAndZeroFlapArea() {
+        val w = 1080f
+        val h = 1920f
+        for (cyNorm in listOf(0.06f, 0.25f, 0.5f, 0.85f, 0.94f)) {
+            val cy = cyNorm * h
+            val params =
+                TurnRenderParams(
+                    progress = 1f,
+                    isDragging = false,
+                    animMode = PageTurnAnimMode.IDLE,
+                    direction = PageTurnDirection.NEXT,
+                    curlAnchorYNorm = cyNorm,
+                    pointerPx = Offset.Zero,
+                    releaseStartPx = Offset.Zero,
+                    releaseT = 1f,
+                    ridgePushYNorm = 0.5f,
+                    originNorm = Offset(0.95f, cyNorm),
+                    deltaSec = 0.016f,
+                    paperBackColor = 0xFFF5F1E8.toInt(),
+                )
+            val geom = computePhysicalCurlGeometry(w, h, params)
+            assertEquals("Fallback peeledX must reach -width for cy=$cy", -w, geom.peeledX, 1e-3f)
+            assertEquals("Fallback peeledY must reach cy=$cy", cy, geom.peeledY, 1e-3f)
+            assertEquals("Fallback clipped flap area must reach 0 at p=1 for cy=$cy", 0f, geom.clippedFlapAreaPx, 1e-2f)
+        }
+    }
+
+    @Test
+    fun physicalCurlGeometry_forwardReleaseAndBackwardCancelReachZeroFlapArea() {
+        val w = 1080f
+        val h = 1920f
+
+        // NEXT forward release reaches x = -width and 0 clipped flap area at releaseT = 1.
+        val nextReleaseEnd =
+            computePhysicalCurlGeometry(
+                w,
+                h,
+                TurnRenderParams(
+                    progress = 1f,
+                    isDragging = false,
+                    animMode = PageTurnAnimMode.FORWARD,
+                    direction = PageTurnDirection.NEXT,
+                    curlAnchorYNorm = 0.6f,
+                    pointerPx = Offset(120f, h * 0.6f),
+                    releaseStartPx = Offset(480f, h * 0.65f),
+                    releaseT = 1f,
+                    ridgePushYNorm = 0.6f,
+                    originNorm = Offset(0.9f, 0.6f),
+                    deltaSec = 0.016f,
+                    paperBackColor = 0xFFF5F1E8.toInt(),
+                ),
+            )
+        assertEquals(-w, nextReleaseEnd.peeledX, 1e-2f)
+        assertEquals(0f, nextReleaseEnd.clippedFlapAreaPx, 1e-2f)
+
+        // PREVIOUS spring-back (cancelled backward turn) returns peeled edge to -width -> 0 flap area.
+        val prevCancelEnd =
+            computePhysicalCurlGeometry(
+                w,
+                h,
+                TurnRenderParams(
+                    progress = 1f,
+                    isDragging = false,
+                    animMode = PageTurnAnimMode.SPRING_BACK,
+                    direction = PageTurnDirection.PREVIOUS,
+                    curlAnchorYNorm = 0.5f,
+                    pointerPx = Offset(120f, h * 0.5f),
+                    releaseStartPx = Offset(-200f, h * 0.5f),
+                    releaseT = 1f,
+                    ridgePushYNorm = 0.5f,
+                    originNorm = Offset(0.08f, 0.5f),
+                    deltaSec = 0.016f,
+                    paperBackColor = 0xFFF5F1E8.toInt(),
+                ),
+            )
+        assertEquals(-w, prevCancelEnd.peeledX, 1e-2f)
+        assertEquals(0f, prevCancelEnd.clippedFlapAreaPx, 1e-2f)
+
+        // PREVIOUS forward release completes smoothly back onto the right edge (anchorX = width, clamped <= width - 0.5f).
+        val prevCommitEnd =
+            computePhysicalCurlGeometry(
+                w,
+                h,
+                TurnRenderParams(
+                    progress = 0f,
+                    isDragging = false,
+                    animMode = PageTurnAnimMode.FORWARD,
+                    direction = PageTurnDirection.PREVIOUS,
+                    curlAnchorYNorm = 0.5f,
+                    pointerPx = Offset(900f, h * 0.5f),
+                    releaseStartPx = Offset(150f, h * 0.52f),
+                    releaseT = 1f,
+                    ridgePushYNorm = 0.5f,
+                    originNorm = Offset(0.08f, 0.5f),
+                    deltaSec = 0.016f,
+                    paperBackColor = 0xFFF5F1E8.toInt(),
+                ),
+            )
+        assertEquals(w, prevCommitEnd.peeledX, 0.51f)
+    }
+
+    @Test
+    fun pageTurnController_preservesDragVelocityIntoReleaseDuration() {
+        val slow =
+            PageTurnController(
+                initialPage = 1,
+                totalPages = 10,
+                initialStyle = PageTurnStyle.PHYSICAL_CURL,
+            )
+        val fast =
+            PageTurnController(
+                initialPage = 1,
+                totalPages = 10,
+                initialStyle = PageTurnStyle.PHYSICAL_CURL,
+            )
+        slow.updateViewport(1000f, 1800f)
+        fast.updateViewport(1000f, 1800f)
+
+        assertTrue(slow.onDragStart(Offset(920f, 900f), initialDx = -20f))
+        assertTrue(fast.onDragStart(Offset(920f, 900f), initialDx = -20f))
+        slow.onDragMove(Offset(400f, 900f))
+        fast.onDragMove(Offset(400f, 900f))
+        // Let the 0.10s edge-to-finger catch-up finish so both drags cross tipThreshold.
+        repeat(7) {
+            slow.stepFrame(1f / 60f)
+            fast.stepFrame(1f / 60f)
+        }
+        assertTrue(slow.progress >= PageTurnStyle.PHYSICAL_CURL.tipThreshold)
+        assertTrue(fast.progress >= PageTurnStyle.PHYSICAL_CURL.tipThreshold)
+
+        // Both cross tip threshold (FORWARD mode); faster fling should finish in fewer frames.
+        slow.onDragEnd(velocityXPxPerSec = -200f)
+        fast.onDragEnd(velocityXPxPerSec = -3200f)
+        assertEquals(PageTurnAnimMode.FORWARD, slow.animMode)
+        assertEquals(PageTurnAnimMode.FORWARD, fast.animMode)
+
+        var slowFrames = 0
+        while (slow.stepFrame(1f / 60f) && slowFrames < 200) slowFrames++
+        var fastFrames = 0
+        while (fast.stepFrame(1f / 60f) && fastFrames < 200) fastFrames++
+
+        assertTrue(
+            "Faster fling should finish sooner than slow release (fast=$fastFrames, slow=$slowFrames)",
+            fastFrames < slowFrames,
+        )
+    }
+
+    @Test
+    fun bitmapPinStore_retainsTargetThroughCommitAndHoldsOnCancelOrMissingTarget() {
+        val traces = mutableListOf<String>()
+        val store = PageTurnBitmapPinStore<String>(traceSink = { traces += it })
+        val cache = mutableMapOf(0 to "bmp_p0", 1 to "bmp_p1", 2 to "bmp_p2")
+
+        // 1. Rest on page 1 pins visible bitmap.
+        val rest =
+            store.resolve(
+                currentPage = 1,
+                targetPage = 1,
+                isActive = false,
+                isSpringBack = false,
+                usesReversibleBackward = false,
+                renderGeneration = 1L,
+                cacheLookup = { cache[it] },
+            )
+        assertEquals("bmp_p1", rest?.fromBitmap)
+        assertEquals("bmp_p1", rest?.toBitmap)
+
+        // 2. Active backward turn (page 1 -> page 0) swaps from/to and pins target.
+        val backActive =
+            store.resolve(
+                currentPage = 1,
+                targetPage = 0,
+                isActive = true,
+                isSpringBack = false,
+                usesReversibleBackward = true,
+                renderGeneration = 1L,
+                cacheLookup = { cache[it] },
+            )
+        assertEquals("bmp_p0", backActive?.fromBitmap)
+        assertEquals("bmp_p1", backActive?.toBitmap)
+        assertTrue(backActive?.targetReady == true)
+
+        // 3. Evict entire LRU cache before commit: pinned target survives commit with no blank frame.
+        cache.clear()
+        store.onPageCommitted(committedPage = 0, renderGeneration = 2L)
+        val postCommit =
+            store.resolve(
+                currentPage = 0,
+                targetPage = 0,
+                isActive = false,
+                isSpringBack = false,
+                usesReversibleBackward = false,
+                renderGeneration = 2L,
+                cacheLookup = { cache[it] },
+            )
+        assertEquals("bmp_p0", postCommit?.fromBitmap)
+        assertEquals("bmp_p0", postCommit?.toBitmap)
+
+        // 4. Missing target holds last complete frame instead of returning null.
+        val missingTarget =
+            store.resolve(
+                currentPage = 0,
+                targetPage = 1,
+                isActive = true,
+                isSpringBack = false,
+                usesReversibleBackward = false,
+                renderGeneration = 2L,
+                cacheLookup = { cache[it] },
+            )
+        assertEquals("bmp_p0", missingTarget?.fromBitmap)
+        assertEquals("bmp_p0", missingTarget?.toBitmap)
+        assertFalse(missingTarget?.targetReady ?: true)
+
+        // 5. Traces only contain synthetic page IDs and generations.
+        assertTrue(traces.isNotEmpty())
+        assertTrue(traces.all { it.contains("page=#") || it.contains("cur=#") })
+    }
+
+    @Test
+    fun pageTurnController_speedMultiplier_onlyAffectsAutomaticTapOriginAnimations() {
+        fun countProgrammaticFrames(
+            style: PageTurnStyle,
+            speed: Float,
+        ): Int {
+            val controller =
+                PageTurnController(
+                    initialPage = 0,
+                    totalPages = 5,
+                    initialStyle = style,
+                )
+            controller.updateViewport(1000f, 1800f)
+            controller.speedMultiplier = speed
+            assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT))
+            var frames = 0
+            while (controller.stepFrame(1f / 60f) && frames < 400) {
+                frames++
+            }
+            return frames
+        }
+
+        // Automatic TAP_ORIGIN animations scale with speedMultiplier.
+        for (autoStyle in listOf(PageTurnStyle.BURN_THROUGH, PageTurnStyle.FLUID_INK_WASH)) {
+            val slowFrames = countProgrammaticFrames(autoStyle, 0.5f)
+            val normalFrames = countProgrammaticFrames(autoStyle, 1.0f)
+            val fastFrames = countProgrammaticFrames(autoStyle, 2.0f)
+            assertTrue("Expected $autoStyle slow ($slowFrames) > normal ($normalFrames)", slowFrames > normalFrames)
+            assertTrue("Expected $autoStyle normal ($normalFrames) > fast ($fastFrames)", normalFrames > fastFrames)
+        }
+
+        // Swipe-controlled styles ignore speedMultiplier for programmatic and drag-release turns.
+        for (swipeStyle in listOf(PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.RIDGE_PUSH)) {
+            assertEquals(
+                "Programmatic $swipeStyle should ignore speedMultiplier",
+                countProgrammaticFrames(swipeStyle, 1.0f),
+                countProgrammaticFrames(swipeStyle, 2.0f),
+            )
+            assertEquals(
+                "Programmatic $swipeStyle should ignore slow speedMultiplier",
+                countProgrammaticFrames(swipeStyle, 1.0f),
+                countProgrammaticFrames(swipeStyle, 0.5f),
+            )
+        }
+
+        fun countDragReleaseFrames(speed: Float): Int {
+            val controller =
+                PageTurnController(
+                    initialPage = 0,
+                    totalPages = 5,
+                    initialStyle = PageTurnStyle.PHYSICAL_CURL,
+                )
+            controller.updateViewport(1000f, 1800f)
+            controller.speedMultiplier = speed
+            assertTrue(controller.onDragStart(Offset(920f, 900f), initialDx = -20f))
+            controller.onDragMove(Offset(860f, 900f))
+            controller.onDragEnd(velocityXPxPerSec = -1200f)
+            var frames = 0
+            while (controller.stepFrame(1f / 60f) && frames < 400) {
+                frames++
+            }
+            return frames
+        }
+
+        assertEquals(countDragReleaseFrames(1.0f), countDragReleaseFrames(2.0f))
+        assertEquals(countDragReleaseFrames(1.0f), countDragReleaseFrames(0.5f))
     }
 }

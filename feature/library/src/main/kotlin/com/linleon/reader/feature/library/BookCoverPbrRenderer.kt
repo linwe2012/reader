@@ -21,8 +21,8 @@ internal class PbrCoverBitmaps(
 /**
  * Synthesizes physically based cover maps from [BookCoverRenderer] and [PbrMaterialTile]:
  * - `albedo`: unlit base color modulated subtly by material micro-tone
- * - `normal`: tangent-space OpenGL normal combining material grain + relief/deboss/stitch/rib gradients
- * - `orm`: packed RGBA (`R = AO`, `G = Roughness`, `B = Metallic`, `A = Clearcoat`)
+ * - `normal`: opaque RGB (`R = nx*0.5+0.5`, `G = ny*0.5+0.5`, `B = clearcoat`); Z is reconstructed in shader
+ * - `orm`: opaque RGB (`R = AO`, `G = Roughness`, `B = Metallic`)
  * - `preview`: CPU Cook-Torrance GGX evaluation at rest angle (`rotY = 0`)
  *
  * Also models Obi belly-band physics: the bottom 32% band resets to matte paper and flattens the
@@ -205,14 +205,8 @@ internal object BookCoverPbrRenderer {
                 val nnz = invLen
 
                 outAlbedo[idx] = rgbByte(aR, aG, aB)
-                outNormal[idx] = rgbByte(nnx * 0.5f + 0.5f, nny * 0.5f + 0.5f, nnz * 0.5f + 0.5f)
-                outOrm[idx] =
-                    Color.argb(
-                        toByte(clearcoat),
-                        toByte(ao),
-                        toByte(rough),
-                        toByte(metallic),
-                    )
+                outNormal[idx] = rgbByte(nnx * 0.5f + 0.5f, nny * 0.5f + 0.5f, clearcoat)
+                outOrm[idx] = rgbByte(ao, rough, metallic)
                 outPreview[idx] =
                     shadeRestPixel(
                         aR = aR,

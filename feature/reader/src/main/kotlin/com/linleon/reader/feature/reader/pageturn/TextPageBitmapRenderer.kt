@@ -82,6 +82,10 @@ internal class TextPageBitmapCache {
     private var activeConfig: PageBitmapRenderConfig? = null
     private var activePagesRef: List<RenderedPage>? = null
 
+    @Volatile
+    var renderGeneration: Long = 0L
+        private set
+
     @Synchronized
     fun configure(
         width: Int,
@@ -96,6 +100,7 @@ internal class TextPageBitmapCache {
             activeConfig = config
             activePagesRef = pages
             cache.evictAll()
+            renderGeneration++
         }
     }
 
@@ -105,6 +110,7 @@ internal class TextPageBitmapCache {
     @Synchronized
     fun evictAll() {
         cache.evictAll()
+        renderGeneration++
     }
 
     suspend fun ensurePage(

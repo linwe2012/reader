@@ -66,6 +66,9 @@ data class TurnRenderParams(
     val paperTextureTileRepeat: Boolean = true,
     val paperTextureAlpha: Float = 0f,
     val paperNormalStrength: Float = 0f,
+    val showBackFaceText: Boolean = true,
+    val density: Float = 2.75f,
+    val isDark: Boolean = false,
 )
 
 /** Common contract implemented by all four procedural page-turn renderers. */

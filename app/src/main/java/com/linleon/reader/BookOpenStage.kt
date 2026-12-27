@@ -88,6 +88,7 @@ import com.linleon.reader.feature.library.BookSpineFace
 import com.linleon.reader.feature.library.LibraryTransitionHooks
 import com.linleon.reader.feature.library.PbrBookCoverSurface
 import com.linleon.reader.feature.library.ShelfNeighborMetrics
+import com.linleon.reader.feature.library.pbrSmoothstep
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.Book
@@ -1004,8 +1005,17 @@ private fun GridOrListBook3DOverlay(
                         bgColor = paper,
                         fgColor = ink,
                         coverStyle = coverStyle,
-                        compact = false,
+                        compact = origin.compact,
+                        progressBar = coverProgress,
                         rotationYDegProvider = { motionFrame.at(openProgress()).coverAngle },
+                        liveWeightProvider = {
+                            val u = openProgress()
+                            if (phase == BookStagePhase.CLOSING || phase == BookStagePhase.SCRUBBING) {
+                                1f - pbrSmoothstep(0.86f, 0.98f, 1f - u)
+                            } else {
+                                pbrSmoothstep(0.02f, 0.14f, u)
+                            }
+                        },
                         onPbrShaderActive = { pbrShaderActive = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -1433,6 +1443,14 @@ private fun SpineBook3DOverlay(
                         rotationYDegProvider = {
                             val f = motionFrame.at(openProgress())
                             f.rotY + f.coverAngle
+                        },
+                        liveWeightProvider = {
+                            val u = openProgress()
+                            if (phase == BookStagePhase.CLOSING || phase == BookStagePhase.SCRUBBING) {
+                                1f - pbrSmoothstep(0.86f, 0.98f, 1f - u)
+                            } else {
+                                pbrSmoothstep(0.02f, 0.14f, u)
+                            }
                         },
                         onPbrShaderActive = { spinePbrActive = it },
                         modifier = Modifier.fillMaxSize(),

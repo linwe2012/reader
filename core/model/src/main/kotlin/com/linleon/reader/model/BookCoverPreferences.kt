@@ -69,7 +69,7 @@ enum class BookCoverMaterial(
             sheen = 0.04f,
             normalStrength = 0.18f,
             aoStrength = 0.22f,
-            foilRoughness = 0.12f,
+            foilRoughness = 0.06f,
             foilMetallic = 0.98f,
             foilClearcoat = 0.42f,
         ),

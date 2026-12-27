@@ -685,6 +685,8 @@
     <string name="reader_turn_burn_through">Brûlure</string>
     <string name="reader_turn_fluid_ink_wash">Lavis d\'encre</string>
     <string name="reader_turn_sound">Son de tournage</string>
+    <string name="reader_turn_back_face_text">Texte au verso</string>
+    <string name="reader_turn_animation_speed">Vitesse d\'animation</string>
     <string name="reader_turn_slide">Glisser</string>
     <string name="reader_turn_none">Aucun</string>
     <string name="reader_volume_turns">Tourner les pages avec le volume</string>

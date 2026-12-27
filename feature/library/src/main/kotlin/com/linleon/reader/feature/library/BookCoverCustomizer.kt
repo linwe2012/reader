@@ -1,10 +1,14 @@
 package com.linleon.reader.feature.library
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,10 +42,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietChoicePill
@@ -178,8 +196,21 @@ internal fun BookCoverCustomizer(
                     chrome = chrome,
                     onUpdateCoverStyle = onUpdateCoverStyle,
                 )
-            1 -> PatternAndFrameTab(coverStyle = coverStyle, chrome = chrome, onUpdate = onUpdateCoverStyle)
-            2 -> MotifTab(coverStyle = coverStyle, chrome = chrome, onUpdate = onUpdateCoverStyle)
+            1 ->
+                PatternAndFrameTab(
+                    coverStyle = coverStyle,
+                    activeSwatchColor = activeSwatchColor,
+                    chrome = chrome,
+                    onUpdate = onUpdateCoverStyle,
+                )
+            2 ->
+                MotifTab(
+                    coverStyle = coverStyle,
+                    activeSwatchColor = activeSwatchColor,
+                    activeTextHex = activeTextHex,
+                    chrome = chrome,
+                    onUpdate = onUpdateCoverStyle,
+                )
             else -> TextAndRibbonTab(coverStyle = coverStyle, chrome = chrome, onUpdate = onUpdateCoverStyle)
         }
     }
@@ -483,6 +514,7 @@ private fun FinishAndColorsTab(
 @Composable
 private fun PatternAndFrameTab(
     coverStyle: BookCoverStyle,
+    activeSwatchColor: Color,
     chrome: QuietChromeTokens,
     onUpdate: (BookCoverStyle) -> Unit,
 ) {
@@ -513,17 +545,25 @@ private fun PatternAndFrameTab(
                 style = MaterialTheme.typography.labelMedium,
                 color = chrome.inkMuted,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                BookCoverPattern.entries.forEach { pattern ->
-                    QuietChoicePill(
-                        label = stringResource(patternLabelRes(pattern)),
-                        selected = coverStyle.pattern == pattern,
-                        chrome = chrome,
-                        onClick = { onUpdate(coverStyle.copy(pattern = pattern)) },
-                    )
+            val patternRows = remember { BookCoverPattern.entries.chunked(4) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                patternRows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowItems.forEach { pattern ->
+                            PatternSwatchButton(
+                                pattern = pattern,
+                                bgColor = activeSwatchColor,
+                                selected = coverStyle.pattern == pattern,
+                                label = stringResource(patternLabelRes(pattern)),
+                                chrome = chrome,
+                                onClick = { onUpdate(coverStyle.copy(pattern = pattern)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -586,9 +626,12 @@ private fun PatternAndFrameTab(
 @Composable
 private fun MotifTab(
     coverStyle: BookCoverStyle,
+    activeSwatchColor: Color,
+    activeTextHex: String,
     chrome: QuietChromeTokens,
     onUpdate: (BookCoverStyle) -> Unit,
 ) {
+    val activeInkColor = remember(activeTextHex) { QuietReaderPalettes.parseHexColor(activeTextHex) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -596,17 +639,27 @@ private fun MotifTab(
                 style = MaterialTheme.typography.labelMedium,
                 color = chrome.inkMuted,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                BookCoverMotif.entries.forEach { motif ->
-                    QuietChoicePill(
-                        label = stringResource(motifLabelRes(motif)),
-                        selected = coverStyle.motif == motif,
-                        chrome = chrome,
-                        onClick = { onUpdate(coverStyle.copy(motif = motif)) },
-                    )
+            val motifRows = remember { BookCoverMotif.entries.chunked(6) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                motifRows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowItems.forEach { motif ->
+                            MotifSwatchButton(
+                                motif = motif,
+                                bgColor = activeSwatchColor,
+                                inkColor = activeInkColor,
+                                tint = coverStyle.motifTint,
+                                selected = coverStyle.motif == motif,
+                                label = stringResource(motifLabelRes(motif)),
+                                chrome = chrome,
+                                onClick = { onUpdate(coverStyle.copy(motif = motif)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -741,6 +794,139 @@ private fun TextAndRibbonTab(
             chrome = chrome,
             fullBleedInCard = false,
         )
+    }
+}
+
+@Composable
+private fun PatternSwatchButton(
+    pattern: BookCoverPattern,
+    bgColor: Color,
+    selected: Boolean,
+    label: String,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val isLightBg = bgColor.luminance() >= 0.45f
+    val density = LocalDensity.current.density
+    val previewBitmap =
+        remember(pattern, bgColor, isLightBg, density) {
+            if (pattern == BookCoverPattern.NONE) {
+                null
+            } else {
+                val w = (76f * density).toInt().coerceIn(96, 256)
+                val h = (48f * density).toInt().coerceIn(64, 160)
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = AndroidCanvas(bmp)
+                canvas.drawColor(bgColor.toArgb())
+                BookCoverPatternsAndMotifs.drawPattern(
+                    canvas = canvas,
+                    width = w.toFloat(),
+                    height = h.toFloat(),
+                    pattern = pattern,
+                    intensity = BookCoverPatternIntensity.BOLD,
+                    placement = BookCoverPatternPlacement.FULL,
+                    isLightBg = isLightBg,
+                    scaleFactor = (density * 0.42f).coerceIn(0.6f, 1.35f),
+                )
+                bmp.asImageBitmap()
+            }
+        }
+    Box(
+        modifier =
+            modifier
+                .height(48.dp)
+                .clip(shape)
+                .background(if (pattern == BookCoverPattern.NONE) chrome.groupBg else bgColor)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .semantics {
+                    this.contentDescription = label
+                    this.role = Role.Button
+                    this.selected = selected
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (previewBitmap != null) {
+            Image(
+                bitmap = previewBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Lucide.Ban,
+                contentDescription = null,
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MotifSwatchButton(
+    motif: BookCoverMotif,
+    bgColor: Color,
+    inkColor: Color,
+    tint: BookCoverMotifTint,
+    selected: Boolean,
+    label: String,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val isLightBg = bgColor.luminance() >= 0.45f
+    val inkArgb = inkColor.toArgb()
+    Box(
+        modifier =
+            modifier
+                .height(52.dp)
+                .clip(shape)
+                .background(if (motif == BookCoverMotif.NONE) chrome.groupBg else bgColor)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .semantics {
+                    this.contentDescription = label
+                    this.role = Role.Button
+                    this.selected = selected
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (motif == BookCoverMotif.NONE) {
+            Icon(
+                imageVector = Lucide.Ban,
+                contentDescription = null,
+                tint = chrome.inkMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                val drawSize = minOf(size.width, size.height) * 0.96f
+                drawIntoCanvas { canvas ->
+                    BookCoverPatternsAndMotifs.drawMotif(
+                        canvas = canvas.nativeCanvas,
+                        motif = motif,
+                        centerX = size.width * 0.5f,
+                        centerY = size.height * 0.5f,
+                        sizePx = drawSize,
+                        primaryColor = inkArgb,
+                        accentColor = inkArgb,
+                        isLightBg = isLightBg,
+                        tint = tint,
+                    )
+                }
+            }
+        }
     }
 }
 

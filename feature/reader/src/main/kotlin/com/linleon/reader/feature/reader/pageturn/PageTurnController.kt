@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * Pure dual-spine inextensibility clamp for Physical Paper Curl.
@@ -106,6 +107,9 @@ class PageTurnController(
     var pointerPx: Offset = Offset.Zero
         private set
 
+    var displayedPointerPx: Offset = Offset.Zero
+        private set
+
     var releaseStartPx: Offset = Offset.Zero
         private set
 
@@ -119,12 +123,21 @@ class PageTurnController(
         private set
 
     private var dragStartPx: Offset = Offset.Zero
+    private var dragStartEdgePx: Offset = Offset.Zero
+    private var dragCatchUpElapsedSec: Float = DRAG_CATCHUP_DURATION_SEC
     private var viewportW: Float = 1080f
     private var viewportH: Float = 1920f
     private var ridgeDetentFired: Boolean = false
     private var animDurationSec: Float = 0.42f
     private var animElapsedSec: Float = 0f
     private var animStartProgress: Float = 0f
+
+    val isCatchingUp: Boolean
+        get() =
+            isDragging &&
+                style.interactionMode == PageTurnInteractionMode.DRAG_EDGE &&
+                direction == PageTurnDirection.NEXT &&
+                dragCatchUpElapsedSec < DRAG_CATCHUP_DURATION_SEC
 
     val isActive: Boolean
         get() = isDragging || animMode != PageTurnAnimMode.IDLE || progress > 0f
@@ -169,6 +182,7 @@ class PageTurnController(
         animMode = PageTurnAnimMode.IDLE
         progress = 0f
         releaseT = 0f
+        dragCatchUpElapsedSec = DRAG_CATCHUP_DURATION_SEC
         ridgeDetentFired = false
     }
 
@@ -197,13 +211,23 @@ class PageTurnController(
         isDragging = true
         animMode = PageTurnAnimMode.IDLE
         dragStartPx = startPx
+        dragStartEdgePx = Offset(viewportW, startPx.y)
         pointerPx = startPx
-        releaseStartPx = startPx
-        releaseT = 0f
-        ridgeDetentFired = false
-
         val yNorm = (startPx.y / max(1f, viewportH)).coerceIn(0.06f, 0.94f)
         curlAnchorYNorm = yNorm
+        if (style.interactionMode == PageTurnInteractionMode.DRAG_EDGE && direction == PageTurnDirection.NEXT) {
+            dragCatchUpElapsedSec = 0f
+            displayedPointerPx = dragStartEdgePx
+        } else if (style.interactionMode == PageTurnInteractionMode.DRAG_EDGE && direction == PageTurnDirection.PREVIOUS) {
+            dragCatchUpElapsedSec = DRAG_CATCHUP_DURATION_SEC
+            displayedPointerPx = Offset(-viewportW, yNorm * viewportH)
+        } else {
+            dragCatchUpElapsedSec = DRAG_CATCHUP_DURATION_SEC
+            displayedPointerPx = startPx
+        }
+        releaseStartPx = displayedPointerPx
+        releaseT = 0f
+        ridgeDetentFired = false
         ridgePushYNorm = yNorm
         progress = 0.001f
         return true
@@ -226,18 +250,28 @@ class PageTurnController(
                         PageTurnInteractionMode.DRAG_EDGE -> {
                             val clamped = clampCurlToSpine(currentPx.x, currentPx.y, w, h, curlAnchorYNorm * h)
                             pointerPx = clamped
-                            ((w - clamped.x) / (w * 1.45f)).coerceIn(0f, 1f)
+                            updateDisplayedPointerForCatchUp()
+                            ((w - displayedPointerPx.x) / (w * 1.45f)).coerceIn(0.001f, 1f)
                         }
                         PageTurnInteractionMode.PUSH_SIDE -> {
+                            displayedPointerPx = currentPx
                             ((-dx) / (w * 0.82f)).coerceIn(0f, 1f)
                         }
                         PageTurnInteractionMode.DRAG_HORIZONTAL -> {
+                            displayedPointerPx = currentPx
                             ((-dx) / (w * 0.78f)).coerceIn(0f, 1f)
                         }
                         PageTurnInteractionMode.TAP_ORIGIN -> 0f
                     }
                 PageTurnDirection.PREVIOUS -> {
-                    (dx / (w * 0.78f)).coerceIn(0f, 1f)
+                    val pPrev = (dx / (w * 0.78f)).coerceIn(0f, 1f)
+                    if (style.interactionMode == PageTurnInteractionMode.DRAG_EDGE) {
+                        val curlX = -w + pPrev * (2f * w)
+                        displayedPointerPx = clampCurlToSpine(curlX, currentPx.y, w, h, curlAnchorYNorm * h)
+                    } else {
+                        displayedPointerPx = currentPx
+                    }
+                    pPrev
                 }
             }
 
@@ -255,7 +289,7 @@ class PageTurnController(
     fun onDragEnd(velocityXPxPerSec: Float) {
         if (!isDragging) return
         isDragging = false
-        releaseStartPx = pointerPx
+        releaseStartPx = displayedPointerPx
         releaseT = 0f
         animStartProgress = progress
         animElapsedSec = 0f
@@ -269,11 +303,11 @@ class PageTurnController(
 
         if (shouldCommit) {
             animMode = PageTurnAnimMode.FORWARD
-            animDurationSec = computeFinishDurationSec(1f - progress)
+            animDurationSec = computeFinishDurationSec(1f - progress, velocityXPxPerSec)
             onPlaySound(style)
         } else {
             animMode = PageTurnAnimMode.SPRING_BACK
-            animDurationSec = computeSpringBackDurationSec(progress)
+            animDurationSec = computeSpringBackDurationSec(progress, velocityXPxPerSec)
         }
     }
 
@@ -299,8 +333,14 @@ class PageTurnController(
         ridgePushYNorm = this.originNorm.y
         progress = 0.001f
         animStartProgress = 0.001f
-        releaseStartPx = Offset(viewportW * 0.92f, viewportH * curlAnchorYNorm)
+        releaseStartPx =
+            if (dir == PageTurnDirection.PREVIOUS && style.interactionMode == PageTurnInteractionMode.DRAG_EDGE) {
+                Offset(-viewportW, viewportH * curlAnchorYNorm)
+            } else {
+                Offset(viewportW, viewportH * curlAnchorYNorm)
+            }
         pointerPx = releaseStartPx
+        displayedPointerPx = releaseStartPx
         releaseT = 0f
         ridgeDetentFired = false
         animElapsedSec = 0f
@@ -312,21 +352,28 @@ class PageTurnController(
     }
 
     /**
-     * Advance active forward or spring-back animations by [deltaSec] seconds.
+     * Advance active forward, spring-back, or initial edge-to-finger catch-up animations by [deltaSec] seconds.
      * Returns `true` if another frame should be requested.
      */
     fun stepFrame(deltaSec: Float): Boolean {
-        if (isDragging) return true
+        val dt = deltaSec.coerceIn(0f, 0.05f)
+        if (isDragging) {
+            if (!isCatchingUp) return false
+            dragCatchUpElapsedSec = (dragCatchUpElapsedSec + dt).coerceAtMost(DRAG_CATCHUP_DURATION_SEC)
+            updateDisplayedPointerForCatchUp()
+            val w = max(1f, viewportW)
+            progress = ((w - displayedPointerPx.x) / (w * 1.45f)).coerceIn(0.001f, 1f)
+            return isCatchingUp
+        }
         if (animMode == PageTurnAnimMode.IDLE) return false
 
-        val dt = deltaSec.coerceIn(0f, 0.05f)
         animElapsedSec += dt
         val rawT = (animElapsedSec / max(0.05f, animDurationSec)).coerceIn(0f, 1f)
-        val easedT = easeOutCubic(rawT)
-        releaseT = easedT
 
         when (animMode) {
             PageTurnAnimMode.FORWARD -> {
+                val easedT = easeOutCubic(rawT)
+                releaseT = easedT
                 progress = (animStartProgress + (1f - animStartProgress) * easedT).coerceIn(0f, 1f)
                 if (style == PageTurnStyle.RIDGE_PUSH && !ridgeDetentFired && progress >= RIDGE_TIP_DETENT_PROGRESS) {
                     ridgeDetentFired = true
@@ -344,6 +391,8 @@ class PageTurnController(
                 }
             }
             PageTurnAnimMode.SPRING_BACK -> {
+                val easedT = easeOutQuad(rawT)
+                releaseT = easedT
                 progress = (animStartProgress * (1f - easedT)).coerceIn(0f, 1f)
                 if (rawT >= 1f) {
                     animMode = PageTurnAnimMode.IDLE
@@ -358,6 +407,15 @@ class PageTurnController(
         return true
     }
 
+    private fun updateDisplayedPointerForCatchUp() {
+        val t = easeOutCubic((dragCatchUpElapsedSec / DRAG_CATCHUP_DURATION_SEC).coerceIn(0f, 1f))
+        displayedPointerPx =
+            Offset(
+                x = dragStartEdgePx.x + (pointerPx.x - dragStartEdgePx.x) * t,
+                y = dragStartEdgePx.y + (pointerPx.y - dragStartEdgePx.y) * t,
+            )
+    }
+
     /** Build the current frame's [TurnRenderParams], automatically handling reversible backward geometry. */
     fun buildRenderParams(
         deltaSec: Float,
@@ -367,6 +425,9 @@ class PageTurnController(
         paperTextureTileRepeat: Boolean = true,
         paperTextureAlpha: Float = 0f,
         paperNormalStrength: Float = 0f,
+        showBackFaceText: Boolean = true,
+        density: Float = 2.75f,
+        isDark: Boolean = false,
     ): TurnRenderParams {
         val effectiveProgress =
             if (usesReversibleBackwardGeometry) {
@@ -380,7 +441,7 @@ class PageTurnController(
             animMode = animMode,
             direction = direction,
             curlAnchorYNorm = curlAnchorYNorm,
-            pointerPx = pointerPx,
+            pointerPx = displayedPointerPx,
             releaseStartPx = releaseStartPx,
             releaseT = releaseT,
             ridgePushYNorm = ridgePushYNorm,
@@ -392,10 +453,23 @@ class PageTurnController(
             paperTextureTileRepeat = paperTextureTileRepeat,
             paperTextureAlpha = paperTextureAlpha,
             paperNormalStrength = paperNormalStrength,
+            showBackFaceText = showBackFaceText,
+            density = density,
+            isDark = isDark,
         )
     }
 
-    private fun computeFinishDurationSec(remaining: Float): Float {
+    private fun effectiveAutoSpeedMultiplier(): Float =
+        if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN) {
+            speedMultiplier.takeIf { it.isFinite() }?.coerceIn(0.4f, 2.5f) ?: 1.0f
+        } else {
+            1.0f
+        }
+
+    private fun computeFinishDurationSec(
+        remaining: Float,
+        velocityXPxPerSec: Float = 0f,
+    ): Float {
         val base =
             when (style) {
                 PageTurnStyle.BURN_THROUGH -> 0.85f
@@ -404,13 +478,19 @@ class PageTurnController(
                 PageTurnStyle.PHYSICAL_CURL -> 0.40f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
             }
-        val safeSpeed = speedMultiplier.coerceIn(0.4f, 2.5f)
-        return (base * max(0.35f, remaining) / safeSpeed).coerceIn(0.14f, 1.4f)
+        val safeSpeed = effectiveAutoSpeedMultiplier()
+        val velocityBoost = 1f + (abs(velocityXPxPerSec) / 2600f).coerceIn(0f, 1.2f)
+        return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.12f, 1.4f)
     }
 
-    private fun computeSpringBackDurationSec(distance: Float): Float {
-        val safeSpeed = speedMultiplier.coerceIn(0.4f, 2.5f)
-        return (0.28f * max(0.35f, distance) / safeSpeed).coerceIn(0.12f, 0.55f)
+    private fun computeSpringBackDurationSec(
+        distance: Float,
+        velocityXPxPerSec: Float = 0f,
+    ): Float {
+        val safeSpeed = effectiveAutoSpeedMultiplier()
+        val velocityBoost = 1f + (abs(velocityXPxPerSec) / 3000f).coerceIn(0f, 0.5f)
+        return (0.34f * max(0.55f, distance.coerceAtLeast(0f).pow(0.6f)) / (safeSpeed * velocityBoost))
+            .coerceIn(0.17f, 0.34f)
     }
 
     private fun computeProgrammaticDurationSec(): Float {
@@ -422,7 +502,7 @@ class PageTurnController(
                 PageTurnStyle.PHYSICAL_CURL -> 0.52f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
             }
-        val safeSpeed = speedMultiplier.coerceIn(0.4f, 2.5f)
+        val safeSpeed = effectiveAutoSpeedMultiplier()
         return (base / safeSpeed).coerceIn(0.18f, 1.6f)
     }
 
@@ -430,10 +510,16 @@ class PageTurnController(
         const val FLING_COMMIT_VELOCITY_PX_PER_SEC = -950f
         const val RIDGE_TIP_DETENT_PROGRESS = 0.62f
         const val LEFT_SPINE_ZONE_FRACTION = 0.15f
+        const val DRAG_CATCHUP_DURATION_SEC = 0.10f
 
         private fun easeOutCubic(t: Float): Float {
             val inv = 1f - t.coerceIn(0f, 1f)
             return 1f - inv * inv * inv
+        }
+
+        private fun easeOutQuad(t: Float): Float {
+            val inv = 1f - t.coerceIn(0f, 1f)
+            return 1f - inv * inv
         }
     }
 }

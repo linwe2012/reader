@@ -241,6 +241,8 @@ data class ReaderSettings(
     val animatePageTurns: Boolean = true,
     val pageTurnStyle: PageTurnStyle = PageTurnStyle.PHYSICAL_CURL,
     val pageTurnSoundEnabled: Boolean = false,
+    val pageTurnBackFaceTextEnabled: Boolean = true,
+    val pageTurnSpeedMultiplier: Float = DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
     val animateBookOpenTransition: Boolean = true,
     val bookAnimationSpeed: BookAnimationSpeed = BookAnimationSpeed.STANDARD,
     val bookAnimationSpeedMultiplier: Float = DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER,
@@ -454,6 +456,13 @@ data class ReaderSettings(
             libraryCardFrameMode
         }
 
+    val sanitizedPageTurnSpeedMultiplier: Float
+        get() =
+            pageTurnSpeedMultiplier
+                .takeIf { it.isFinite() }
+                ?.coerceIn(MIN_PAGE_TURN_SPEED_MULTIPLIER, MAX_PAGE_TURN_SPEED_MULTIPLIER)
+                ?: DEFAULT_PAGE_TURN_SPEED_MULTIPLIER
+
     val sanitizedBookAnimationSpeedMultiplier: Float
         get() = snapBookAnimationSpeedMultiplier(bookAnimationSpeedMultiplier)
 
@@ -467,6 +476,10 @@ data class ReaderSettings(
         get() = BookAnimationSpeed.pageFlipDurationFor(bookGridListDurationMs)
 
     companion object {
+        const val MIN_PAGE_TURN_SPEED_MULTIPLIER = 0.4f
+        const val MAX_PAGE_TURN_SPEED_MULTIPLIER = 2.5f
+        const val DEFAULT_PAGE_TURN_SPEED_MULTIPLIER = 1.0f
+
         const val MIN_BOOK_ANIMATION_SPEED_MULTIPLIER = 0.4f
         const val MAX_BOOK_ANIMATION_SPEED_MULTIPLIER = 2.5f
         const val DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER = 1.0f

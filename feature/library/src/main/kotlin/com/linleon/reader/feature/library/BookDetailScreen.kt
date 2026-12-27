@@ -9,7 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +20,20 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,12 +43,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,17 +56,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Download
@@ -69,7 +83,6 @@ import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
-import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
@@ -86,11 +99,13 @@ import com.linleon.reader.model.BookId
 import com.linleon.reader.model.LibraryViewMode
 import java.lang.ref.WeakReference
 import java.util.Locale
+import kotlin.math.hypot
 import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Dedicated per-book detail page opened from the Library.
- * Flat, single-layer editorial layout without nested cards or floating text-field labels.
+ * Flat, single-layer editorial layout with a sticky book cover stage that docks to the top
+ * as the title bar scrolls away, keeping live cover previews visible while editing below.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -112,6 +127,8 @@ fun BookDetailScreen(
 ) {
     val spacing = LocalReaderSpacing.current
     val chrome = rememberMaterialQuietChrome()
+    val bgColor = MaterialTheme.colorScheme.background
+    val localDensity = LocalDensity.current
     val palette = LocalReaderSemanticColors.current.coverPalette
     val defaultCoverColor =
         remember(book.id.value, palette) {
@@ -173,127 +190,66 @@ fun BookDetailScreen(
             authorInput.trim() != book.effectiveAuthor.trim()
     val hasArtwork = !book.effectiveCoverPath.isNullOrBlank() || book.format.name == "PDF"
     val customCoverEnabled = !hasArtwork || coverStyle.renderMode == BookCoverRenderMode.GENERATED
-
-    Scaffold(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ReaderTopBar(
-                title = stringResource(UiR.string.book_detail_title),
-                onTitleClick = onBack,
-                navigationIcon = {
-                    ReaderBackButton(onClick = onBack) {
-                        Icon(
-                            Lucide.ArrowLeft,
-                            contentDescription = stringResource(UiR.string.action_back),
-                            tint = chrome.ink,
-                        )
-                    }
-                },
+    val previewBook =
+        remember(book, titleInput, authorInput) {
+            book.copy(
+                titleOverride = titleInput.trim().ifBlank { null },
+                authorOverride = authorInput.trim().ifBlank { null },
             )
-        },
-    ) { innerPadding ->
+        }
+
+    val scrollState = rememberScrollState()
+    val isImeVisible = WindowInsets.ime.getBottom(localDensity) > 0
+    val imeFraction by animateFloatAsState(
+        targetValue = if (isImeVisible) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "cover ime compact",
+    )
+    val topBarHeightPx = with(localDensity) { TOP_BAR_HEIGHT_DP.toPx() }
+    val separatorThresholdPx = with(localDensity) { SEPARATOR_REVEAL_SCROLL_DP.toPx() }
+    val scrollPx = scrollState.value.toFloat()
+    val titleScrollOffsetPx = scrollPx.coerceAtMost(topBarHeightPx)
+    val dockFraction = (scrollPx / topBarHeightPx).coerceIn(0f, 1f)
+    val titleAlpha = (1f - dockFraction * 1.35f).coerceIn(0f, 1f)
+    val separatorAlpha = (scrollPx / separatorThresholdPx).coerceIn(0f, 1f)
+    val topBarSpacerDp = with(localDensity) { (topBarHeightPx - titleScrollOffsetPx).coerceAtLeast(0f).toDp() }
+    val scrollDrivenCoverWidth = lerp(COVER_EXPANDED_WIDTH_DP, COVER_DOCKED_WIDTH_DP, dockFraction)
+    val coverWidth = lerp(scrollDrivenCoverWidth, COVER_IME_WIDTH_DP, imeFraction)
+
+    val defaultExpandedStagePx =
+        with(localDensity) {
+            (230.dp + if (customCoverEnabled) 44.dp else 0.dp).roundToPx()
+        }
+    var expandedStageHeightPx by remember(book.id.value, customCoverEnabled) {
+        mutableIntStateOf(defaultExpandedStagePx)
+    }
+    val expandedStageHeightDp = with(localDensity) { expandedStageHeightPx.toDp() }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(bgColor),
+    ) {
+        // Layer 1: Scrollable detail content gliding underneath the sticky cover stage
         Column(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = spacing.xs),
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Hero live cover preview + title + primary action directly on page canvas
+            // Top clearance matching expanded title bar + cover stage, followed by title/actions
             Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val heroModifier =
-                    Modifier
-                        .width(148.dp)
-                        .aspectRatio(0.68f)
-                        .graphicsLayer {
-                            rotationY = tiltY
-                            rotationX = tiltX
-                            cameraDistance = 14f * density
-                        }.shadow(10.dp, RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
-                        .clip(RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
-                        .pointerInput(customCoverEnabled) {
-                            if (!customCoverEnabled) return@pointerInput
-                            detectDragGestures(
-                                onDragEnd = {
-                                    targetTiltY = 0f
-                                    targetTiltX = 0f
-                                },
-                                onDragCancel = {
-                                    targetTiltY = 0f
-                                    targetTiltX = 0f
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    targetTiltY = (targetTiltY + dragAmount.x * 0.25f).coerceIn(-28f, 28f)
-                                    targetTiltX = (targetTiltX - dragAmount.y * 0.16f).coerceIn(-16f, 16f)
-                                },
-                            )
-                        }.onGloballyPositioned { coords ->
-                            onRegisterLaunchAnchor(
-                                BookLaunchAnchor(
-                                    bookId = book.id.value,
-                                    mode = LibraryViewMode.GRID,
-                                    boundsInRoot = coords.boundsInRoot(),
-                                    cornerRadiusDp = HERO_COVER_CORNER_DP,
-                                    slot = WeakReference(coords),
-                                ),
-                            )
-                        }
-                if (customCoverEnabled) {
-                    val autoInk =
-                        remember(activeHex) {
-                            QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(activeHex))
-                        }
-                    val heroInk =
-                        coverStyle.sanitizedTextColorHex?.let(QuietReaderPalettes::parseHexColor) ?: autoInk
-                    Box(modifier = heroModifier) {
-                        PbrBookCoverSurface(
-                            book = book,
-                            bgColor = activeSwatchColor,
-                            fgColor = heroInk,
-                            coverStyle = coverStyle,
-                            rotationYDegProvider = { tiltY },
-                            tiltXDegProvider = { tiltX },
-                            inspectChannel = inspectChannel,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(top = 2.dp),
-                    ) {
-                        listOf(
-                            PbrInspectChannel.LIT to UiR.string.cover_pbr_lit,
-                            PbrInspectChannel.ALBEDO to UiR.string.cover_pbr_albedo,
-                            PbrInspectChannel.ROUGHNESS to UiR.string.cover_pbr_roughness,
-                            PbrInspectChannel.METALLIC to UiR.string.cover_pbr_metallic,
-                            PbrInspectChannel.NORMAL to UiR.string.cover_pbr_normal,
-                        ).forEach { (channel, labelRes) ->
-                            QuietChoicePill(
-                                label = stringResource(labelRes),
-                                selected = inspectChannel == channel,
-                                chrome = chrome,
-                                onClick = { inspectChannel = channel },
-                            )
-                        }
-                    }
-                } else {
-                    BookCoverThumbnail(
-                        book = book,
-                        compact = false,
-                        cornerRadius = HERO_COVER_CORNER_DP.dp,
-                        coverStyle = coverStyle,
-                        modifier = heroModifier,
-                    )
-                }
+                Spacer(Modifier.height(TOP_BAR_HEIGHT_DP + expandedStageHeightDp))
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -549,6 +505,210 @@ fun BookDetailScreen(
             }
             Spacer(Modifier.height(spacing.md))
         }
+
+        // Layer 2: Sticky book cover stage + progressive hairline and downward fade transition
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
+                        .background(bgColor),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(topBarSpacerDp)
+                        .background(bgColor),
+            )
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .background(bgColor)
+                        .onSizeChanged { size ->
+                            if (scrollState.value == 0 && !isImeVisible && size.height > 0) {
+                                expandedStageHeightPx = size.height
+                            }
+                        }.padding(
+                            top = lerp(4.dp, 8.dp, dockFraction),
+                            bottom = lerp(4.dp, 12.dp, dockFraction),
+                        ).padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val heroModifier =
+                    Modifier
+                        .width(coverWidth)
+                        .aspectRatio(0.68f)
+                        .graphicsLayer {
+                            rotationY = tiltY
+                            rotationX = tiltX
+                            cameraDistance = 14f * density
+                        }.shadow(lerp(10.dp, 7.dp, dockFraction), RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
+                        .clip(RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
+                        .pointerInput(customCoverEnabled) {
+                            if (!customCoverEnabled) return@pointerInput
+                            detectDragGestures(
+                                onDragEnd = {
+                                    targetTiltY = 0f
+                                    targetTiltX = 0f
+                                },
+                                onDragCancel = {
+                                    targetTiltY = 0f
+                                    targetTiltX = 0f
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    targetTiltY = (targetTiltY + dragAmount.x * 0.25f).coerceIn(-28f, 28f)
+                                    targetTiltX = (targetTiltX - dragAmount.y * 0.16f).coerceIn(-16f, 16f)
+                                },
+                            )
+                        }.onGloballyPositioned { coords ->
+                            onRegisterLaunchAnchor(
+                                BookLaunchAnchor(
+                                    bookId = book.id.value,
+                                    mode = LibraryViewMode.GRID,
+                                    boundsInRoot = coords.boundsInRoot(),
+                                    cornerRadiusDp = HERO_COVER_CORNER_DP,
+                                    slot = WeakReference(coords),
+                                ),
+                            )
+                        }
+                if (customCoverEnabled) {
+                    val autoInk =
+                        remember(activeHex) {
+                            QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(activeHex))
+                        }
+                    val heroInk =
+                        coverStyle.sanitizedTextColorHex?.let(QuietReaderPalettes::parseHexColor) ?: autoInk
+                    Box(modifier = heroModifier) {
+                        PbrBookCoverSurface(
+                            book = previewBook,
+                            bgColor = activeSwatchColor,
+                            fgColor = heroInk,
+                            coverStyle = coverStyle,
+                            rotationYDegProvider = { tiltY },
+                            tiltXDegProvider = { tiltX },
+                            liveWeightProvider = {
+                                if (inspectChannel != PbrInspectChannel.LIT) {
+                                    1f
+                                } else {
+                                    pbrSmoothstep(0f, 8f, hypot(tiltY, tiltX))
+                                }
+                            },
+                            inspectChannel = inspectChannel,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = !isImeVisible,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                PbrInspectChannel.LIT to UiR.string.cover_pbr_lit,
+                                PbrInspectChannel.ALBEDO to UiR.string.cover_pbr_albedo,
+                                PbrInspectChannel.ROUGHNESS to UiR.string.cover_pbr_roughness,
+                                PbrInspectChannel.METALLIC to UiR.string.cover_pbr_metallic,
+                                PbrInspectChannel.NORMAL to UiR.string.cover_pbr_normal,
+                            ).forEach { (channel, labelRes) ->
+                                QuietChoicePill(
+                                    label = stringResource(labelRes),
+                                    selected = inspectChannel == channel,
+                                    chrome = chrome,
+                                    onClick = { inspectChannel = channel },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    BookCoverThumbnail(
+                        book = previewBook,
+                        compact = false,
+                        cornerRadius = HERO_COVER_CORNER_DP.dp,
+                        coverStyle = coverStyle,
+                        modifier = heroModifier,
+                    )
+                }
+            }
+            // Subtle hairline + downward gradient fade separating pinned cover from scrolling body
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(chrome.borderSubtle.copy(alpha = separatorAlpha)),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        bgColor.copy(alpha = 0.90f * separatorAlpha),
+                                        bgColor.copy(alpha = 0f),
+                                    ),
+                            ),
+                        ),
+            )
+        }
+
+        // Layer 3: Top bar — title scrolls up & fades away while Back stays pinned in top-left
+        Box(
+            modifier =
+                Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(TOP_BAR_HEIGHT_DP),
+        ) {
+            if (titleAlpha > 0.01f) {
+                Text(
+                    text = stringResource(UiR.string.book_detail_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 60.dp, end = 20.dp)
+                            .graphicsLayer {
+                                translationY = -titleScrollOffsetPx
+                                alpha = titleAlpha
+                            }.clickable(
+                                enabled = titleAlpha > 0.05f,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBack,
+                            ).padding(vertical = 10.dp),
+                )
+            }
+            ReaderBackButton(
+                onClick = onBack,
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                Icon(
+                    Lucide.ArrowLeft,
+                    contentDescription = stringResource(UiR.string.action_back),
+                    tint = chrome.ink,
+                )
+            }
+        }
     }
 
     if (showCreateCollectionDialog) {
@@ -631,5 +791,10 @@ private fun BookDetailSectionLabel(
     )
 }
 
+private val TOP_BAR_HEIGHT_DP = 56.dp
+private val COVER_EXPANDED_WIDTH_DP = 148.dp
+private val COVER_DOCKED_WIDTH_DP = 114.dp
+private val COVER_IME_WIDTH_DP = 68.dp
+private val SEPARATOR_REVEAL_SCROLL_DP = 28.dp
 private const val HERO_COVER_CORNER_DP = 12f
 private const val COLOR_RGB_MASK = 0xFFFFFF

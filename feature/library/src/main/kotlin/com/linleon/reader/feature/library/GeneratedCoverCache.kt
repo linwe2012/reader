@@ -49,7 +49,7 @@ internal class CachedPbrBundle(
  * [RENDER_VERSION], so any edit automatically invalidates without manual purging.
  */
 internal object GeneratedCoverCache {
-    private const val RENDER_VERSION = 2
+    private const val RENDER_VERSION = 3
     private const val DISK_DIR_NAME = "generated_covers"
     private const val PBR_DISK_DIR_NAME = "generated_covers/pbr"
     private const val MAX_MEMORY_BYTES = 16 * 1024 * 1024

@@ -24,8 +24,10 @@ import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.shared.util.toUrl
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 /** Extracted metadata and cached cover path for an imported publication. */
 data class ExtractedBookMetadata(
@@ -374,9 +376,7 @@ class ReadiumMetadataExtractor(
                 else -> "jpg"
             }
         val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
-        val file = File(coversDir, "${bookId.value}.$extension")
-        file.writeBytes(bytes)
-        return file.absolutePath
+        return publishCoverBytes(coversDir, bookId, bytes, extension)
     }
 
     private fun decodeSampledCover(bytes: ByteArray): Bitmap? {
@@ -397,14 +397,43 @@ class ReadiumMetadataExtractor(
     ): String {
         val scaled = scaleBitmapIfNeeded(bitmap)
         val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
-        val file = File(coversDir, "${bookId.value}.jpg")
+        val encoded = ByteArrayOutputStream()
         try {
-            FileOutputStream(file).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, out)
-            }
+            check(scaled.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, encoded))
         } finally {
             if (scaled !== bitmap) {
                 scaled.recycle()
+            }
+        }
+        return publishCoverBytes(coversDir, bookId, encoded.toByteArray(), "jpg")
+    }
+
+    /** Publishes immutable, content-addressed covers so stale refreshes cannot mutate a live path. */
+    private fun publishCoverBytes(
+        coversDir: File,
+        bookId: BookId,
+        bytes: ByteArray,
+        extension: String,
+    ): String {
+        val digest =
+            MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        val file = File(coversDir, "${bookId.value}-$digest.$extension")
+        if (!file.isFile) {
+            val temporary = File.createTempFile("cover_", ".tmp", coversDir)
+            try {
+                FileOutputStream(temporary).use { out ->
+                    out.write(bytes)
+                    out.fd.sync()
+                }
+                // A concurrent writer of the same digest has identical bytes. Rename keeps
+                // readers from observing a partially written cache entry.
+                if (!file.exists() && !temporary.renameTo(file) && !file.isFile) {
+                    error("Unable to publish cover cache entry")
+                }
+            } finally {
+                temporary.delete()
             }
         }
         return file.absolutePath

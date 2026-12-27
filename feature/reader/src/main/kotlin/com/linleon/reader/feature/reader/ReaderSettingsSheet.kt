@@ -125,6 +125,8 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderTheme
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.pageturn.PageTurnInteractionMode
+import com.linleon.reader.feature.reader.pageturn.interactionMode
 import com.linleon.reader.feature.reader.style.AvailableFontFamily
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
@@ -134,7 +136,6 @@ import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
-import com.linleon.reader.model.TtsPlayerGlassStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1721,6 +1722,53 @@ private fun NavigationTabContent(
                 onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnSoundEnabled = enabled) } },
                 chrome = chrome,
             )
+            if (effectiveTurnStyle == PageTurnStyle.PHYSICAL_CURL || effectiveTurnStyle == PageTurnStyle.RIDGE_PUSH) {
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.reader_turn_back_face_text),
+                    checked = settings.pageTurnBackFaceTextEnabled,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnBackFaceTextEnabled = enabled) } },
+                    chrome = chrome,
+                )
+            }
+            if (effectiveTurnStyle.interactionMode == PageTurnInteractionMode.TAP_ORIGIN) {
+                QuietHairlineDivider(chrome)
+                var draftTurnSpeed by remember(settings.sanitizedPageTurnSpeedMultiplier) {
+                    mutableFloatStateOf(settings.sanitizedPageTurnSpeedMultiplier)
+                }
+                val speedLabel = stringResource(UiR.string.reader_turn_animation_speed)
+                val speedLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                val speedValueStyle = MaterialTheme.typography.labelMedium
+                val speedLabelWidth = rememberMaxTextWidthDp(listOf(speedLabel), speedLabelStyle)
+                val speedValueWidth = rememberMaxTextWidthDp(listOf("2.50x"), speedValueStyle)
+                CompactStepperSliderRow(
+                    label = speedLabel,
+                    valueText = "%.2fx".format(java.util.Locale.US, draftTurnSpeed),
+                    value = draftTurnSpeed,
+                    valueRange = ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER..ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+                    defaultValue = ReaderSettings.DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
+                    step = 0.1f,
+                    onValueChange = { next ->
+                        draftTurnSpeed = (next * 10f).roundToInt() / 10f
+                    },
+                    onValueChangeFinished = {
+                        val committed = draftTurnSpeed
+                        onUpdateSettings { it.copy(pageTurnSpeedMultiplier = committed) }
+                    },
+                    onStepCommit = { next ->
+                        val snapped =
+                            ((next * 10f).roundToInt() / 10f).coerceIn(
+                                ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
+                                ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+                            )
+                        draftTurnSpeed = snapped
+                        onUpdateSettings { it.copy(pageTurnSpeedMultiplier = snapped) }
+                    },
+                    chrome = chrome,
+                    labelWidth = speedLabelWidth,
+                    valueWidth = speedValueWidth,
+                )
+            }
         }
         QuietHairlineDivider(chrome)
         QuietSwitchRow(
@@ -1775,33 +1823,6 @@ private fun NavigationTabContent(
             subtitle = stringResource(UiR.string.reader_overlay_blur_sub),
             checked = settings.readerOverlayBlurEnabled,
             onCheckedChange = { enabled -> onUpdateSettings { it.copy(readerOverlayBlurEnabled = enabled) } },
-            chrome = chrome,
-        )
-        QuietHairlineDivider(chrome)
-        val glassStyles =
-            listOf(
-                TtsPlayerGlassStyle.SOLID,
-                TtsPlayerGlassStyle.FROSTED,
-                TtsPlayerGlassStyle.LIQUID_GLASS,
-            )
-        QuietSegmentedRow(
-            title = stringResource(UiR.string.tts_player_glass_style),
-            items =
-                listOf(
-                    stringResource(UiR.string.tts_player_style_solid_short),
-                    stringResource(UiR.string.tts_player_style_frosted_short),
-                    stringResource(UiR.string.tts_player_style_liquid_short),
-                ),
-            selectedIndex = glassStyles.indexOf(settings.ttsPlayerGlassStyle).coerceAtLeast(0),
-            onSelect = { idx ->
-                val style = glassStyles[idx]
-                onUpdateSettings {
-                    it.copy(
-                        ttsPlayerGlassStyle = style,
-                        ttsOverlayBlurEnabled = style != TtsPlayerGlassStyle.SOLID,
-                    )
-                }
-            },
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)

@@ -1,5 +1,7 @@
 package com.linleon.reader.feature.reader.pageturn
 
+import android.graphics.Bitmap
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -24,6 +26,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.pageLeft
@@ -38,6 +41,126 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+
+/** Pinned page bitmap reference decoupled from invalidatable LRU cache slots. */
+internal data class PinnedPageBitmap<T : Any>(
+    val pageIndex: Int,
+    val generation: Long,
+    val bitmap: T,
+)
+
+/** Resolved frame bitmaps for [PageTurnStage] guaranteeing no empty canvas or post-commit flash. */
+internal data class TurnBitmapResolution<T : Any>(
+    val fromBitmap: T,
+    val toBitmap: T,
+    val targetReady: Boolean,
+)
+
+/**
+ * Separately pins the visible resting bitmap and active turn `from`/`to` bitmaps so that:
+ * - LRU cache evictions or config invalidations never produce a blank canvas frame.
+ * - Resolved target bitmaps remain pinned through commit (including backward turns where the
+ *   stage swaps `fromPage` and `toPage`).
+ * - Cancelled turns (`SPRING_BACK`) hold the starting bitmap through settle.
+ * - Missing target bitmaps hold the last complete frame rather than flashing empty.
+ *
+ * Traces only synthetic page IDs (`page#<index>`) and render generations (never private text).
+ */
+internal class PageTurnBitmapPinStore<T : Any>(
+    private val isValid: (T) -> Boolean = { true },
+    private val traceSink: (String) -> Unit = { msg -> runCatching { Log.d("PageTurnPin", msg) } },
+) {
+    var pinnedVisible: PinnedPageBitmap<T>? = null
+        private set
+    private var pinnedCurrentForTurn: PinnedPageBitmap<T>? = null
+    private var pinnedTargetForTurn: PinnedPageBitmap<T>? = null
+
+    fun resolve(
+        currentPage: Int,
+        targetPage: Int,
+        isActive: Boolean,
+        isSpringBack: Boolean,
+        usesReversibleBackward: Boolean,
+        renderGeneration: Long,
+        cacheLookup: (Int) -> T?,
+    ): TurnBitmapResolution<T>? {
+        val cachedCur = cacheLookup(currentPage)?.takeIf(isValid)
+        if (cachedCur != null) {
+            val prev = pinnedVisible
+            if (prev == null || prev.pageIndex != currentPage || prev.generation != renderGeneration || prev.bitmap !== cachedCur) {
+                pinnedVisible = PinnedPageBitmap(currentPage, renderGeneration, cachedCur)
+                traceSink("pin_visible page=#$currentPage gen=$renderGeneration")
+            }
+        }
+
+        val resolvedCur =
+            cachedCur
+                ?: pinnedCurrentForTurn?.takeIf { it.pageIndex == currentPage && isValid(it.bitmap) }?.bitmap
+                ?: pinnedTargetForTurn?.takeIf { it.pageIndex == currentPage && isValid(it.bitmap) }?.bitmap
+                ?: pinnedVisible?.takeIf { isValid(it.bitmap) }?.bitmap
+                ?: return null
+
+        if (!isActive) {
+            pinnedCurrentForTurn = null
+            pinnedTargetForTurn = null
+            return TurnBitmapResolution(fromBitmap = resolvedCur, toBitmap = resolvedCur, targetReady = true)
+        }
+
+        val cachedTarget = cacheLookup(targetPage)?.takeIf(isValid)
+        val resolvedTarget =
+            cachedTarget
+                ?: pinnedTargetForTurn?.takeIf { it.pageIndex == targetPage && isValid(it.bitmap) }?.bitmap
+                ?: pinnedCurrentForTurn?.takeIf { it.pageIndex == targetPage && isValid(it.bitmap) }?.bitmap
+                ?: pinnedVisible?.takeIf { it.pageIndex == targetPage && isValid(it.bitmap) }?.bitmap
+
+        if (pinnedCurrentForTurn?.pageIndex != currentPage || pinnedCurrentForTurn?.let { !isValid(it.bitmap) } == true) {
+            pinnedCurrentForTurn = PinnedPageBitmap(currentPage, renderGeneration, resolvedCur)
+        }
+        if (resolvedTarget != null) {
+            if (pinnedTargetForTurn?.pageIndex != targetPage || pinnedTargetForTurn?.bitmap !== resolvedTarget) {
+                pinnedTargetForTurn = PinnedPageBitmap(targetPage, renderGeneration, resolvedTarget)
+                traceSink(
+                    "pin_turn cur=#$currentPage target=#$targetPage gen=$renderGeneration rev=$usesReversibleBackward",
+                )
+            }
+        }
+
+        val targetReady = targetPage == currentPage || resolvedTarget != null
+        if (!targetReady) {
+            // Hold the starting bitmap / last complete frame when target is not yet available.
+            val holdBmp =
+                if (isSpringBack) {
+                    pinnedCurrentForTurn?.takeIf { isValid(it.bitmap) }?.bitmap ?: resolvedCur
+                } else {
+                    resolvedCur
+                }
+            traceSink("hold_missing_target cur=#$currentPage target=#$targetPage gen=$renderGeneration")
+            return TurnBitmapResolution(fromBitmap = holdBmp, toBitmap = holdBmp, targetReady = false)
+        }
+
+        val finalTarget = resolvedTarget ?: resolvedCur
+        return if (usesReversibleBackward) {
+            TurnBitmapResolution(fromBitmap = finalTarget, toBitmap = resolvedCur, targetReady = true)
+        } else {
+            TurnBitmapResolution(fromBitmap = resolvedCur, toBitmap = finalTarget, targetReady = true)
+        }
+    }
+
+    fun onPageCommitted(
+        committedPage: Int,
+        renderGeneration: Long,
+    ) {
+        val promoted =
+            pinnedTargetForTurn?.takeIf { it.pageIndex == committedPage && isValid(it.bitmap) }
+                ?: pinnedCurrentForTurn?.takeIf { it.pageIndex == committedPage && isValid(it.bitmap) }
+        if (promoted != null) {
+            pinnedVisible = promoted
+            traceSink("commit_promote page=#$committedPage gen=${promoted.generation} curGen=$renderGeneration")
+        }
+        pinnedCurrentForTurn = null
+        pinnedTargetForTurn = null
+    }
+}
 
 /**
  * Hardware-accelerated Compose [Canvas] host for the four procedural page-turn engines
@@ -54,6 +177,7 @@ internal fun PageTurnStage(
     style: PageTurnStyle,
     speedMultiplier: Float,
     soundEnabled: Boolean,
+    showBackFaceText: Boolean,
     renderConfig: PageBitmapRenderConfig,
     chapterTitleProvider: (Int) -> String,
     footerRightProvider: (Int) -> String,
@@ -64,6 +188,7 @@ internal fun PageTurnStage(
 ) {
     val haptic = LocalHapticFeedback.current
     val viewConfig = LocalViewConfiguration.current
+    val density = LocalDensity.current.density
 
     val latestOnPageCommitted by rememberUpdatedState(onPageCommitted)
     val latestSoundEnabled by rememberUpdatedState(soundEnabled)
@@ -77,6 +202,7 @@ internal fun PageTurnStage(
     }
 
     val bitmapCache = remember { TextPageBitmapCache() }
+    val bitmapPinStore = remember { PageTurnBitmapPinStore<Bitmap>(isValid = { !it.isRecycled }) }
     val physicalCurlRenderer = remember { PhysicalCurlRenderer() }
     val ridgePushRenderer = remember { RidgePushRenderer() }
     val burnThroughRenderer = remember { BurnThroughRenderer() }
@@ -105,6 +231,7 @@ internal fun PageTurnStage(
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var frameTick by remember { mutableLongStateOf(0L) }
+    var animSessionId by remember { mutableIntStateOf(0) }
     var bitmapVersion by remember { mutableIntStateOf(0) }
     var lastFrameDeltaSec by remember { mutableIntStateOf(16) }
 
@@ -114,14 +241,20 @@ internal fun PageTurnStage(
                 initialPage = currentPage,
                 totalPages = pages.size.coerceAtLeast(1),
                 initialStyle = style,
-                onPageCommitted = { committed -> latestOnPageCommitted(committed) },
+                onPageCommitted = { committed ->
+                    bitmapPinStore.onPageCommitted(committed, bitmapCache.renderGeneration)
+                    latestOnPageCommitted(committed)
+                },
                 onHapticTick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                 onPlaySound = { activeStyle ->
                     if (latestSoundEnabled) {
                         soundSynth.play(activeStyle)
                     }
                 },
-                onStateChanged = { frameTick++ },
+                onStateChanged = {
+                    animSessionId++
+                    frameTick++
+                },
             )
         }
 
@@ -188,11 +321,11 @@ internal fun PageTurnStage(
         }
     }
 
-    // VSync frame loop while an animation is playing.
-    LaunchedEffect(controller.animMode, controller.isDragging, frameTick) {
-        if (!controller.isActive || controller.isDragging) return@LaunchedEffect
+    // VSync frame loop for release animations and the 0.10s edge-to-finger drag catch-up.
+    LaunchedEffect(animSessionId) {
+        if (controller.animMode == PageTurnAnimMode.IDLE && !controller.isCatchingUp) return@LaunchedEffect
         var prevNanos = 0L
-        while (controller.animMode != PageTurnAnimMode.IDLE) {
+        while (controller.animMode != PageTurnAnimMode.IDLE || controller.isCatchingUp) {
             withFrameNanos { nowNanos ->
                 val dt =
                     if (prevNanos == 0L) {
@@ -247,11 +380,20 @@ internal fun PageTurnStage(
 
                         while (true) {
                             val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                if (dragStarted) {
+                                    controller.onDragEnd(0f)
+                                    animSessionId++
+                                    frameTick++
+                                }
+                                break
+                            }
                             if (!change.pressed) {
                                 if (dragStarted) {
                                     val velocity = velocityTracker.calculateVelocity()
                                     controller.onDragEnd(velocity.x)
+                                    animSessionId++
                                     frameTick++
                                 }
                                 break
@@ -281,6 +423,7 @@ internal fun PageTurnStage(
                                         if (dragStarted) {
                                             controller.onDragMove(change.position)
                                             change.consume()
+                                            animSessionId++
                                             frameTick++
                                         }
                                     }
@@ -307,21 +450,19 @@ internal fun PageTurnStage(
         val curIdx = controller.currentPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         val targetIdx = controller.targetPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
 
-        val curBmp = bitmapCache.getCached(curIdx) ?: return@Canvas
-        val targetBmp = bitmapCache.getCached(targetIdx) ?: curBmp
-
-        val fromBmp: android.graphics.Bitmap
-        val toBmp: android.graphics.Bitmap
-        if (controller.usesReversibleBackwardGeometry) {
-            fromBmp = targetBmp
-            toBmp = curBmp
-        } else {
-            fromBmp = curBmp
-            toBmp = targetBmp
-        }
+        val resolved =
+            bitmapPinStore.resolve(
+                currentPage = curIdx,
+                targetPage = targetIdx,
+                isActive = controller.isActive,
+                isSpringBack = controller.animMode == PageTurnAnimMode.SPRING_BACK,
+                usesReversibleBackward = controller.usesReversibleBackwardGeometry,
+                renderGeneration = bitmapCache.renderGeneration,
+                cacheLookup = { idx -> bitmapCache.getCached(idx) },
+            ) ?: return@Canvas
 
         val material = paperMaterial
-        val params =
+        val rawParams =
             controller.buildRenderParams(
                 deltaSec = lastFrameDeltaSec / 1000f,
                 paperBackColor = renderConfig.backgroundArgb,
@@ -330,15 +471,24 @@ internal fun PageTurnStage(
                 paperTextureTileRepeat = material?.tileRepeat ?: true,
                 paperTextureAlpha = material?.textureAlpha ?: 0f,
                 paperNormalStrength = material?.normalStrength ?: 0f,
+                showBackFaceText = showBackFaceText,
+                density = density,
+                isDark = renderConfig.isDark,
             )
+        val params =
+            if (resolved.targetReady) {
+                rawParams
+            } else {
+                rawParams.copy(progress = 0f, isDragging = false, animMode = PageTurnAnimMode.IDLE)
+            }
 
         drawIntoCanvas { composeCanvas ->
             activeRenderer.draw(
                 canvas = composeCanvas.nativeCanvas,
                 width = size.width,
                 height = size.height,
-                fromPage = fromBmp,
-                toPage = toBmp,
+                fromPage = resolved.fromBitmap,
+                toPage = resolved.toBitmap,
                 params = params,
             )
         }

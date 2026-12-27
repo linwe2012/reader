@@ -71,7 +71,7 @@ class BookCoverCacheAndRendererTest {
         assertNull(GeneratedCoverCache.getMemory(key))
         assertNull(GeneratedCoverCache.getDisk(context, key))
 
-        val bmp = BookCoverRenderer.render(req) { null }
+        val bmp = BookCoverRenderer.render(req, { null })
         val stored = GeneratedCoverCache.put(context, key, bmp, persistToDisk = true)
         assertSame(stored, GeneratedCoverCache.getMemory(key))
         assertEquals(1, GeneratedCoverCache.diskFileCount(context))
@@ -91,7 +91,7 @@ class BookCoverCacheAndRendererTest {
         val req = sampleRequest(BookCoverStyle())
         val total = GeneratedCoverCache.MAX_DISK_FILES + 5
         for (i in 0 until total) {
-            val bmp = BookCoverRenderer.render(req.copy(title = "Book $i")) { null }
+            val bmp = BookCoverRenderer.render(req.copy(title = "Book $i"), { null })
             GeneratedCoverCache.put(context, "key_$i", bmp, persistToDisk = true)
         }
         assertEquals(GeneratedCoverCache.MAX_DISK_FILES, GeneratedCoverCache.diskFileCount(context))
@@ -100,11 +100,11 @@ class BookCoverCacheAndRendererTest {
     @Test
     fun rendererProducesNonBlankBitmapsForEveryOption() {
         BookCoverBinding.entries.forEach { binding ->
-            val bmp = BookCoverRenderer.render(sampleRequest(BookCoverStyle(binding = binding))) { null }
+            val bmp = BookCoverRenderer.render(sampleRequest(BookCoverStyle(binding = binding)), { null })
             assertTrue(bmp.width > 0 && bmp.height > 0)
         }
         BookCoverFrame.entries.forEach { frame ->
-            val bmp = BookCoverRenderer.render(sampleRequest(BookCoverStyle(frame = frame))) { null }
+            val bmp = BookCoverRenderer.render(sampleRequest(BookCoverStyle(frame = frame)), { null })
             assertTrue(bmp.width > 0 && bmp.height > 0)
         }
         BookCoverPattern.entries.forEach { pattern ->
@@ -118,7 +118,8 @@ class BookCoverCacheAndRendererTest {
                                 patternPlacement = placement,
                             ),
                         ),
-                    ) { null }
+                        { null },
+                    )
                 assertTrue(bmp.width > 0 && bmp.height > 0)
             }
         }
@@ -133,7 +134,8 @@ class BookCoverCacheAndRendererTest {
                             motifTint = BookCoverMotifTint.DUOTONE,
                         ),
                     ),
-                ) { null }
+                    { null },
+                )
             assertTrue(bmp.width > 0 && bmp.height > 0)
         }
         BookCoverTextLayout.entries.forEach { layout ->
@@ -149,7 +151,8 @@ class BookCoverCacheAndRendererTest {
                             showRibbon = true,
                         ),
                     ).copy(title = title, author = author),
-                ) { null }
+                    { null },
+                )
             assertTrue(bmp.width > 0 && bmp.height > 0)
         }
     }
@@ -175,19 +178,32 @@ class BookCoverCacheAndRendererTest {
 
         var sawMetallic = false
         var sawDielectricMatte = false
+        var sawGlossyClearcoat = false
+        var maxMetal = 0
+        var minRoughAtMetal = 255
         for (y in 0 until bundle.orm.height step 2) {
             for (x in 0 until bundle.orm.width step 2) {
-                val px = bundle.orm.getPixel(x, y)
-                val rough = Color.green(px)
-                val metal = Color.blue(px)
+                val ormPx = bundle.orm.getPixel(x, y)
+                val normPx = bundle.normal.getPixel(x, y)
+                assertEquals("ORM map must be opaque RGB", 255, Color.alpha(ormPx))
+                assertEquals("Normal+clearcoat map must be opaque RGB", 255, Color.alpha(normPx))
+                val ao = Color.red(ormPx)
+                val rough = Color.green(ormPx)
+                val metal = Color.blue(ormPx)
+                val clearcoat = Color.blue(normPx)
+                assertTrue("AO channel must remain nonzero", ao > 0)
+                maxMetal = maxOf(maxMetal, metal)
+                if (metal > 0) minRoughAtMetal = minOf(minRoughAtMetal, rough)
                 if (metal > 180 && rough < 80) sawMetallic = true
                 if (metal < 10 && rough > 180) sawDielectricMatte = true
+                if (clearcoat > 100) sawGlossyClearcoat = true
             }
         }
-        assertTrue("Expected metallic glossy gold foil pixels", sawMetallic)
+        assertTrue("Expected metallic glossy gold foil pixels (maxMetal=$maxMetal minRoughAtMetal=$minRoughAtMetal)", sawMetallic)
         assertTrue("Expected dielectric matte cloth pixels", sawDielectricMatte)
+        assertTrue("Expected clearcoat packed into normal.B for foil/spot-UV", sawGlossyClearcoat)
 
-        // Obi band (bottom 32%) resets to matte paper with zero metallic reflection.
+        // Obi band (bottom 32%) resets to matte paper with zero metallic and zero clearcoat in normal.B.
         val obiReq =
             sampleRequest(
                 BookCoverStyle(
@@ -197,10 +213,61 @@ class BookCoverCacheAndRendererTest {
                 ),
             )
         val obiBundle = BookCoverPbrRenderer.renderBundle(obiReq, tile = null)
-        val bandPx = obiBundle.orm.getPixel(obiReq.widthPx / 2, (obiReq.heightPx * 0.85f).toInt())
-        assertEquals(0, Color.blue(bandPx))
-        assertTrue("Expected matte paper roughness under Obi band", Color.green(bandPx) > 200)
-        assertEquals(0, Color.alpha(bandPx))
+        val bx = obiReq.widthPx / 2
+        val by = (obiReq.heightPx * 0.85f).toInt()
+        val bandOrmPx = obiBundle.orm.getPixel(bx, by)
+        val bandNormPx = obiBundle.normal.getPixel(bx, by)
+        assertEquals(255, Color.alpha(bandOrmPx))
+        assertEquals(255, Color.alpha(bandNormPx))
+        assertEquals(0, Color.blue(bandOrmPx))
+        assertTrue("Expected nonzero AO under Obi band", Color.red(bandOrmPx) > 200)
+        assertTrue("Expected matte paper roughness under Obi band", Color.green(bandOrmPx) > 200)
+        assertEquals("Expected zero clearcoat in normal.B under matte Obi band", 0, Color.blue(bandNormPx))
+    }
+
+    @Test
+    fun mattePatchRetainsNonzeroAoAndRoughnessAfterDiskReload() {
+        val matteReq =
+            sampleRequest(
+                BookCoverStyle(
+                    frame = BookCoverFrame.CLEAN,
+                    goldFoilEnabled = false,
+                    spotUvTitle = false,
+                ),
+            )
+        val key = GeneratedCoverCache.computeKey(matteReq)
+        val bitmaps = BookCoverPbrRenderer.renderBundle(matteReq, tile = null)
+        GeneratedCoverCache.putPbr(context, key, bitmaps, persistToDisk = true)
+        GeneratedCoverCache.clearMemory()
+
+        val restored = GeneratedCoverCache.getPbrDisk(context, key)
+        assertNotNull(restored)
+        val orm = restored!!.orm
+        val normal = restored.normal
+        val sampleX = (matteReq.widthPx * 0.45f).toInt()
+        val sampleY = (matteReq.heightPx * 0.40f).toInt()
+        val ormPx = orm.getPixel(sampleX, sampleY)
+        val normPx = normal.getPixel(sampleX, sampleY)
+
+        assertEquals(255, Color.alpha(ormPx))
+        assertEquals(255, Color.alpha(normPx))
+        assertTrue("Matte patch AO must survive PNG disk reload", Color.red(ormPx) > 128)
+        assertTrue("Matte patch roughness must survive PNG disk reload", Color.green(ormPx) > 128)
+        assertEquals("Matte patch clearcoat in normal.B should be 0", 0, Color.blue(normPx))
+
+        val nx = (Color.red(normPx) / 255f) * 2f - 1f
+        val ny = (Color.green(normPx) / 255f) * 2f - 1f
+        val nzSquared = (1f - (nx * nx + ny * ny)).coerceAtLeast(0f)
+        assertTrue("Reconstructed normal Z must be positive", nzSquared > 0.25f)
+    }
+
+    @Test
+    fun pbrSmoothstepMatchesEndpointsAndMidpoint() {
+        assertEquals(0f, pbrSmoothstep(0f, 8f, 0f), 1e-5f)
+        assertEquals(0.5f, pbrSmoothstep(0f, 8f, 4f), 1e-5f)
+        assertEquals(1f, pbrSmoothstep(0f, 8f, 8f), 1e-5f)
+        assertEquals(0f, pbrSmoothstep(0.86f, 0.98f, 0.80f), 1e-5f)
+        assertEquals(1f, pbrSmoothstep(0.86f, 0.98f, 0.99f), 1e-5f)
     }
 
     @Test
@@ -208,6 +275,19 @@ class BookCoverCacheAndRendererTest {
         val req = sampleRequest(BookCoverStyle(frame = BookCoverFrame.ORNATE, goldFoilEnabled = true))
         val key = GeneratedCoverCache.computeKey(req)
         val bitmaps = BookCoverPbrRenderer.renderBundle(req, tile = null)
+        var foilSample: Pair<Int, Int>? = null
+        loop@ for (y in 0 until bitmaps.orm.height) {
+            for (x in 0 until bitmaps.orm.width) {
+                val pixel = bitmaps.orm.getPixel(x, y)
+                if (Color.blue(pixel) > 180 && Color.green(pixel) < 80) {
+                    foilSample = x to y
+                    break@loop
+                }
+            }
+        }
+        assertNotNull("Expected a glossy metallic foil sample", foilSample)
+        val (foilX, foilY) = requireNotNull(foilSample)
+        val expectedFoilPixel = bitmaps.orm.getPixel(foilX, foilY)
         GeneratedCoverCache.putPbr(context, key, bitmaps, persistToDisk = true)
         assertEquals(1, GeneratedCoverCache.pbrDiskSetCount(context))
 
@@ -219,6 +299,7 @@ class BookCoverCacheAndRendererTest {
         assertEquals(req.widthPx, restored?.normal?.width)
         assertEquals(req.widthPx, restored?.orm?.width)
         assertEquals(req.widthPx, restored?.preview?.width)
+        assertEquals(expectedFoilPixel, restored?.orm?.getPixel(foilX, foilY))
 
         for (i in 0 until GeneratedCoverCache.MAX_PBR_DISK_SETS + 3) {
             val next = BookCoverPbrRenderer.renderBundle(req.copy(title = "PBR $i"), tile = null)

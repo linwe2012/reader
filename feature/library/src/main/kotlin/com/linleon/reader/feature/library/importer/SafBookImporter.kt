@@ -683,16 +683,28 @@ class SafBookImporter(
                     format = existing.format,
                     localFilePath = existing.localFilePath,
                 )
-            bookRepository.upsertBookPreservingOverrides(
-                existing.copy(
-                    title = extracted.title,
-                    author = extracted.author,
-                    coverPath = extracted.coverPath ?: existing.coverPath,
-                    accessRevoked = false,
-                ),
-            )
-            true
+            persistRefreshedBookMetadata(bookRepository, existing, extracted)
         }
+
+    /** Persists extracted publisher metadata only while its source snapshot is still current. */
+    internal suspend fun persistRefreshedBookMetadata(
+        repository: BookRepository,
+        expected: Book,
+        extracted: ExtractedBookMetadata,
+    ): Boolean {
+        val refreshed =
+            expected.copy(
+                title = extracted.title,
+                author = extracted.author,
+                coverPath = extracted.coverPath ?: expected.coverPath,
+                accessRevoked = false,
+            )
+        val (imported, updated) =
+            repository.upsertScannedBooks(
+                listOf(ScanBookChange(refreshed, ScanLookupBook.fromBook(expected))),
+            )
+        return imported + updated > 0
+    }
 
     private suspend fun importSingleUriFull(
         uri: Uri,

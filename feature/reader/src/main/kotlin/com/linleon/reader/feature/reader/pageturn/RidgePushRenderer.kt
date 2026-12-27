@@ -185,9 +185,9 @@ class RidgePushRenderer : PageTurnRenderer {
             if (i == STRIPS) rightContactScreenX = sx
         }
 
-        // 4. Draw arched shadow tunnel cast underneath the buckled sheet onto toPage.
+        // 4. Draw directional shadow tunnel cast leftward underneath the buckled arch onto toPage (right->left light).
         if (maxArchZ > 2f) {
-            val tunnelAlpha = ((maxArchZ / (width * 0.36f)).coerceIn(0f, 1f) * 110f).toInt()
+            val tunnelAlpha = ((maxArchZ / (width * 0.34f)).coerceIn(0f, 1f) * 145f).toInt()
             val shadowRight = rightContactScreenX.coerceIn(0f, width)
             if (shadowRight > 4f) {
                 tunnelPaint.shader =
@@ -197,12 +197,12 @@ class RidgePushRenderer : PageTurnRenderer {
                         shadowRight,
                         0f,
                         intArrayOf(
-                            Color.argb(tunnelAlpha / 3, 24, 17, 10),
-                            Color.argb(tunnelAlpha, 24, 17, 10),
-                            Color.argb(tunnelAlpha / 2, 24, 17, 10),
-                            0x0018110A,
+                            Color.argb((tunnelAlpha * 0.65f).toInt(), 20, 14, 8),
+                            Color.argb(tunnelAlpha, 20, 14, 8),
+                            Color.argb((tunnelAlpha * 0.42f).toInt(), 20, 14, 8),
+                            0x00140E08,
                         ),
-                        floatArrayOf(0f, 0.45f, 0.82f, 1f),
+                        floatArrayOf(0f, 0.28f, 0.68f, 1f),
                         Shader.TileMode.CLAMP,
                     )
                 tunnelPath.rewind()
@@ -301,7 +301,9 @@ class RidgePushRenderer : PageTurnRenderer {
                 shadePaint.color = backPaperColor
                 canvas.drawPath(stripPath, shadePaint)
                 drawVersoStripTexture(canvas, bmpW, bmpH, params)
-                canvas.drawBitmap(fromPage, polyMatrix, backFacePaint)
+                if (params.showBackFaceText) {
+                    canvas.drawBitmap(fromPage, polyMatrix, backFacePaint)
+                }
             } else {
                 canvas.drawBitmap(fromPage, polyMatrix, bitmapPaint)
             }
@@ -394,11 +396,11 @@ class RidgePushRenderer : PageTurnRenderer {
         val delta = diff - FLAT_OREN_NAYAR_REF
         shadePaint.shader = null
         if (delta < -0.008f) {
-            val shadowAlpha = ((-delta) * 0.58f).coerceIn(0f, 0.44f)
-            shadePaint.color = Color.argb((shadowAlpha * 255f).roundToInt(), 28, 19, 11)
+            val shadowAlpha = ((-delta) * 0.68f).coerceIn(0f, 0.50f)
+            shadePaint.color = Color.argb((shadowAlpha * 255f).roundToInt(), 24, 16, 9)
             canvas.drawPath(stripPath, shadePaint)
-        } else if (delta > 0.015f) {
-            val liftAlpha = (delta * 0.14f).coerceIn(0f, 0.08f)
+        } else if (delta > 0.012f) {
+            val liftAlpha = (delta * 0.22f).coerceIn(0f, 0.14f)
             shadePaint.color = Color.argb((liftAlpha * 255f).roundToInt(), 255, 248, 234)
             canvas.drawPath(stripPath, shadePaint)
         }
@@ -440,12 +442,12 @@ class RidgePushRenderer : PageTurnRenderer {
         const val TIP_THRESHOLD = 0.62f
         const val MAX_ALPHA = 1.98f
 
-        private const val LIGHT_X = -0.36f
-        private const val LIGHT_Z = 0.933f
+        private const val LIGHT_X = 0.597f
+        private const val LIGHT_Z = 0.802f
         private const val SIGMA2 = 0.88f * 0.88f
         private const val OREN_NAYAR_A = 1f - 0.5f * (SIGMA2 / (SIGMA2 + 0.33f))
         private const val OREN_NAYAR_B = 0.45f * (SIGMA2 / (SIGMA2 + 0.09f))
-        private const val FLAT_OREN_NAYAR_REF = 0.84f
+        private const val FLAT_OREN_NAYAR_REF = 0.72f
 
         private const val MATTE_STRIP_AGSL = """
             uniform shader normalMap;
@@ -477,18 +479,19 @@ class RidgePushRenderer : PageTurnRenderer {
                 float3 B = float3(0.0, 1.0, 0.0);
                 float3 N = normalize(macroN + (T * tN.x + B * tN.y) * (uNormalStrength * 0.40));
 
-                float3 L = normalize(float3(-0.36, -0.22, 0.91));
+                // Upper-right directional light shining left across the buckled arch.
+                float3 L = normalize(float3(0.58, -0.24, 0.78));
                 float3 V = float3(0.0, 0.0, 1.0);
                 float diff = orenNayar(N, L, V);
                 float refDiff = orenNayar(float3(0.0, 0.0, 1.0), L, V);
                 float delta = diff - refDiff;
 
                 if (delta < 0.0) {
-                    float a = clamp(-delta * 0.58, 0.0, 0.44);
-                    return half4(half3(0.11, 0.075, 0.045) * half(a), half(a));
+                    float a = clamp(-delta * 0.68, 0.0, 0.50);
+                    return half4(half3(0.10, 0.068, 0.040) * half(a), half(a));
                 } else {
-                    float a = clamp(delta * 0.14, 0.0, 0.08);
-                    return half4(half3(1.0, 0.97, 0.91) * half(a), half(a));
+                    float a = clamp(delta * 0.22, 0.0, 0.14);
+                    return half4(half3(1.0, 0.97, 0.90) * half(a), half(a));
                 }
             }
         """

@@ -11,17 +11,23 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -30,12 +36,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.roundToInt
 
 /** Selects which PBR map channel is displayed on the live 3D cover mesh/preview. */
 enum class PbrInspectChannel(
@@ -48,11 +56,27 @@ enum class PbrInspectChannel(
     NORMAL(4),
 }
 
+/** Smooth Hermite interpolation between [edge0] and [edge1], clamped to `[0, 1]`. */
+fun pbrSmoothstep(
+    edge0: Float,
+    edge1: Float,
+    x: Float,
+): Float {
+    val span = edge1 - edge0
+    if (span == 0f) return if (x < edge0) 0f else 1f
+    val t = ((x - edge0) / span).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
 /**
  * Real-time GPU Cook-Torrance microfacet PBR surface for customizable covers.
- * - API 33+: executes [COVER_PBR_AGSL] via `RuntimeShader`, rotating tangent normals and key/fill
- *   reflections live with [rotationYDegProvider] and [tiltXDegProvider] without recomposing.
- * - API 26–32: displays the cached rest-angle pre-lit preview bitmap.
+ * - Shares the exact cached rest-angle preview (`GeneratedCoverCache`) and cold-miss material
+ *   fallback (`CoverMaterialCache`) with the shelf cover so zero-tilt and endpoint frames match.
+ * - API 33+: draws the opaque resting preview as the base with aligned `ContentScale.Crop` UVs,
+ *   then blends [COVER_PBR_AGSL] over it according to [liveWeightProvider] (skipping the live
+ *   shader entirely at weight `0`). Numerical maps (`uNormal`, `uOrm`) are bound as raw buffers
+ *   via `setInputBuffer`, while `uAlbedo` stays color-managed via `setInputShader`.
+ * - API 26–32: displays the cached rest-angle pre-lit preview bitmap directly.
  */
 @Composable
 fun PbrBookCoverSurface(
@@ -62,8 +86,10 @@ fun PbrBookCoverSurface(
     coverStyle: BookCoverStyle,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    progressBar: Float? = null,
     rotationYDegProvider: () -> Float = { 0f },
     tiltXDegProvider: () -> Float = { 0f },
+    liveWeightProvider: () -> Float = { 1f },
     inspectChannel: PbrInspectChannel = PbrInspectChannel.LIT,
     persistToDisk: Boolean = true,
     onPbrShaderActive: (Boolean) -> Unit = {},
@@ -108,11 +134,21 @@ fun PbrBookCoverSurface(
         }
     val cacheKey = remember(request) { GeneratedCoverCache.computeKey(request) }
     var bundle by remember(cacheKey) { mutableStateOf(GeneratedCoverCache.getPbrMemory(cacheKey)) }
+    var restPreview by remember(cacheKey) { mutableStateOf(GeneratedCoverCache.getMemory(cacheKey)) }
     if (bundle == null) {
         LaunchedEffect(cacheKey, context, persistToDisk) {
+            if (restPreview == null) {
+                val diskPreview = withContext(Dispatchers.IO) { GeneratedCoverCache.getDisk(context, cacheKey) }
+                if (diskPreview != null && isActive) {
+                    restPreview = diskPreview
+                }
+            }
             val fromDisk = withContext(Dispatchers.IO) { GeneratedCoverCache.getPbrDisk(context, cacheKey) }
             if (fromDisk != null) {
-                if (isActive) bundle = fromDisk
+                if (isActive) {
+                    restPreview = fromDisk.previewImage
+                    bundle = fromDisk
+                }
                 return@LaunchedEffect
             }
             CoverMaterialCache.ensureReady(context)
@@ -133,6 +169,7 @@ fun PbrBookCoverSurface(
                 withContext(Dispatchers.IO) {
                     GeneratedCoverCache.putPbr(context, cacheKey, rendered, persistToDisk = persistToDisk)
                 }
+            restPreview = stored.previewImage
             bundle = stored
         }
     }
@@ -140,6 +177,7 @@ fun PbrBookCoverSurface(
     val loaded = bundle
     val pbrReady = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && loaded != null
     LaunchedEffect(pbrReady) { onPbrShaderActive(pbrReady) }
+    val isDarkBg = bgColor.luminance() < 0.45f
 
     Box(
         modifier =
@@ -147,26 +185,66 @@ fun PbrBookCoverSurface(
                 .background(bgColor)
                 .semantics { text = AnnotatedString(book.effectiveTitle) },
     ) {
-        if (loaded == null) {
-            Box(modifier = Modifier.fillMaxSize().background(bgColor))
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (loaded != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             AgslPbrCanvas(
                 bundle = loaded,
                 sheen = resolvedMaterial.pbrParams.sheen,
                 clearcoatRoughness = resolvedMaterial.pbrParams.clearcoatRoughness,
                 rotationYDegProvider = rotationYDegProvider,
                 tiltXDegProvider = tiltXDegProvider,
+                liveWeightProvider = liveWeightProvider,
                 inspectChannel = inspectChannel,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Image(
-                bitmap = loaded.previewImage,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val activePreview = loaded?.previewImage ?: restPreview
+            if (activePreview != null) {
+                Image(
+                    bitmap = activePreview,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                // Share the exact same cold-miss tactile fallback as ClothboundGeneratedCover.
+                val fallbackShader =
+                    remember(resolvedMaterial, isDarkBg, density) {
+                        CoverMaterialCache.cachedShader(resolvedMaterial, isDarkBg, density)
+                    }
+                val fallbackPaint =
+                    remember(fallbackShader) {
+                        fallbackShader?.let {
+                            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = it }
+                        }
+                    }
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawIntoCanvas { canvas ->
+                        if (fallbackPaint != null) {
+                            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, fallbackPaint)
+                        }
+                    }
+                }
+            }
+        }
+        if (progressBar != null) {
+            val fraction = progressBar.coerceIn(0f, 1f)
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(if (compact) 3.dp else 4.dp)
+                        .background(Color.Black.copy(alpha = 0.28f)),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary),
+                )
+            }
         }
     }
 }
@@ -179,6 +257,7 @@ private fun AgslPbrCanvas(
     clearcoatRoughness: Float,
     rotationYDegProvider: () -> Float,
     tiltXDegProvider: () -> Float,
+    liveWeightProvider: () -> Float,
     inspectChannel: PbrInspectChannel,
     modifier: Modifier = Modifier,
 ) {
@@ -195,7 +274,8 @@ private fun AgslPbrCanvas(
         remember(bundle) {
             BitmapShader(bundle.orm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
-    val paint = remember(shader) { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    val basePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    val livePaint = remember(shader) { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val matrix = remember { Matrix() }
 
     if (shader == null) {
@@ -203,6 +283,7 @@ private fun AgslPbrCanvas(
             bitmap = bundle.previewImage,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Medium,
             modifier = modifier,
         )
         return
@@ -211,15 +292,37 @@ private fun AgslPbrCanvas(
     Canvas(modifier = modifier) {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
+        val bw = bundle.preview.width.toFloat().coerceAtLeast(1f)
+        val bh = bundle.preview.height.toFloat().coerceAtLeast(1f)
+        // Match ContentScale.Crop center-crop mapping identically across rest preview and live maps.
+        val scale = maxOf(w / bw, h / bh)
+        val dx = (w - bw * scale) * 0.5f
+        val dy = (h - bh * scale) * 0.5f
         matrix.reset()
-        matrix.setScale(w / bundle.albedo.width.toFloat(), h / bundle.albedo.height.toFloat())
+        matrix.setScale(scale, scale)
+        matrix.postTranslate(dx, dy)
+
+        // Always paint the opaque resting preview base with aligned UVs.
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawBitmap(bundle.preview, matrix, basePaint)
+        }
+
+        val effectiveWeight =
+            if (inspectChannel != PbrInspectChannel.LIT) {
+                1f
+            } else {
+                liveWeightProvider().coerceIn(0f, 1f)
+            }
+        if (effectiveWeight <= 0.001f) return@Canvas
+
         albedoShader.setLocalMatrix(matrix)
         normalShader.setLocalMatrix(matrix)
         ormShader.setLocalMatrix(matrix)
 
+        // Keep albedo color-managed; bind numerical normal/ORM maps as raw buffers.
         shader.setInputShader("uAlbedo", albedoShader)
-        shader.setInputShader("uNormal", normalShader)
-        shader.setInputShader("uOrm", ormShader)
+        shader.setInputBuffer("uNormal", normalShader)
+        shader.setInputBuffer("uOrm", ormShader)
         shader.setFloatUniform("uResolution", w, h)
         shader.setFloatUniform("uRotYRad", (rotationYDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uTiltXRad", (tiltXDegProvider() * PI / 180.0).toFloat())
@@ -227,9 +330,10 @@ private fun AgslPbrCanvas(
         shader.setFloatUniform("uCoatRough", clearcoatRoughness)
         shader.setFloatUniform("uInspectMode", inspectChannel.modeIndex.toFloat())
 
-        paint.shader = shader
+        livePaint.shader = shader
+        livePaint.alpha = (effectiveWeight * 255f).roundToInt().coerceIn(1, 255)
         drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawRect(0f, 0f, w, h, paint)
+            canvas.nativeCanvas.drawRect(0f, 0f, w, h, livePaint)
         }
     }
 }
@@ -301,20 +405,23 @@ private const val COVER_PBR_AGSL = """
         half4 nS = uNormal.eval(fragCoord);
         half4 oS = uOrm.eval(fragCoord);
 
+        float2 nxy = float2(nS.rg) * 2.0 - 1.0;
+        float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
+
         if (uInspectMode > 0.5 && uInspectMode < 1.5) return half4(aS.rgb, half(1.0));
         if (uInspectMode >= 1.5 && uInspectMode < 2.5) return half4(half3(oS.g), half(1.0));
         if (uInspectMode >= 2.5 && uInspectMode < 3.5) return half4(half3(oS.b), half(1.0));
-        if (uInspectMode >= 3.5) return half4(nS.rgb, half(1.0));
+        if (uInspectMode >= 3.5) return half4(half3(nxy * 0.5 + 0.5, nz * 0.5 + 0.5), half(1.0));
 
         float3 albedoLin = pow(float3(aS.rgb), float3(2.2));
-        float3 tN = normalize(float3(nS.rgb) * 2.0 - 1.0);
+        float3 tN = normalize(float3(nxy, nz));
         float3 N = normalize(rotX(rotY(tN, uRotYRad), uTiltXRad));
         float3 V = float3(0.0, 0.0, 1.0);
 
         float ao = float(oS.r);
         float roughness = float(oS.g);
         float metallic = float(oS.b);
-        float clearcoat = float(oS.a);
+        float clearcoat = float(nS.b);
 
         float3 F0 = mix(float3(0.04), albedoLin, metallic);
         float3 Lkey = normalize(float3(0.32, -0.36, 0.88));

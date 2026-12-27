@@ -1408,8 +1408,9 @@ fun TextBookReaderView(
                             pages = pages,
                             currentPage = pagerState.currentPage,
                             style = settings.pageTurnStyle,
-                            speedMultiplier = 1.0f,
+                            speedMultiplier = settings.sanitizedPageTurnSpeedMultiplier,
                             soundEnabled = settings.pageTurnSoundEnabled,
+                            showBackFaceText = settings.pageTurnBackFaceTextEnabled,
                             renderConfig = renderConfig,
                             chapterTitleProvider = { idx ->
                                 val firstLine = pages.getOrNull(idx)?.firstLineIndex ?: 0
