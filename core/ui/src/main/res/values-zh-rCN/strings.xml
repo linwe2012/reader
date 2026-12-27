@@ -1288,6 +1288,7 @@
     <string name="cover_pbr_roughness">粗糙度</string>
     <string name="cover_pbr_metallic">金属度</string>
     <string name="cover_pbr_normal">法线</string>
+    <string name="cover_pbr_depth">深度</string>
     <string name="reader_switch_to_compat_mode">切换到兼容模式</string>
     <string name="reader_switch_to_fast_mode">切换到极速原生模式</string>
     <string name="reader_engine_fast_active">当前：极速模式（原生引擎）</string>

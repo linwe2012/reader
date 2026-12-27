@@ -1033,6 +1033,7 @@ fun BookDetailScreen(
                                 PbrInspectChannel.ROUGHNESS to UiR.string.cover_pbr_roughness,
                                 PbrInspectChannel.METALLIC to UiR.string.cover_pbr_metallic,
                                 PbrInspectChannel.NORMAL to UiR.string.cover_pbr_normal,
+                                PbrInspectChannel.DEPTH to UiR.string.cover_pbr_depth,
                             ).forEach { (channel, labelRes) ->
                                 QuietChoicePill(
                                     label = stringResource(labelRes),

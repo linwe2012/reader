@@ -1288,6 +1288,7 @@
     <string name="cover_pbr_roughness">Roughness</string>
     <string name="cover_pbr_metallic">Metallic</string>
     <string name="cover_pbr_normal">Normal</string>
+    <string name="cover_pbr_depth">Depth</string>
     <string name="reader_switch_to_compat_mode">Switch to compatibility mode</string>
     <string name="reader_switch_to_fast_mode">Switch to fast native mode</string>
     <string name="reader_engine_fast_active">Fast mode active (Native IR)</string>

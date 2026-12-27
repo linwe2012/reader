@@ -1288,6 +1288,7 @@
     <string name="cover_pbr_roughness">Rugosité</string>
     <string name="cover_pbr_metallic">Métallique</string>
     <string name="cover_pbr_normal">Normale</string>
+    <string name="cover_pbr_depth">Profondeur</string>
     <string name="reader_switch_to_compat_mode">Passer en mode compatibilité</string>
     <string name="reader_switch_to_fast_mode">Passer en mode natif rapide</string>
     <string name="reader_engine_fast_active">Mode rapide actif (IR natif)</string>

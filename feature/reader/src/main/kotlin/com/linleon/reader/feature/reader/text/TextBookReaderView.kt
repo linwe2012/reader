@@ -231,6 +231,7 @@ private data class ContinuousListSnapshot(
     val firstVisibleItemSize: Int,
     val canScrollForward: Boolean,
     val canScrollBackward: Boolean,
+    val isScrollInProgress: Boolean,
 )
 
 internal fun progressionPageIndex(
@@ -1741,14 +1742,14 @@ fun TextBookReaderView(
                 }
 
                 // Keep exact reading position when sliding chunk windows or jumping to distant lines.
+                // Intentionally excludes scrollAnchorLine/CharOffset so user scrolling never cancels
+                // this effect or triggers mid-fling scrollToItem snap-backs.
                 LaunchedEffect(
                     blocks,
                     textWindow,
                     pendingScrollLine,
                     pendingScrollCharOffset,
                     pendingScrollProgression,
-                    scrollAnchorLine,
-                    scrollAnchorCharOffset,
                 ) {
                     val requestedProgression = pendingScrollProgression
                     if (requestedProgression != null && textWindow != null) {
@@ -1802,7 +1803,11 @@ fun TextBookReaderView(
                         pendingScrollLine = null
                         pendingScrollCharOffset = 0
                         listState.scrollToItem(targetIdx)
-                    } else if (textWindow != null && kotlin.math.abs(listState.firstVisibleItemIndex - targetIdx) > 1) {
+                    } else if (
+                        textWindow != null &&
+                        !listState.isScrollInProgress &&
+                        kotlin.math.abs(listState.firstVisibleItemIndex - targetIdx) > 1
+                    ) {
                         listState.scrollToItem(targetIdx)
                     }
                 }
@@ -1868,16 +1873,33 @@ fun TextBookReaderView(
                 }
 
                 LaunchedEffect(listState, blocks, textWindow) {
+                    var lastLocatorEmitMs = 0L
+                    var lastEmittedLine = Int.MIN_VALUE
+                    var lastEmittedDocEnd = false
+                    var lastProgPermille = -1
                     snapshotFlow {
                         val first = listState.firstVisibleItemIndex
                         val visibleItems = listState.layoutInfo.visibleItemsInfo
+                        val itemSize = visibleItems.firstOrNull { it.index == first }?.size ?: 0
+                        val scrolling = listState.isScrollInProgress
+                        val rawOffset = listState.firstVisibleItemScrollOffset
+                        // Quantize sub-item scroll offset while actively scrolling so we don't fire
+                        // on every single pixel/frame, then report exact offset once settled.
+                        val reportedOffset =
+                            if (scrolling && itemSize > 0) {
+                                val bucketStep = (itemSize / 8).coerceAtLeast(1)
+                                (rawOffset / bucketStep) * bucketStep
+                            } else {
+                                rawOffset
+                            }
                         ContinuousListSnapshot(
                             firstVisibleItemIndex = first,
                             lastVisibleItemIndex = visibleItems.lastOrNull()?.index ?: first,
-                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
-                            firstVisibleItemSize = visibleItems.firstOrNull { it.index == first }?.size ?: 0,
+                            firstVisibleItemScrollOffset = reportedOffset,
+                            firstVisibleItemSize = itemSize,
                             canScrollForward = listState.canScrollForward,
                             canScrollBackward = listState.canScrollBackward,
+                            isScrollInProgress = scrolling,
                         )
                     }.distinctUntilChanged()
                         .collect { snapshot ->
@@ -1911,19 +1933,36 @@ fun TextBookReaderView(
                                     .lastOrNull { it.lineIndex <= block.lineIndex }
                                     ?.text
                                     .orEmpty()
-                            currentScrollChapter = headingTitle
-                            currentScrollProg = totalProg
-                            onLocatorChanged(
-                                LocatorData(
-                                    href = "line:${block.lineIndex}",
-                                    type = format.mimeType,
-                                    title = headingTitle.ifBlank { null },
-                                    progression = block.progression,
-                                    totalProgression = totalProg,
-                                    position = blockCharacterOffsets.getOrElse(idx) { 0 }.takeIf { it > 0 },
-                                    highlightText = extractExcerpt(block),
-                                ),
-                            )
+                            if (currentScrollChapter != headingTitle) {
+                                currentScrollChapter = headingTitle
+                            }
+                            val progPermille = (totalProg * 1000.0).toInt()
+                            if (progPermille != lastProgPermille || reachedDocumentEnd != lastEmittedDocEnd) {
+                                lastProgPermille = progPermille
+                                currentScrollProg = totalProg
+                            }
+                            val nowMs = android.os.SystemClock.uptimeMillis()
+                            val shouldEmitLocator =
+                                !snapshot.isScrollInProgress ||
+                                    reachedDocumentEnd != lastEmittedDocEnd ||
+                                    block.lineIndex != lastEmittedLine ||
+                                    (nowMs - lastLocatorEmitMs) >= 180L
+                            if (shouldEmitLocator) {
+                                lastLocatorEmitMs = nowMs
+                                lastEmittedLine = block.lineIndex
+                                lastEmittedDocEnd = reachedDocumentEnd
+                                onLocatorChanged(
+                                    LocatorData(
+                                        href = "line:${block.lineIndex}",
+                                        type = format.mimeType,
+                                        title = headingTitle.ifBlank { null },
+                                        progression = block.progression,
+                                        totalProgression = totalProg,
+                                        position = blockCharacterOffsets.getOrElse(idx) { 0 }.takeIf { it > 0 },
+                                        highlightText = extractExcerpt(block),
+                                    ),
+                                )
+                            }
                             if (textWindow != null) {
                                 if (textWindow.hasMoreAfter && idx >= blocks.size - WINDOW_PREFETCH_BLOCKS) {
                                     onRequestWindowShift?.invoke(1, block.lineIndex)
@@ -2237,24 +2276,24 @@ private fun SingleBlockView(
     onLayoutMeasured: (() -> Unit)? = null,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
 ) {
-    var measuredLayout by remember(block.index) { mutableStateOf<TextLayoutResult?>(null) }
-    var measuredOrigin by remember(block.index) { mutableStateOf(Offset.Zero) }
-    var measuredPlainText by remember(block.index) { mutableStateOf("") }
+    val trackHitTarget = hitTargetKey.isNotEmpty() && blockHitTargets != null
+    var highlightLayout by remember(block.index) { mutableStateOf<TextLayoutResult?>(null) }
+    val measurementRef = remember(block.index) { BlockMeasurementRef() }
     val latestOnLayoutMeasured by rememberUpdatedState(onLayoutMeasured)
-    LaunchedEffect(hitTargetKey, blockHitTargets, measuredLayout, measuredOrigin, measuredPlainText) {
-        val layout = measuredLayout
-        if (hitTargetKey.isNotEmpty() && blockHitTargets != null && layout != null) {
-            blockHitTargets[hitTargetKey] =
-                BlockTextHitTarget(
-                    lineIndex = block.lineIndex,
-                    text = measuredPlainText,
-                    originInRoot = measuredOrigin,
-                    layoutResult = layout,
-                )
-            latestOnLayoutMeasured?.invoke()
-        }
-    }
     DisposableEffect(hitTargetKey, blockHitTargets) {
+        if (trackHitTarget) {
+            val layout = measurementRef.layout
+            if (layout != null) {
+                blockHitTargets[hitTargetKey] =
+                    BlockTextHitTarget(
+                        lineIndex = block.lineIndex,
+                        text = measurementRef.plainText,
+                        originInRoot = measurementRef.origin,
+                        layoutResult = layout,
+                    )
+                latestOnLayoutMeasured?.invoke()
+            }
+        }
         onDispose {
             if (hitTargetKey.isNotEmpty() && blockHitTargets?.remove(hitTargetKey) != null) {
                 latestOnLayoutMeasured?.invoke()
@@ -2264,11 +2303,13 @@ private fun SingleBlockView(
 
     fun updateHitTarget(
         plainText: String,
-        layout: TextLayoutResult? = measuredLayout,
-        origin: Offset = measuredOrigin,
+        layout: TextLayoutResult? = measurementRef.layout,
+        origin: Offset = measurementRef.origin,
     ) {
-        measuredPlainText = plainText
-        if (hitTargetKey.isNotEmpty() && blockHitTargets != null && layout != null) {
+        measurementRef.plainText = plainText
+        if (layout != null) measurementRef.layout = layout
+        measurementRef.origin = origin
+        if (trackHitTarget && layout != null) {
             blockHitTargets[hitTargetKey] =
                 BlockTextHitTarget(
                     lineIndex = block.lineIndex,
@@ -2322,7 +2363,7 @@ private fun SingleBlockView(
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
                     ),
                 onTextLayout = { layout ->
-                    measuredLayout = layout
+                    if (highlightSpans.isNotEmpty()) highlightLayout = layout
                     updateHitTarget(annotated.text, layout = layout)
                 },
                 modifier =
@@ -2331,12 +2372,16 @@ private fun SingleBlockView(
                         .padding(
                             top = bodyLineHeightDp * chapterTitleTopMarginLines,
                             bottom = bodyLineHeightDp * chapterTitleBottomMarginLines,
-                        ).drawRoundedHighlights(measuredLayout, highlightSpans)
-                        .onGloballyPositioned { coords ->
-                            val origin = coords.positionInRoot()
-                            measuredOrigin = origin
-                            updateHitTarget(annotated.text, origin = origin)
-                        },
+                        ).drawRoundedHighlights(highlightLayout, highlightSpans)
+                        .then(
+                            if (trackHitTarget) {
+                                Modifier.onGloballyPositioned { coords ->
+                                    updateHitTarget(annotated.text, origin = coords.positionInRoot())
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
             )
         }
         is TextBlock.Paragraph -> {
@@ -2377,18 +2422,22 @@ private fun SingleBlockView(
                 color = textColor,
                 style = bodyStyle.copy(color = textColor, textAlign = paragraphAlign),
                 onTextLayout = { layout ->
-                    measuredLayout = layout
+                    if (highlightSpans.isNotEmpty()) highlightLayout = layout
                     updateHitTarget(decorated.text, layout = layout)
                 },
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .drawRoundedHighlights(measuredLayout, highlightSpans)
-                        .onGloballyPositioned { coords ->
-                            val origin = coords.positionInRoot()
-                            measuredOrigin = origin
-                            updateHitTarget(decorated.text, origin = origin)
-                        },
+                        .drawRoundedHighlights(highlightLayout, highlightSpans)
+                        .then(
+                            if (trackHitTarget) {
+                                Modifier.onGloballyPositioned { coords ->
+                                    updateHitTarget(decorated.text, origin = coords.positionInRoot())
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
             )
         }
         is TextBlock.ListItem -> {
@@ -2426,18 +2475,22 @@ private fun SingleBlockView(
                     color = textColor,
                     style = bodyStyle.copy(color = textColor),
                     onTextLayout = { layout ->
-                        measuredLayout = layout
+                        if (highlightSpans.isNotEmpty()) highlightLayout = layout
                         updateHitTarget(decorated.text, layout = layout)
                     },
                     modifier =
                         Modifier
                             .weight(1f)
-                            .drawRoundedHighlights(measuredLayout, highlightSpans)
-                            .onGloballyPositioned { coords ->
-                                val origin = coords.positionInRoot()
-                                measuredOrigin = origin
-                                updateHitTarget(decorated.text, origin = origin)
-                            },
+                            .drawRoundedHighlights(highlightLayout, highlightSpans)
+                            .then(
+                                if (trackHitTarget) {
+                                    Modifier.onGloballyPositioned { coords ->
+                                        updateHitTarget(decorated.text, origin = coords.positionInRoot())
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                 )
             }
         }
@@ -2491,19 +2544,23 @@ private fun SingleBlockView(
                 color = accentColor,
                 style = bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
                 onTextLayout = { layout ->
-                    measuredLayout = layout
+                    if (highlightSpans.isNotEmpty()) highlightLayout = layout
                     updateHitTarget(decorated.text, layout = layout)
                 },
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(start = 14.dp)
-                        .drawRoundedHighlights(measuredLayout, highlightSpans)
-                        .onGloballyPositioned { coords ->
-                            val origin = coords.positionInRoot()
-                            measuredOrigin = origin
-                            updateHitTarget(decorated.text, origin = origin)
-                        },
+                        .drawRoundedHighlights(highlightLayout, highlightSpans)
+                        .then(
+                            if (trackHitTarget) {
+                                Modifier.onGloballyPositioned { coords ->
+                                    updateHitTarget(decorated.text, origin = coords.positionInRoot())
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
             )
         }
         is TextBlock.ThematicBreak -> {
@@ -3066,6 +3123,12 @@ private fun extractExcerpt(block: TextBlock): String =
                 ?.joinToString(" | ")
                 .orEmpty()
     }.take(MAX_EXCERPT_LEN)
+
+private class BlockMeasurementRef {
+    var layout: TextLayoutResult? = null
+    var origin: Offset = Offset.Zero
+    var plainText: String = ""
+}
 
 private data class BlockTextHitTarget(
     val lineIndex: Int,

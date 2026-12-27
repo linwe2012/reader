@@ -23,10 +23,10 @@ internal class PbrCoverBitmaps(
 /**
  * Synthesizes physically based cover maps from [BookCoverRenderer] and [PbrMaterialTile]:
  * - `albedo`: unlit base color modulated subtly by material micro-tone
- * - `normal`: tangent-space OpenGL normal combining material grain + relief/deboss/stitch/rib gradients
+ * - `normal`: tangent-space OpenGL normal for smooth material micro-grain and binding curvature
  * - `orm`: opaque packed RGB (`R = AO`, `G = Roughness`, `B = Metallic`, `A = 255`) to avoid alpha premultiplication
- * - `coat`: opaque grayscale clearcoat intensity (`R = G = B = Clearcoat`, `A = 255`)
- * - `preview`: CPU Cook-Torrance GGX evaluation at rest angle (`rotY = 0`)
+ * - `coat`: opaque packed RGB (`R = Clearcoat`, `G = Normalized Height/Depth [1=flush, 0=deepest carve]`, `B = 0`)
+ * - `preview`: CPU Cook-Torrance GGX evaluation at rest angle (`rotY = 0`) including carved bevel + recess shadow
  *
  * Also models Obi belly-band physics: the bottom 32% band resets to matte paper and flattens the
  * underlying spine ridge normal.
@@ -41,6 +41,9 @@ internal object BookCoverPbrRenderer {
     private const val RIBBON_ROUGHNESS = 0.76f
     private const val INV_PI = 1f / PI.toFloat()
     private const val LINEAR_LUT_SIZE = 1024
+    private const val BEVEL_SLOPE_STRENGTH = 1.95f
+    private const val RECESS_SHADOW_STRENGTH = 1.45f
+    private const val RECESS_SHADOW_FLOOR = 0.28f
 
     // Precomputed gamma LUTs eliminate 6 Math.pow() calls per pixel in the CPU rest-angle shader.
     private val SRGB_TO_LINEAR = FloatArray(256) { (it / 255f).pow(2.2f) }
@@ -89,12 +92,40 @@ internal object BookCoverPbrRenderer {
         masks.giltMask.getPixels(giltPx, 0, w, 0, 0, w, h)
         masks.titleMask.getPixels(titlePx, 0, w, 0, 0, w, h)
 
-        val heightField = FloatArray(count)
-        for (i in 0 until count) {
-            val titleA = ((titlePx[i] ushr 24) and 0xFF) / 255f
-            val giltA = ((giltPx[i] ushr 24) and 0xFF) / 255f
-            val patA = patPx?.let { ((it[i] ushr 24) and 0xFF) / 255f } ?: 0f
-            heightField[i] = -(titleA * 0.42f) - (giltA * 0.24f) - (patA * 0.34f)
+        val isObi = style.textLayout == BookCoverTextLayout.OBI
+        val isTriband = style.frame == BookCoverFrame.TRIBAND
+        val isGlassFrame = style.frame == BookCoverFrame.GLASS
+        val isStitched = style.binding == BookCoverBinding.STITCHED
+        val isHardcover = style.binding == BookCoverBinding.HARDCOVER
+
+        // Normalized heightfield in [0, 1]: 1.0 = flush cover surface, lower = deeper carved recess.
+        val height01Field = FloatArray(count)
+        for (y in 0 until h) {
+            val yf = y.toFloat() / h
+            val inObiBand = isObi && yf >= OBI_BAND_TOP_FRAC
+            val rowOff = y * w
+            for (x in 0 until w) {
+                val xf = x.toFloat() / w
+                val i = rowOff + x
+                val titleA = ((titlePx[i] ushr 24) and 0xFF) / 255f
+                val giltA = ((giltPx[i] ushr 24) and 0xFF) / 255f
+                val patA = patPx?.let { ((it[i] ushr 24) and 0xFF) / 255f } ?: 0f
+                val grooveRecess =
+                    if (!inObiBand && isHardcover && xf in 0.06f..0.085f) {
+                        val grooveNorm = ((xf - 0.0725f) / 0.0125f).coerceIn(-1f, 1f)
+                        (1f - grooveNorm * grooveNorm) * 0.34f
+                    } else {
+                        0f
+                    }
+                val rawDepth = (titleA * 0.58f + giltA * 0.30f + patA * 0.36f + grooveRecess).coerceIn(0f, 1f)
+                val scaledDepth =
+                    when {
+                        inObiBand -> rawDepth * 0.12f
+                        style.showRibbon && isInRibbon(xf, yf, request.compact) -> rawDepth * 0.35f
+                        else -> rawDepth
+                    }
+                height01Field[i] = 1f - scaledDepth
+            }
         }
 
         val outAlbedo = if (emitMaps) IntArray(count) else null
@@ -103,11 +134,6 @@ internal object BookCoverPbrRenderer {
         val outCoat = if (emitMaps) IntArray(count) else null
         val outPreview = IntArray(count)
 
-        val isObi = style.textLayout == BookCoverTextLayout.OBI
-        val isTriband = style.frame == BookCoverFrame.TRIBAND
-        val isGlassFrame = style.frame == BookCoverFrame.GLASS
-        val isStitched = style.binding == BookCoverBinding.STITCHED
-        val isHardcover = style.binding == BookCoverBinding.HARDCOVER
         val tileSample = FloatArray(5)
         val lightAccum = FloatArray(3)
         val lightConfig = request.lightConfig.sanitized()
@@ -201,16 +227,11 @@ internal object BookCoverPbrRenderer {
                     }
                 }
 
-                // Heightfield slope (title/rule deboss + blind-emboss pattern)
-                val dhx = (heightField[y * w + rt] - heightField[y * w + lt]) * 1.65f
-                val dhy = (heightField[dn * w + x] - heightField[up * w + x]) * 1.65f
-                nx += dhx
-                ny += dhy
-
-                // Blind-emboss pattern AO darkening inside recessed lines
-                val patAlpha = patPx?.let { ((it[idx] ushr 24) and 0xFF) / 255f } ?: 0f
-                if (patAlpha > 0.04f && !inObiBand) {
-                    ao *= (1f - patAlpha * 0.28f)
+                // Unified cavity AO inside carved text, gilt rules, blind-emboss pattern, and hinge recess
+                val height01 = height01Field[idx]
+                val recessDepth = 1f - height01
+                if (recessDepth > 0.02f) {
+                    ao *= (1f - recessDepth * 0.32f)
                 }
 
                 // Spot-UV title ink: glossy varnish over title without making it metallic
@@ -244,21 +265,51 @@ internal object BookCoverPbrRenderer {
                     aB = aB * (1f - giltMask) + 0.47f * giltMask
                 }
 
-                val invLen = 1f / sqrt(nx * nx + ny * ny + 1f)
-                val nnx = nx * invLen
-                val nny = ny * invLen
+                // Export smooth material-grain normal to uNormal; GPU derives carved bevel from uCoat.g.
+                val baseInvLen = 1f / sqrt(nx * nx + ny * ny + 1f)
+                if (emitMaps) {
+                    val bnx = nx * baseInvLen
+                    val bny = ny * baseInvLen
+                    val bnz = baseInvLen
+                    outAlbedo!![idx] = rgbByte(aR, aG, aB)
+                    outNormal!![idx] = rgbByte(bnx * 0.5f + 0.5f, bny * 0.5f + 0.5f, bnz * 0.5f + 0.5f)
+                    outOrm!![idx] = rgbByte(ao, rough, metallic)
+                    outCoat!![idx] = rgbByte(clearcoat, height01, 0f)
+                }
+
+                // Physically carved-in (debossed) bevel slope for rest-angle preview matching GPU AGSL.
+                val dhx = (height01Field[y * w + lt] - height01Field[y * w + rt]) * BEVEL_SLOPE_STRENGTH
+                val dhy = (height01Field[up * w + x] - height01Field[dn * w + x]) * BEVEL_SLOPE_STRENGTH
+                val cnx = nx + dhx
+                val cny = ny + dhy
+                val invLen = 1f / sqrt(cnx * cnx + cny * cny + 1f)
+                val nnx = cnx * invLen
+                val nny = cny * invLen
                 val nnz = invLen
 
-                if (emitMaps) {
-                    outAlbedo!![idx] = rgbByte(aR, aG, aB)
-                    outNormal!![idx] = rgbByte(nnx * 0.5f + 0.5f, nny * 0.5f + 0.5f, nnz * 0.5f + 0.5f)
-                    outOrm!![idx] = rgbByte(ao, rough, metallic)
-                    outCoat!![idx] = rgbByte(clearcoat, clearcoat, clearcoat)
-                }
+                val px = ((x + 0.5f) / w - 0.5f) * aspect
+                val py = (y + 0.5f) / h - 0.5f
+                val recessShadow =
+                    if (recessDepth > 0.02f) {
+                        computeRecessShadow(
+                            height01Field = height01Field,
+                            w = w,
+                            h = h,
+                            x = x,
+                            y = y,
+                            h0 = height01,
+                            lx = lightConfig.x - px,
+                            ly = lightConfig.y - py,
+                            lz = lightConfig.z,
+                        )
+                    } else {
+                        1f
+                    }
+
                 outPreview[idx] =
                     shadeRestPixel(
-                        px = ((x + 0.5f) / w - 0.5f) * aspect,
-                        py = (y + 0.5f) / h - 0.5f,
+                        px = px,
+                        py = py,
                         aR = aR,
                         aG = aG,
                         aB = aB,
@@ -275,6 +326,7 @@ internal object BookCoverPbrRenderer {
                         lcR = lcR,
                         lcG = lcG,
                         lcB = lcB,
+                        recessShadow = recessShadow,
                         accum = lightAccum,
                     )
             }
@@ -324,6 +376,32 @@ internal object BookCoverPbrRenderer {
     }
 
     @Suppress("LongParameterList")
+    private fun computeRecessShadow(
+        height01Field: FloatArray,
+        w: Int,
+        h: Int,
+        x: Int,
+        y: Int,
+        h0: Float,
+        lx: Float,
+        ly: Float,
+        lz: Float,
+    ): Float {
+        val xyLen = sqrt(lx * lx + ly * ly)
+        if (xyLen < 1e-4f || lz <= 0f) return 1f
+        val dx = lx / xyLen
+        val dy = ly / xyLen
+        val x1 = (x + dx * 1.35f).toInt().coerceIn(0, w - 1)
+        val y1 = (y + dy * 1.35f).toInt().coerceIn(0, h - 1)
+        val x2 = (x + dx * 2.85f).toInt().coerceIn(0, w - 1)
+        val y2 = (y + dy * 2.85f).toInt().coerceIn(0, h - 1)
+        val occ1 = (height01Field[y1 * w + x1] - h0).coerceAtLeast(0f)
+        val occ2 = (height01Field[y2 * w + x2] - h0).coerceAtLeast(0f) * 0.85f
+        val occ = max(occ1, occ2)
+        return (1f - occ * RECESS_SHADOW_STRENGTH).coerceIn(RECESS_SHADOW_FLOOR, 1f)
+    }
+
+    @Suppress("LongParameterList")
     private fun shadeRestPixel(
         px: Float,
         py: Float,
@@ -343,6 +421,7 @@ internal object BookCoverPbrRenderer {
         lcR: Float,
         lcG: Float,
         lcB: Float,
+        recessShadow: Float,
         accum: FloatArray,
     ): Int {
         val ar = SRGB_TO_LINEAR[(aR * 255f).toInt().coerceIn(0, 255)]
@@ -366,7 +445,7 @@ internal object BookCoverPbrRenderer {
         val lpy = lvy / dist
         val lpz = lvz / dist
         val attenuation = (1.35f * 1.35f) / (distSq + 0.35f)
-        val pointIntensity = lightConfig.intensity * attenuation
+        val pointIntensity = lightConfig.intensity * attenuation * recessShadow
 
         val invMetal = 1f - metallic
         val f0r = 0.04f * invMetal + ar * metallic
@@ -378,7 +457,10 @@ internal object BookCoverPbrRenderer {
         val ry = 2f * nDotV * ny - vy
         val rz = 2f * nDotV * nz - vz
         val envBand = 0.5f + 0.5f * (rx * lpx + ry * lpy + rz * lpz).coerceIn(-1f, 1f)
-        val envSpec = (0.28f + (1f - roughness) * (0.35f + 0.45f * envBand * envBand)) * metallic
+        val envSpec =
+            (0.28f + (1f - roughness) * (0.35f + 0.45f * envBand * envBand)) *
+                metallic *
+                (0.65f + 0.35f * recessShadow)
         val envR = 0.92f + (lcR - 0.92f) * envBand
         val envG = 0.95f + (lcG - 0.95f) * envBand
         val envB = 1.00f + (lcB - 1.00f) * envBand
