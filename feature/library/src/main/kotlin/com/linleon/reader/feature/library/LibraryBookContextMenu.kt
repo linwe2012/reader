@@ -69,12 +69,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
-import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Trash2
@@ -240,6 +240,7 @@ internal fun LibraryBookContextMenuOverlay(
     onAddToCollection: (Book) -> Unit,
     onSelectMultiple: (Book) -> Unit,
     onRemove: (Book) -> Unit,
+    onDeleteFromDisk: (Book) -> Unit,
 ) {
     val isDark = LocalReaderIsDark.current
     val palette = rememberContextMenuPalette(isDark)
@@ -340,6 +341,16 @@ internal fun LibraryBookContextMenuOverlay(
                                     targetPreviewBoundsInRoot = rect
                                 }
                             }.graphicsLayer {
+                                if (!targetsReady) {
+                                    // Measure resting bounds with identity transform so hero flight lands exactly on slot.
+                                    alpha = 0f
+                                    translationX = 0f
+                                    translationY = 0f
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    shadowElevation = 0f
+                                    return@graphicsLayer
+                                }
                                 val p = progress.value.coerceIn(0f, 1f)
                                 if (isListMorph) {
                                     val src = previewOrigin
@@ -353,11 +364,11 @@ internal fun LibraryBookContextMenuOverlay(
                                     translationY = lerpFloat(srcCenter.y - dstCenter.y, 0f, p)
                                     scaleX = lerpFloat(sx, 1f, p) * lift
                                     scaleY = lerpFloat(sy, 1f, p) * lift
-                                    alpha = if (targetsReady) (0.35f + 0.65f * p).coerceIn(0f, 1f) else 0f
+                                    alpha = (0.35f + 0.65f * p).coerceIn(0f, 1f)
                                     shadowElevation = with(density) { (18f * p).dp.toPx() }
                                 } else {
                                     val cardAlpha = ((p - 0.14f) / 0.56f).coerceIn(0f, 1f)
-                                    alpha = if (targetsReady) cardAlpha else 0f
+                                    alpha = cardAlpha
                                     val dy = with(density) { 18.dp.toPx() } * (1f - p)
                                     translationY = dy
                                     val s = lerpFloat(0.95f, 1f, p)
@@ -484,13 +495,24 @@ internal fun LibraryBookContextMenuOverlay(
                         )
                         HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
                         ContextMenuActionRow(
-                            icon = Lucide.Trash2,
-                            iconTint = palette.dangerAccent,
+                            icon = Lucide.Minus,
+                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                             label = stringResource(UiR.string.library_remove_from_library),
-                            labelColor = palette.dangerAccent,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
                             showChevron = false,
                             onClick = { dismissWithAction { onRemove(anchor.book) } },
                         )
+                        if (!anchor.book.isRemote || !anchor.book.localFilePath.isNullOrBlank()) {
+                            HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
+                            ContextMenuActionRow(
+                                icon = Lucide.Trash2,
+                                iconTint = palette.dangerAccent,
+                                label = stringResource(UiR.string.library_delete_from_disk),
+                                labelColor = palette.dangerAccent,
+                                showChevron = false,
+                                onClick = { dismissWithAction { onDeleteFromDisk(anchor.book) } },
+                            )
+                        }
                     }
                 }
 
@@ -517,7 +539,7 @@ internal fun LibraryBookContextMenuOverlay(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Lucide.ChevronDown,
+                            imageVector = Lucide.X,
                             contentDescription = stringResource(UiR.string.context_menu_dismiss_cd),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp),
@@ -605,6 +627,8 @@ private fun ShelfSpineTurnHero(
     val dst = targetBoundsInRoot.translate(-rootOriginInRoot.x, -rootOriginInRoot.y)
     val spineWidthDp = with(density) { src.width.toDp() }.coerceAtLeast(28.dp)
     val spineHeightDp = with(density) { src.height.toDp() }.coerceAtLeast(100.dp)
+    val spineLayoutWidthPx = with(density) { spineWidthDp.toPx() }
+    val spineLayoutHeightPx = with(density) { spineHeightDp.toPx() }
     val coverWidthDp = with(density) { dst.width.toDp() }
     val coverHeightDp = with(density) { dst.height.toDp() }
     val cameraDist = 16f * density.density
@@ -620,11 +644,11 @@ private fun ShelfSpineTurnHero(
                     val arc = sin(p * PI.toFloat())
                     val hopY = with(density) { -12.dp.toPx() } * arc
                     val popScale = 1f + arc * 0.14f
-                    val targetHeightScale = (dst.height / src.height.coerceAtLeast(1f)).coerceIn(0.45f, 1.5f)
+                    val targetHeightScale = (dst.height / spineLayoutHeightPx.coerceAtLeast(1f)).coerceIn(0.45f, 1.5f)
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                     cameraDistance = cameraDist
-                    translationX = lerpFloat(src.center.x, dst.center.x, p) - src.width / 2f
-                    translationY = lerpFloat(src.center.y, dst.center.y, p) + hopY - src.height / 2f
+                    translationX = lerpFloat(src.center.x, dst.center.x, p) - spineLayoutWidthPx / 2f
+                    translationY = lerpFloat(src.center.y, dst.center.y, p) + hopY - spineLayoutHeightPx / 2f
                     scaleX = popScale
                     scaleY = lerpFloat(1f, targetHeightScale, p) * popScale
                     rotationY = -90f * turnP
@@ -1192,13 +1216,16 @@ private fun CollectionMembershipIndicator(membership: CollectionMembership) {
     }
 }
 
-/** Confirmation bottom sheet for removing one or more books from the library without deleting local files. */
+/**
+ * Confirmation bottom sheet for removing books from the library or permanently deleting files from disk.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryDeleteConfirmSheet(
     targetBooks: List<Book>,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    deleteFromDisk: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val spacing = LocalReaderSpacing.current
@@ -1243,10 +1270,10 @@ internal fun LibraryDeleteConfirmSheet(
                 }
                 Text(
                     text =
-                        if (isSingle) {
-                            stringResource(UiR.string.library_remove_confirm_title)
-                        } else {
-                            stringResource(UiR.string.library_multi_remove_title, targetBooks.size)
+                        when {
+                            deleteFromDisk -> stringResource(UiR.string.library_delete_from_disk_confirm_title)
+                            isSingle -> stringResource(UiR.string.library_remove_confirm_title)
+                            else -> stringResource(UiR.string.library_multi_remove_title, targetBooks.size)
                         },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -1254,13 +1281,18 @@ internal fun LibraryDeleteConfirmSheet(
             }
             Text(
                 text =
-                    if (isSingle) {
-                        stringResource(
-                            UiR.string.library_remove_confirm_body,
-                            targetBooks.first().effectiveTitle,
-                        )
-                    } else {
-                        stringResource(UiR.string.library_multi_remove_body, targetBooks.size)
+                    when {
+                        deleteFromDisk ->
+                            stringResource(
+                                UiR.string.library_delete_from_disk_confirm_body,
+                                targetBooks.first().effectiveTitle,
+                            )
+                        isSingle ->
+                            stringResource(
+                                UiR.string.library_remove_confirm_body,
+                                targetBooks.first().effectiveTitle,
+                            )
+                        else -> stringResource(UiR.string.library_multi_remove_body, targetBooks.size)
                     },
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
@@ -1286,7 +1318,15 @@ internal fun LibraryDeleteConfirmSheet(
                         ),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(UiR.string.action_remove))
+                    Text(
+                        stringResource(
+                            if (deleteFromDisk) {
+                                UiR.string.action_delete_permanently
+                            } else {
+                                UiR.string.action_remove
+                            },
+                        ),
+                    )
                 }
             }
         }

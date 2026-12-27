@@ -114,6 +114,13 @@ interface ReadingProgressRepository {
     suspend fun saveProgress(progress: ReadingProgress)
 }
 
+/** Outcome of attempting to delete a book's underlying file from device storage. */
+enum class BookFileDeleteResult {
+    DELETED,
+    NOT_FOUND,
+    FAILED,
+}
+
 /** Imports local SAF document URIs or folders into the library without modifying source files. */
 interface BookImporter {
     suspend fun importDocumentUri(uriString: String): ImportResult
@@ -130,6 +137,8 @@ interface BookImporter {
     ): ImportResult = importFolderWithConfig(config)
 
     suspend fun refreshBookMetadata(bookId: BookId): Boolean
+
+    suspend fun deleteBookFile(book: Book): BookFileDeleteResult = BookFileDeleteResult.FAILED
 }
 
 /** Persists reader typography, theme, layout and navigation settings. */

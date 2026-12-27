@@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Sun
@@ -56,9 +57,10 @@ import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 /**
- * Floating iOS Control Center-style twin vertical capsules anchored to the left edge:
+ * Floating vertical lighting capsules anchored to the left edge with the reader UI:
  * - Brightness capsule: top `A` (Auto / System brightness toggle) + vertical brightness scrub bar.
  * - Extra dim capsule: vertical dim-strength scrub bar + bottom round Extra dim toggle.
+ * - Night mode capsule: vertical warm-tint scrub bar + bottom round blue-light filter toggle.
  */
 @Composable
 internal fun FloatingLightingControl(
@@ -76,10 +78,17 @@ internal fun FloatingLightingControl(
     var draftDim by remember(settings.sanitizedExtraDimLevel) {
         mutableFloatStateOf(settings.sanitizedExtraDimLevel)
     }
+    var draftWarmth by remember(settings.sanitizedNightWarmthLevel) {
+        mutableFloatStateOf(settings.sanitizedNightWarmthLevel)
+    }
     val currentOnUpdate by rememberUpdatedState(onUpdateSettings)
     val minDim = ReaderSettings.MIN_EXTRA_DIM_LEVEL
     val maxDim = ReaderSettings.MAX_EXTRA_DIM_LEVEL
     val dimFraction = ((draftDim - minDim) / (maxDim - minDim)).coerceIn(0f, 1f)
+    val minWarmth = ReaderSettings.MIN_NIGHT_WARMTH_LEVEL
+    val maxWarmth = ReaderSettings.MAX_NIGHT_WARMTH_LEVEL
+    val warmthFraction = ((draftWarmth - minWarmth) / (maxWarmth - minWarmth)).coerceIn(0f, 1f)
+    val anyFilterActive = settings.extraDimEnabled || settings.nightWarmthEnabled
 
     // Full-screen invisible tap catcher only while expanded so outside taps collapse cleanly.
     if (expanded) {
@@ -121,12 +130,17 @@ internal fun FloatingLightingControl(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (settings.extraDimEnabled) Lucide.Moon else Lucide.Sun,
+                        imageVector =
+                            when {
+                                settings.extraDimEnabled -> Lucide.Moon
+                                settings.nightWarmthEnabled -> Lucide.Flame
+                                else -> Lucide.Sun
+                            },
                         contentDescription = stringResource(UiR.string.reader_lighting_open_cd),
-                        tint = if (settings.extraDimEnabled) chrome.accent else chrome.ink,
+                        tint = if (anyFilterActive) chrome.accent else chrome.ink,
                         modifier = Modifier.size(18.dp),
                     )
-                    if (settings.extraDimEnabled) {
+                    if (anyFilterActive) {
                         Box(
                             modifier =
                                 Modifier
@@ -288,6 +302,74 @@ internal fun FloatingLightingControl(
                         }
                     }
                 }
+
+                // Capsule 3: Vertical Night mode (blue-light warmth) bar + toggle button
+                QuietGlassSurface(
+                    chrome = chrome,
+                    shape = RoundedCornerShape(30.dp),
+                    color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, chrome.border),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.width(60.dp),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp, horizontal = 8.dp),
+                    ) {
+                        VerticalCapsuleScrubBar(
+                            fraction = warmthFraction,
+                            isDimmed = !settings.nightWarmthEnabled,
+                            icon = Lucide.Flame,
+                            contentDescription = stringResource(UiR.string.settings_night_warmth),
+                            label =
+                                if (settings.nightWarmthEnabled) {
+                                    "${(draftWarmth * 100f).roundToInt()}%"
+                                } else {
+                                    null
+                                },
+                            chrome = chrome,
+                            fillColor = NIGHT_WARMTH_ACCENT,
+                            onScrub = { ratio ->
+                                val next =
+                                    (minWarmth + ratio.coerceIn(0f, 1f) * (maxWarmth - minWarmth))
+                                        .coerceIn(minWarmth, maxWarmth)
+                                draftWarmth = next
+                                currentOnUpdate { cur ->
+                                    cur.copy(
+                                        nightWarmthEnabled = true,
+                                        nightWarmthLevel = next,
+                                    )
+                                }
+                            },
+                        )
+
+                        Surface(
+                            shape = CircleShape,
+                            color = if (settings.nightWarmthEnabled) NIGHT_WARMTH_ACCENT else chrome.card,
+                            border = BorderStroke(1.dp, chrome.borderSubtle),
+                            modifier =
+                                Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        currentOnUpdate { it.copy(nightWarmthEnabled = !it.nightWarmthEnabled) }
+                                    },
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.Flame,
+                                    contentDescription = stringResource(UiR.string.reader_lighting_toggle_warmth_cd),
+                                    tint = if (settings.nightWarmthEnabled) Color.White else chrome.ink,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -301,6 +383,7 @@ private fun VerticalCapsuleScrubBar(
     contentDescription: String,
     label: String?,
     chrome: QuietChromeTokens,
+    fillColor: Color = chrome.accent,
     onScrub: (Float) -> Unit,
 ) {
     var heightPx by remember { mutableFloatStateOf(1f) }
@@ -331,7 +414,7 @@ private fun VerticalCapsuleScrubBar(
                 Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(fraction.coerceIn(0.06f, 1f))
-                    .background(if (isDimmed) chrome.accent.copy(alpha = 0.40f) else chrome.accent.copy(alpha = 0.90f)),
+                    .background(if (isDimmed) fillColor.copy(alpha = 0.40f) else fillColor.copy(alpha = 0.90f)),
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -358,3 +441,4 @@ private fun VerticalCapsuleScrubBar(
 
 private const val DEFAULT_FLOAT_BRIGHTNESS = 0.5f
 private const val MIN_BRIGHT = 0.01f
+private val NIGHT_WARMTH_ACCENT = Color(0xFFD9822B)

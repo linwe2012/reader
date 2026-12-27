@@ -61,6 +61,7 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.BookFormatBadge
@@ -108,6 +109,7 @@ fun BookDetailScreen(
     onRefreshBook: (BookId) -> Unit,
     onRemoveBook: (BookId) -> Unit,
     modifier: Modifier = Modifier,
+    onDeleteBookFromDisk: (Book) -> Unit = {},
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
@@ -520,7 +522,8 @@ fun BookDetailScreen(
 
             QuietHairlineDivider(chrome)
 
-            // Remove from library (clean flat action row)
+            // Remove from library / delete from disk (clean flat action rows)
+            var showDeleteFromDiskConfirm by remember(book.id.value) { mutableStateOf(false) }
             Row(
                 modifier =
                     Modifier
@@ -535,16 +538,81 @@ fun BookDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    Lucide.Trash2,
+                    Lucide.Minus,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = chrome.inkMuted,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
                     text = stringResource(UiR.string.library_remove_action),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    color = chrome.ink,
                     fontWeight = FontWeight.Medium,
+                )
+            }
+            if (!book.isRemote || !book.localFilePath.isNullOrBlank()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .quietPressHighlight(
+                                chrome = chrome,
+                                onClick = { showDeleteFromDiskConfirm = true },
+                                cornerRadius = 12.dp,
+                                bleedHorizontal = 8.dp,
+                            ).padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        Lucide.Trash2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(UiR.string.library_delete_from_disk),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            if (showDeleteFromDiskConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteFromDiskConfirm = false },
+                    containerColor = chrome.surface,
+                    title = {
+                        Text(
+                            stringResource(UiR.string.library_delete_from_disk_confirm_title),
+                            color = chrome.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            stringResource(UiR.string.library_delete_from_disk_confirm_body, book.effectiveTitle),
+                            color = chrome.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteFromDiskConfirm = false
+                                onDeleteBookFromDisk(book)
+                                onBack()
+                            },
+                        ) {
+                            Text(
+                                stringResource(UiR.string.action_delete_permanently),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteFromDiskConfirm = false }) {
+                            Text(stringResource(UiR.string.action_cancel), color = chrome.inkMuted)
+                        }
+                    },
                 )
             }
             Spacer(Modifier.height(spacing.md))

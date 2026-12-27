@@ -2,10 +2,13 @@ package com.linleon.reader.feature.library
 
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
+import com.linleon.reader.model.BookFileDeleteResult
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookRepository
+import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.DownloadState
@@ -223,6 +226,57 @@ class LibraryViewModelSettingsTest {
             assertEquals(null, restartedVm.uiState.value.query.selectedCollectionId)
             assertEquals(null, settingsRepo.state.value.lastLibraryCollectionId)
             restartJob.cancel()
+        }
+
+    @Test
+    fun deleteFromDiskRemovesFromLibraryOnlyWhenFileDeletedOrMissing() =
+        runTest(dispatcher) {
+            val removedIds = mutableListOf<BookId>()
+            var nextResult = BookFileDeleteResult.DELETED
+            val repo =
+                object : BookRepository by NoopBookRepository {
+                    override suspend fun removeFromLibrary(bookId: BookId) {
+                        removedIds += bookId
+                    }
+                }
+            val importer =
+                object : BookImporter {
+                    override suspend fun importDocumentUri(uriString: String) = ImportResult()
+
+                    override suspend fun importFolderUri(treeUriString: String) = ImportResult()
+
+                    override suspend fun refreshBookMetadata(bookId: BookId) = false
+
+                    override suspend fun deleteBookFile(book: Book): BookFileDeleteResult = nextResult
+                }
+            val book =
+                Book(
+                    id = BookId("b-disk"),
+                    sourceType = BookSourceType.LOCAL_SAF,
+                    sourceUri = "file:///tmp/sample.epub",
+                    localFilePath = "/tmp/sample.epub",
+                    format = BookFormat.EPUB,
+                    title = "Sample",
+                )
+            val vm = LibraryViewModel(repo, NoopCollectionRepository, importer)
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            nextResult = BookFileDeleteResult.FAILED
+            vm.onDeleteFromDisk(book)
+            advanceUntilIdle()
+            assertTrue(removedIds.isEmpty())
+
+            nextResult = BookFileDeleteResult.NOT_FOUND
+            vm.onDeleteFromDisk(book)
+            advanceUntilIdle()
+            assertEquals(listOf(book.id), removedIds)
+
+            nextResult = BookFileDeleteResult.DELETED
+            vm.onDeleteFromDisk(book)
+            advanceUntilIdle()
+            assertEquals(listOf(book.id, book.id), removedIds)
+            collectJob.cancel()
         }
 
     private class FakeReaderSettingsRepository(

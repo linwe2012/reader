@@ -931,7 +931,7 @@
     <string name="library_settings_book_depth_blur">背景の奥行きとぼかし</string>
     <string name="library_settings_book_depth_blur_sub">本を開くときに背後の本棚を縮小・暗転して柔らかくぼかします</string>
     <string name="reader_float_lighting_title">左端に明るさバーをフロート表示</string>
-    <string name="reader_float_lighting_sub">iPhone風の縦型オート / 明るさ / 極暗カプセルを表示します</string>
+    <string name="reader_float_lighting_sub">読書UIと一緒に縦型の自動 / 明るさ / 極暗 / ナイトモードコントロールを表示します</string>
     <string name="reader_hide_notification_bar">通知バーを隠す</string>
     <string name="reader_hide_notification_bar_sub">メニュー表示中でも上部のステータス/通知バーを非表示に保ちます</string>
     <string name="reader_hide_navigation_bar">ナビゲーションバーを隠す</string>
@@ -942,7 +942,7 @@
     <string name="theme_texture_tile">タイル</string>
     <string name="theme_texture_fill_page">ページ全体</string>
     <string name="reader_lighting_float_edge">左端にフロート表示</string>
-    <string name="reader_lighting_float_edge_sub">iPhone風の縦型コントロール（自動、明るさ、極暗）</string>
+    <string name="reader_lighting_float_edge_sub">読書UIと一緒に縦型コントロール（自動、明るさ、極暗、ナイトモード）を表示</string>
     <string name="theme_texture_remove_cd">カスタムテクスチャを削除</string>
     <string name="reader_control_lighting">明るさ</string>
     <string name="reader_lighting_open_cd">明るさコントロールを開く</string>
@@ -1048,6 +1048,14 @@
     <string name="context_menu_add_to_collection">コレクションに追加</string>
     <string name="context_menu_select_multiple">複数選択</string>
     <string name="context_menu_dismiss_cd">メニューを閉じる</string>
+    <string name="library_delete_from_disk">端末からファイルを削除</string>
+    <string name="library_delete_from_disk_confirm_title">端末からファイルを削除しますか？</string>
+    <string name="library_delete_from_disk_confirm_body">「%1$s」は Reader から削除され、端末のストレージから完全に削除されます。この操作は元に戻せません。</string>
+    <string name="action_delete_permanently">完全に削除</string>
+    <string name="settings_night_warmth">ナイトモード（暖色フィルター）</string>
+    <string name="settings_night_warmth_sub">やわらかな琥珀色のフィルターでブルーライトを軽減します</string>
+    <string name="settings_night_warmth_strength">暖色の強さ</string>
+    <string name="reader_lighting_toggle_warmth_cd">ナイトモードの暖色フィルターを切り替え</string>
     <string name="library_selected_count">%1$d 冊選択中</string>
     <string name="library_select_all">すべて選択</string>
     <string name="library_deselect_all">選択解除</string>

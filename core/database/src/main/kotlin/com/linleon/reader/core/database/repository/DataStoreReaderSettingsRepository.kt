@@ -123,6 +123,8 @@ class DataStoreReaderSettingsRepository(
             brightnessOverride = prefs[KEY_BRIGHTNESS]?.takeIf { it >= 0f },
             extraDimEnabled = prefs[KEY_EXTRA_DIM_ENABLED] ?: defaults.extraDimEnabled,
             extraDimLevel = prefs[KEY_EXTRA_DIM_LEVEL] ?: defaults.extraDimLevel,
+            nightWarmthEnabled = prefs[KEY_NIGHT_WARMTH_ENABLED] ?: defaults.nightWarmthEnabled,
+            nightWarmthLevel = prefs[KEY_NIGHT_WARMTH_LEVEL] ?: defaults.nightWarmthLevel,
             publisherStyles = prefs[KEY_PUBLISHER_STYLES] ?: defaults.publisherStyles,
             fontFamily = prefs[KEY_FONT_FAMILY] ?: defaults.fontFamily,
             customFontId = prefs[KEY_CUSTOM_FONT_ID]?.takeIf { it.isNotBlank() },
@@ -474,6 +476,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_BRIGHTNESS] = settings.brightnessOverride ?: -1f
         prefs[KEY_EXTRA_DIM_ENABLED] = settings.extraDimEnabled
         prefs[KEY_EXTRA_DIM_LEVEL] = settings.sanitizedExtraDimLevel
+        prefs[KEY_NIGHT_WARMTH_ENABLED] = settings.nightWarmthEnabled
+        prefs[KEY_NIGHT_WARMTH_LEVEL] = settings.sanitizedNightWarmthLevel
         prefs[KEY_PUBLISHER_STYLES] = settings.publisherStyles
         prefs[KEY_FONT_FAMILY] = settings.fontFamily
         prefs[KEY_CUSTOM_FONT_ID] = settings.customFontId.orEmpty()
@@ -631,6 +635,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_BRIGHTNESS = floatPreferencesKey("brightness_override")
         private val KEY_EXTRA_DIM_ENABLED = booleanPreferencesKey("extra_dim_enabled")
         private val KEY_EXTRA_DIM_LEVEL = floatPreferencesKey("extra_dim_level")
+        private val KEY_NIGHT_WARMTH_ENABLED = booleanPreferencesKey("night_warmth_enabled")
+        private val KEY_NIGHT_WARMTH_LEVEL = floatPreferencesKey("night_warmth_level")
         private val KEY_PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
         private val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
         private val KEY_CUSTOM_FONT_ID = stringPreferencesKey("custom_font_id")
