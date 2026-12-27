@@ -156,4 +156,41 @@ class BookStageControllerTest {
             ),
         )
     }
+
+    @Test
+    fun computeCoverRenderSizePreservesAspectAndUpscalesOffscreenLayer() {
+        // Typical BookDetail / Grid cover (420 x 618, aspect ~0.68) on a tall 1440 x 3200 phone.
+        val render = computeCoverRenderSize(coverLayoutW = 420f, coverLayoutH = 618f, stageHeightPx = 3200f)
+        assertEquals(1920f, render.heightPx, 0.01f)
+        assertEquals(420f / 618f, render.widthPx / render.heightPx, 0.0001f)
+
+        // Shorter viewport should match viewport height without exceeding it.
+        val shortStage = computeCoverRenderSize(coverLayoutW = 200f, coverLayoutH = 294f, stageHeightPx = 1280f)
+        assertEquals(1280f, shortStage.heightPx, 0.01f)
+        assertEquals(200f / 294f, shortStage.widthPx / shortStage.heightPx, 0.0001f)
+    }
+
+    @Test
+    fun computeCoverScaleKeepsUniformAspectThroughoutEnlargement() {
+        val coverLayoutW = 420f
+        val coverLayoutH = 618f
+        val render = computeCoverRenderSize(coverLayoutW, coverLayoutH, stageHeightPx = 3200f)
+
+        // At launch (u = 0): rendered dimensions match startRect exactly with sx == sy.
+        val (sx0, sy0) = computeCoverScale(coverLayoutW, coverLayoutH, render.widthPx, render.heightPx, isSheet = false)
+        assertEquals(sx0, sy0, 0.0001f)
+        assertEquals(coverLayoutW, render.widthPx * sx0, 0.1f)
+        assertEquals(coverLayoutH, render.heightPx * sy0, 0.1f)
+
+        // Mid-open (u = 0.5 on 1440x3200): currW = 930, currH = 1909 -> sx must still equal sy (no vertical stretch).
+        val (sxMid, syMid) = computeCoverScale(930f, 1909f, render.widthPx, render.heightPx, isSheet = false)
+        assertEquals(sxMid, syMid, 0.0001f)
+        assertEquals(1909f, render.heightPx * syMid, 0.1f)
+        assertTrue("Offscreen FBO should not upscale mid-open", syMid <= 1.0f)
+
+        // PDF sheets stay uniform using min(rawSx, rawSy).
+        val (pdfSx, pdfSy) = computeCoverScale(930f, 1909f, render.widthPx, render.heightPx, isSheet = true)
+        assertEquals(pdfSx, pdfSy, 0.0001f)
+        assertEquals(930f, render.widthPx * pdfSx, 0.1f)
+    }
 }

@@ -1,9 +1,12 @@
 package com.linleon.reader.feature.reader.text
 
+import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -68,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,6 +81,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -92,10 +98,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -118,6 +126,8 @@ import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
+import com.linleon.reader.model.IrTextAlign
+import com.linleon.reader.model.IrTextSpan
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderAction
@@ -519,6 +529,7 @@ fun TextBookReaderView(
     onUserScrollDuringTts: (() -> Unit)? = null,
     isStageSettled: Boolean = true,
     isLayoutDragging: Boolean = false,
+    irImageLoader: (suspend (String) -> Bitmap?)? = null,
     onLiveGuideGeometryChanged: ((ReaderLiveGuideGeometry) -> Unit)? = null,
 ) {
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
@@ -1612,6 +1623,7 @@ fun TextBookReaderView(
                                                             } else {
                                                                 null
                                                             },
+                                                        irImageLoader = irImageLoader,
                                                     )
                                                 }
                                             }
@@ -1995,6 +2007,7 @@ fun TextBookReaderView(
                                         hitTargetKey = if (trackBlockTargets) "v_${windowBaseKey}_${block.index}" else "",
                                         blockHitTargets = if (trackBlockTargets) blockHitTargets else null,
                                         onLayoutMeasured = if (isLayoutDragging) ({ layoutGeometryVersion++ }) else null,
+                                        irImageLoader = irImageLoader,
                                     )
                                 }
                             }
@@ -2222,6 +2235,7 @@ private fun SingleBlockView(
     hitTargetKey: String = "",
     blockHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
     onLayoutMeasured: (() -> Unit)? = null,
+    irImageLoader: (suspend (String) -> Bitmap?)? = null,
 ) {
     var measuredLayout by remember(block.index) { mutableStateOf<TextLayoutResult?>(null) }
     var measuredOrigin by remember(block.index) { mutableStateOf(Offset.Zero) }
@@ -2272,9 +2286,17 @@ private fun SingleBlockView(
                 remember(block.text, chineseScriptMode) {
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
+            val baseAnnotated =
+                remember(displayText, block.spans, accentColor, codeBg) {
+                    if (block.spans.isNotEmpty()) {
+                        applyIrSpans(displayText, block.spans, accentColor, codeBg)
+                    } else {
+                        AnnotatedString(displayText)
+                    }
+                }
             val annotated =
-                remember(displayText, annotations) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations)
+                remember(baseAnnotated, annotations) {
+                    applyInlineAnnotations(baseAnnotated, annotations)
                 }
             val ttsRange =
                 remember(annotated.text, block.lineIndex, activeTtsSentence) {
@@ -2323,11 +2345,11 @@ private fun SingleBlockView(
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
             val baseAnnotated =
-                remember(displayText, format, accentColor) {
-                    if (format == BookFormat.MARKDOWN) {
-                        parseInlineMarkdown(displayText, accentColor).annotated
-                    } else {
-                        AnnotatedString(displayText)
+                remember(displayText, block.spans, format, accentColor, codeBg) {
+                    when {
+                        block.spans.isNotEmpty() -> applyIrSpans(displayText, block.spans, accentColor, codeBg)
+                        format == BookFormat.MARKDOWN -> parseInlineMarkdown(displayText, accentColor).annotated
+                        else -> AnnotatedString(displayText)
                     }
                 }
             val decorated =
@@ -2342,10 +2364,18 @@ private fun SingleBlockView(
                 remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
                     buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
                 }
+            val paragraphAlign =
+                when (block.align) {
+                    IrTextAlign.CENTER -> TextAlign.Center
+                    IrTextAlign.END -> TextAlign.End
+                    IrTextAlign.START -> TextAlign.Start
+                    IrTextAlign.JUSTIFY -> TextAlign.Justify
+                    IrTextAlign.INHERIT -> bodyStyle.textAlign
+                }
             Text(
                 text = decorated,
                 color = textColor,
-                style = bodyStyle.copy(color = textColor),
+                style = bodyStyle.copy(color = textColor, textAlign = paragraphAlign),
                 onTextLayout = { layout ->
                     measuredLayout = layout
                     updateHitTarget(decorated.text, layout = layout)
@@ -2366,10 +2396,17 @@ private fun SingleBlockView(
                 remember(block.text, chineseScriptMode) {
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
-            val parsed = remember(displayText) { parseInlineMarkdown(displayText, accentColor) }
+            val baseAnnotated =
+                remember(displayText, block.spans, accentColor, codeBg) {
+                    if (block.spans.isNotEmpty()) {
+                        applyIrSpans(displayText, block.spans, accentColor, codeBg)
+                    } else {
+                        parseInlineMarkdown(displayText, accentColor).annotated
+                    }
+                }
             val decorated =
-                remember(parsed.annotated, annotations, accentColor) {
-                    applyInlineAnnotations(parsed.annotated, annotations)
+                remember(baseAnnotated, annotations, accentColor) {
+                    applyInlineAnnotations(baseAnnotated, annotations)
                 }
             val ttsRange =
                 remember(decorated.text, block.lineIndex, activeTtsSentence) {
@@ -2429,9 +2466,17 @@ private fun SingleBlockView(
                 remember(block.text, chineseScriptMode) {
                     ChineseScriptConverter.convert(block.text, chineseScriptMode)
                 }
+            val baseAnnotated =
+                remember(displayText, block.spans, accentColor, codeBg) {
+                    if (block.spans.isNotEmpty()) {
+                        applyIrSpans(displayText, block.spans, accentColor, codeBg)
+                    } else {
+                        AnnotatedString(displayText)
+                    }
+                }
             val decorated =
-                remember(displayText, annotations) {
-                    applyInlineAnnotations(AnnotatedString(displayText), annotations)
+                remember(baseAnnotated, annotations) {
+                    applyInlineAnnotations(baseAnnotated, annotations)
                 }
             val ttsRange =
                 remember(decorated.text, block.lineIndex, activeTtsSentence) {
@@ -2467,8 +2512,141 @@ private fun SingleBlockView(
                 modifier = Modifier.padding(vertical = 6.dp),
             )
         }
+        is TextBlock.Image -> {
+            var bitmap by remember(block.resourcePath) { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(block.resourcePath, irImageLoader) {
+                bitmap = irImageLoader?.invoke(block.resourcePath)
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val bmp = bitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = block.alt.ifBlank { block.caption },
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    )
+                } else if (block.alt.isNotBlank()) {
+                    Text(
+                        text = "[${block.alt}]",
+                        color = accentColor,
+                        style = bodyStyle.copy(fontSize = (baseFontSizeSp * 0.85f).sp, color = accentColor),
+                    )
+                }
+                if (block.caption.isNotBlank()) {
+                    Text(
+                        text = block.caption,
+                        color = accentColor,
+                        style =
+                            bodyStyle.copy(
+                                fontSize = (baseFontSizeSp * 0.82f).sp,
+                                color = accentColor,
+                                textAlign = TextAlign.Center,
+                            ),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+        is TextBlock.Table -> {
+            val scrollState = rememberScrollState()
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                        .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(4.dp)),
+            ) {
+                block.rows.forEachIndexed { rowIdx, row ->
+                    val isHeader = rowIdx == 0 && block.rows.size > 1
+                    Row(
+                        modifier =
+                            Modifier
+                                .then(if (isHeader) Modifier.background(codeBg) else Modifier)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { cell ->
+                            Text(
+                                text = cell,
+                                color = textColor,
+                                style =
+                                    bodyStyle.copy(
+                                        color = textColor,
+                                        fontSize = (baseFontSizeSp * 0.9f).sp,
+                                        fontWeight = if (isHeader) FontWeight.SemiBold else bodyStyle.fontWeight,
+                                    ),
+                            )
+                        }
+                    }
+                    if (rowIdx < block.rows.lastIndex) {
+                        HorizontalDivider(color = accentColor.copy(alpha = 0.18f))
+                    }
+                }
+            }
+        }
     }
 }
+
+private fun applyIrSpans(
+    text: String,
+    spans: List<IrTextSpan>,
+    accentColor: Color,
+    codeBg: Color,
+): AnnotatedString =
+    buildAnnotatedString {
+        append(text)
+        val len = text.length
+        for (span in spans) {
+            val start = span.start.coerceIn(0, len)
+            val end = span.end.coerceIn(start, len)
+            if (start >= end) continue
+            val s = span.style
+            val decoration =
+                when {
+                    (s.isUnderline || span.linkHref != null) && s.isStrike ->
+                        TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+                    s.isUnderline || span.linkHref != null -> TextDecoration.Underline
+                    s.isStrike -> TextDecoration.LineThrough
+                    else -> null
+                }
+            val color =
+                when {
+                    s.colorArgb != 0 -> Color(s.colorArgb)
+                    span.linkHref != null -> accentColor
+                    else -> Color.Unspecified
+                }
+            val baseline =
+                when {
+                    s.isSup -> BaselineShift.Superscript
+                    s.isSub -> BaselineShift.Subscript
+                    else -> null
+                }
+            val fontSize =
+                when {
+                    s.isSup || s.isSub -> 0.72.em
+                    s.scaleX100 in 50..250 && s.scaleX100 != 100 -> (s.scaleX100 / 100f).em
+                    else -> TextUnit.Unspecified
+                }
+            addStyle(
+                SpanStyle(
+                    fontWeight = if (s.isBold) FontWeight.Bold else null,
+                    fontStyle = if (s.isItalic) FontStyle.Italic else null,
+                    textDecoration = decoration,
+                    fontFamily = if (s.isCode) FontFamily.Monospace else null,
+                    background = if (s.isCode) codeBg else Color.Unspecified,
+                    color = color,
+                    baselineShift = baseline,
+                    fontSize = fontSize,
+                ),
+                start = start,
+                end = end,
+            )
+        }
+    }
 
 private fun resolveLineForSelection(
     selectedText: String,
@@ -2498,6 +2676,8 @@ private fun extractExcerptFull(block: TextBlock): String =
         is TextBlock.BlockQuote -> block.text
         is TextBlock.CodeBlock -> block.code
         is TextBlock.ThematicBreak -> ""
+        is TextBlock.Image -> block.caption.ifBlank { block.alt }
+        is TextBlock.Table -> block.rows.joinToString("\n") { it.joinToString(" | ") }
     }
 
 private fun applyInlineAnnotations(
@@ -2644,6 +2824,8 @@ internal suspend fun paginateBlocksForViewport(
                 is TextBlock.BlockQuote -> block.text.length
                 is TextBlock.CodeBlock -> block.code.length
                 is TextBlock.ThematicBreak -> 0
+                is TextBlock.Image -> block.caption.length
+                is TextBlock.Table -> block.rows.sumOf { r -> r.sumOf { it.length } }
             }
     }
     flushPage()
@@ -2742,6 +2924,8 @@ private fun estimateOtherBlockHeight(
         is TextBlock.CodeBlock -> ceil((block.code.count { it == '\n' } + 1).toDouble()).toFloat() * metrics.lineHeightPx * 0.9f + 20f
         is TextBlock.ThematicBreak -> metrics.lineHeightPx * 0.8f
         is TextBlock.Paragraph -> estimateWrappedLines(block.text, metrics.widthUnitsPerLine) * metrics.lineHeightPx
+        is TextBlock.Image -> 220f
+        is TextBlock.Table -> block.rows.size * metrics.lineHeightPx * 1.4f + 24f
     }
 
 private data class ParsedInlineText(
@@ -2875,6 +3059,12 @@ private fun extractExcerpt(block: TextBlock): String =
         is TextBlock.BlockQuote -> block.text
         is TextBlock.CodeBlock -> block.code
         is TextBlock.ThematicBreak -> ""
+        is TextBlock.Image -> block.caption.ifBlank { block.alt }
+        is TextBlock.Table ->
+            block.rows
+                .firstOrNull()
+                ?.joinToString(" | ")
+                .orEmpty()
     }.take(MAX_EXCERPT_LEN)
 
 private data class BlockTextHitTarget(

@@ -15,6 +15,7 @@ import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BackupImportSummary
 import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.BookRenderEngineModeCodec
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomBackgroundTexture
@@ -539,6 +540,8 @@ class RoomAppDataBackupManager(
             .put("selectedLocalAiModelId", s.selectedLocalAiModelId ?: JSONObject.NULL)
             .put("disabledDictionaryPackIds", JSONArray(s.disabledDictionaryPackIds.toList()))
             .put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
+            .put("epubRenderEngineMode", s.epubRenderEngineMode.name)
+            .put("bookRenderEngineModes", BookRenderEngineModeCodec.encodeMap(s.bookRenderEngineModes))
             .put("customFonts", encodeCustomFonts(s.customFonts))
             .put("appLanguageTag", s.appLanguageTag)
             .put("appThemeMode", s.appThemeMode.name)
@@ -772,6 +775,10 @@ class RoomAppDataBackupManager(
                 o.optStringList("disabledDictionaryPackIds")?.toSet() ?: base.disabledDictionaryPackIds,
             bookCoverStyles =
                 o.optStringOrNull("bookCoverStyles")?.let(BookCoverStyleCodec::decodeMap) ?: base.bookCoverStyles,
+            epubRenderEngineMode = o.optEnum("epubRenderEngineMode", base.epubRenderEngineMode),
+            bookRenderEngineModes =
+                o.optStringOrNull("bookRenderEngineModes")?.let(BookRenderEngineModeCodec::decodeMap)
+                    ?: base.bookRenderEngineModes,
             customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
             appLanguageTag = o.optString("appLanguageTag", base.appLanguageTag),
             appThemeMode = o.optEnum("appThemeMode", base.appThemeMode),

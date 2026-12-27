@@ -102,6 +102,16 @@
     <string name="about_formats_value">EPUB · PDF · TXT · Markdown</string>
     <string name="about_privacy_title">Local et privé</string>
     <string name="about_version_label">Version</string>
+    <string name="about_section_developer">Développeur</string>
+    <string name="about_developer_options">Options pour les développeurs</string>
+    <string name="about_developer_options_sub">Afficher les contrôles d\'inspection des matériaux et shaders de couverture</string>
+    <string name="cover_light_section">Lampe de lecture</string>
+    <string name="cover_light_x">Horizontal (X)</string>
+    <string name="cover_light_y">Vertical (Y)</string>
+    <string name="cover_light_z">Distance (Z)</string>
+    <string name="cover_light_intensity">Intensité</string>
+    <string name="cover_light_warmth">Chaleur</string>
+    <string name="cover_light_reset">Réinitialiser</string>
     <string name="about_installed_version">Version installée : v%1$s</string>
     <string name="about_auto_check">Vérifier au démarrage</string>
     <string name="about_auto_check_sub">Vérifie uniquement GitHub Releases</string>
@@ -296,7 +306,7 @@
     <string name="theme_preset_old_paper_name">Papier ancien</string>
     <string name="theme_preset_old_paper_sub">Papier d\'archive classique et ardoise</string>
     <string name="theme_preset_warm_night_name">Nuit chaude</string>
-    <string name="theme_preset_warm_night_sub">Papier sombre chaud et encre ambrée</string>
+    <string name="theme_preset_warm_night_sub">Prune crépusculaire et encre lavande douce</string>
     <string name="theme_preset_ink_night_name">Nuit d\'encre</string>
     <string name="theme_preset_ink_night_sub">Ardoise sombre à faible lumière bleue</string>
     <string name="theme_preset_mist_pink_name">Argile rosée</string>
@@ -911,6 +921,7 @@
     <string name="book_detail_material_weave">Tissage</string>
     <string name="book_detail_material_board">Carton mat</string>
     <string name="book_detail_cover_color">Couleur de couverture</string>
+    <string name="book_detail_spine_color">Couleur du dos</string>
     <string name="book_detail_text_color">Couleur du texte</string>
     <string name="book_detail_custom_cover">Couverture personnalisée</string>
     <string name="book_detail_custom_cover_sub">Remplace la couverture du livre ou la première page du PDF par une couverture en toile</string>
@@ -1162,6 +1173,7 @@
     <string name="cover_presets_label">Préréglages</string>
     <string name="cover_reset_action">Réinitialiser</string>
     <string name="cover_tab_finish">Finition</string>
+    <string name="cover_tab_spine">Dos</string>
     <string name="cover_tab_pattern">Motif fond</string>
     <string name="cover_tab_motif">Emblème</string>
     <string name="cover_tab_text">Texte</string>
@@ -1245,6 +1257,20 @@
     <string name="cover_preset_obi">Obi</string>
     <string name="cover_preset_editorial">Édito</string>
     <string name="cover_preset_glass">Dépoli</string>
+    <string name="cover_preset_oxblood">Sang de bœuf</string>
+    <string name="cover_preset_midnight">Minuit</string>
+    <string name="cover_preset_field_notes">Carnet</string>
+    <string name="cover_preset_ink_wash">Lavis</string>
+    <string name="cover_preset_signal">Signal</string>
+    <string name="cover_presets_more">Plus</string>
+    <string name="cover_presets_less">Moins</string>
+    <string name="cover_undo_action">Annuler</string>
+    <string name="cover_tab_typography">Typographie</string>
+    <string name="cover_tab_decoration">Décoration</string>
+    <string name="cover_frame_hairline">Filet fin</string>
+    <string name="cover_frame_rule_accent">Trait rouge</string>
+    <string name="cover_frame_rising_sun">Soleil levant</string>
+    <string name="cover_motif_eight_point_star">Étoile</string>
     <string name="cover_material_auto">Auto</string>
     <string name="cover_material_glossy">Brillant</string>
     <string name="cover_material_leather">Cuir</string>
@@ -1260,4 +1286,8 @@
     <string name="cover_pbr_roughness">Rugosité</string>
     <string name="cover_pbr_metallic">Métallique</string>
     <string name="cover_pbr_normal">Normale</string>
+    <string name="reader_switch_to_compat_mode">Passer en mode compatibilité</string>
+    <string name="reader_switch_to_fast_mode">Passer en mode natif rapide</string>
+    <string name="reader_engine_fast_active">Mode rapide actif (IR natif)</string>
+    <string name="reader_engine_compat_active">Mode compatibilité actif (WebView)</string>
 </resources>

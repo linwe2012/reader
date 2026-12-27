@@ -205,6 +205,7 @@ import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.EdgeDragAction
@@ -284,6 +285,8 @@ data class ReaderScreenCallbacks(
     val onTtsTapSentence: (lineIndex: Int?, href: String?, sentenceText: String) -> Unit = { _, _, _ -> },
     val onSearchQueryChanged: (String) -> Unit = {},
     val onClearSearch: () -> Unit = {},
+    val onSwitchRenderEngineMode: (BookRenderEngineMode) -> Unit = {},
+    val onLoadIrImage: (suspend (String) -> android.graphics.Bitmap?)? = null,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -434,10 +437,11 @@ fun ReaderScreen(
     val book = state.book
     val analyzedTextBook = state.analyzedTextBook
     val headingRuleConfig = state.headingRuleConfig
-    val isTextBook = analyzedTextBook != null && book?.format?.isPlainOrMarkdown == true
+    val isPlainTextBook = analyzedTextBook != null && book?.format?.isPlainOrMarkdown == true
+    val isNativeTextRender = analyzedTextBook != null
     val isComicBook =
         book?.format?.isComic == true && (state.comicArchivePath != null || state.comicLoadFailed)
-    val hasReadableContent = openedPublication != null || isTextBook || isComicBook
+    val hasReadableContent = openedPublication != null || isNativeTextRender || isComicBook
     val windowSize = LocalWindowInfo.current.containerSize
     val isLandscape = windowSize.width > windowSize.height
     val effectiveBookId =
@@ -502,7 +506,7 @@ fun ReaderScreen(
         snapshotBitmap != null &&
             isEpubBook &&
             state.settings.epubLastPageSnapshotEnabled &&
-            !isTextBook &&
+            !isNativeTextRender &&
             !isComicBook &&
             (state.isLoading || !epubFirstPaintReady)
     val snapshotAlpha by animateFloatAsState(
@@ -536,23 +540,23 @@ fun ReaderScreen(
         }
 
     val topControls =
-        remember(state.settings.readerTopBarItems, isTextBook) {
+        remember(state.settings.readerTopBarItems, isPlainTextBook) {
             state.settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) }
+                .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isPlainTextBook) }
         }
     val bottomControls =
         remember(
             state.settings.readerBottomBarItems,
             state.settings.showReaderBottomTabBar,
-            isTextBook,
+            isPlainTextBook,
         ) {
             if (!state.settings.showReaderBottomTabBar) {
                 emptyList()
             } else {
                 state.settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) }
+                    .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isPlainTextBook) }
             }
         }
     val overflowControls =
@@ -561,11 +565,11 @@ fun ReaderScreen(
             bottomControls,
             state.settings.readerMenuOrder,
             state.settings.readerBottomBarItems,
-            isTextBook,
+            isPlainTextBook,
         ) {
             resolveOverflowControls(
                 settings = state.settings,
-                isTextBook = isTextBook,
+                isTextBook = isPlainTextBook,
             )
         }
 
@@ -576,7 +580,7 @@ fun ReaderScreen(
                 val page = item.href.removePrefix("page:").toIntOrNull() ?: 0
                 comicNavigatorController.goToPage(page)
             }
-            isTextBook -> {
+            isNativeTextRender -> {
                 val line = item.href.removePrefix("line:").toIntOrNull() ?: 0
                 textNavigatorController.goToLine(line)
             }
@@ -609,7 +613,7 @@ fun ReaderScreen(
     fun returnToPreSearchLocation() {
         val anchor = searchReturnState.anchor ?: return
         pauseTtsAutoFollow()
-        if (isTextBook) {
+        if (isNativeTextRender) {
             val line =
                 anchor.locator.href
                     .takeIf { it.startsWith("line:") }
@@ -643,7 +647,7 @@ fun ReaderScreen(
                     comicNavigatorController.goToProgression(bookmark.progression)
                 }
             }
-            isTextBook -> {
+            isNativeTextRender -> {
                 val decoded = LocatorCodec.decode(bookmark.locatorJson)
                 val line = decoded?.href?.removePrefix("line:")?.toIntOrNull()
                 if (line != null) {
@@ -761,14 +765,14 @@ fun ReaderScreen(
             ReaderAction.PREVIOUS_PAGE -> {
                 when {
                     isComicBook -> comicNavigatorController.goBackward()
-                    isTextBook -> textNavigatorController.goBackward()
+                    isNativeTextRender -> textNavigatorController.goBackward()
                     else -> navigatorController.goBackward(state.settings.animatePageTurns)
                 }
             }
             ReaderAction.NEXT_PAGE -> {
                 when {
                     isComicBook -> comicNavigatorController.goForward()
-                    isTextBook -> textNavigatorController.goForward()
+                    isNativeTextRender -> textNavigatorController.goForward()
                     else -> navigatorController.goForward(state.settings.animatePageTurns)
                 }
             }
@@ -995,7 +999,7 @@ fun ReaderScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        isTextBook -> {
+                        isNativeTextRender && book != null -> {
                             TextBookReaderView(
                                 analyzedBook = analyzedTextBook,
                                 format = book.format,
@@ -1058,6 +1062,7 @@ fun ReaderScreen(
                                 },
                                 isLayoutDragging = isGhostingLayout,
                                 onLiveGuideGeometryChanged = { liveGuideGeometry = it },
+                                irImageLoader = callbacks.onLoadIrImage,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1127,7 +1132,7 @@ fun ReaderScreen(
 
             // Subtle reading status bar at the bottom for EPUB/PDF when enabled in Navigation settings
             if (
-                !isTextBook &&
+                !isNativeTextRender &&
                 openedPublication != null &&
                 state.settings.showFooterBar &&
                 !state.focusModeEnabled &&
@@ -1388,6 +1393,12 @@ fun ReaderScreen(
                     },
                     onCloseExtraDim = { extraDimExpanded = false },
                     onOpenCustomizeControls = { showCustomizeControls = true },
+                    canSwitchRenderEngine =
+                        book?.format == BookFormat.EPUB ||
+                            book?.format == BookFormat.AZW3 ||
+                            book?.format == BookFormat.MOBI,
+                    isUsingNativeIrEngine = state.isUsingNativeIrEngine,
+                    onSwitchRenderEngineMode = callbacks.onSwitchRenderEngineMode,
                     onRedownload = callbacks.onDownloadBook,
                     onOpenSettings = callbacks.onOpenSettings,
                     onOpenNotes = callbacks.onOpenNotes,
@@ -1474,7 +1485,7 @@ fun ReaderScreen(
                             pauseTtsAutoFollow()
                             when {
                                 isComicBook -> comicNavigatorController.goToProgression(fraction.toDouble())
-                                isTextBook -> textNavigatorController.goToProgression(fraction.toDouble())
+                                isNativeTextRender -> textNavigatorController.goToProgression(fraction.toDouble())
                                 openedPublication != null -> {
                                     val order = openedPublication.publication.readingOrder
                                     if (order.isNotEmpty()) {
@@ -1745,7 +1756,7 @@ fun ReaderScreen(
                 CustomizeReaderControlsDialog(
                     settings = state.settings,
                     chrome = chrome,
-                    isTextBook = isTextBook,
+                    isTextBook = isPlainTextBook,
                     onUpdateSettings = callbacks.onUpdateSettings,
                     onDismiss = { showCustomizeControls = false },
                     onOpenGestureStudio = {
@@ -1755,7 +1766,7 @@ fun ReaderScreen(
                 )
             }
 
-            if (state.showHeadingRulesSheet && isTextBook && headingRuleConfig != null) {
+            if (state.showHeadingRulesSheet && isPlainTextBook && headingRuleConfig != null) {
                 HeadingRulesSheet(
                     rawText = state.rawText,
                     format = book.format,
@@ -1892,7 +1903,7 @@ fun ReaderScreen(
                         activeDrag = drag,
                         settings = state.settings,
                         chrome = chrome,
-                        liveGeometry = if (isTextBook) liveGuideGeometry else null,
+                        liveGeometry = if (isNativeTextRender) liveGuideGeometry else null,
                     )
                 }
             }
@@ -1950,6 +1961,9 @@ private fun QuietReaderTopOverlayBar(
     onStepSearch: (Int) -> Unit = {},
     onSelectSearchMatch: (Int, TextSearchMatch) -> Unit = { _, _ -> },
     onLookupSearchQuery: () -> Unit = {},
+    canSwitchRenderEngine: Boolean = false,
+    isUsingNativeIrEngine: Boolean = false,
+    onSwitchRenderEngineMode: (BookRenderEngineMode) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val topInsets =
@@ -2342,6 +2356,39 @@ private fun QuietReaderTopOverlayBar(
                                     onOpenNotes()
                                 },
                             )
+                            if (canSwitchRenderEngine) {
+                                QuietPopupMenuItem(
+                                    text =
+                                        stringResource(
+                                            if (isUsingNativeIrEngine) {
+                                                UiR.string.reader_switch_to_compat_mode
+                                            } else {
+                                                UiR.string.reader_switch_to_fast_mode
+                                            },
+                                        ),
+                                    subtitle =
+                                        stringResource(
+                                            if (isUsingNativeIrEngine) {
+                                                UiR.string.reader_engine_fast_active
+                                            } else {
+                                                UiR.string.reader_engine_compat_active
+                                            },
+                                        ),
+                                    icon = Lucide.RefreshCw,
+                                    iconTint = chrome.accent,
+                                    chrome = chrome,
+                                    onClick = {
+                                        onShowOverflowChange(false)
+                                        onSwitchRenderEngineMode(
+                                            if (isUsingNativeIrEngine) {
+                                                BookRenderEngineMode.COMPATIBILITY_WEBVIEW
+                                            } else {
+                                                BookRenderEngineMode.FAST_IR
+                                            },
+                                        )
+                                    },
+                                )
+                            }
                             if (needsUtf8Conversion && detectedTextCharset != null) {
                                 QuietPopupMenuItem(
                                     text = stringResource(UiR.string.reader_convert_novel_utf8),

@@ -14,6 +14,10 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.BackgroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.text.style.UnderlineSpan
 import android.util.LruCache
 import com.linleon.reader.feature.reader.AnnotationKind
@@ -23,6 +27,7 @@ import com.linleon.reader.feature.reader.text.ChineseScriptConverter
 import com.linleon.reader.feature.reader.text.RenderedPage
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.ChineseScriptMode
+import com.linleon.reader.model.IrTextSpan
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBlock
 import kotlinx.coroutines.Dispatchers
@@ -234,7 +239,7 @@ internal class TextPageBitmapCache {
                             typeface = if (config.headingBold) boldTypeface else baseTypeface
                         }
                     cursorY += bodyLineHeightPx * config.chapterTitleTopMarginLines
-                    val text = convertAndDecorate(block.text, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
+                    val text = convertAndDecorate(block.text, block.spans, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
                     val layout = buildStaticLayout(text, headingPaint, contentW, layoutAlign, 1.28f, justify = false)
                     canvas.save()
                     canvas.translate(left, cursorY)
@@ -243,7 +248,7 @@ internal class TextPageBitmapCache {
                     cursorY += layout.height + bodyLineHeightPx * config.chapterTitleBottomMarginLines
                 }
                 is TextBlock.Paragraph -> {
-                    val text = convertAndDecorate(block.text, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
+                    val text = convertAndDecorate(block.text, block.spans, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
                     val layout =
                         buildStaticLayout(
                             text = text,
@@ -262,7 +267,7 @@ internal class TextPageBitmapCache {
                 is TextBlock.ListItem -> {
                     val indent = config.fontSizePx * 1.15f
                     canvas.drawText(block.marker, left + config.fontSizePx * 0.25f, cursorY + config.fontSizePx, bodyPaint)
-                    val text = convertAndDecorate(block.text, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
+                    val text = convertAndDecorate(block.text, block.spans, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
                     val itemW = (contentW - indent.roundToInt()).coerceAtLeast(48)
                     val layout =
                         buildStaticLayout(text, bodyPaint, itemW, layoutAlign, config.lineHeightMultiplier, justify = useJustification)
@@ -279,7 +284,7 @@ internal class TextPageBitmapCache {
                             color = config.accentArgb
                             typeface = italicTypeface
                         }
-                    val text = convertAndDecorate(block.text, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
+                    val text = convertAndDecorate(block.text, block.spans, config.chineseScriptMode, lineAnnotations, config.highlightArgb)
                     val quoteW = (contentW - indent.roundToInt()).coerceAtLeast(48)
                     val layout = buildStaticLayout(text, quotePaint, quoteW, layoutAlign, config.lineHeightMultiplier, justify = false)
                     canvas.save()
@@ -304,6 +309,30 @@ internal class TextPageBitmapCache {
                     layout.draw(canvas)
                     canvas.restore()
                     cursorY += layout.height + pad * 2f
+                }
+                is TextBlock.Image -> {
+                    val boxH = (bodyLineHeightPx * 5.5f).coerceAtMost((contentBottom - cursorY).coerceAtLeast(bodyLineHeightPx * 2f))
+                    val rect = RectF(left, cursorY, right, cursorY + boxH)
+                    canvas.drawRoundRect(rect, 14f, 14f, codeBgPaint)
+                    val label = block.caption.ifBlank { block.alt }.ifBlank { "Image" }
+                    val labelPaint =
+                        TextPaint(bodyPaint).apply {
+                            color = config.accentArgb
+                            textSize = config.fontSizePx * 0.82f
+                        }
+                    val lw = labelPaint.measureText(label)
+                    canvas.drawText(label, left + ((contentW - lw) * 0.5f).coerceAtLeast(8f), cursorY + boxH * 0.54f, labelPaint)
+                    cursorY += boxH
+                }
+                is TextBlock.Table -> {
+                    val tablePaint = TextPaint(bodyPaint).apply { textSize = config.fontSizePx * 0.88f }
+                    val joined = block.rows.joinToString("\n") { it.joinToString("  |  ") }
+                    val layout = buildStaticLayout(joined, tablePaint, contentW, Layout.Alignment.ALIGN_NORMAL, 1.3f, justify = false)
+                    canvas.save()
+                    canvas.translate(left, cursorY)
+                    layout.draw(canvas)
+                    canvas.restore()
+                    cursorY += layout.height
                 }
                 is TextBlock.ThematicBreak -> {
                     val lineY = cursorY + bodyLineHeightPx * 0.4f
@@ -349,13 +378,39 @@ internal class TextPageBitmapCache {
 
     private fun convertAndDecorate(
         rawText: String,
+        irSpans: List<IrTextSpan>,
         scriptMode: ChineseScriptMode,
         annotations: List<TextInlineAnnotation>,
         highlightArgb: Int,
     ): CharSequence {
         val converted = ChineseScriptConverter.convert(rawText, scriptMode)
-        if (annotations.isEmpty()) return converted
+        if (annotations.isEmpty() && irSpans.isEmpty()) return converted
         val ssb = SpannableStringBuilder(converted)
+        for (span in irSpans) {
+            val s = span.start.coerceIn(0, converted.length)
+            val e = span.end.coerceIn(s, converted.length)
+            if (e <= s) continue
+            val st = span.style
+            if (st.isBold && st.isItalic) {
+                ssb.setSpan(StyleSpan(Typeface.BOLD_ITALIC), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if (st.isBold) {
+                ssb.setSpan(StyleSpan(Typeface.BOLD), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if (st.isItalic) {
+                ssb.setSpan(StyleSpan(Typeface.ITALIC), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (st.isUnderline) {
+                ssb.setSpan(UnderlineSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (st.isStrike) {
+                ssb.setSpan(StrikethroughSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (st.isCode) {
+                ssb.setSpan(TypefaceSpan("monospace"), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (st.scaleX100 in 50..180 && st.scaleX100 != 100) {
+                ssb.setSpan(RelativeSizeSpan(st.scaleX100 / 100f), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         for (ann in annotations) {
             val snippet = ann.text.trim()
             if (snippet.isEmpty()) continue

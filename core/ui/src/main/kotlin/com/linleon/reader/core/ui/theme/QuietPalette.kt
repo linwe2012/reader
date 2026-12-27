@@ -127,16 +127,16 @@ object QuietReaderPalettes {
             QuietThemePreset(
                 id = "warm-night",
                 name = "Warm Night",
-                subtitle = "Warm dark paper & amber-gray ink", // i18n-ignore // i18n-ignore
-                backgroundHex = "#231F1A",
-                accentHex = "#B29A78",
-                textHex = "#C4B8A2",
+                subtitle = "Muted dusk plum & soft lavender ink", // i18n-ignore // i18n-ignore
+                backgroundHex = "#211D24",
+                accentHex = "#A493B0",
+                textHex = "#DAD2DF",
                 baseSliderPos = 0.98f,
                 inkSliderPos = 0.62f,
                 recommendedTexture = BackgroundTexture.PAPER_GRAIN,
-                lightBackgroundHex = "#EFE7DA",
-                lightAccentHex = "#9E8665",
-                lightTextHex = "#473D33",
+                lightBackgroundHex = "#EFEBF1",
+                lightAccentHex = "#7E6E8A",
+                lightTextHex = "#3E3645",
             ),
             QuietThemePreset(
                 id = "ink-night",
@@ -201,7 +201,7 @@ object QuietReaderPalettes {
             0.54f to "#C8B7B2",
             0.70f to "#9CA394",
             0.86f to "#2B3338",
-            1.00f to "#231F1A",
+            1.00f to "#211D24",
         )
 
     /** Continuous gradient stops for the Ink Density slider on light paper. */

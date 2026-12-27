@@ -254,7 +254,7 @@ data class HeadingPreviewResult(
     val headings: List<DetectedHeading> = emptyList(),
 )
 
-/** Parsed block types for TXT and Markdown rendering. */
+/** Parsed block types for TXT, Markdown, and Rust Book IR rendering. */
 sealed interface TextBlock {
     val index: Int
     val lineIndex: Int
@@ -267,6 +267,7 @@ sealed interface TextBlock {
         val level: Int,
         val text: String,
         val source: HeadingSource,
+        val spans: List<IrTextSpan> = emptyList(),
     ) : TextBlock
 
     data class Paragraph(
@@ -274,6 +275,8 @@ sealed interface TextBlock {
         override val lineIndex: Int,
         override val progression: Double,
         val text: String,
+        val spans: List<IrTextSpan> = emptyList(),
+        val align: IrTextAlign = IrTextAlign.INHERIT,
     ) : TextBlock
 
     data class ListItem(
@@ -282,6 +285,7 @@ sealed interface TextBlock {
         override val progression: Double,
         val marker: String,
         val text: String,
+        val spans: List<IrTextSpan> = emptyList(),
     ) : TextBlock
 
     data class CodeBlock(
@@ -297,6 +301,25 @@ sealed interface TextBlock {
         override val lineIndex: Int,
         override val progression: Double,
         val text: String,
+        val spans: List<IrTextSpan> = emptyList(),
+    ) : TextBlock
+
+    data class Image(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val resourcePath: String,
+        val alt: String = "",
+        val caption: String = "",
+        val widthPx: Int = 0,
+        val heightPx: Int = 0,
+    ) : TextBlock
+
+    data class Table(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val rows: List<List<String>>,
     ) : TextBlock
 
     data class ThematicBreak(
@@ -558,7 +581,8 @@ object TextBookAnalyzer {
                     is TextBlock.Paragraph -> block.text
                     is TextBlock.ListItem -> block.text
                     is TextBlock.BlockQuote -> block.text
-                    is TextBlock.CodeBlock, is TextBlock.ThematicBreak -> ""
+                    is TextBlock.Table -> block.rows.joinToString(". ") { it.joinToString(", ") }
+                    is TextBlock.CodeBlock, is TextBlock.Image, is TextBlock.ThematicBreak -> ""
                 }.trim()
             if (raw.isEmpty()) continue
             val chunks =

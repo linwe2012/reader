@@ -151,10 +151,18 @@ fi
   -PenableAbiSplits=false \
   :app:bundleRelease
 
-APK_ARM64="app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
-APK_ARMV7="app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk"
-APK_UNIVERSAL="app/build/outputs/apk/debug/app-universal-debug.apk"
-AAB_RELEASE="app/build/outputs/bundle/release/app-release.aab"
+if [[ -n "${READER_BUILD_DIR:-}" ]]; then
+  APP_BUILD_DIR="${READER_BUILD_DIR}/app"
+elif [[ "$(uname -s)" == "Darwin" && "${CI:-}" != "true" ]]; then
+  APP_BUILD_DIR="${HOME}/Library/Caches/reader/build/app"
+else
+  APP_BUILD_DIR="app/build"
+fi
+
+APK_ARM64="${APP_BUILD_DIR}/outputs/apk/debug/app-arm64-v8a-debug.apk"
+APK_ARMV7="${APP_BUILD_DIR}/outputs/apk/debug/app-armeabi-v7a-debug.apk"
+APK_UNIVERSAL="${APP_BUILD_DIR}/outputs/apk/debug/app-universal-debug.apk"
+AAB_RELEASE="${APP_BUILD_DIR}/outputs/bundle/release/app-release.aab"
 
 test -s "$APK_ARM64"
 test -s "$APK_ARMV7"
@@ -168,7 +176,7 @@ install_local_release_via_adb() {
   echo "Building local R8 arm64-v8a release APK for ADB install..."
   ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease
 
-  local unsigned_apk="app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
+  local unsigned_apk="${APP_BUILD_DIR}/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
   test -s "$unsigned_apk"
 
   local apksigner_bin=""

@@ -431,7 +431,7 @@ class RidgePushRenderer : PageTurnRenderer {
         val r = (Color.red(baseColor) * 0.93f).toInt().coerceIn(0, 255)
         val g = (Color.green(baseColor) * 0.92f).toInt().coerceIn(0, 255)
         val b = (Color.blue(baseColor) * 0.90f).toInt().coerceIn(0, 255)
-        return Color.argb(248, r, g, b)
+        return Color.argb(255, r, g, b)
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)

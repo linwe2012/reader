@@ -102,6 +102,16 @@
     <string name="about_formats_value">EPUB · PDF · TXT · Markdown</string>
     <string name="about_privacy_title">Local y privado</string>
     <string name="about_version_label">Versión</string>
+    <string name="about_section_developer">Desarrollador</string>
+    <string name="about_developer_options">Opciones de desarrollador</string>
+    <string name="about_developer_options_sub">Mostrar controles de inspección de materiales y shaders de portada</string>
+    <string name="cover_light_section">Luz de lectura</string>
+    <string name="cover_light_x">Horizontal (X)</string>
+    <string name="cover_light_y">Vertical (Y)</string>
+    <string name="cover_light_z">Distancia (Z)</string>
+    <string name="cover_light_intensity">Intensidad</string>
+    <string name="cover_light_warmth">Calidez</string>
+    <string name="cover_light_reset">Restablecer</string>
     <string name="about_installed_version">Versión instalada: v%1$s</string>
     <string name="about_auto_check">Buscar actualizaciones al iniciar</string>
     <string name="about_auto_check_sub">Solo consulta GitHub Releases</string>
@@ -296,7 +306,7 @@
     <string name="theme_preset_old_paper_name">Papel antiguo</string>
     <string name="theme_preset_old_paper_sub">Papel clásico de archivo y pizarra</string>
     <string name="theme_preset_warm_night_name">Noche cálida</string>
-    <string name="theme_preset_warm_night_sub">Papel oscuro cálido y tinta ámbar</string>
+    <string name="theme_preset_warm_night_sub">Ciruela crepuscular y tinta lavanda suave</string>
     <string name="theme_preset_ink_night_name">Noche tinta</string>
     <string name="theme_preset_ink_night_sub">Pizarra oscura de baja luz azul</string>
     <string name="theme_preset_mist_pink_name">Arcilla rosa</string>
@@ -911,6 +921,7 @@
     <string name="book_detail_material_weave">Tejido</string>
     <string name="book_detail_material_board">Cartón mate</string>
     <string name="book_detail_cover_color">Color de portada</string>
+    <string name="book_detail_spine_color">Color del lomo</string>
     <string name="book_detail_text_color">Color del texto</string>
     <string name="book_detail_custom_cover">Portada personalizada</string>
     <string name="book_detail_custom_cover_sub">Reemplaza la portada del libro o la primera página del PDF con una cubierta de tela</string>
@@ -1162,6 +1173,7 @@
     <string name="cover_presets_label">Preajustes</string>
     <string name="cover_reset_action">Restablecer</string>
     <string name="cover_tab_finish">Acabado</string>
+    <string name="cover_tab_spine">Lomo</string>
     <string name="cover_tab_pattern">Trama</string>
     <string name="cover_tab_motif">Motivo</string>
     <string name="cover_tab_text">Texto</string>
@@ -1245,6 +1257,20 @@
     <string name="cover_preset_obi">Obi</string>
     <string name="cover_preset_editorial">Editorial</string>
     <string name="cover_preset_glass">Cristal</string>
+    <string name="cover_preset_oxblood">Burdeos</string>
+    <string name="cover_preset_midnight">Medianoche</string>
+    <string name="cover_preset_field_notes">Cuaderno</string>
+    <string name="cover_preset_ink_wash">Tinta aguada</string>
+    <string name="cover_preset_signal">Señal</string>
+    <string name="cover_presets_more">Más</string>
+    <string name="cover_presets_less">Menos</string>
+    <string name="cover_undo_action">Deshacer</string>
+    <string name="cover_tab_typography">Tipografía</string>
+    <string name="cover_tab_decoration">Decoración</string>
+    <string name="cover_frame_hairline">Línea fina</string>
+    <string name="cover_frame_rule_accent">Línea roja</string>
+    <string name="cover_frame_rising_sun">Sol naciente</string>
+    <string name="cover_motif_eight_point_star">Estrella</string>
     <string name="cover_material_auto">Auto</string>
     <string name="cover_material_glossy">Brillante</string>
     <string name="cover_material_leather">Cuero</string>
@@ -1260,4 +1286,8 @@
     <string name="cover_pbr_roughness">Rugosidad</string>
     <string name="cover_pbr_metallic">Metálico</string>
     <string name="cover_pbr_normal">Normal</string>
+    <string name="reader_switch_to_compat_mode">Cambiar a modo de compatibilidad</string>
+    <string name="reader_switch_to_fast_mode">Cambiar a modo nativo rápido</string>
+    <string name="reader_engine_fast_active">Modo rápido activo (IR nativo)</string>
+    <string name="reader_engine_compat_active">Modo de compatibilidad activo (WebView)</string>
 </resources>

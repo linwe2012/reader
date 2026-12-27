@@ -179,7 +179,7 @@ class ReaderStyleMapperTest {
             listOf(
                 ReaderThemePreset.LIGHT to "#DCCFBE",
                 ReaderThemePreset.WARM_SEPIA to "#F6EFE0",
-                ReaderThemePreset.DARK_GRAY to "#231F1A",
+                ReaderThemePreset.DARK_GRAY to "#211D24",
                 ReaderThemePreset.OLED_TRUE_BLACK to "#000000",
             )
         for ((preset, expectedBg) in presets) {
@@ -225,7 +225,7 @@ class ReaderStyleMapperTest {
                 followSystemTheme = true,
             )
         assertEquals(
-            "#231F1A",
+            "#211D24",
             com.linleon.reader.core.ui.theme.ReaderThemeResolver
                 .resolve(settings, systemIsDark = true)
                 .backgroundHex,

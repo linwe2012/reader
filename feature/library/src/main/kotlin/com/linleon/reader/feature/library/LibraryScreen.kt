@@ -2020,20 +2020,36 @@ fun BookCoverThumbnail(
     cornerRadius: Dp = if (compact) 6.dp else 10.dp,
     progressBar: Float? = null,
     coverStyle: BookCoverStyle = BookCoverStyle(),
+    maxDimPxOverride: Int? = null,
 ) {
     val coverPath = book.effectiveCoverPath
-    val maxDimPx = if (compact) COMPACT_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
+    val maxDimPx = maxDimPxOverride ?: if (compact) COMPACT_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
     // Fast in-memory LRU hit avoids main-thread BitmapFactory stalls when returning to Library.
+    // When decoding a higher-res stage cover, seed frame 0 with any cached thumbnail to avoid flashes.
     var bitmap by remember(coverPath, maxDimPx) {
-        mutableStateOf(coverPath?.let { CoverBitmapCache.get(it, maxDimPx) })
+        mutableStateOf(
+            coverPath?.let { path ->
+                CoverBitmapCache.get(path, maxDimPx)
+                    ?: if (maxDimPxOverride != null) {
+                        CoverBitmapCache.get(path, GRID_COVER_MAX_DIM_PX)
+                            ?: CoverBitmapCache.get(path, COMPACT_COVER_MAX_DIM_PX)
+                    } else {
+                        null
+                    }
+            },
+        )
+    }
+    var hasExactBitmap by remember(coverPath, maxDimPx) {
+        mutableStateOf(coverPath != null && CoverBitmapCache.get(coverPath, maxDimPx) != null)
     }
     var decodeFailed by remember(coverPath, maxDimPx) { mutableStateOf(false) }
     LaunchedEffect(coverPath, maxDimPx) {
-        if (coverPath != null && bitmap == null) {
+        if (coverPath != null && !hasExactBitmap) {
             val decoded = CoverBitmapCache.getOrDecode(coverPath, maxDimPx)
             if (decoded != null) {
                 bitmap = decoded
-            } else {
+                hasExactBitmap = true
+            } else if (bitmap == null) {
                 decodeFailed = true
             }
         }

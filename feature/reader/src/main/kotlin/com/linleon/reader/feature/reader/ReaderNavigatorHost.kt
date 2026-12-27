@@ -319,7 +319,7 @@ fun ReaderNavigatorHost(
                                                     (initialReadiumLocator.locations.progression ?: 0.0),
                                             ) > 0.005
                                     )
-                            if (needsJump && initialReadiumLocator != null) {
+                            if (needsJump) {
                                 adopted.fragment.go(initialReadiumLocator, animated = false)
                             } else {
                                 firstPaintNotified.value = true

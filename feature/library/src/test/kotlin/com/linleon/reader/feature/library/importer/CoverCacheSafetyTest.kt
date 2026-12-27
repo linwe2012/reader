@@ -21,7 +21,9 @@ class CoverCacheSafetyTest {
     @After
     fun removeSyntheticCoverFiles() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        File(context.filesDir, "covers").listFiles().orEmpty()
+        File(context.filesDir, "covers")
+            .listFiles()
+            .orEmpty()
             .filter { it.name.startsWith("safety-cover-book-") || it.name.startsWith("safety-cover-concurrent-") }
             .forEach(File::delete)
     }

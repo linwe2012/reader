@@ -102,6 +102,16 @@
     <string name="about_formats_value">EPUB · PDF · TXT · Markdown</string>
     <string name="about_privacy_title">Local-first &amp; private</string>
     <string name="about_version_label">Version</string>
+    <string name="about_section_developer">Developer</string>
+    <string name="about_developer_options">Developer options</string>
+    <string name="about_developer_options_sub">Show cover material and shader inspection controls</string>
+    <string name="cover_light_section">Reading light</string>
+    <string name="cover_light_x">Horizontal (X)</string>
+    <string name="cover_light_y">Vertical (Y)</string>
+    <string name="cover_light_z">Distance (Z)</string>
+    <string name="cover_light_intensity">Intensity</string>
+    <string name="cover_light_warmth">Warmth</string>
+    <string name="cover_light_reset">Reset</string>
     <string name="about_installed_version">Installed version: v%1$s</string>
     <string name="about_auto_check">Check updates on startup</string>
     <string name="about_auto_check_sub">Checks GitHub Releases only</string>
@@ -296,7 +306,7 @@
     <string name="theme_preset_old_paper_name">Aged Paper</string>
     <string name="theme_preset_old_paper_sub">Classic archival paper &amp; slate accent</string>
     <string name="theme_preset_warm_night_name">Warm Night</string>
-    <string name="theme_preset_warm_night_sub">Warm dark paper &amp; amber-gray ink</string>
+    <string name="theme_preset_warm_night_sub">Muted dusk plum &amp; soft lavender ink</string>
     <string name="theme_preset_ink_night_name">Ink Night</string>
     <string name="theme_preset_ink_night_sub">Low-blue-light deep ink slate</string>
     <string name="theme_preset_mist_pink_name">Rose Clay</string>
@@ -935,6 +945,7 @@
     <string name="book_detail_material_weave">Bindery weave</string>
     <string name="book_detail_material_board">Matte board</string>
     <string name="book_detail_cover_color">Cover color</string>
+    <string name="book_detail_spine_color">Spine color</string>
     <string name="book_detail_text_color">Text color</string>
     <string name="book_detail_custom_cover">Custom cover</string>
     <string name="book_detail_custom_cover_sub">Replace the book\'s cover or PDF first page with a custom cloth cover</string>
@@ -1162,6 +1173,7 @@
     <string name="cover_presets_label">Presets</string>
     <string name="cover_reset_action">Reset</string>
     <string name="cover_tab_finish">Finish</string>
+    <string name="cover_tab_spine">Spine</string>
     <string name="cover_tab_pattern">Pattern</string>
     <string name="cover_tab_motif">Motif</string>
     <string name="cover_tab_text">Text</string>
@@ -1245,6 +1257,20 @@
     <string name="cover_preset_obi">Obi</string>
     <string name="cover_preset_editorial">Editorial</string>
     <string name="cover_preset_glass">Frosted</string>
+    <string name="cover_preset_oxblood">Oxblood</string>
+    <string name="cover_preset_midnight">Midnight</string>
+    <string name="cover_preset_field_notes">Field Notes</string>
+    <string name="cover_preset_ink_wash">Ink Wash</string>
+    <string name="cover_preset_signal">Signal</string>
+    <string name="cover_presets_more">More</string>
+    <string name="cover_presets_less">Less</string>
+    <string name="cover_undo_action">Undo</string>
+    <string name="cover_tab_typography">Typography</string>
+    <string name="cover_tab_decoration">Decoration</string>
+    <string name="cover_frame_hairline">Hairline</string>
+    <string name="cover_frame_rule_accent">Rule accent</string>
+    <string name="cover_frame_rising_sun">Rising sun</string>
+    <string name="cover_motif_eight_point_star">Star</string>
     <string name="cover_material_auto">Auto</string>
     <string name="cover_material_glossy">Glossy</string>
     <string name="cover_material_leather">Leather</string>
@@ -1260,4 +1286,8 @@
     <string name="cover_pbr_roughness">Roughness</string>
     <string name="cover_pbr_metallic">Metallic</string>
     <string name="cover_pbr_normal">Normal</string>
+    <string name="reader_switch_to_compat_mode">Switch to compatibility mode</string>
+    <string name="reader_switch_to_fast_mode">Switch to fast native mode</string>
+    <string name="reader_engine_fast_active">Fast mode active (Native IR)</string>
+    <string name="reader_engine_compat_active">Compatibility mode active (WebView)</string>
 </resources>

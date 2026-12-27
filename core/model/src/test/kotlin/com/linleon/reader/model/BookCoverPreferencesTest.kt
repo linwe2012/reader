@@ -83,39 +83,72 @@ class BookCoverPreferencesTest {
     }
 
     @Test
-    fun presetsAreUniqueAndPreserveMaterialAndRenderMode() {
+    fun presetsAreUniqueAndSelfContainedWithoutLeakingToggles() {
+        assertEquals(5, BookCoverPresets.featured.size)
+        assertEquals(12, BookCoverPresets.legacy.size)
         val presets = BookCoverPresets.items
-        assertEquals(12, presets.size)
+        assertEquals(17, presets.size)
         assertEquals(presets.size, presets.map { it.id }.toSet().size)
 
         val base =
             BookCoverStyle(
                 renderMode = BookCoverRenderMode.GENERATED,
                 material = BookCoverMaterial.BINDERY_WEAVE,
+                materialAuto = false,
                 showRibbon = true,
+                spotUvTitle = true,
+                blindEmbossPattern = true,
+                goldFoilEnabled = false,
             )
-        val applied = base.applyPreset(presets.first { it.id == "ancient" })
+        val ancient = presets.first { it.id == "ancient" }
+        val applied = base.applyPreset(ancient)
         assertEquals(BookCoverRenderMode.GENERATED, applied.renderMode)
-        assertTrue(applied.materialAuto)
         assertEquals(BookCoverMaterial.MULBERRY_PAPER, applied.resolveMaterial())
-        assertTrue(applied.showRibbon)
+        assertFalse("Preset should reset leaked showRibbon toggle", applied.showRibbon)
+        assertFalse("Preset should reset leaked spotUvTitle toggle", applied.spotUvTitle)
+        assertFalse("Preset should reset leaked blindEmbossPattern toggle", applied.blindEmbossPattern)
         assertEquals(BookCoverBinding.STITCHED, applied.binding)
         assertEquals(BookCoverTextLayout.VERTICAL_SLIP, applied.textLayout)
         assertEquals(BookCoverPattern.CLOUD, applied.pattern)
         assertEquals(BookCoverMotif.SHANSHUI, applied.motif)
+        assertTrue(applied.matchesPreset(ancient))
 
         assertEquals(
             BookCoverMaterial.BURNISHED_LEATHER,
-            applied.copy(binding = BookCoverBinding.HARDCOVER, frame = BookCoverFrame.LEATHER).resolveMaterial(),
+            applied.copy(binding = BookCoverBinding.HARDCOVER, frame = BookCoverFrame.LEATHER, materialAuto = true).resolveMaterial(),
+        )
+        assertEquals(
+            BookCoverMaterial.BURNISHED_LEATHER,
+            applied.copy(binding = BookCoverBinding.HARDCOVER, frame = BookCoverFrame.HAIRLINE, materialAuto = true).resolveMaterial(),
         )
         assertEquals(
             BookCoverMaterial.GLOSSY_JACKET,
-            applied.copy(binding = BookCoverBinding.FLAT, frame = BookCoverFrame.GLASS).resolveMaterial(),
+            applied.copy(binding = BookCoverBinding.FLAT, frame = BookCoverFrame.GLASS, materialAuto = true).resolveMaterial(),
         )
         assertEquals(
             BookCoverMaterial.BINDERY_WEAVE,
             applied.copy(materialAuto = false, material = BookCoverMaterial.BINDERY_WEAVE).resolveMaterial(),
         )
+    }
+
+    @Test
+    fun presetRoundTripAtoBtoAIsExactAndMatchesPresetDetectsAnyDifference() {
+        val oxblood = BookCoverPresets.featured.first { it.id == "oxblood" }
+        val signal = BookCoverPresets.featured.first { it.id == "signal" }
+        val start = BookCoverStyle(renderMode = BookCoverRenderMode.GENERATED)
+
+        val a1 = start.applyPreset(oxblood)
+        val b = a1.applyPreset(signal)
+        val a2 = b.applyPreset(oxblood)
+
+        assertTrue(a1.resolvedAppearanceEquals(a2))
+        assertTrue(a1.matchesPreset(oxblood))
+        assertTrue(b.matchesPreset(signal))
+        assertFalse(a1.matchesPreset(signal))
+        assertFalse(a1.copy(showRibbon = true).matchesPreset(oxblood))
+        assertFalse(a1.copy(goldFoilEnabled = false).matchesPreset(oxblood))
+        assertFalse(a1.copy(spotUvTitle = true).matchesPreset(oxblood))
+        assertFalse(a1.copy(colorHex = "#123456").matchesPreset(oxblood))
     }
 
     @Test

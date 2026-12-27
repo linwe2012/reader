@@ -1,9 +1,12 @@
 package com.linleon.reader.feature.reader
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.linleon.reader.feature.reader.ir.NativeBookIrSession
+import com.linleon.reader.feature.reader.ir.NativeIrOpenOutcome
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
@@ -15,6 +18,7 @@ import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookMetadataOverride
+import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkRepository
@@ -29,6 +33,7 @@ import com.linleon.reader.model.HeadingDetectionMode
 import com.linleon.reader.model.HeadingPreset
 import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.IndexedTextBookSession
+import com.linleon.reader.model.IrFallbackReason
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalAiAvailability
@@ -107,6 +112,10 @@ data class ReaderUiState(
     val searchMatches: List<TextSearchMatch> = emptyList(),
     val isSearching: Boolean = false,
     val searchHasMore: Boolean = false,
+    val isUsingNativeIrEngine: Boolean = false,
+    val activeRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
+    val renderEngineFallbackReason: IrFallbackReason = IrFallbackReason.NONE,
+    val renderEngineFallbackDetail: String? = null,
     val statusMessage: String? = null,
 ) {
     val isCurrentPositionBookmarked: Boolean
@@ -230,6 +239,7 @@ class ReaderViewModel(
     private var windowJob: Job? = null
     private var searchJob: Job? = null
     private var activeTextSession: IndexedTextBookSession? = null
+    private var activeNativeIrSession: NativeBookIrSession? = null
     private var pendingLocator: LocatorData? = null
     private var ghostAnchorLine: Int? = null
     private var ghostAnchorHref: String? = null
@@ -346,9 +356,60 @@ class ReaderViewModel(
                 return
             }
 
+            val isIrEligible =
+                book.format == BookFormat.EPUB ||
+                    book.format == BookFormat.AZW3 ||
+                    book.format == BookFormat.MOBI
+            val effectiveMode = _uiState.value.settings.renderEngineModeFor(book.id.value)
+            var fallbackReason = IrFallbackReason.NONE
+            var fallbackDetail: String? = null
+
+            if (isIrEligible && effectiveMode != BookRenderEngineMode.COMPATIBILITY_WEBVIEW) {
+                val irFileResult = withContext(Dispatchers.IO) { resolveIrSourceFile(book) }
+                val irFile = irFileResult.getOrNull()
+                if (irFile != null) {
+                    when (val outcome = NativeBookIrSession.open(irFile.absolutePath, book.format, effectiveMode)) {
+                        is NativeIrOpenOutcome.Ready -> {
+                            activeNativeIrSession?.close()
+                            activeNativeIrSession = outcome.session
+                            activeTextSession?.close()
+                            activeTextSession = null
+                            _openedPublication.value = null
+                            openedLocalPath = book.localFilePath
+                            _uiState.update {
+                                it.copy(
+                                    book = book,
+                                    isLoading = false,
+                                    isFixedLayout = false,
+                                    analyzedTextBook = outcome.analyzedBook,
+                                    textWindow = null,
+                                    tocItems = outcome.analyzedBook.tocItems,
+                                    currentLocator = restoredLocator,
+                                    currentProgression = savedProgress?.progression ?: 0.0,
+                                    isUsingNativeIrEngine = true,
+                                    activeRenderEngineMode = effectiveMode,
+                                    renderEngineFallbackReason = IrFallbackReason.NONE,
+                                    renderEngineFallbackDetail = null,
+                                )
+                            }
+                            return
+                        }
+                        is NativeIrOpenOutcome.FallbackToWebView -> {
+                            fallbackReason = outcome.reason
+                            fallbackDetail = outcome.detail
+                        }
+                    }
+                } else {
+                    fallbackReason = IrFallbackReason.PARSE_ERROR
+                    fallbackDetail = irFileResult.exceptionOrNull()?.message
+                }
+            }
+
             publicationSession
                 .openBook(book)
                 .onSuccess { opened ->
+                    activeNativeIrSession?.close()
+                    activeNativeIrSession = null
                     openedLocalPath = book.localFilePath
                     _openedPublication.value = opened
                     _uiState.update {
@@ -356,9 +417,15 @@ class ReaderViewModel(
                             book = book,
                             isLoading = false,
                             isFixedLayout = opened.isFixedLayout,
+                            analyzedTextBook = null,
+                            textWindow = null,
                             tocItems = opened.tocItems,
                             currentLocator = restoredLocator,
                             currentProgression = savedProgress?.progression ?: 0.0,
+                            isUsingNativeIrEngine = false,
+                            activeRenderEngineMode = effectiveMode,
+                            renderEngineFallbackReason = fallbackReason,
+                            renderEngineFallbackDetail = fallbackDetail,
                         )
                     }
                 }.onFailure { error ->
@@ -2033,9 +2100,82 @@ class ReaderViewModel(
         flushProgressNow()
         activeTextSession?.close()
         activeTextSession = null
+        activeNativeIrSession?.close()
+        activeNativeIrSession = null
         _openedPublication.value = null
         super.onCleared()
     }
+
+    suspend fun loadIrImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadBitmap(resourcePath)
+
+    fun switchRenderEngineMode(mode: BookRenderEngineMode) {
+        viewModelScope.launch {
+            val book = _uiState.value.book ?: return@launch
+            settingsRepository.update { it.copy(bookRenderEngineModes = it.bookRenderEngineModes + (bookId.value to mode)) }
+            val currentProg = _uiState.value.currentProgression
+            val currentLoc = _uiState.value.currentLocator
+            activeNativeIrSession?.close()
+            activeNativeIrSession = null
+            _openedPublication.value = null
+            _uiState.update {
+                it.copy(
+                    analyzedTextBook = null,
+                    textWindow = null,
+                    activeRenderEngineMode = mode,
+                )
+            }
+            openLocalPublication(
+                book = book,
+                preloadedProgress =
+                    ReadingProgress(
+                        bookId = bookId,
+                        locatorJson = currentLoc?.toJson().orEmpty(),
+                        progression = currentProg,
+                        updatedAtEpochMs = System.currentTimeMillis(),
+                    ),
+            )
+        }
+    }
+
+    private fun resolveIrSourceFile(book: Book): Result<File> =
+        runCatching {
+            val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+            if (localPath != null) {
+                val localFile = File(localPath)
+                if (localFile.isFile && localFile.canRead()) return@runCatching localFile
+            }
+            val context = appContext ?: error("Missing application context")
+            val uri = book.sourceUri.toUri()
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                val file = File(requireNotNull(uri.path))
+                if (file.isFile && file.canRead()) return@runCatching file
+            }
+            val cacheDir = File(context.cacheDir, IR_CACHE_DIR_NAME).apply { mkdirs() }
+            val ext = book.format.name.lowercase()
+            val targetFile = File(cacheDir, "${book.id.value}.$ext")
+            if (targetFile.isFile && book.fileSizeBytes > 0L && targetFile.length() == book.fileSizeBytes) {
+                return@runCatching targetFile
+            }
+            val tempFile = File(cacheDir, ".${book.id.value}.$ext.tmp")
+            val input =
+                context.contentResolver.openInputStream(uri)
+                    ?: error("Source book file could not be opened")
+            var completed = false
+            try {
+                input.use { inp ->
+                    tempFile.outputStream().use { out -> inp.copyTo(out) }
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                completed = true
+            } finally {
+                if (!completed) tempFile.delete()
+            }
+            targetFile
+        }
 
     companion object {
         private const val DEFAULT_DEBOUNCE_MS = 500L
@@ -2046,6 +2186,7 @@ class ReaderViewModel(
         private const val LINE_HREF_PREFIX = "line:"
         private const val PAGE_HREF_PREFIX = "page:"
         private const val COMIC_CACHE_DIR_NAME = "cbz_open"
+        private const val IR_CACHE_DIR_NAME = "ir_open"
         private const val MIN_BRIGHTNESS = 0.01f
         private const val KEEP_AWAKE_STEP_MINUTES = 10
         private const val SECONDS_PER_MINUTE = 60

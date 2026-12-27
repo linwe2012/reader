@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookCoverStyleCodec
+import com.linleon.reader.model.CoverLightConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -28,6 +29,7 @@ internal data class CoverRenderRequest(
     val widthPx: Int,
     val heightPx: Int,
     val densityBucket: Float,
+    val lightConfig: CoverLightConfig = CoverLightConfig.DEFAULT,
 )
 
 /** Immutable cached PBR texture bundle held in RAM for real-time AGSL shading and fallback display. */
@@ -50,11 +52,11 @@ internal class CachedPbrBundle(
  * [RENDER_VERSION], so any edit automatically invalidates without manual purging.
  */
 internal object GeneratedCoverCache {
-    private const val RENDER_VERSION = 3
+    private const val RENDER_VERSION = 5
     private const val DISK_DIR_NAME = "generated_covers"
     private const val PBR_DISK_DIR_NAME = "generated_covers/pbr"
     private const val MAX_MEMORY_BYTES = 16 * 1024 * 1024
-    private const val MAX_PBR_MEMORY_BYTES = 16 * 1024 * 1024
+    private const val MAX_PBR_MEMORY_BYTES = 32 * 1024 * 1024
     internal const val MAX_DISK_FILES = 64
     internal const val MAX_PBR_DISK_SETS = 12
     private const val COMPACT_WIDTH_PX = 200
@@ -63,6 +65,9 @@ internal object GeneratedCoverCache {
     private const val STANDARD_WIDTH_PX = 480
     private const val STANDARD_MIN_HEIGHT_PX = 520
     private const val STANDARD_MAX_HEIGHT_PX = 800
+    private const val HIGH_RES_WIDTH_PX = 720
+    private const val HIGH_RES_MIN_HEIGHT_PX = 780
+    private const val HIGH_RES_MAX_HEIGHT_PX = 1200
     private const val DEFAULT_ASPECT = 0.68f
     private const val PNG_QUALITY = 100
     private const val BYTES_PER_ARGB_PIXEL = 4
@@ -89,17 +94,28 @@ internal object GeneratedCoverCache {
     fun bucketSize(
         compact: Boolean,
         aspectRatio: Float = DEFAULT_ASPECT,
+        highRes: Boolean = false,
     ): Pair<Int, Int> {
         val safeAspect = aspectRatio.coerceIn(0.45f, 1.15f)
-        return if (compact) {
-            val h = (COMPACT_WIDTH_PX / safeAspect).roundToInt().coerceIn(COMPACT_MIN_HEIGHT_PX, COMPACT_MAX_HEIGHT_PX)
-            COMPACT_WIDTH_PX to h
-        } else {
-            val h =
-                (STANDARD_WIDTH_PX / safeAspect)
-                    .roundToInt()
-                    .coerceIn(STANDARD_MIN_HEIGHT_PX, STANDARD_MAX_HEIGHT_PX)
-            STANDARD_WIDTH_PX to h
+        return when {
+            highRes -> {
+                val h =
+                    (HIGH_RES_WIDTH_PX / safeAspect)
+                        .roundToInt()
+                        .coerceIn(HIGH_RES_MIN_HEIGHT_PX, HIGH_RES_MAX_HEIGHT_PX)
+                HIGH_RES_WIDTH_PX to h
+            }
+            compact -> {
+                val h = (COMPACT_WIDTH_PX / safeAspect).roundToInt().coerceIn(COMPACT_MIN_HEIGHT_PX, COMPACT_MAX_HEIGHT_PX)
+                COMPACT_WIDTH_PX to h
+            }
+            else -> {
+                val h =
+                    (STANDARD_WIDTH_PX / safeAspect)
+                        .roundToInt()
+                        .coerceIn(STANDARD_MIN_HEIGHT_PX, STANDARD_MAX_HEIGHT_PX)
+                STANDARD_WIDTH_PX to h
+            }
         }
     }
 
@@ -124,6 +140,19 @@ internal object GeneratedCoverCache {
                 append('|').append(if (request.compact) '1' else '0')
                 append('|').append("${request.widthPx}x${request.heightPx}")
                 append('|').append(request.densityBucket)
+                val lc = request.lightConfig.sanitized()
+                append('|')
+                    .append(
+                        String.format(
+                            Locale.US,
+                            "%.2f,%.2f,%.2f,%.2f,%.2f",
+                            lc.x,
+                            lc.y,
+                            lc.z,
+                            lc.intensity,
+                            lc.warmth,
+                        ),
+                    )
             }
         val digest = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { b -> String.format(Locale.US, "%02x", b) }.take(HASH_HEX_PREFIX_LEN)

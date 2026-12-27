@@ -1,7 +1,6 @@
 package com.linleon.reader.feature.library
 
 import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,6 +85,7 @@ import com.linleon.reader.model.BookCoverPresets
 import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookCoverTextLayout
+import android.graphics.Canvas as AndroidCanvas
 import com.linleon.reader.core.ui.R as UiR
 
 /**
@@ -103,13 +104,25 @@ internal fun BookCoverCustomizer(
     isCustomNonPresetTextColor: Boolean,
     chrome: QuietChromeTokens,
     onUpdateCoverStyle: (BookCoverStyle) -> Unit,
+    onSpineTabSelectedChanged: (Boolean) -> Unit = {},
 ) {
     var selectedTab by remember(book.id.value) { mutableIntStateOf(0) }
     var showCustomColorPicker by remember(book.id.value) { mutableStateOf(false) }
     var showCustomTextColorPicker by remember(book.id.value) { mutableStateOf(false) }
+    var showCustomSpineColorPicker by remember(book.id.value) { mutableStateOf(false) }
+    val initialMatchesLegacy = remember(book.id.value) { BookCoverPresets.legacy.any { coverStyle.matchesPreset(it) } }
+    var showMorePresets by remember(book.id.value) { mutableStateOf(initialMatchesLegacy) }
+    val undoStack = remember(book.id.value) { mutableStateListOf<BookCoverStyle>() }
+
+    fun applyStyle(next: BookCoverStyle) {
+        if (next == coverStyle) return
+        if (undoStack.size >= 24) undoStack.removeAt(0)
+        undoStack.add(coverStyle)
+        onUpdateCoverStyle(next)
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
-        // 1-tap curated presets strip with live cached mini covers
+        // 5 featured curated presets + collapsible More (12 legacy presets) + Undo/Reset
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -121,46 +134,103 @@ internal fun BookCoverCustomizer(
                     style = MaterialTheme.typography.labelMedium,
                     color = chrome.inkMuted,
                 )
-                if (!coverStyle.hasDefaultDesign || coverStyle.sanitizedColorHex != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (undoStack.isNotEmpty()) {
+                        Text(
+                            text = stringResource(UiR.string.cover_undo_action),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.accent,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val previous = undoStack.removeAt(undoStack.lastIndex)
+                                        onUpdateCoverStyle(previous)
+                                    }.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (!coverStyle.hasDefaultDesign || coverStyle.sanitizedColorHex != null) {
+                        Text(
+                            text = stringResource(UiR.string.cover_reset_action),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.accent,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        applyStyle(
+                                            BookCoverStyle(
+                                                renderMode = coverStyle.renderMode,
+                                                material = coverStyle.material,
+                                            ),
+                                        )
+                                    }.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                     Text(
-                        text = stringResource(UiR.string.cover_reset_action),
+                        text =
+                            stringResource(
+                                if (showMorePresets) UiR.string.cover_presets_less else UiR.string.cover_presets_more,
+                            ),
                         style = MaterialTheme.typography.labelMedium,
-                        color = chrome.accent,
+                        color = chrome.inkMuted,
                         modifier =
                             Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    onUpdateCoverStyle(
-                                        BookCoverStyle(
-                                            renderMode = coverStyle.renderMode,
-                                            material = coverStyle.material,
-                                        ),
-                                    )
-                                }.padding(horizontal = 6.dp, vertical = 2.dp),
+                                .clickable { showMorePresets = !showMorePresets }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }
+            // 5-tile featured preset row
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                BookCoverPresets.items.forEach { preset ->
+                BookCoverPresets.featured.forEach { preset ->
                     val presetStyle =
-                        remember(preset, coverStyle.material) {
-                            BookCoverStyle(
-                                renderMode = BookCoverRenderMode.GENERATED,
-                                material = coverStyle.material,
-                            ).applyPreset(preset)
+                        remember(preset) {
+                            BookCoverStyle(renderMode = BookCoverRenderMode.GENERATED).applyPreset(preset)
                         }
-                    val selected = matchesPreset(coverStyle, preset)
                     PresetThumbnailCard(
                         book = book,
                         preset = preset,
                         presetStyle = presetStyle,
-                        selected = selected,
+                        selected = coverStyle.matchesPreset(preset),
                         chrome = chrome,
-                        onClick = { onUpdateCoverStyle(coverStyle.applyPreset(preset)) },
+                        onClick = { applyStyle(coverStyle.applyPreset(preset)) },
+                        modifier = Modifier.weight(1f),
                     )
+                }
+            }
+            // Collapsible 12 legacy presets
+            AnimatedVisibility(
+                visible = showMorePresets,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BookCoverPresets.legacy.forEach { preset ->
+                        val presetStyle =
+                            remember(preset) {
+                                BookCoverStyle(renderMode = BookCoverRenderMode.GENERATED).applyPreset(preset)
+                            }
+                        PresetThumbnailCard(
+                            book = book,
+                            preset = preset,
+                            presetStyle = presetStyle,
+                            selected = coverStyle.matchesPreset(preset),
+                            chrome = chrome,
+                            onClick = { applyStyle(coverStyle.applyPreset(preset)) },
+                            modifier = Modifier.width(64.dp),
+                        )
+                    }
                 }
             }
         }
@@ -169,12 +239,15 @@ internal fun BookCoverCustomizer(
             labels =
                 listOf(
                     stringResource(UiR.string.cover_tab_finish),
-                    stringResource(UiR.string.cover_tab_pattern),
-                    stringResource(UiR.string.cover_tab_motif),
-                    stringResource(UiR.string.cover_tab_text),
+                    stringResource(UiR.string.cover_tab_typography),
+                    stringResource(UiR.string.cover_tab_decoration),
+                    stringResource(UiR.string.cover_tab_spine),
                 ),
             selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
+            onSelect = {
+                selectedTab = it
+                onSpineTabSelectedChanged(it == 3)
+            },
             chrome = chrome,
         )
 
@@ -194,28 +267,40 @@ internal fun BookCoverCustomizer(
                     onToggleCustomTextColor = { showCustomTextColorPicker = !showCustomTextColorPicker },
                     onHideCustomTextColor = { showCustomTextColorPicker = false },
                     chrome = chrome,
-                    onUpdateCoverStyle = onUpdateCoverStyle,
+                    onUpdateCoverStyle = ::applyStyle,
                 )
-            1 ->
-                PatternAndFrameTab(
-                    coverStyle = coverStyle,
-                    activeSwatchColor = activeSwatchColor,
-                    chrome = chrome,
-                    onUpdate = onUpdateCoverStyle,
-                )
+            1 -> TextAndRibbonTab(coverStyle = coverStyle, chrome = chrome, onUpdate = ::applyStyle)
             2 ->
-                MotifTab(
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    PatternAndFrameTab(
+                        coverStyle = coverStyle,
+                        activeSwatchColor = activeSwatchColor,
+                        chrome = chrome,
+                        onUpdate = ::applyStyle,
+                    )
+                    MotifTab(
+                        coverStyle = coverStyle,
+                        activeSwatchColor = activeSwatchColor,
+                        activeTextHex = activeTextHex,
+                        chrome = chrome,
+                        onUpdate = ::applyStyle,
+                    )
+                }
+            else ->
+                SpineTab(
                     coverStyle = coverStyle,
-                    activeSwatchColor = activeSwatchColor,
-                    activeTextHex = activeTextHex,
+                    activeCoverHex = activeHex,
+                    showCustomSpineColorPicker = showCustomSpineColorPicker,
+                    onToggleCustomSpineColor = { showCustomSpineColorPicker = !showCustomSpineColorPicker },
+                    onHideCustomSpineColor = { showCustomSpineColorPicker = false },
                     chrome = chrome,
-                    onUpdate = onUpdateCoverStyle,
+                    onUpdateCoverStyle = ::applyStyle,
                 )
-            else -> TextAndRibbonTab(coverStyle = coverStyle, chrome = chrome, onUpdate = onUpdateCoverStyle)
         }
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun PresetThumbnailCard(
     book: Book,
@@ -224,14 +309,17 @@ private fun PresetThumbnailCard(
     selected: Boolean,
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
     val bg = QuietReaderPalettes.parseHexColor(preset.defaultColorHex)
-    val ink = QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(preset.defaultColorHex))
+    val ink =
+        QuietReaderPalettes.parseHexColor(
+            preset.defaultTextColorHex ?: BookCoverColorPresets.contrastInkHex(preset.defaultColorHex),
+        )
     Column(
         modifier =
-            Modifier
-                .width(64.dp)
+            modifier
                 .clip(shape)
                 .background(if (selected) chrome.card else chrome.groupBg)
                 .border(
@@ -797,6 +885,72 @@ private fun TextAndRibbonTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpineTab(
+    coverStyle: BookCoverStyle,
+    activeCoverHex: String,
+    showCustomSpineColorPicker: Boolean,
+    onToggleCustomSpineColor: () -> Unit,
+    onHideCustomSpineColor: () -> Unit,
+    chrome: QuietChromeTokens,
+    onUpdateCoverStyle: (BookCoverStyle) -> Unit,
+) {
+    val activeSpineHex = coverStyle.sanitizedSpineColorHex ?: activeCoverHex
+    val isCustomNonPresetSpineColor =
+        coverStyle.sanitizedSpineColorHex != null &&
+            BookCoverColorPresets.swatches.none { it.equals(coverStyle.sanitizedSpineColorHex, ignoreCase = true) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(UiR.string.book_detail_spine_color),
+            style = MaterialTheme.typography.labelMedium,
+            color = chrome.inkMuted,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            QuietChoicePill(
+                label = stringResource(UiR.string.book_detail_color_default),
+                selected = coverStyle.sanitizedSpineColorHex == null && !showCustomSpineColorPicker,
+                chrome = chrome,
+                onClick = {
+                    onHideCustomSpineColor()
+                    onUpdateCoverStyle(coverStyle.copy(spineColorHex = null))
+                },
+            )
+            BookCoverColorPresets.swatches.forEach { hex ->
+                ColorSwatchCircle(
+                    hex = hex,
+                    selected = coverStyle.sanitizedSpineColorHex.equals(hex, ignoreCase = true),
+                    chrome = chrome,
+                    onClick = { onUpdateCoverStyle(coverStyle.copy(spineColorHex = hex)) },
+                )
+            }
+            QuietChoicePill(
+                label = stringResource(UiR.string.theme_studio_tab_custom),
+                selected = showCustomSpineColorPicker || isCustomNonPresetSpineColor,
+                chrome = chrome,
+                onClick = onToggleCustomSpineColor,
+            )
+        }
+        AnimatedVisibility(
+            visible = showCustomSpineColorPicker,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            QuietHsvColorPicker(
+                hexColor = activeSpineHex,
+                chrome = chrome,
+                onColorChange = { nextHex -> onUpdateCoverStyle(coverStyle.copy(spineColorHex = nextHex)) },
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun PatternSwatchButton(
     pattern: BookCoverPattern,
@@ -963,20 +1117,13 @@ private fun ColorSwatchCircle(
     }
 }
 
-private fun matchesPreset(
-    style: BookCoverStyle,
-    preset: BookCoverPreset,
-): Boolean =
-    style.binding == preset.binding &&
-        style.frame == preset.frame &&
-        style.pattern == preset.pattern &&
-        style.motif == preset.motif &&
-        style.motifPosition == preset.motifPosition &&
-        style.textLayout == preset.textLayout &&
-        style.fontStyle == preset.fontStyle
-
 private fun presetLabelRes(id: String): Int =
     when (id) {
+        "oxblood" -> UiR.string.cover_preset_oxblood
+        "midnight" -> UiR.string.cover_preset_midnight
+        "field_notes" -> UiR.string.cover_preset_field_notes
+        "ink_wash" -> UiR.string.cover_preset_ink_wash
+        "signal" -> UiR.string.cover_preset_signal
         "kingdom" -> UiR.string.cover_preset_kingdom
         "memoir" -> UiR.string.cover_preset_memoir
         "modern" -> UiR.string.cover_preset_modern
@@ -1008,6 +1155,9 @@ private fun frameLabelRes(frame: BookCoverFrame): Int =
         BookCoverFrame.TRIBAND -> UiR.string.cover_frame_triband
         BookCoverFrame.BAUHAUS -> UiR.string.cover_frame_bauhaus
         BookCoverFrame.GLASS -> UiR.string.cover_frame_glass
+        BookCoverFrame.HAIRLINE -> UiR.string.cover_frame_hairline
+        BookCoverFrame.RULE_ACCENT -> UiR.string.cover_frame_rule_accent
+        BookCoverFrame.RISING_SUN -> UiR.string.cover_frame_rising_sun
     }
 
 private fun patternLabelRes(pattern: BookCoverPattern): Int =
@@ -1050,6 +1200,7 @@ private fun motifLabelRes(motif: BookCoverMotif): Int =
         BookCoverMotif.OPEN_BOOK -> UiR.string.cover_motif_open_book
         BookCoverMotif.ARCH_LAMP -> UiR.string.cover_motif_arch_lamp
         BookCoverMotif.CRANE -> UiR.string.cover_motif_crane
+        BookCoverMotif.EIGHT_POINT_STAR -> UiR.string.cover_motif_eight_point_star
     }
 
 private fun motifPosLabelRes(pos: BookCoverMotifPosition): Int =

@@ -15,6 +15,8 @@ import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.BookRenderEngineMode
+import com.linleon.reader.model.BookRenderEngineModeCodec
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomBackgroundTexture
@@ -384,6 +386,11 @@ class DataStoreReaderSettingsRepository(
                         }
                     } ?: defaults.disabledDictionaryPackIds,
             bookCoverStyles = BookCoverStyleCodec.decodeMap(prefs[KEY_BOOK_COVER_STYLES]),
+            epubRenderEngineMode =
+                prefs[KEY_EPUB_RENDER_ENGINE_MODE]
+                    ?.let { runCatching { BookRenderEngineMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.epubRenderEngineMode,
+            bookRenderEngineModes = BookRenderEngineModeCodec.decodeMap(prefs[KEY_BOOK_RENDER_ENGINE_MODES]),
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             appThemeMode =
@@ -392,6 +399,12 @@ class DataStoreReaderSettingsRepository(
                     ?: defaults.appThemeMode,
             accentColorHex = prefs[KEY_ACCENT_COLOR_HEX]?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
+            developerOptionsEnabled = prefs[KEY_DEVELOPER_OPTIONS_ENABLED] ?: defaults.developerOptionsEnabled,
+            coverLightX = prefs[KEY_COVER_LIGHT_X] ?: defaults.coverLightX,
+            coverLightY = prefs[KEY_COVER_LIGHT_Y] ?: defaults.coverLightY,
+            coverLightZ = prefs[KEY_COVER_LIGHT_Z] ?: defaults.coverLightZ,
+            coverLightIntensity = prefs[KEY_COVER_LIGHT_INTENSITY] ?: defaults.coverLightIntensity,
+            coverLightWarmth = prefs[KEY_COVER_LIGHT_WARMTH] ?: defaults.coverLightWarmth,
             trackReadingStats = prefs[KEY_TRACK_READING_STATS] ?: defaults.trackReadingStats,
             readingStatsIdleTimeoutMinutes =
                 prefs[KEY_READING_STATS_IDLE_TIMEOUT_MINUTES] ?: defaults.readingStatsIdleTimeoutMinutes,
@@ -588,6 +601,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID] = settings.selectedLocalAiModelId.orEmpty()
         prefs[KEY_DISABLED_DICTIONARY_PACK_IDS] = settings.disabledDictionaryPackIds.joinToString(",")
         prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
+        prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
+        prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_APP_THEME_MODE] = settings.appThemeMode.name
@@ -596,7 +611,14 @@ class DataStoreReaderSettingsRepository(
                 ?.takeIf { ReaderSettings.isValidHexColor(it) }
                 ?.uppercase()
                 .orEmpty()
+        val light = settings.coverLightConfig
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
+        prefs[KEY_DEVELOPER_OPTIONS_ENABLED] = settings.developerOptionsEnabled
+        prefs[KEY_COVER_LIGHT_X] = light.x
+        prefs[KEY_COVER_LIGHT_Y] = light.y
+        prefs[KEY_COVER_LIGHT_Z] = light.z
+        prefs[KEY_COVER_LIGHT_INTENSITY] = light.intensity
+        prefs[KEY_COVER_LIGHT_WARMTH] = light.warmth
         prefs[KEY_TRACK_READING_STATS] = settings.trackReadingStats
         prefs[KEY_READING_STATS_IDLE_TIMEOUT_MINUTES] = settings.sanitizedReadingStatsIdleTimeoutMinutes
         prefs[KEY_SCAN_AUTOSTART] = settings.scanAutostart
@@ -745,11 +767,19 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SELECTED_LOCAL_AI_MODEL_ID = stringPreferencesKey("selected_local_ai_model_id")
         private val KEY_DISABLED_DICTIONARY_PACK_IDS = stringPreferencesKey("disabled_dictionary_pack_ids")
         private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
+        private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
+        private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         private val KEY_ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        private val KEY_DEVELOPER_OPTIONS_ENABLED = booleanPreferencesKey("developer_options_enabled")
+        private val KEY_COVER_LIGHT_X = floatPreferencesKey("cover_light_x")
+        private val KEY_COVER_LIGHT_Y = floatPreferencesKey("cover_light_y")
+        private val KEY_COVER_LIGHT_Z = floatPreferencesKey("cover_light_z")
+        private val KEY_COVER_LIGHT_INTENSITY = floatPreferencesKey("cover_light_intensity")
+        private val KEY_COVER_LIGHT_WARMTH = floatPreferencesKey("cover_light_warmth")
         private val KEY_TRACK_READING_STATS = booleanPreferencesKey("track_reading_stats")
         private val KEY_READING_STATS_IDLE_TIMEOUT_MINUTES =
             intPreferencesKey("reading_stats_idle_timeout_minutes")

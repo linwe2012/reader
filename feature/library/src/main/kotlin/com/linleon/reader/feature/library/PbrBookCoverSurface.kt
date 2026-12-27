@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,11 +40,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverStyle
+import com.linleon.reader.model.CoverLightConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.roundToInt
+
+/** App-wide 3D reading-lamp point light configuration for PBR book covers. */
+val LocalCoverLightConfig = staticCompositionLocalOf { CoverLightConfig.DEFAULT }
 
 /** Selects which PBR map channel is displayed on the live 3D cover mesh/preview. */
 enum class PbrInspectChannel(
@@ -86,10 +92,14 @@ fun PbrBookCoverSurface(
     coverStyle: BookCoverStyle,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    highRes: Boolean = false,
     progressBar: Float? = null,
     rotationYDegProvider: () -> Float = { 0f },
     tiltXDegProvider: () -> Float = { 0f },
     liveWeightProvider: () -> Float = { 1f },
+    pivotX: Float = 0.5f,
+    lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
+    liveLightOverride: CoverLightConfig? = null,
     inspectChannel: PbrInspectChannel = PbrInspectChannel.LIT,
     persistToDisk: Boolean = true,
     onPbrShaderActive: (Boolean) -> Unit = {},
@@ -102,8 +112,14 @@ fun PbrBookCoverSurface(
             if (coverStyle.materialAuto) coverStyle else coverStyle.copy(material = resolvedMaterial)
         }
     val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
-    val (bucketW, bucketH) = remember(compact) { GeneratedCoverCache.bucketSize(compact) }
+    val effectiveCompact = compact && !highRes
+    val (bucketW, bucketH) =
+        remember(effectiveCompact, highRes) {
+            GeneratedCoverCache.bucketSize(compact = effectiveCompact, highRes = highRes)
+        }
     val dBucket = remember(density) { GeneratedCoverCache.densityBucket(density) }
+    val sanitizedLight = remember(lightConfig) { lightConfig.sanitized() }
+    val shaderLight = remember(liveLightOverride, sanitizedLight) { (liveLightOverride ?: sanitizedLight).sanitized() }
     val request =
         remember(
             book.id.value,
@@ -113,10 +129,11 @@ fun PbrBookCoverSurface(
             bgColor,
             fgColor,
             effectiveStyle,
-            compact,
+            effectiveCompact,
             bucketW,
             bucketH,
             dBucket,
+            sanitizedLight,
         ) {
             CoverRenderRequest(
                 bookId = book.id.value,
@@ -126,16 +143,41 @@ fun PbrBookCoverSurface(
                 bgColorArgb = bgColor.toArgb(),
                 fgColorArgb = fgColor.toArgb(),
                 style = effectiveStyle,
-                compact = compact,
+                compact = effectiveCompact,
                 widthPx = bucketW,
                 heightPx = bucketH,
                 densityBucket = dBucket,
+                lightConfig = sanitizedLight,
             )
         }
     val cacheKey = remember(request) { GeneratedCoverCache.computeKey(request) }
-    var bundle by remember(cacheKey) { mutableStateOf(GeneratedCoverCache.getPbrMemory(cacheKey)) }
-    var restPreview by remember(cacheKey) { mutableStateOf(GeneratedCoverCache.getMemory(cacheKey)) }
-    if (bundle == null) {
+    // When rendering a high-res stage cover, seed frame 0 from the already-warm standard bundle
+    // so there is zero blank flash while the higher-resolution PBR bundle loads or renders.
+    val standardFallbackKey =
+        remember(request, highRes) {
+            if (!highRes) {
+                null
+            } else {
+                val (stdW, stdH) = GeneratedCoverCache.bucketSize(compact = false, highRes = false)
+                GeneratedCoverCache.computeKey(request.copy(compact = false, widthPx = stdW, heightPx = stdH))
+            }
+        }
+    var bundle by remember(cacheKey, standardFallbackKey) {
+        mutableStateOf(
+            GeneratedCoverCache.getPbrMemory(cacheKey)
+                ?: standardFallbackKey?.let(GeneratedCoverCache::getPbrMemory),
+        )
+    }
+    var hasExactBundle by remember(cacheKey) {
+        mutableStateOf(GeneratedCoverCache.getPbrMemory(cacheKey) != null)
+    }
+    var restPreview by remember(cacheKey, standardFallbackKey) {
+        mutableStateOf(
+            GeneratedCoverCache.getMemory(cacheKey)
+                ?: standardFallbackKey?.let(GeneratedCoverCache::getMemory),
+        )
+    }
+    if (!hasExactBundle) {
         LaunchedEffect(cacheKey, context, persistToDisk) {
             if (restPreview == null) {
                 val diskPreview = withContext(Dispatchers.IO) { GeneratedCoverCache.getDisk(context, cacheKey) }
@@ -148,15 +190,18 @@ fun PbrBookCoverSurface(
                 if (isActive) {
                     restPreview = fromDisk.previewImage
                     bundle = fromDisk
+                    hasExactBundle = true
                 }
                 return@LaunchedEffect
             }
             CoverMaterialCache.ensureReady(context)
             if (!isActive) return@LaunchedEffect
             val rendered =
-                withContext(Dispatchers.Default) {
-                    val tile = CoverMaterialCache.pbrTile(resolvedMaterial)
-                    BookCoverPbrRenderer.renderBundle(request, tile)
+                BookCoverPbrRenderer.renderSemaphore.withPermit {
+                    withContext(Dispatchers.Default) {
+                        val tile = CoverMaterialCache.pbrTile(resolvedMaterial)
+                        BookCoverPbrRenderer.renderBundle(request, tile)
+                    }
                 }
             if (!isActive) {
                 rendered.albedo.recycle()
@@ -172,6 +217,7 @@ fun PbrBookCoverSurface(
                 }
             restPreview = stored.previewImage
             bundle = stored
+            hasExactBundle = true
         }
     }
 
@@ -194,6 +240,8 @@ fun PbrBookCoverSurface(
                 rotationYDegProvider = rotationYDegProvider,
                 tiltXDegProvider = tiltXDegProvider,
                 liveWeightProvider = liveWeightProvider,
+                pivotX = pivotX,
+                lightConfig = shaderLight,
                 inspectChannel = inspectChannel,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -259,6 +307,8 @@ private fun AgslPbrCanvas(
     rotationYDegProvider: () -> Float,
     tiltXDegProvider: () -> Float,
     liveWeightProvider: () -> Float,
+    pivotX: Float,
+    lightConfig: CoverLightConfig,
     inspectChannel: PbrInspectChannel,
     modifier: Modifier = Modifier,
 ) {
@@ -297,8 +347,14 @@ private fun AgslPbrCanvas(
     Canvas(modifier = modifier) {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        val bw = bundle.preview.width.toFloat().coerceAtLeast(1f)
-        val bh = bundle.preview.height.toFloat().coerceAtLeast(1f)
+        val bw =
+            bundle.preview.width
+                .toFloat()
+                .coerceAtLeast(1f)
+        val bh =
+            bundle.preview.height
+                .toFloat()
+                .coerceAtLeast(1f)
         // Match ContentScale.Crop center-crop mapping identically across rest preview and live maps.
         val scale = maxOf(w / bw, h / bh)
         val dx = (w - bw * scale) * 0.5f
@@ -333,6 +389,10 @@ private fun AgslPbrCanvas(
         shader.setFloatUniform("uResolution", w, h)
         shader.setFloatUniform("uRotYRad", (rotationYDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uTiltXRad", (tiltXDegProvider() * PI / 180.0).toFloat())
+        shader.setFloatUniform("uPivotX", pivotX)
+        shader.setFloatUniform("uLightPos", lightConfig.x, lightConfig.y, lightConfig.z)
+        shader.setFloatUniform("uLightIntensity", lightConfig.intensity)
+        shader.setFloatUniform("uLightWarmth", lightConfig.warmth)
         shader.setFloatUniform("uSheen", sheen)
         shader.setFloatUniform("uCoatRough", clearcoatRoughness)
         shader.setFloatUniform("uInspectMode", inspectChannel.modeIndex.toFloat())
@@ -353,6 +413,10 @@ private const val COVER_PBR_AGSL = """
     uniform float2 uResolution;
     uniform float uRotYRad;
     uniform float uTiltXRad;
+    uniform float uPivotX;
+    uniform float3 uLightPos;
+    uniform float uLightIntensity;
+    uniform float uLightWarmth;
     uniform float uSheen;
     uniform float uCoatRough;
     uniform float uInspectMode;
@@ -425,7 +489,24 @@ private const val COVER_PBR_AGSL = """
         float3 albedoLin = pow(float3(aS.rgb), float3(2.2));
         float3 tN = normalize(float3(nxy, nz));
         float3 N = normalize(rotX(rotY(tN, uRotYRad), uTiltXRad));
-        float3 V = float3(0.0, 0.0, 1.0);
+
+        float2 uv = fragCoord / max(uResolution, float2(1.0));
+        float aspect = uResolution.x / max(uResolution.y, 1.0);
+        float3 rel = float3((uv.x - uPivotX) * aspect, uv.y - 0.5, 0.0);
+        float3 P = rotX(rotY(rel, uRotYRad), uTiltXRad) + float3((uPivotX - 0.5) * aspect, 0.0, 0.0);
+        float3 V = normalize(float3(0.0, 0.0, 2.8) - P);
+        float NdotV = max(dot(N, V), 0.001);
+
+        float3 Lvec = uLightPos - P;
+        float distSq = dot(Lvec, Lvec);
+        float dist = max(sqrt(distSq), 0.001);
+        float3 Lpoint = Lvec / dist;
+        float attenuation = (1.35 * 1.35) / (distSq + 0.35);
+        float pointIntensity = uLightIntensity * attenuation;
+        float3 lightColor = mix(float3(1.0, 1.0, 1.0), float3(1.0, 0.78, 0.52), clamp(uLightWarmth, 0.0, 1.0));
+
+        float3 Lfill = normalize(float3(-0.45, 0.30, 0.85));
+        float3 fillColor = float3(0.88, 0.93, 1.0);
 
         float ao = float(oS.r);
         float roughness = float(oS.g);
@@ -433,20 +514,18 @@ private const val COVER_PBR_AGSL = """
         float clearcoat = float(cS.r);
 
         float3 F0 = mix(float3(0.04), albedoLin, metallic);
-        float3 Lkey = normalize(float3(0.32, -0.36, 0.88));
-        float3 Lfill = normalize(float3(-0.48, -0.18, 0.86));
-        float3 Lrim = normalize(float3(0.0, -0.75, 0.66));
+        float3 col = albedoLin * (0.22 * (1.0 - metallic)) * ao;
 
-        float3 col = albedoLin * (0.28 * (1.0 - metallic)) * ao;
-        float envSpec = (0.36 + (1.0 - roughness) * 0.44) * metallic;
-        col += F0 * envSpec;
-        col += cookTorrance(N, V, Lkey, albedoLin, F0, roughness, metallic, clearcoat, uCoatRough, 2.05);
-        col += cookTorrance(N, V, Lfill, albedoLin, F0, roughness, metallic, clearcoat, uCoatRough, 0.72);
-        col += cookTorrance(N, V, Lrim, albedoLin, F0, roughness, metallic, clearcoat, uCoatRough, 0.48);
+        float3 R = reflect(-V, N);
+        float envBand = 0.5 + 0.5 * clamp(dot(R, Lpoint), -1.0, 1.0);
+        float envSpec = (0.28 + (1.0 - roughness) * (0.35 + 0.45 * envBand * envBand)) * metallic;
+        col += F0 * envSpec * mix(float3(0.92, 0.95, 1.0), lightColor, envBand);
 
-        float NdotV = max(dot(N, V), 0.0);
-        float sheenRim = pow(1.0 - NdotV, 4.0) * uSheen * (1.0 - metallic) * 0.28;
-        col += float3(sheenRim);
+        col += cookTorrance(N, V, Lpoint, albedoLin, F0, roughness, metallic, clearcoat, uCoatRough, pointIntensity) * lightColor;
+        col += cookTorrance(N, V, Lfill, albedoLin, F0, roughness, metallic, clearcoat, uCoatRough, 0.42) * fillColor;
+
+        float sheenRim = pow(clamp(1.0 - NdotV, 0.0, 1.0), 4.0) * uSheen * (1.0 - metallic) * 0.25;
+        col += sheenRim * mix(float3(1.0), lightColor, 0.5);
 
         col = col / (1.0 + col * 0.55);
         col = pow(clamp(col, 0.0, 1.0), float3(1.0 / 2.2));

@@ -45,7 +45,7 @@ Small local builds are fine when their generated outputs stay well below 5 GB an
 
 ### Connected test phone & exclusive lock
 
-- Primary debugging/inspection phone: **`redmi-k50`** (`192.168.31.65:45793`, model `22041211AC`, `rubens`, Android 14 / API 34, `arm64-v8a`). Secondary phone: **`redmi-k70`** (`192.168.31.237:41301`, model `23113RKC6C`, `vermeer`). Both aliases are configured in [`.dev-executor.toml`](.dev-executor.toml).
+- Primary debugging/inspection phone: **`redmi-k50`** (`192.168.31.65:46549`, model `22041211AC`, `rubens`, Android 14 / API 34, `arm64-v8a`). Secondary phone: **`redmi-k70`** (`192.168.31.237:41301`, model `23113RKC6C`, `vermeer`). Both aliases are configured in [`.dev-executor.toml`](.dev-executor.toml).
 - Before multi-step UI interaction on a shared phone, acquire a timed lease via `.dev-executor/requests/<id>.req` with `OWNER=<your-agent-id>` and `CMD=device-lock redmi-k50 <est_sec> <grace_sec> <reason>` (defaults `300` / `60` s), pass the same `OWNER=` on subsequent `adb -s redmi-k50 ...` requests, and release with `CMD=device-unlock redmi-k50` when done. If another agent or the user holds the lock, `dev-executor` returns `EXIT_CODE=75` with `WAIT_SECONDS`, `EST_UNTIL`, `IN_GRACE`, and `EXPIRES_AT`—sleep for `WAIT_SECONDS` instead of polling every minute. Use `.dev-executor/readonly/` for non-destructive `device-status`, `logcat -d`, and `dumpsys` checks.
 
 ## How to validate Reader

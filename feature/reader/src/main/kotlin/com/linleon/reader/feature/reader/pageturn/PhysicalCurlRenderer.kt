@@ -28,7 +28,8 @@ import kotlin.math.sqrt
 internal const val CURL_LIGHT_RAW_X = -0.30f
 internal const val CURL_LIGHT_RAW_Y = -0.55f
 internal const val CURL_LIGHT_RAW_Z = 0.78f
-internal val CURL_LIGHT_LEN = sqrt(CURL_LIGHT_RAW_X * CURL_LIGHT_RAW_X + CURL_LIGHT_RAW_Y * CURL_LIGHT_RAW_Y + CURL_LIGHT_RAW_Z * CURL_LIGHT_RAW_Z)
+internal val CURL_LIGHT_LEN =
+    sqrt(CURL_LIGHT_RAW_X * CURL_LIGHT_RAW_X + CURL_LIGHT_RAW_Y * CURL_LIGHT_RAW_Y + CURL_LIGHT_RAW_Z * CURL_LIGHT_RAW_Z)
 internal val CURL_LIGHT_X = CURL_LIGHT_RAW_X / CURL_LIGHT_LEN
 internal val CURL_LIGHT_Y = CURL_LIGHT_RAW_Y / CURL_LIGHT_LEN
 internal val CURL_LIGHT_Z = CURL_LIGHT_RAW_Z / CURL_LIGHT_LEN
@@ -162,12 +163,14 @@ internal fun computeCurlShadowParams(
     p: Float,
     density: Float,
     isDark: Boolean,
+    distanceFactor: Float = 1f,
 ): CurlShadowParams {
     val safeDensity = density.coerceAtLeast(1f)
     val clampedP = p.coerceIn(0f, 1f)
+    val clampedDistFactor = distanceFactor.coerceIn(0f, 1f)
     val lift = sin(clampedP * PI).toFloat().coerceIn(0f, 1f)
     val endpointFade = curlEndpointFade(clampedP)
-    val heightPx = 12f * safeDensity * lift
+    val heightPx = 12f * safeDensity * lift * clampedDistFactor
     val offsetPx = computeCurlShadowOffsetPx(heightPx)
 
     val contactWidthPx = (1.2f + 1.8f * lift) * safeDensity
@@ -264,7 +267,7 @@ internal fun computePhysicalCurlGeometry(
         }
 
     val clampedP = clampCurlToSpine(rawP.x, rawP.y, width, height, cy)
-    val px = clampedP.x.coerceAtMost(width - 0.5f)
+    val px = clampedP.x.coerceAtMost(width)
     val py = clampedP.y
     val vx = anchorX - px
     val vy = anchorY - py
@@ -507,14 +510,24 @@ class PhysicalCurlRenderer : PageTurnRenderer {
             canvas.clipRect(dstRect)
             canvas.clipPath(backClipPath)
 
-            // 3a. Broad displaced shadow offset under the fixed upper-left light.
+            // 3a. Two-band tapered displaced shadow under the fixed upper-left light (mid-lift + full-lift).
             if (shadowParams.broadAlpha > 0.002f) {
-                val ox = mx + shadowParams.offsetPx.x
-                val oy = my + shadowParams.offsetPx.y
-                setUnitGradientMatrix(ox, oy, nx, ny, shadowParams.broadWidthPx)
+                // Full-lift soft outer penumbra (distanceFactor = 1.0).
+                val oxOuter = mx + shadowParams.offsetPx.x
+                val oyOuter = my + shadowParams.offsetPx.y
+                setUnitGradientMatrix(oxOuter, oyOuter, nx, ny, shadowParams.broadWidthPx)
                 broadShadowGradient.setLocalMatrix(gradientMatrix)
                 shadowPaint.shader = broadShadowGradient
-                shadowPaint.alpha = (shadowParams.broadAlpha * 255f).roundToInt().coerceIn(0, 255)
+                shadowPaint.alpha = (shadowParams.broadAlpha * 0.65f * 255f).roundToInt().coerceIn(0, 255)
+                canvas.drawRect(dstRect, shadowPaint)
+
+                // Mid-lift tighter band bridging contact to lifted sheet (distanceFactor = 0.45).
+                val oxMid = mx + shadowParams.offsetPx.x * 0.45f
+                val oyMid = my + shadowParams.offsetPx.y * 0.45f
+                setUnitGradientMatrix(oxMid, oyMid, nx, ny, shadowParams.broadWidthPx * 0.55f)
+                broadShadowGradient.setLocalMatrix(gradientMatrix)
+                shadowPaint.shader = broadShadowGradient
+                shadowPaint.alpha = (shadowParams.broadAlpha * 0.45f * 255f).roundToInt().coerceIn(0, 255)
                 canvas.drawRect(dstRect, shadowPaint)
             }
 
@@ -693,7 +706,7 @@ class PhysicalCurlRenderer : PageTurnRenderer {
         val r = (Color.red(baseColor) * 0.96f).toInt().coerceIn(0, 255)
         val g = (Color.green(baseColor) * 0.955f).toInt().coerceIn(0, 255)
         val b = (Color.blue(baseColor) * 0.945f).toInt().coerceIn(0, 255)
-        return Color.argb(248, r, g, b)
+        return Color.argb(255, r, g, b)
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)

@@ -71,6 +71,8 @@ fun AboutScreen(
     onCheckForUpdates: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    developerOptionsEnabled: Boolean = false,
+    onToggleDeveloperOptions: (Boolean) -> Unit = {},
     appIconPreview: (@Composable (aliasSuffix: String, modifier: Modifier) -> Unit)? = null,
 ) {
     val spacing = LocalReaderSpacing.current
@@ -423,6 +425,18 @@ fun AboutScreen(
                         } else {
                             "v${updateState.currentVersion}" // i18n-ignore
                         },
+                    chrome = chrome,
+                )
+            }
+
+            // Developer options card
+            SettingsSectionLabel(stringResource(UiR.string.about_section_developer), chrome)
+            QuietGroupCard(chrome = chrome) {
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.about_developer_options),
+                    subtitle = stringResource(UiR.string.about_developer_options_sub),
+                    checked = developerOptionsEnabled,
+                    onCheckedChange = onToggleDeveloperOptions,
                     chrome = chrome,
                 )
             }

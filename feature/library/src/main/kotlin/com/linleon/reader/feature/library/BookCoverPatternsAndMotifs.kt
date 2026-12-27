@@ -296,20 +296,36 @@ internal object BookCoverPatternsAndMotifs {
         accentColor: Int,
         isLightBg: Boolean,
         tint: BookCoverMotifTint,
+        forMask: Boolean = false,
     ) {
         if (motif == BookCoverMotif.NONE || sizePx <= 2f) return
-        val gold = if (isLightBg) GOLD_LIGHT_BG_ARGB else GOLD_DARK_BG_ARGB
+        val gold =
+            if (forMask) {
+                android.graphics.Color.WHITE
+            } else if (isLightBg) {
+                GOLD_LIGHT_BG_ARGB
+            } else {
+                GOLD_DARK_BG_ARGB
+            }
         val strokeCol =
-            when (tint) {
-                BookCoverMotifTint.GOLD -> gold
-                BookCoverMotifTint.DUOTONE -> if (isLightBg) DUOTONE_DARK_STROKE_ARGB else DUOTONE_LIGHT_STROKE_ARGB
-                BookCoverMotifTint.AUTO -> primaryColor
+            if (forMask) {
+                android.graphics.Color.WHITE
+            } else {
+                when (tint) {
+                    BookCoverMotifTint.GOLD -> gold
+                    BookCoverMotifTint.DUOTONE -> if (isLightBg) DUOTONE_DARK_STROKE_ARGB else DUOTONE_LIGHT_STROKE_ARGB
+                    BookCoverMotifTint.AUTO -> primaryColor
+                }
             }
         val fillAcc =
-            when (tint) {
-                BookCoverMotifTint.GOLD -> gold
-                BookCoverMotifTint.DUOTONE -> DUOTONE_ACCENT_ARGB
-                BookCoverMotifTint.AUTO -> accentColor
+            if (forMask) {
+                android.graphics.Color.WHITE
+            } else {
+                when (tint) {
+                    BookCoverMotifTint.GOLD -> gold
+                    BookCoverMotifTint.DUOTONE -> DUOTONE_ACCENT_ARGB
+                    BookCoverMotifTint.AUTO -> accentColor
+                }
             }
         val save = canvas.save()
         canvas.translate(centerX - sizePx * 0.5f, centerY - sizePx * 0.5f)
@@ -340,9 +356,38 @@ internal object BookCoverPatternsAndMotifs {
             BookCoverMotif.OPEN_BOOK -> drawOpenBook(canvas, stroke, fill, fillAcc)
             BookCoverMotif.ARCH_LAMP -> drawArchLamp(canvas, stroke, fill, fillAcc, tint)
             BookCoverMotif.CRANE -> drawCrane(canvas, stroke, fill, fillAcc, tint)
+            BookCoverMotif.EIGHT_POINT_STAR -> drawEightPointStar(canvas, fill, strokeCol)
             BookCoverMotif.NONE -> Unit
         }
         canvas.restoreToCount(save)
+    }
+
+    private fun drawEightPointStar(
+        c: Canvas,
+        fill: Paint,
+        color: Int,
+    ) {
+        fill.color = color
+        val cx = 60f
+        val cy = 60f
+        val outerMajor = 46f
+        val outerMinor = 28f
+        val inner = 9.5f
+        val star = Path()
+        for (i in 0 until 16) {
+            val angle = Math.toRadians(i * 22.5 - 90.0)
+            val r =
+                when {
+                    i % 4 == 0 -> outerMajor
+                    i % 2 == 0 -> outerMinor
+                    else -> inner
+                }
+            val x = cx + (kotlin.math.cos(angle) * r).toFloat()
+            val y = cy + (kotlin.math.sin(angle) * r).toFloat()
+            if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
+        }
+        star.close()
+        c.drawPath(star, fill)
     }
 
     private fun drawFloral(

@@ -22,33 +22,45 @@ import com.linleon.reader.model.BookCoverFrame
 import com.linleon.reader.model.BookCoverMotif
 import com.linleon.reader.model.BookCoverMotifPosition
 import com.linleon.reader.model.BookCoverMotifSize
+import com.linleon.reader.model.BookCoverMotifTint
+import com.linleon.reader.model.BookCoverPattern
+import com.linleon.reader.model.BookCoverPatternIntensity
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookCoverTextLayout
+import java.text.BreakIterator
 import java.util.Locale
+import kotlin.math.max
 import kotlin.math.min
 
 /**
  * Offscreen `android.graphics.Canvas` renderer producing complete, cached customizable covers
  * layered over the existing [CoverMaterialCache] relief shader (`BOOK_CLOTH`, `BINDERY_WEAVE`,
- * `MATTE_BOARD`).
+ * `MATTE_BOARD`, `BURNISHED_LEATHER`, `MULBERRY_PAPER`, `GLOSSY_JACKET`).
+ *
+ * Uses a single shared layout resolver ([resolveLayout]) for both [render] and [renderPbrMasks]
+ * so foil masks, deboss masks, and Spot-UV masks align pixel-for-pixel with the drawn cover.
  */
 internal object BookCoverRenderer {
     private const val GOLD_LIGHT_BG = 0xFF8C6239.toInt()
-    private const val GOLD_DARK_BG = 0xFFDFC28C.toInt()
+    private const val GOLD_DARK_BG = 0xFFE2BE79.toInt()
     private const val TRIBAND_PAPER = 0xFFFAF6EE.toInt()
     private const val TRIBAND_INK = 0xFF1E1B18.toInt()
     private const val VERMILION_SEAL = 0xFFB83B2A.toInt()
+    private const val FIELD_NOTES_RULE_RED = 0xFFA54130.toInt()
+    private const val SIGNAL_SUN_APRICOT = 0xFFF4B478.toInt()
     private const val RIBBON_LEFT = 0xFFB26B5C.toInt()
     private const val RIBBON_MID = 0xFFC78273.toInt()
     private const val RIBBON_RIGHT = 0xFF9F5D4E.toInt()
     private const val LIGHT_BG_LUMA_THRESHOLD = 0.45f
     private const val DEFAULT_ACCENT_DARK = 0xFF93C5FD.toInt()
     private const val DEFAULT_ACCENT_LIGHT = 0xFF8C6239.toInt()
+    private const val MAX_VERTICAL_CJK_GRAPHEMES = 10
+    private const val SHORT_LATIN_MAX_CHARS = 26
 
     fun render(
         request: CoverRenderRequest,
-        includeRelief: Boolean = true,
         materialShaderProvider: (isDarkBg: Boolean) -> BitmapShader? = { null },
+        includeRelief: Boolean = true,
     ): Bitmap {
         val w = request.widthPx.coerceAtLeast(64)
         val h = request.heightPx.coerceAtLeast(96)
@@ -78,34 +90,7 @@ internal object BookCoverRenderer {
 
         // 3. Existing tactile material relief shader (skipped for pure unlit PBR albedo pass)
         if (includeRelief) {
-            val bevelHighlight =
-                mixColors(request.bgColorArgb, if (isLightBg) Color.WHITE else request.fgColorArgb, 0.24f)
-            val bevelShadow = mixColors(request.bgColorArgb, Color.BLACK, 0.36f)
-            val sheenPaint =
-                Paint().apply {
-                    shader =
-                        LinearGradient(
-                            0f,
-                            0f,
-                            wf,
-                            hf,
-                            intArrayOf(
-                                withAlpha(bevelHighlight, if (isLightBg) 0.22f else 0.16f),
-                                Color.TRANSPARENT,
-                                withAlpha(bevelShadow, if (isLightBg) 0.16f else 0.26f),
-                            ),
-                            floatArrayOf(0f, 0.48f, 1f),
-                            Shader.TileMode.CLAMP,
-                        )
-                }
-            canvas.drawRect(0f, 0f, wf, hf, sheenPaint)
-            materialShaderProvider(!isLightBg)?.let { shader ->
-                val matPaint =
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                        this.shader = shader
-                    }
-                canvas.drawRect(0f, 0f, wf, hf, matPaint)
-            }
+            drawReliefPass(canvas, wf, hf, request, isLightBg, materialShaderProvider)
         }
 
         // 4. Decorative frame & finish
@@ -114,17 +99,10 @@ internal object BookCoverRenderer {
         // 5. Physical book binding silhouette
         drawBindingOverlay(canvas, wf, hf, style.binding, request.bgColorArgb, request.fgColorArgb, isLightBg)
 
-        // 6. Content (Typography + Motif)
+        // 6. Content (Typography + Motif) using shared resolved geometry
         val ctx = CoverDrawContext(canvas, wf, hf, request, accentColor, isLightBg)
-        when (style.textLayout) {
-            BookCoverTextLayout.CLASSIC -> drawClassicLayout(ctx)
-            BookCoverTextLayout.CENTERED -> drawCenteredLayout(ctx)
-            BookCoverTextLayout.TOP_SPLIT -> drawTopSplitLayout(ctx)
-            BookCoverTextLayout.VERTICAL_SLIP -> drawVerticalSlipLayout(ctx)
-            BookCoverTextLayout.PLAQUE -> drawPlaqueLayout(ctx)
-            BookCoverTextLayout.EDITORIAL -> drawEditorialLayout(ctx)
-            BookCoverTextLayout.OBI -> drawObiLayout(ctx)
-        }
+        val resolved = resolveLayout(ctx)
+        drawResolvedContent(ctx, resolved)
 
         // 7. Optional dusty-clay hanging bookmark ribbon (always on top of cover & band)
         if (style.showRibbon) {
@@ -134,7 +112,13 @@ internal object BookCoverRenderer {
         return bmp
     }
 
-    /** Draws aligned grayscale masks for PBR synthesis (gilt foil, Spot-UV title ink, blind emboss pattern). */
+    /**
+     * Draws aligned grayscale masks for PBR synthesis (gilt foil, Spot-UV/deboss title ink, blind emboss pattern).
+     *
+     * Foil purity guarantee: `giltMask` contains ONLY explicit solid-white gilt rules, gold-tinted motifs,
+     * and (via `isGiltTextLayout`) gilt title glyphs — never vignette, spine shadows, grain, or leather ribs.
+     * When `goldFoilEnabled` is false, `giltMask` is completely transparent.
+     */
     internal fun renderPbrMasks(request: CoverRenderRequest): CoverPbrMasks {
         val w = request.widthPx.coerceAtLeast(64)
         val h = request.heightPx.coerceAtLeast(96)
@@ -142,36 +126,45 @@ internal object BookCoverRenderer {
         val hf = h.toFloat()
         val style = request.style
         val isLightBg = relativeLuminance(request.bgColorArgb) >= LIGHT_BG_LUMA_THRESHOLD
+        val accentColor = deriveAccentColor(request.bgColorArgb, isLightBg)
 
         val giltBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val giltCanvas = Canvas(giltBmp)
+        val titleBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val titleCanvas = Canvas(titleBmp)
+        val resolved = resolveLayout(CoverDrawContext(titleCanvas, wf, hf, request, accentColor, isLightBg))
+
+        // Draw exact title geometry into titleMask (solid white) for deboss / Spot-UV / gilt text.
+        drawTitleOnly(titleCanvas, resolved)
+
+        // Draw ONLY explicit gold foil geometry into giltMask when goldFoilEnabled is true.
         if (style.goldFoilEnabled) {
-            val edgeLeft =
-                when (style.binding) {
-                    BookCoverBinding.STITCHED -> wf * 0.13f
-                    BookCoverBinding.HARDCOVER -> wf * 0.095f
-                    BookCoverBinding.FLAT -> wf * 0.045f
-                }
+            val giltCanvas = Canvas(giltBmp)
+            val edgeLeft = frameEdgeLeft(wf, style.binding)
             when (style.frame) {
-                BookCoverFrame.ORNATE -> drawOrnateFrame(giltCanvas, wf, hf, edgeLeft, Color.WHITE)
-                BookCoverFrame.LEATHER -> drawLeatherFrame(giltCanvas, wf, hf, style.binding, edgeLeft, Color.WHITE)
+                BookCoverFrame.ORNATE -> drawOrnateFrame(giltCanvas, wf, hf, edgeLeft, Color.WHITE, forMask = true)
+                BookCoverFrame.LEATHER -> drawLeatherGiltRules(giltCanvas, wf, hf, edgeLeft, Color.WHITE, forMask = true)
+                BookCoverFrame.HAIRLINE -> drawHairlineFrame(giltCanvas, wf, hf, edgeLeft, Color.WHITE, forMask = true)
                 else -> Unit
             }
-            if (style.motifTint == com.linleon.reader.model.BookCoverMotifTint.GOLD &&
-                style.motif != BookCoverMotif.NONE
-            ) {
-                val giltCtx = CoverDrawContext(giltCanvas, wf, hf, request, Color.WHITE, isLightBg)
-                drawMotifForMask(giltCtx)
+            val motif = resolved.motif
+            if (motif != null && style.motifTint == BookCoverMotifTint.GOLD) {
+                BookCoverPatternsAndMotifs.drawMotif(
+                    canvas = giltCanvas,
+                    motif = style.motif,
+                    centerX = motif.cx,
+                    centerY = motif.cy,
+                    sizePx = motif.sizePx,
+                    primaryColor = Color.WHITE,
+                    accentColor = Color.WHITE,
+                    isLightBg = false,
+                    tint = BookCoverMotifTint.GOLD,
+                    forMask = true,
+                )
             }
         }
 
-        val titleBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val titleCanvas = Canvas(titleBmp)
-        val titleCtx = CoverDrawContext(titleCanvas, wf, hf, request, Color.WHITE, isLightBg)
-        drawTitleOnlyMask(titleCtx)
-
         val patternBmp =
-            if (style.blindEmbossPattern && style.pattern != com.linleon.reader.model.BookCoverPattern.NONE) {
+            if (style.blindEmbossPattern && style.pattern != BookCoverPattern.NONE) {
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
                     val patScale = if (request.compact) wf / 320f else wf / 360f
                     BookCoverPatternsAndMotifs.drawPattern(
@@ -179,7 +172,7 @@ internal object BookCoverRenderer {
                         width = wf,
                         height = hf,
                         pattern = style.pattern,
-                        intensity = com.linleon.reader.model.BookCoverPatternIntensity.BOLD,
+                        intensity = BookCoverPatternIntensity.BOLD,
                         placement = style.patternPlacement,
                         isLightBg = false,
                         scaleFactor = patScale.coerceAtLeast(0.45f),
@@ -189,219 +182,20 @@ internal object BookCoverRenderer {
                 null
             }
 
+        val isGiltTextLayout =
+            style.goldFoilEnabled &&
+                (
+                    style.frame == BookCoverFrame.ORNATE ||
+                        style.frame == BookCoverFrame.LEATHER ||
+                        style.frame == BookCoverFrame.HAIRLINE
+                )
+
         return CoverPbrMasks(
             giltMask = giltBmp,
             titleMask = titleBmp,
             patternMask = patternBmp,
-            isGiltTextLayout =
-                style.goldFoilEnabled &&
-                    (style.frame == BookCoverFrame.ORNATE || style.frame == BookCoverFrame.LEATHER),
+            isGiltTextLayout = isGiltTextLayout,
         )
-    }
-
-    private fun drawMotifForMask(ctx: CoverDrawContext) {
-        val cx = ctx.padLeft + ctx.contentWidth * 0.5f
-        val my =
-            when (ctx.style.motifPosition) {
-                BookCoverMotifPosition.TOP -> ctx.h * 0.25f
-                BookCoverMotifPosition.CENTER -> ctx.h * 0.52f
-                BookCoverMotifPosition.BOTTOM -> ctx.h * 0.74f
-            }
-        val sizePx = ctx.motifSizePx
-        BookCoverPatternsAndMotifs.drawMotif(
-            canvas = ctx.canvas,
-            motif = ctx.style.motif,
-            centerX = cx,
-            centerY = my,
-            sizePx = sizePx,
-            primaryColor = Color.WHITE,
-            accentColor = Color.WHITE,
-            isLightBg = false,
-            tint = com.linleon.reader.model.BookCoverMotifTint.GOLD,
-        )
-    }
-
-    private fun drawTitleOnlyMask(ctx: CoverDrawContext) {
-        val textCtx =
-            ctx.copy(
-                req = ctx.req.copy(fgColorArgb = Color.WHITE),
-                isLightBg = false,
-            )
-        val cx = textCtx.padLeft + textCtx.contentWidth * 0.5f
-        when (textCtx.style.textLayout) {
-            BookCoverTextLayout.CLASSIC -> {
-                val labelPx = textCtx.w * 0.068f
-                val titlePx = textCtx.w * if (textCtx.req.compact) 0.115f else 0.105f
-                val titleLayout =
-                    buildStaticLayout(
-                        textCtx.req.title,
-                        textCtx.contentWidth.toInt(),
-                        titlePx,
-                        Color.WHITE,
-                        textCtx.typeface(bold = true),
-                        Layout.Alignment.ALIGN_NORMAL,
-                        maxLines = if (textCtx.req.compact) 3 else 4,
-                    )
-                val centerTop = textCtx.padTop + labelPx * 1.8f
-                val authorTop = textCtx.h - textCtx.padBottom - labelPx * 1.2f
-                val centerBot = if (textCtx.req.compact) textCtx.h - textCtx.padBottom else authorTop - labelPx * 0.8f
-                val ty =
-                    if (textCtx.hasMotif && textCtx.style.motifPosition == BookCoverMotifPosition.TOP) {
-                        (centerTop + textCtx.motifSizePx * 1.12f).coerceAtLeast(centerTop)
-                    } else if (textCtx.hasMotif) {
-                        centerTop + textCtx.h * 0.05f
-                    } else {
-                        centerTop + ((centerBot - centerTop - titleLayout.height) * 0.45f).coerceAtLeast(0f)
-                    }
-                drawStaticLayout(textCtx.canvas, titleLayout, textCtx.padLeft, ty)
-            }
-            BookCoverTextLayout.CENTERED -> {
-                val titleLayout =
-                    buildStaticLayout(
-                        textCtx.req.title,
-                        textCtx.contentWidth.toInt(),
-                        textCtx.w * 0.095f,
-                        Color.WHITE,
-                        textCtx.typeface(bold = true),
-                        Layout.Alignment.ALIGN_CENTER,
-                        maxLines = 3,
-                    )
-                val topBound = if (textCtx.isTriband) textCtx.h * 0.27f else textCtx.padTop
-                val botBound = if (textCtx.isTriband) textCtx.h * 0.75f else textCtx.h - textCtx.padBottom
-                val authorPx = textCtx.w * 0.052f
-                val y =
-                    when {
-                        textCtx.hasMotif && textCtx.style.motifPosition == BookCoverMotifPosition.TOP -> {
-                            val mSize = textCtx.motifSizePx * 0.85f
-                            val totalH = mSize + authorPx + titleLayout.height + authorPx * 2.4f
-                            topBound + ((botBound - topBound - totalH) * 0.5f).coerceAtLeast(0f) + mSize + authorPx
-                        }
-                        textCtx.hasMotif -> topBound
-                        else -> {
-                            val rem = botBound - topBound - titleLayout.height - authorPx * 2.5f
-                            topBound + (rem * 0.5f).coerceAtLeast(0f)
-                        }
-                    }
-                drawStaticLayout(textCtx.canvas, titleLayout, textCtx.padLeft, y)
-            }
-            BookCoverTextLayout.TOP_SPLIT -> {
-                val leftAligned =
-                    textCtx.style.frame == BookCoverFrame.BAUHAUS ||
-                        textCtx.style.frame == BookCoverFrame.ACCENT_BAR
-                val align = if (leftAligned) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER
-                val titleLayout =
-                    buildStaticLayout(
-                        textCtx.req.title,
-                        textCtx.contentWidth.toInt(),
-                        textCtx.w * 0.098f,
-                        Color.WHITE,
-                        textCtx.typeface(bold = true),
-                        align,
-                        maxLines = 3,
-                    )
-                val topY = if (textCtx.isTriband) textCtx.h * 0.28f else textCtx.padTop
-                val ty =
-                    if (textCtx.hasMotif && textCtx.style.motifPosition == BookCoverMotifPosition.TOP) {
-                        topY + textCtx.motifSizePx * 0.85f + textCtx.w * 0.036f
-                    } else {
-                        topY
-                    }
-                drawStaticLayout(textCtx.canvas, titleLayout, textCtx.padLeft, ty)
-            }
-            BookCoverTextLayout.VERTICAL_SLIP -> {
-                val slipW = textCtx.w * 0.16f
-                val slipH = textCtx.h * 0.62f
-                val slipRight = textCtx.w - textCtx.w * 0.09f
-                val slipLeft = slipRight - slipW
-                val slipTop = textCtx.h * 0.09f
-                val titleChars =
-                    textCtx.req.title
-                        .trim()
-                        .take(10)
-                val count = titleChars.length.coerceAtLeast(1)
-                val charSize = min(slipW * 0.58f, (slipH * 0.84f) / count).coerceAtLeast(textCtx.w * 0.048f)
-                val charPaint =
-                    makeTextPaint(
-                        Color.WHITE,
-                        charSize,
-                        Typeface.create(Typeface.SERIF, Typeface.BOLD),
-                        Paint.Align.CENTER,
-                    )
-                val step = (slipH * 0.86f) / count
-                var cy = slipTop + slipH * 0.07f + charSize * 0.85f
-                for (ch in titleChars) {
-                    textCtx.canvas.drawText(ch.toString(), slipLeft + slipW * 0.5f, cy, charPaint)
-                    cy += step
-                }
-            }
-            BookCoverTextLayout.PLAQUE -> {
-                val plaquePad = textCtx.w * 0.055f
-                val innerW = (textCtx.contentWidth - plaquePad * 2f).coerceAtLeast(24f)
-                val authorPx = textCtx.w * 0.050f
-                val titleLayout =
-                    buildStaticLayout(
-                        textCtx.req.title,
-                        innerW.toInt(),
-                        textCtx.w * 0.088f,
-                        Color.WHITE,
-                        textCtx.typeface(bold = true),
-                        Layout.Alignment.ALIGN_CENTER,
-                        maxLines = 3,
-                    )
-                val insideMotif =
-                    if (textCtx.hasMotif && textCtx.style.motifPosition == BookCoverMotifPosition.CENTER) {
-                        textCtx.motifSizePx * 0.62f
-                    } else {
-                        0f
-                    }
-                val cardH = plaquePad * 2f + insideMotif + titleLayout.height + authorPx * 2.4f
-                val topShift =
-                    if (textCtx.style.motifPosition == BookCoverMotifPosition.TOP && textCtx.hasMotif) {
-                        textCtx.h * 0.10f
-                    } else {
-                        0f
-                    }
-                val cardTop = (textCtx.h - cardH) * 0.5f + topShift
-                val ty = cardTop + plaquePad + if (insideMotif > 0f) insideMotif + authorPx * 0.5f else 0f
-                drawStaticLayout(textCtx.canvas, titleLayout, cx - innerW * 0.5f, ty)
-            }
-            BookCoverTextLayout.EDITORIAL -> {
-                val metaPx = textCtx.w * 0.042f
-                val topMetaY = if (textCtx.isTriband) textCtx.h * 0.19f else textCtx.padTop + metaPx
-                val titleY = if (textCtx.isTriband) textCtx.h * 0.31f else topMetaY + metaPx * 1.6f
-                val titleLayout =
-                    buildStaticLayout(
-                        textCtx.req.title,
-                        textCtx.contentWidth.toInt(),
-                        textCtx.w * 0.105f,
-                        Color.WHITE,
-                        textCtx.typeface(bold = true),
-                        Layout.Alignment.ALIGN_NORMAL,
-                        maxLines = 3,
-                    )
-                drawStaticLayout(textCtx.canvas, titleLayout, textCtx.padLeft, titleY)
-            }
-            BookCoverTextLayout.OBI -> {
-                val bandTop = textCtx.h * 0.68f
-                val titleLayout =
-                    buildStaticLayout(
-                        textCtx.req.title,
-                        textCtx.contentWidth.toInt(),
-                        textCtx.w * 0.095f,
-                        Color.WHITE,
-                        textCtx.typeface(bold = true),
-                        Layout.Alignment.ALIGN_NORMAL,
-                        maxLines = 3,
-                    )
-                val ty =
-                    if (textCtx.hasMotif && textCtx.style.motifPosition == BookCoverMotifPosition.TOP) {
-                        textCtx.padTop + textCtx.motifSizePx * 0.85f + textCtx.h * 0.04f
-                    } else {
-                        textCtx.padTop + (bandTop - textCtx.padTop - titleLayout.height) * 0.42f
-                    }
-                drawStaticLayout(textCtx.canvas, titleLayout, textCtx.padLeft, ty)
-            }
-        }
     }
 
     internal data class CoverPbrMasks(
@@ -409,6 +203,45 @@ internal object BookCoverRenderer {
         val titleMask: Bitmap,
         val patternMask: Bitmap?,
         val isGiltTextLayout: Boolean,
+    )
+
+    private data class MotifPlacement(
+        val cx: Float,
+        val cy: Float,
+        val sizePx: Float,
+        val primaryColor: Int,
+        val isLightBg: Boolean,
+    )
+
+    private data class VerticalTitlePlacement(
+        val graphemes: List<String>,
+        val centerX: Float,
+        val startY: Float,
+        val stepY: Float,
+        val charSizePx: Float,
+        val color: Int,
+        val slipRect: RectF?,
+    )
+
+    private data class HorizontalTitlePlacement(
+        val layout: StaticLayout,
+        val x: Float,
+        val y: Float,
+        val text: String,
+        val widthPx: Int,
+        val sizePx: Float,
+        val typeface: Typeface,
+        val alignment: Layout.Alignment,
+        val maxLines: Int,
+        val letterSpacing: Float,
+        val deboss: Boolean,
+    )
+
+    private data class ResolvedCoverLayout(
+        val horizontalTitle: HorizontalTitlePlacement? = null,
+        val verticalTitle: VerticalTitlePlacement? = null,
+        val motif: MotifPlacement? = null,
+        val extraDraw: ((CoverDrawContext) -> Unit)? = null,
     )
 
     private data class CoverDrawContext(
@@ -425,18 +258,20 @@ internal object BookCoverRenderer {
         val centerBgIsLight: Boolean get() = if (isTriband) true else isLightBg
         val centerTextColor: Int get() = if (isTriband) TRIBAND_INK else req.fgColorArgb
         val hasMotif: Boolean get() = style.motif != BookCoverMotif.NONE
+        val hasAuthor: Boolean get() = req.author.isNotBlank()
 
         val padLeft: Float
             get() {
                 val base =
                     when (style.binding) {
                         BookCoverBinding.STITCHED -> w * 0.16f
-                        BookCoverBinding.HARDCOVER -> w * 0.125f
-                        BookCoverBinding.FLAT -> w * 0.08f
+                        BookCoverBinding.HARDCOVER -> w * 0.135f
+                        BookCoverBinding.FLAT -> w * 0.105f
                     }
                 val frameExtra =
                     when (style.frame) {
-                        BookCoverFrame.ORNATE, BookCoverFrame.LEATHER -> w * 0.045f
+                        BookCoverFrame.ORNATE, BookCoverFrame.LEATHER -> w * 0.04f
+                        BookCoverFrame.HAIRLINE -> w * 0.025f
                         BookCoverFrame.ACCENT_BAR -> w * 0.03f
                         else -> 0f
                     }
@@ -446,16 +281,17 @@ internal object BookCoverRenderer {
         val padRight: Float
             get() =
                 when (style.frame) {
-                    BookCoverFrame.ORNATE, BookCoverFrame.LEATHER -> w * 0.11f
-                    else -> w * 0.08f
+                    BookCoverFrame.ORNATE, BookCoverFrame.LEATHER -> w * 0.12f
+                    BookCoverFrame.HAIRLINE -> w * 0.115f
+                    else -> w * 0.105f
                 }
 
         val padTop: Float
             get() =
-                if (style.frame == BookCoverFrame.ORNATE || style.frame == BookCoverFrame.LEATHER) {
-                    h * 0.095f
-                } else {
-                    h * 0.07f
+                when (style.frame) {
+                    BookCoverFrame.ORNATE, BookCoverFrame.LEATHER -> h * 0.10f
+                    BookCoverFrame.HAIRLINE -> h * 0.11f
+                    else -> h * 0.085f
                 }
 
         val padBottom: Float get() = padTop
@@ -466,11 +302,11 @@ internal object BookCoverRenderer {
             get() {
                 val frac =
                     when (style.motifSize) {
-                        BookCoverMotifSize.SMALL -> 0.24f
+                        BookCoverMotifSize.SMALL -> 0.20f
                         BookCoverMotifSize.MEDIUM -> 0.34f
                         BookCoverMotifSize.LARGE -> 0.44f
                     }
-                return min(contentWidth * 0.92f, w * frac)
+                return min(contentWidth * 0.90f, w * frac)
             }
 
         fun typeface(
@@ -495,6 +331,44 @@ internal object BookCoverRenderer {
         }
     }
 
+    private fun drawReliefPass(
+        canvas: Canvas,
+        wf: Float,
+        hf: Float,
+        request: CoverRenderRequest,
+        isLightBg: Boolean,
+        materialShaderProvider: (isDarkBg: Boolean) -> BitmapShader?,
+    ) {
+        val bevelHighlight =
+            mixColors(request.bgColorArgb, if (isLightBg) Color.WHITE else request.fgColorArgb, 0.24f)
+        val bevelShadow = mixColors(request.bgColorArgb, Color.BLACK, 0.36f)
+        val sheenPaint =
+            Paint().apply {
+                shader =
+                    LinearGradient(
+                        0f,
+                        0f,
+                        wf,
+                        hf,
+                        intArrayOf(
+                            withAlpha(bevelHighlight, if (isLightBg) 0.22f else 0.16f),
+                            Color.TRANSPARENT,
+                            withAlpha(bevelShadow, if (isLightBg) 0.16f else 0.26f),
+                        ),
+                        floatArrayOf(0f, 0.48f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+            }
+        canvas.drawRect(0f, 0f, wf, hf, sheenPaint)
+        materialShaderProvider(!isLightBg)?.let { shader ->
+            val matPaint =
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    this.shader = shader
+                }
+            canvas.drawRect(0f, 0f, wf, hf, matPaint)
+        }
+    }
+
     private fun drawBaseBackground(
         canvas: Canvas,
         w: Float,
@@ -510,16 +384,7 @@ internal object BookCoverRenderer {
         val darker = mixColors(bgColor, Color.BLACK, 0.38f)
         val basePaint =
             Paint().apply {
-                shader =
-                    LinearGradient(
-                        0f,
-                        0f,
-                        w,
-                        h,
-                        bgColor,
-                        darker,
-                        Shader.TileMode.CLAMP,
-                    )
+                shader = LinearGradient(0f, 0f, w, h, bgColor, darker, Shader.TileMode.CLAMP)
             }
         canvas.drawRect(0f, 0f, w, h, basePaint)
         val glowTop =
@@ -550,6 +415,16 @@ internal object BookCoverRenderer {
         canvas.drawRect(0f, 0f, w, h, glowBottom)
     }
 
+    private fun frameEdgeLeft(
+        w: Float,
+        binding: BookCoverBinding,
+    ): Float =
+        when (binding) {
+            BookCoverBinding.STITCHED -> w * 0.13f
+            BookCoverBinding.HARDCOVER -> w * 0.10f
+            BookCoverBinding.FLAT -> w * 0.065f
+        }
+
     @Suppress("LongParameterList")
     private fun drawFrameLayer(
         canvas: Canvas,
@@ -562,22 +437,21 @@ internal object BookCoverRenderer {
         isLightBg: Boolean,
     ) {
         val gold = if (isLightBg) GOLD_LIGHT_BG else GOLD_DARK_BG
-        val edgeLeft =
-            when (binding) {
-                BookCoverBinding.STITCHED -> w * 0.13f
-                BookCoverBinding.HARDCOVER -> w * 0.095f
-                BookCoverBinding.FLAT -> w * 0.045f
-            }
+        val edgeLeft = frameEdgeLeft(w, binding)
         when (frame) {
-            BookCoverFrame.CLEAN, BookCoverFrame.GLASS -> Unit
+            BookCoverFrame.CLEAN, BookCoverFrame.GLASS, BookCoverFrame.RULE_ACCENT -> Unit
             BookCoverFrame.ACCENT_BAR -> {
                 val barX = if (binding == BookCoverBinding.STITCHED) w * 0.15f else w * 0.11f
-                val paint = Paint().apply { color = accent }
-                canvas.drawRect(barX, 0f, barX + (w * 0.013f).coerceAtLeast(2f), h, paint)
+                canvas.drawRect(barX, 0f, barX + (w * 0.013f).coerceAtLeast(2f), h, Paint().apply { color = accent })
             }
-            BookCoverFrame.ORNATE -> drawOrnateFrame(canvas, w, h, edgeLeft, gold)
+            BookCoverFrame.ORNATE -> drawOrnateFrame(canvas, w, h, edgeLeft, gold, forMask = false)
             BookCoverFrame.LINEN -> drawLinenCrossWeave(canvas, w, h)
-            BookCoverFrame.LEATHER -> drawLeatherFrame(canvas, w, h, binding, edgeLeft, gold)
+            BookCoverFrame.LEATHER -> {
+                drawLeatherSurfaceShading(canvas, w, h, binding)
+                drawLeatherGiltRules(canvas, w, h, edgeLeft, gold, forMask = false)
+            }
+            BookCoverFrame.HAIRLINE -> drawHairlineFrame(canvas, w, h, edgeLeft, gold, forMask = false)
+            BookCoverFrame.RISING_SUN -> drawRisingSunFrame(canvas, w, h)
             BookCoverFrame.TRIBAND -> {
                 val top = h * 0.24f
                 val bottom = h * 0.78f
@@ -594,31 +468,69 @@ internal object BookCoverRenderer {
         }
     }
 
+    /** Single crisp inset hairline ~6.5% inside top/right/bottom edges, respecting hinge clearance on left. */
+    @Suppress("LongParameterList")
+    private fun drawHairlineFrame(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        edgeLeft: Float,
+        gold: Int,
+        forMask: Boolean,
+    ) {
+        val inset = w * 0.065f
+        val left = max(edgeLeft, inset)
+        val stroke =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = if (forMask) Color.WHITE else withAlpha(gold, 0.78f)
+                strokeWidth = (w * 0.0042f).coerceAtLeast(1.2f)
+            }
+        canvas.drawRect(left, inset, w - inset, h - inset, stroke)
+    }
+
+    /** Cropped warm apricot rising circle at lower right for Signal preset. */
+    private fun drawRisingSunFrame(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+    ) {
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = SIGNAL_SUN_APRICOT
+            }
+        val radius = w * 0.50f
+        canvas.drawCircle(w * 0.86f, h * 0.88f, radius, paint)
+    }
+
+    @Suppress("LongParameterList")
     private fun drawOrnateFrame(
         canvas: Canvas,
         w: Float,
         h: Float,
         edgeLeft: Float,
         gold: Int,
+        forMask: Boolean,
     ) {
         val stroke =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = withAlpha(gold, 0.68f)
+                color = if (forMask) Color.WHITE else withAlpha(gold, 0.68f)
                 strokeWidth = (w * 0.005f).coerceAtLeast(1.2f)
             }
         val m = w * 0.045f
         val outer = RectF(edgeLeft, m, w - m, h - m)
         canvas.drawRect(outer, stroke)
-        stroke.color = withAlpha(gold, 0.36f)
+        stroke.color = if (forMask) Color.WHITE else withAlpha(gold, 0.36f)
         val innerGap = w * 0.018f
         val inner = RectF(outer.left + innerGap, outer.top + innerGap, outer.right - innerGap, outer.bottom - innerGap)
         canvas.drawRect(inner, stroke)
         val cSize = w * 0.10f
-        drawCornerFiligree(canvas, inner.left, inner.top, cSize, 0f, gold)
-        drawCornerFiligree(canvas, inner.right, inner.top, cSize, 90f, gold)
-        drawCornerFiligree(canvas, inner.right, inner.bottom, cSize, 180f, gold)
-        drawCornerFiligree(canvas, inner.left, inner.bottom, cSize, 270f, gold)
+        drawCornerFiligree(canvas, inner.left, inner.top, cSize, 0f, gold, forMask)
+        drawCornerFiligree(canvas, inner.right, inner.top, cSize, 90f, gold, forMask)
+        drawCornerFiligree(canvas, inner.right, inner.bottom, cSize, 180f, gold, forMask)
+        drawCornerFiligree(canvas, inner.left, inner.bottom, cSize, 270f, gold, forMask)
     }
 
     @Suppress("LongParameterList")
@@ -629,6 +541,7 @@ internal object BookCoverRenderer {
         size: Float,
         angleDeg: Float,
         gold: Int,
+        forMask: Boolean,
     ) {
         val save = canvas.save()
         canvas.translate(x, y)
@@ -638,7 +551,7 @@ internal object BookCoverRenderer {
         val p =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = withAlpha(gold, 0.85f)
+                color = if (forMask) Color.WHITE else withAlpha(gold, 0.85f)
                 strokeWidth = 1.6f
                 strokeCap = Paint.Cap.ROUND
             }
@@ -652,7 +565,7 @@ internal object BookCoverRenderer {
                 cubicTo(2f, 12f, 6f, 8f, 12f, 8f)
             }
         canvas.drawPath(path, p)
-        canvas.drawCircle(5.5f, 5.5f, 1.4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = gold })
+        canvas.drawCircle(5.5f, 5.5f, 1.4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (forMask) Color.WHITE else gold })
         canvas.restoreToCount(save)
     }
 
@@ -684,14 +597,12 @@ internal object BookCoverRenderer {
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun drawLeatherFrame(
+    /** Albedo-only vignette and spine ribs for legacy LEATHER frame (never drawn into giltMask). */
+    private fun drawLeatherSurfaceShading(
         canvas: Canvas,
         w: Float,
         h: Float,
         binding: BookCoverBinding,
-        edgeLeft: Float,
-        gold: Int,
     ) {
         val vignette =
             Paint().apply {
@@ -701,7 +612,7 @@ internal object BookCoverRenderer {
                         h * 0.42f,
                         h * 0.65f,
                         Color.TRANSPARENT,
-                        withAlpha(Color.BLACK, 0.40f),
+                        withAlpha(Color.BLACK, 0.34f),
                         Shader.TileMode.CLAMP,
                     )
             }
@@ -718,22 +629,34 @@ internal object BookCoverRenderer {
                         ry,
                         0f,
                         ry + ribH,
-                        withAlpha(Color.WHITE, 0.22f),
-                        withAlpha(Color.BLACK, 0.35f),
+                        withAlpha(Color.WHITE, 0.18f),
+                        withAlpha(Color.BLACK, 0.30f),
                         Shader.TileMode.CLAMP,
                     )
                 canvas.drawRect(0f, ry, ribW, ry + ribH, ribPaint)
             }
         }
+    }
+
+    /** Crisp gilt border rules for legacy LEATHER frame (safe for both albedo and solid-white giltMask). */
+    @Suppress("LongParameterList")
+    private fun drawLeatherGiltRules(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        edgeLeft: Float,
+        gold: Int,
+        forMask: Boolean,
+    ) {
         val m = w * 0.048f
         val stroke =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = withAlpha(gold, 0.60f)
+                color = if (forMask) Color.WHITE else withAlpha(gold, 0.65f)
                 strokeWidth = (w * 0.005f).coerceAtLeast(1.2f)
             }
         canvas.drawRect(edgeLeft, m, w - m, h - m, stroke)
-        stroke.color = withAlpha(gold, 0.30f)
+        stroke.color = if (forMask) Color.WHITE else withAlpha(gold, 0.35f)
         val g = w * 0.016f
         canvas.drawRect(edgeLeft + g, m + g, w - m - g, h - m - g, stroke)
     }
@@ -866,7 +789,6 @@ internal object BookCoverRenderer {
                 }
             }
         }
-        // Subtle bevel hairlines around board edges
         val bevel = (w * 0.003f).coerceAtLeast(1f)
         val topPaint =
             Paint().apply {
@@ -901,10 +823,7 @@ internal object BookCoverRenderer {
                 lineTo(rx, rh)
                 close()
             }
-        val shadowPaint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = withAlpha(Color.BLACK, 0.25f)
-            }
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Color.BLACK, 0.25f) }
         canvas.save()
         canvas.translate(rw * 0.08f, rw * 0.08f)
         canvas.drawPath(path, shadowPaint)
@@ -926,64 +845,223 @@ internal object BookCoverRenderer {
     }
 
     // -------------------------------------------------------------------------
-    // TEXT LAYOUTS (7 total)
+    // SHARED TITLE-FIRST LAYOUT RESOLVER (pixel-for-pixel shared by render & PBR masks)
     // -------------------------------------------------------------------------
 
-    private fun drawClassicLayout(ctx: CoverDrawContext) {
-        val labelPx = ctx.w * 0.068f
-        val titlePx = ctx.w * if (ctx.req.compact) 0.115f else 0.105f
-        val formatPaint =
-            makeTextPaint(
-                color = withAlpha(ctx.req.fgColorArgb, 0.82f),
-                sizePx = labelPx,
-                tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
-            )
-        ctx.canvas.drawText(ctx.req.formatLabel, ctx.padLeft, ctx.padTop + labelPx, formatPaint)
+    private fun resolveLayout(ctx: CoverDrawContext): ResolvedCoverLayout =
+        when (ctx.style.textLayout) {
+            BookCoverTextLayout.CLASSIC -> resolveClassicLayout(ctx)
+            BookCoverTextLayout.CENTERED -> resolveCenteredLayout(ctx)
+            BookCoverTextLayout.TOP_SPLIT -> resolveTopSplitLayout(ctx)
+            BookCoverTextLayout.VERTICAL_SLIP -> resolveVerticalSlipLayout(ctx)
+            BookCoverTextLayout.PLAQUE -> resolvePlaqueLayout(ctx)
+            BookCoverTextLayout.EDITORIAL -> resolveEditorialLayout(ctx)
+            BookCoverTextLayout.OBI -> resolveObiLayout(ctx)
+        }
 
-        val titleLayout =
-            buildStaticLayout(
-                text = ctx.req.title,
-                width = ctx.contentWidth.toInt(),
-                sizePx = titlePx,
-                color = ctx.req.fgColorArgb,
-                tf = ctx.typeface(bold = true),
-                align = Layout.Alignment.ALIGN_NORMAL,
-                maxLines = if (ctx.req.compact) 3 else 4,
+    private fun drawResolvedContent(
+        ctx: CoverDrawContext,
+        resolved: ResolvedCoverLayout,
+    ) {
+        resolved.extraDraw?.invoke(ctx)
+        resolved.motif?.let { m ->
+            BookCoverPatternsAndMotifs.drawMotif(
+                canvas = ctx.canvas,
+                motif = ctx.style.motif,
+                centerX = m.cx,
+                centerY = m.cy,
+                sizePx = m.sizePx,
+                primaryColor = m.primaryColor,
+                accentColor = ctx.accent,
+                isLightBg = m.isLightBg,
+                tint = ctx.style.motifTint,
+                forMask = false,
             )
-        val authorTopY = ctx.h - ctx.padBottom - labelPx * 1.2f
+        }
+        resolved.horizontalTitle?.let { t ->
+            if (t.deboss) {
+                val bevel = (ctx.w * 0.004f).coerceAtLeast(1f)
+                val inset =
+                    buildStaticLayout(
+                        text = t.text,
+                        width = t.widthPx,
+                        sizePx = t.sizePx,
+                        color = withAlpha(mixColors(ctx.req.bgColorArgb, Color.BLACK, 0.48f), 0.68f),
+                        tf = t.typeface,
+                        align = t.alignment,
+                        maxLines = t.maxLines,
+                        letterSpacing = t.letterSpacing,
+                    )
+                drawStaticLayout(ctx.canvas, inset, t.x, t.y - bevel)
+            }
+            drawStaticLayout(ctx.canvas, t.layout, t.x, t.y)
+        }
+        resolved.verticalTitle?.let { vt ->
+            vt.slipRect?.let { rect ->
+                ctx.canvas.drawRect(rect, Paint().apply { color = 0xFFF6F1E3.toInt() })
+                val borderPaint =
+                    Paint().apply {
+                        style = Paint.Style.STROKE
+                        color = 0xFF231F1B.toInt()
+                        strokeWidth = (ctx.w * 0.004f).coerceAtLeast(1.2f)
+                    }
+                ctx.canvas.drawRect(rect, borderPaint)
+                val inset = ctx.w * 0.014f
+                borderPaint.alpha = 140
+                ctx.canvas.drawRect(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset, borderPaint)
+            }
+            val charPaint =
+                makeTextPaint(
+                    color = vt.color,
+                    sizePx = vt.charSizePx,
+                    tf = Typeface.create(Typeface.SERIF, Typeface.BOLD),
+                    align = Paint.Align.CENTER,
+                )
+            var cy = vt.startY
+            for (cluster in vt.graphemes) {
+                ctx.canvas.drawText(cluster, vt.centerX, cy, charPaint)
+                cy += vt.stepY
+            }
+        }
+    }
+
+    private fun drawTitleOnly(
+        canvas: Canvas,
+        resolved: ResolvedCoverLayout,
+    ) {
+        resolved.horizontalTitle?.let { t ->
+            val whiteLayout =
+                buildStaticLayout(
+                    text = t.text,
+                    width = t.widthPx,
+                    sizePx = t.sizePx,
+                    color = Color.WHITE,
+                    tf = t.typeface,
+                    align = t.alignment,
+                    maxLines = t.maxLines,
+                    letterSpacing = t.letterSpacing,
+                )
+            drawStaticLayout(canvas, whiteLayout, t.x, t.y)
+        }
+        resolved.verticalTitle?.let { vt ->
+            val charPaint =
+                makeTextPaint(
+                    color = Color.WHITE,
+                    sizePx = vt.charSizePx,
+                    tf = Typeface.create(Typeface.SERIF, Typeface.BOLD),
+                    align = Paint.Align.CENTER,
+                )
+            var cy = vt.startY
+            for (cluster in vt.graphemes) {
+                canvas.drawText(cluster, vt.centerX, cy, charPaint)
+                cy += vt.stepY
+            }
+        }
+    }
+
+    private fun resolveClassicLayout(ctx: CoverDrawContext): ResolvedCoverLayout {
+        val labelPx = ctx.w * 0.062f
+        val maxLines = if (ctx.req.compact) 3 else 4
+        val tf = ctx.typeface(bold = true)
+        val (titleLayout, titlePx) =
+            measureTitleLayout(
+                text = ctx.req.title,
+                widthPx = ctx.contentWidth.toInt(),
+                baseSizePx = ctx.w * if (ctx.req.compact) 0.122f else 0.115f,
+                minSizePx = ctx.w * 0.072f,
+                color = ctx.req.fgColorArgb,
+                tf = tf,
+                align = Layout.Alignment.ALIGN_NORMAL,
+                maxLines = maxLines,
+                maxHeightPx = ctx.h * 0.44f,
+            )
+        val authorReserve = if (!ctx.req.compact && ctx.hasAuthor) labelPx * 2.0f else 0f
         val centerAreaTop = ctx.padTop + labelPx * 1.8f
-        val centerAreaBottom = if (ctx.req.compact) ctx.h - ctx.padBottom else authorTopY - labelPx * 0.8f
-        if (ctx.hasMotif) {
-            val mSize = ctx.motifSizePx
-            val (motifY, titleY) =
+        val centerAreaBottom = ctx.h - ctx.padBottom - authorReserve
+        val availH = (centerAreaBottom - centerAreaTop).coerceAtLeast(titleLayout.height.toFloat())
+
+        // Drop ornament before crowding a long title
+        val showMotif = ctx.hasMotif && (availH - titleLayout.height) >= ctx.motifSizePx * 0.90f
+        val motifPlacement: MotifPlacement?
+        val titleY: Float
+        if (showMotif) {
+            val mSize = min(ctx.motifSizePx, (availH - titleLayout.height) * 0.72f)
+            val (my, ty) =
                 when (ctx.style.motifPosition) {
                     BookCoverMotifPosition.TOP ->
                         (centerAreaTop + mSize * 0.52f) to (centerAreaTop + mSize * 1.12f)
                     BookCoverMotifPosition.BOTTOM ->
-                        (centerAreaBottom - mSize * 0.52f) to (centerAreaTop + ctx.h * 0.05f)
+                        (centerAreaBottom - mSize * 0.52f) to (centerAreaTop + ctx.h * 0.04f)
                     BookCoverMotifPosition.CENTER ->
                         ((centerAreaTop + centerAreaBottom) * 0.54f) to centerAreaTop
                 }
-            drawMotif(ctx, ctx.padLeft + ctx.contentWidth * 0.5f, motifY, mSize, ctx.req.fgColorArgb, ctx.isLightBg)
-            drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, titleY.coerceAtLeast(centerAreaTop))
-        } else {
-            val ty = centerAreaTop + ((centerAreaBottom - centerAreaTop - titleLayout.height) * 0.45f).coerceAtLeast(0f)
-            drawDebossedLayout(ctx, titleLayout, ctx.padLeft, ty)
-        }
-        if (!ctx.req.compact && ctx.req.author.isNotBlank()) {
-            val authorPaint =
-                makeTextPaint(
-                    color = withAlpha(ctx.req.fgColorArgb, 0.82f),
-                    sizePx = labelPx,
-                    tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
+            motifPlacement =
+                MotifPlacement(
+                    cx = ctx.padLeft + ctx.contentWidth * 0.5f,
+                    cy = my,
+                    sizePx = mSize,
+                    primaryColor = ctx.req.fgColorArgb,
+                    isLightBg = ctx.isLightBg,
                 )
-            val clipped = TextUtils.ellipsize(ctx.req.author, authorPaint, ctx.contentWidth, TextUtils.TruncateAt.END)
-            ctx.canvas.drawText(clipped.toString(), ctx.padLeft, ctx.h - ctx.padBottom, authorPaint)
+            titleY = ty.coerceAtLeast(centerAreaTop)
+        } else {
+            motifPlacement = null
+            titleY = centerAreaTop + ((availH - titleLayout.height) * 0.42f).coerceAtLeast(0f)
         }
+
+        return ResolvedCoverLayout(
+            horizontalTitle =
+                HorizontalTitlePlacement(
+                    layout = titleLayout,
+                    x = ctx.padLeft,
+                    y = titleY,
+                    text = ctx.req.title,
+                    widthPx = ctx.contentWidth.toInt(),
+                    sizePx = titlePx,
+                    typeface = tf,
+                    alignment = Layout.Alignment.ALIGN_NORMAL,
+                    maxLines = maxLines,
+                    letterSpacing = 0f,
+                    deboss = !showMotif,
+                ),
+            motif = motifPlacement,
+            extraDraw = { drawCtx ->
+                val formatPaint =
+                    makeTextPaint(
+                        color = withAlpha(drawCtx.req.fgColorArgb, 0.78f),
+                        sizePx = labelPx,
+                        tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
+                    )
+                drawCtx.canvas.drawText(drawCtx.req.formatLabel, drawCtx.padLeft, drawCtx.padTop + labelPx, formatPaint)
+                if (!drawCtx.req.compact && drawCtx.hasAuthor) {
+                    val authorPaint =
+                        makeTextPaint(
+                            color = withAlpha(drawCtx.req.fgColorArgb, 0.82f),
+                            sizePx = labelPx,
+                            tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
+                        )
+                    val clipped = TextUtils.ellipsize(drawCtx.req.author, authorPaint, drawCtx.contentWidth, TextUtils.TruncateAt.END)
+                    drawCtx.canvas.drawText(clipped.toString(), drawCtx.padLeft, drawCtx.h - drawCtx.padBottom, authorPaint)
+                }
+            },
+        )
     }
 
-    private fun drawCenteredLayout(ctx: CoverDrawContext) {
+    private fun resolveCenteredLayout(ctx: CoverDrawContext): ResolvedCoverLayout {
         val cx = ctx.padLeft + ctx.contentWidth * 0.5f
+        val isHairline = ctx.style.frame == BookCoverFrame.HAIRLINE
+        val isOxbloodStyle = isHairline || ctx.style.frame == BookCoverFrame.LEATHER
+        val useSmallCaps = isHairline && isShortLatinTitle(ctx.req.title)
+        val displayTitle =
+            if (useSmallCaps) {
+                ctx.req.title
+                    .trim()
+                    .uppercase(Locale.getDefault())
+            } else {
+                ctx.req.title
+            }
+        val letterSpacing = if (useSmallCaps) 0.08f else 0f
+
         val titleColor =
             if (ctx.style.frame == BookCoverFrame.LEATHER && !ctx.isLightBg) {
                 0xFFF5E9D3.toInt()
@@ -991,517 +1069,855 @@ internal object BookCoverRenderer {
                 ctx.centerTextColor
             }
         val authorColor =
-            if (ctx.style.frame == BookCoverFrame.LEATHER || ctx.style.frame == BookCoverFrame.ORNATE) {
+            if (isOxbloodStyle || ctx.style.frame == BookCoverFrame.ORNATE) {
                 ctx.gold
             } else {
                 ctx.centerTextColor
             }
-        val titlePx = ctx.w * 0.095f
-        val authorPx = ctx.w * 0.052f
-        val titleLayout =
-            buildStaticLayout(
-                ctx.req.title,
-                ctx.contentWidth.toInt(),
-                titlePx,
-                titleColor,
-                ctx.typeface(bold = true),
-                Layout.Alignment.ALIGN_CENTER,
-                maxLines = 3,
+
+        val baseSize =
+            when {
+                useSmallCaps -> ctx.w * 0.118f
+                ctx.req.title.length <= 16 -> ctx.w * 0.125f
+                else -> ctx.w * 0.105f
+            }
+        val tf = ctx.typeface(bold = !isHairline)
+        val (titleLayout, titlePx) =
+            measureTitleLayout(
+                text = displayTitle,
+                widthPx = ctx.contentWidth.toInt(),
+                baseSizePx = baseSize,
+                minSizePx = ctx.w * 0.068f,
+                color = titleColor,
+                tf = tf,
+                align = Layout.Alignment.ALIGN_CENTER,
+                maxLines = 4,
+                maxHeightPx = ctx.h * 0.42f,
+                letterSpacing = letterSpacing,
             )
-        val authorText = ctx.req.author.uppercase(Locale.getDefault())
+
+        val authorPx = ctx.w * if (isHairline) 0.044f else 0.050f
         val authorLayout =
-            buildStaticLayout(
-                authorText,
-                ctx.contentWidth.toInt(),
-                authorPx,
-                withAlpha(authorColor, 0.88f),
-                ctx.typeface(italic = ctx.style.frame == BookCoverFrame.ORNATE),
-                Layout.Alignment.ALIGN_CENTER,
-                maxLines = 1,
-            )
+            if (ctx.hasAuthor) {
+                val authorText =
+                    if (isHairline || ctx.style.frame == BookCoverFrame.LEATHER || ctx.style.frame == BookCoverFrame.ORNATE) {
+                        ctx.req.author
+                            .trim()
+                            .uppercase(Locale.getDefault())
+                    } else {
+                        ctx.req.author.trim()
+                    }
+                buildStaticLayout(
+                    text = authorText,
+                    width = ctx.contentWidth.toInt(),
+                    sizePx = authorPx,
+                    color = withAlpha(authorColor, if (isHairline) 0.78f else 0.86f),
+                    tf = ctx.typeface(italic = ctx.style.frame == BookCoverFrame.ORNATE),
+                    align = Layout.Alignment.ALIGN_CENTER,
+                    maxLines = 1,
+                    letterSpacing = if (isHairline) 0.10f else 0.04f,
+                )
+            } else {
+                null
+            }
+
         val topBound = if (ctx.isTriband) ctx.h * 0.27f else ctx.padTop
         val botBound = if (ctx.isTriband) ctx.h * 0.75f else ctx.h - ctx.padBottom
-        val ruleW = ctx.w * 0.14f
-        val rulePaint =
-            Paint().apply {
-                color = withAlpha(authorColor, 0.55f)
-                strokeWidth = (ctx.h * 0.0025f).coerceAtLeast(1f)
-            }
+        val availH = (botBound - topBound).coerceAtLeast(titleLayout.height.toFloat())
+        val authorH = authorLayout?.height?.toFloat() ?: 0f
 
-        if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.CENTER) {
-            drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, topBound)
-            val mSize = ctx.motifSizePx
-            val my = (topBound + titleLayout.height + botBound - authorLayout.height - authorPx) * 0.5f
-            drawMotif(ctx, cx, my, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
-            val ay = botBound - authorLayout.height
-            val ry = ay - authorPx * 0.6f
-            ctx.canvas.drawLine(cx - ruleW * 0.5f, ry, cx + ruleW * 0.5f, ry, rulePaint)
-            drawStaticLayout(ctx.canvas, authorLayout, ctx.padLeft, ay)
-        } else if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.TOP) {
+        // Drop ornament before crowding long titles
+        val showMotif = ctx.hasMotif && (availH - titleLayout.height - authorH) >= ctx.motifSizePx * 0.85f
+        val motifPlacement: MotifPlacement?
+        val titleY: Float
+        val authorY: Float?
+        val ruleY: Float?
+
+        if (isHairline && !showMotif) {
+            // Oxblood: title in upper-middle, quiet author anchored low
+            titleY =
+                if (authorLayout != null) {
+                    topBound + ((availH - authorH - titleLayout.height) * 0.36f).coerceAtLeast(0f)
+                } else {
+                    topBound + ((availH - titleLayout.height) * 0.42f).coerceAtLeast(0f)
+                }
+            authorY = authorLayout?.let { botBound - it.height - ctx.h * 0.02f }
+            ruleY = null
+            motifPlacement = null
+        } else if (showMotif && ctx.style.motifPosition == BookCoverMotifPosition.BOTTOM) {
+            // Midnight: serif title near upper third, one small gold 8-point star below, quiet author low
+            val mSize = ctx.motifSizePx * 0.82f
+            titleY = topBound + ((availH - titleLayout.height - mSize - authorH) * 0.26f).coerceAtLeast(0f)
+            val starCenterY = titleY + titleLayout.height + ctx.h * 0.075f + mSize * 0.5f
+            motifPlacement = MotifPlacement(cx, starCenterY, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+            authorY = authorLayout?.let { botBound - it.height }
+            ruleY = null
+        } else if (showMotif && ctx.style.motifPosition == BookCoverMotifPosition.TOP) {
             val mSize = ctx.motifSizePx * 0.85f
-            val totalH = mSize + authorPx + titleLayout.height + authorPx * 1.4f + authorLayout.height
-            var y = topBound + ((botBound - topBound - totalH) * 0.5f).coerceAtLeast(0f)
-            drawMotif(ctx, cx, y + mSize * 0.5f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
-            y += mSize + authorPx
-            drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, y)
-            y += titleLayout.height + authorPx * 0.7f
-            ctx.canvas.drawLine(cx - ruleW * 0.5f, y, cx + ruleW * 0.5f, y, rulePaint)
-            drawStaticLayout(ctx.canvas, authorLayout, ctx.padLeft, y + authorPx * 0.5f)
-        } else if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.BOTTOM) {
-            drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, topBound)
-            val ry = topBound + titleLayout.height + authorPx * 0.7f
-            ctx.canvas.drawLine(cx - ruleW * 0.5f, ry, cx + ruleW * 0.5f, ry, rulePaint)
-            drawStaticLayout(ctx.canvas, authorLayout, ctx.padLeft, ry + authorPx * 0.5f)
-            val mSize = ctx.motifSizePx * 0.88f
-            drawMotif(ctx, cx, botBound - mSize * 0.5f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+            val totalH = mSize + authorPx + titleLayout.height + if (authorLayout != null) authorPx * 1.4f + authorH else 0f
+            val startY = topBound + ((availH - totalH) * 0.45f).coerceAtLeast(0f)
+            motifPlacement = MotifPlacement(cx, startY + mSize * 0.5f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+            titleY = startY + mSize + authorPx
+            ruleY = authorLayout?.let { titleY + titleLayout.height + authorPx * 0.7f }
+            authorY = ruleY?.let { it + authorPx * 0.5f }
+        } else if (showMotif) {
+            // CENTER motif
+            titleY = topBound
+            val mSize = min(ctx.motifSizePx, (botBound - topBound - titleLayout.height - authorH) * 0.78f)
+            val my = (topBound + titleLayout.height + botBound - authorH - authorPx) * 0.5f
+            motifPlacement = MotifPlacement(cx, my, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+            authorY = authorLayout?.let { botBound - it.height }
+            ruleY = authorY?.let { it - authorPx * 0.6f }
         } else {
-            val totalH = titleLayout.height + authorPx * 1.5f + authorLayout.height
-            var y = topBound + ((botBound - topBound - totalH) * 0.5f).coerceAtLeast(0f)
-            drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, y)
-            y += titleLayout.height + authorPx * 0.7f
-            ctx.canvas.drawLine(cx - ruleW * 0.5f, y, cx + ruleW * 0.5f, y, rulePaint)
-            drawStaticLayout(ctx.canvas, authorLayout, ctx.padLeft, y + authorPx * 0.5f)
+            motifPlacement = null
+            val totalH = titleLayout.height + if (authorLayout != null) authorPx * 1.5f + authorH else 0f
+            titleY = topBound + ((availH - totalH) * 0.45f).coerceAtLeast(0f)
+            ruleY = authorLayout?.let { titleY + titleLayout.height + authorPx * 0.7f }
+            authorY = ruleY?.let { it + authorPx * 0.5f }
         }
+
+        return ResolvedCoverLayout(
+            horizontalTitle =
+                HorizontalTitlePlacement(
+                    layout = titleLayout,
+                    x = ctx.padLeft,
+                    y = titleY,
+                    text = displayTitle,
+                    widthPx = ctx.contentWidth.toInt(),
+                    sizePx = titlePx,
+                    typeface = tf,
+                    alignment = Layout.Alignment.ALIGN_CENTER,
+                    maxLines = 4,
+                    letterSpacing = letterSpacing,
+                    deboss = false,
+                ),
+            motif = motifPlacement,
+            extraDraw = { drawCtx ->
+                if (ruleY != null) {
+                    val ruleW = drawCtx.w * 0.14f
+                    val rulePaint =
+                        Paint().apply {
+                            color = withAlpha(authorColor, 0.52f)
+                            strokeWidth = (drawCtx.h * 0.0025f).coerceAtLeast(1f)
+                        }
+                    drawCtx.canvas.drawLine(cx - ruleW * 0.5f, ruleY, cx + ruleW * 0.5f, ruleY, rulePaint)
+                }
+                if (authorLayout != null && authorY != null) {
+                    drawStaticLayout(drawCtx.canvas, authorLayout, drawCtx.padLeft, authorY)
+                }
+            },
+        )
     }
 
-    private fun drawTopSplitLayout(ctx: CoverDrawContext) {
-        val leftAligned = ctx.style.frame == BookCoverFrame.BAUHAUS || ctx.style.frame == BookCoverFrame.ACCENT_BAR
+    private fun resolveTopSplitLayout(ctx: CoverDrawContext): ResolvedCoverLayout {
+        val isSignal = ctx.style.frame == BookCoverFrame.RISING_SUN
+        val leftAligned =
+            isSignal ||
+                ctx.style.frame == BookCoverFrame.BAUHAUS ||
+                ctx.style.frame == BookCoverFrame.ACCENT_BAR ||
+                ctx.style.frame == BookCoverFrame.RULE_ACCENT
         val align = if (leftAligned) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER
         val cx = ctx.padLeft + ctx.contentWidth * 0.5f
-        val titlePx = ctx.w * 0.098f
-        val authorPx = ctx.w * 0.052f
-        val titleLayout =
-            buildStaticLayout(
-                ctx.req.title,
-                ctx.contentWidth.toInt(),
-                titlePx,
-                ctx.centerTextColor,
-                ctx.typeface(bold = true),
-                align,
-                maxLines = 3,
+        val tf = ctx.typeface(bold = true)
+        val baseTitlePx = ctx.w * if (isSignal) 0.132f else 0.108f
+        val (titleLayout, titlePx) =
+            measureTitleLayout(
+                text = ctx.req.title,
+                widthPx = ctx.contentWidth.toInt(),
+                baseSizePx = baseTitlePx,
+                minSizePx = ctx.w * 0.072f,
+                color = ctx.centerTextColor,
+                tf = tf,
+                align = align,
+                maxLines = 4,
+                maxHeightPx = ctx.h * 0.44f,
             )
+
+        val authorPx = ctx.w * 0.050f
         val authorColor = if (ctx.isTriband) ctx.req.fgColorArgb else ctx.centerTextColor
         val authorLayout =
-            buildStaticLayout(
-                ctx.req.author.uppercase(Locale.getDefault()),
-                ctx.contentWidth.toInt(),
-                authorPx,
-                withAlpha(authorColor, 0.88f),
-                Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
-                align,
-                maxLines = 1,
-            )
-        val topY = if (ctx.isTriband) ctx.h * 0.28f else ctx.padTop
-        val authorY = if (ctx.isTriband) ctx.h * 0.86f else ctx.h - ctx.padBottom - authorLayout.height
-        val rulePaint =
-            Paint().apply {
-                color = withAlpha(authorColor, 0.28f)
-                strokeWidth = (ctx.h * 0.002f).coerceAtLeast(1f)
+            if (ctx.hasAuthor) {
+                buildStaticLayout(
+                    text =
+                        if (isSignal) {
+                            ctx.req.author.trim()
+                        } else {
+                            ctx.req.author
+                                .trim()
+                                .uppercase(Locale.getDefault())
+                        },
+                    width = ctx.contentWidth.toInt(),
+                    sizePx = authorPx,
+                    color = withAlpha(authorColor, 0.88f),
+                    tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
+                    align = align,
+                    maxLines = 1,
+                )
+            } else {
+                null
             }
-        val ruleY = authorY - authorPx * 0.5f
-        ctx.canvas.drawLine(ctx.padLeft, ruleY, ctx.padLeft + ctx.contentWidth, ruleY, rulePaint)
-        drawStaticLayout(ctx.canvas, authorLayout, ctx.padLeft, authorY)
 
+        val topY = if (ctx.isTriband) ctx.h * 0.28f else ctx.padTop + if (isSignal) ctx.h * 0.02f else 0f
+        val authorY =
+            authorLayout?.let {
+                when {
+                    isSignal -> topY + titleLayout.height + ctx.h * 0.045f
+                    ctx.isTriband -> ctx.h * 0.86f
+                    else -> ctx.h - ctx.padBottom - it.height
+                }
+            }
+
+        val motifPlacement: MotifPlacement?
+        val titleY: Float
         if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.TOP) {
             val mSize = ctx.motifSizePx * 0.85f
-            drawMotif(ctx, cx, topY + mSize * 0.5f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
-            drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, topY + mSize + authorPx * 0.7f)
+            motifPlacement = MotifPlacement(cx, topY + mSize * 0.5f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+            titleY = topY + mSize + authorPx * 0.7f
         } else {
-            drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, topY)
-            if (ctx.hasMotif) {
-                val availTop = topY + titleLayout.height
-                val availBot = if (ctx.isTriband) ctx.h * 0.76f else authorY - authorPx
-                val mSize = min(ctx.motifSizePx, (availBot - availTop) * 0.92f)
-                val my =
-                    if (ctx.style.motifPosition == BookCoverMotifPosition.BOTTOM) {
-                        availBot - mSize * 0.52f
-                    } else {
-                        (availTop + availBot) * 0.5f
-                    }
-                drawMotif(ctx, cx, my, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
-            }
-        }
-    }
-
-    private fun drawVerticalSlipLayout(ctx: CoverDrawContext) {
-        val slipW = ctx.w * 0.16f
-        val slipH = ctx.h * 0.62f
-        val slipRight = ctx.w - ctx.w * 0.09f
-        val slipLeft = slipRight - slipW
-        val slipTop = ctx.h * 0.09f
-        val slipRect = RectF(slipLeft, slipTop, slipRight, slipTop + slipH)
-
-        if (ctx.hasMotif) {
-            val (mx, my) =
-                when (ctx.style.motifPosition) {
-                    BookCoverMotifPosition.TOP -> (ctx.w * 0.42f) to (ctx.h * 0.25f)
-                    BookCoverMotifPosition.CENTER -> (ctx.w * 0.42f) to (ctx.h * 0.50f)
-                    BookCoverMotifPosition.BOTTOM -> (ctx.w * 0.56f) to (ctx.h * 0.79f)
+            titleY = topY
+            val availTop = titleY + titleLayout.height + if (isSignal && authorLayout != null) authorLayout.height + ctx.h * 0.06f else 0f
+            val availBot =
+                when {
+                    ctx.isTriband -> ctx.h * 0.76f
+                    authorY != null && !isSignal -> authorY - authorPx
+                    else -> ctx.h - ctx.padBottom
                 }
-            drawMotif(ctx, mx, my, ctx.motifSizePx * 0.95f, ctx.req.fgColorArgb, ctx.isLightBg)
+            val space = availBot - availTop
+            motifPlacement =
+                if (ctx.hasMotif && space >= ctx.motifSizePx * 0.75f) {
+                    val mSize = min(ctx.motifSizePx, space * 0.90f)
+                    val my =
+                        if (ctx.style.motifPosition == BookCoverMotifPosition.BOTTOM) {
+                            availBot - mSize * 0.52f
+                        } else {
+                            (availTop + availBot) * 0.5f
+                        }
+                    MotifPlacement(cx, my, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+                } else {
+                    null
+                }
         }
 
-        // Paper title cartouche (古籍题签)
-        ctx.canvas.drawRect(slipRect, Paint().apply { color = 0xFFF6F1E3.toInt() })
-        val borderPaint =
-            Paint().apply {
-                style = Paint.Style.STROKE
-                color = 0xFF231F1B.toInt()
-                strokeWidth = (ctx.w * 0.004f).coerceAtLeast(1.2f)
-            }
-        ctx.canvas.drawRect(slipRect, borderPaint)
-        val inset = ctx.w * 0.014f
-        borderPaint.alpha = 140
-        ctx.canvas.drawRect(
-            slipRect.left + inset,
-            slipRect.top + inset,
-            slipRect.right - inset,
-            slipRect.bottom - inset,
-            borderPaint,
+        return ResolvedCoverLayout(
+            horizontalTitle =
+                HorizontalTitlePlacement(
+                    layout = titleLayout,
+                    x = ctx.padLeft,
+                    y = titleY,
+                    text = ctx.req.title,
+                    widthPx = ctx.contentWidth.toInt(),
+                    sizePx = titlePx,
+                    typeface = tf,
+                    alignment = align,
+                    maxLines = 4,
+                    letterSpacing = 0f,
+                    deboss = false,
+                ),
+            motif = motifPlacement,
+            extraDraw = { drawCtx ->
+                if (authorLayout != null && authorY != null) {
+                    if (!isSignal) {
+                        val rulePaint =
+                            Paint().apply {
+                                color = withAlpha(authorColor, 0.28f)
+                                strokeWidth = (drawCtx.h * 0.002f).coerceAtLeast(1f)
+                            }
+                        val ruleY = authorY - authorPx * 0.5f
+                        drawCtx.canvas.drawLine(drawCtx.padLeft, ruleY, drawCtx.padLeft + drawCtx.contentWidth, ruleY, rulePaint)
+                    }
+                    drawStaticLayout(drawCtx.canvas, authorLayout, drawCtx.padLeft, authorY)
+                }
+            },
         )
-
-        // Draw upright characters vertically inside slip
-        val titleChars =
-            ctx.req.title
-                .trim()
-                .take(10)
-        val charCount = titleChars.length.coerceAtLeast(1)
-        val charSize = min(slipW * 0.58f, (slipH * 0.84f) / charCount).coerceAtLeast(ctx.w * 0.048f)
-        val charPaint =
-            makeTextPaint(
-                color = 0xFF231F1B.toInt(),
-                sizePx = charSize,
-                tf = Typeface.create(Typeface.SERIF, Typeface.BOLD),
-                align = Paint.Align.CENTER,
-            )
-        val step = (slipH * 0.86f) / charCount
-        var cy = slipTop + slipH * 0.07f + charSize * 0.85f
-        for (ch in titleChars) {
-            ctx.canvas.drawText(ch.toString(), slipRect.centerX(), cy, charPaint)
-            cy += step
-        }
-
-        // Vermilion seal stamp + author bottom left
-        val sealSize = ctx.w * 0.09f
-        val sealX = ctx.padLeft
-        val sealY = ctx.h - ctx.padBottom - sealSize
-        val sealRect = RectF(sealX, sealY, sealX + sealSize, sealY + sealSize)
-        val sealPaintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = VERMILION_SEAL }
-        ctx.canvas.drawRoundRect(sealRect, sealSize * 0.14f, sealSize * 0.14f, sealPaintBg)
-        val sealPaint =
-            makeTextPaint(
-                color = 0xFFFAF5EE.toInt(),
-                sizePx = sealSize * 0.56f,
-                tf = Typeface.create(Typeface.SERIF, Typeface.BOLD),
-                align = Paint.Align.CENTER,
-            )
-        ctx.canvas.drawText("印", sealRect.centerX(), sealRect.centerY() + sealSize * 0.2f, sealPaint)
-
-        val authorPaint =
-            makeTextPaint(
-                color = withAlpha(ctx.req.fgColorArgb, 0.90f),
-                sizePx = ctx.w * 0.052f,
-                tf = Typeface.create(Typeface.SERIF, Typeface.NORMAL),
-            )
-        val maxAuthorW = (ctx.w - (sealRect.right + sealSize * 0.3f) - ctx.padRight).coerceAtLeast(16f)
-        val clipped = TextUtils.ellipsize(ctx.req.author, authorPaint, maxAuthorW, TextUtils.TruncateAt.END)
-        val authorX = sealRect.right + sealSize * 0.3f
-        val authorBaselineY = sealRect.centerY() + sealSize * 0.18f
-        ctx.canvas.drawText(clipped.toString(), authorX, authorBaselineY, authorPaint)
     }
 
-    private fun drawPlaqueLayout(ctx: CoverDrawContext) {
+    private fun resolveVerticalSlipLayout(ctx: CoverDrawContext): ResolvedCoverLayout {
+        val useCartouche = ctx.style.pattern != BookCoverPattern.NONE || ctx.style.frame != BookCoverFrame.CLEAN
+        val graphemes = splitGraphemes(ctx.req.title.trim())
+        val canSetVertically = isShortCjkTitle(ctx.req.title, graphemes)
+
+        val motifPlacement =
+            if (ctx.hasMotif) {
+                val (mx, my, size) =
+                    if (!useCartouche && ctx.style.motifPosition == BookCoverMotifPosition.BOTTOM) {
+                        // Ink Wash: serene shanshui landscape spanning bottom third
+                        Triple(ctx.padLeft + ctx.contentWidth * 0.5f, ctx.h * 0.80f, min(ctx.contentWidth * 0.96f, ctx.w * 0.58f))
+                    } else {
+                        val pos =
+                            when (ctx.style.motifPosition) {
+                                BookCoverMotifPosition.TOP -> (ctx.w * 0.42f) to (ctx.h * 0.25f)
+                                BookCoverMotifPosition.CENTER -> (ctx.w * 0.42f) to (ctx.h * 0.50f)
+                                BookCoverMotifPosition.BOTTOM -> (ctx.w * 0.56f) to (ctx.h * 0.79f)
+                            }
+                        Triple(pos.first, pos.second, ctx.motifSizePx * 0.95f)
+                    }
+                MotifPlacement(mx, my, size, ctx.req.fgColorArgb, ctx.isLightBg)
+            } else {
+                null
+            }
+
+        if (canSetVertically) {
+            val slipW = ctx.w * 0.16f
+            val slipH = ctx.h * if (useCartouche) 0.62f else 0.54f
+            val slipRight = ctx.w - ctx.w * 0.10f
+            val slipLeft = slipRight - slipW
+            val slipTop = ctx.h * 0.095f
+            val slipRect = if (useCartouche) RectF(slipLeft, slipTop, slipRight, slipTop + slipH) else null
+            val displayGraphemes = graphemes.take(MAX_VERTICAL_CJK_GRAPHEMES)
+            val count = displayGraphemes.size.coerceAtLeast(1)
+            val charSize = min(slipW * 0.58f, (slipH * 0.84f) / count).coerceAtLeast(ctx.w * 0.048f)
+            val step = (slipH * 0.84f) / count
+            val startY = slipTop + slipH * 0.08f + charSize * 0.85f
+            val textColor = if (useCartouche) 0xFF231F1B.toInt() else ctx.req.fgColorArgb
+
+            return ResolvedCoverLayout(
+                verticalTitle =
+                    VerticalTitlePlacement(
+                        graphemes = displayGraphemes,
+                        centerX = slipLeft + slipW * 0.5f,
+                        startY = startY,
+                        stepY = step,
+                        charSizePx = charSize,
+                        color = textColor,
+                        slipRect = slipRect,
+                    ),
+                motif = motifPlacement,
+                extraDraw = { drawCtx -> drawVerticalSlipFooter(drawCtx, useCartouche) },
+            )
+        }
+
+        // Latin, mixed-script, or long titles: set horizontally in upper open sky (never stack Latin vertically)
+        val tf = ctx.typeface(bold = false)
+        val (titleLayout, titlePx) =
+            measureTitleLayout(
+                text = ctx.req.title,
+                widthPx = ctx.contentWidth.toInt(),
+                baseSizePx = ctx.w * 0.112f,
+                minSizePx = ctx.w * 0.068f,
+                color = ctx.req.fgColorArgb,
+                tf = tf,
+                align = Layout.Alignment.ALIGN_NORMAL,
+                maxLines = 4,
+                maxHeightPx = ctx.h * 0.38f,
+            )
+        val titleY = ctx.padTop + ctx.h * 0.03f
+        return ResolvedCoverLayout(
+            horizontalTitle =
+                HorizontalTitlePlacement(
+                    layout = titleLayout,
+                    x = ctx.padLeft,
+                    y = titleY,
+                    text = ctx.req.title,
+                    widthPx = ctx.contentWidth.toInt(),
+                    sizePx = titlePx,
+                    typeface = tf,
+                    alignment = Layout.Alignment.ALIGN_NORMAL,
+                    maxLines = 4,
+                    letterSpacing = 0f,
+                    deboss = false,
+                ),
+            motif = motifPlacement,
+            extraDraw = { drawCtx ->
+                if (drawCtx.hasAuthor) {
+                    val authorPaint =
+                        makeTextPaint(
+                            color = withAlpha(drawCtx.req.fgColorArgb, 0.78f),
+                            sizePx = drawCtx.w * 0.048f,
+                            tf = Typeface.create(Typeface.SERIF, Typeface.NORMAL),
+                        )
+                    val clipped = TextUtils.ellipsize(drawCtx.req.author, authorPaint, drawCtx.contentWidth, TextUtils.TruncateAt.END)
+                    val ay = titleY + titleLayout.height + drawCtx.h * 0.04f
+                    drawCtx.canvas.drawText(clipped.toString(), drawCtx.padLeft, ay, authorPaint)
+                }
+            },
+        )
+    }
+
+    private fun drawVerticalSlipFooter(
+        ctx: CoverDrawContext,
+        useCartouche: Boolean,
+    ) {
+        if (useCartouche) {
+            val sealSize = ctx.w * 0.09f
+            val sealX = ctx.padLeft
+            val sealY = ctx.h - ctx.padBottom - sealSize
+            val sealRect = RectF(sealX, sealY, sealX + sealSize, sealY + sealSize)
+            ctx.canvas.drawRoundRect(
+                sealRect,
+                sealSize * 0.14f,
+                sealSize * 0.14f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color =
+                        VERMILION_SEAL
+                },
+            )
+            val sealPaint =
+                makeTextPaint(
+                    color = 0xFFFAF5EE.toInt(),
+                    sizePx = sealSize * 0.56f,
+                    tf = Typeface.create(Typeface.SERIF, Typeface.BOLD),
+                    align = Paint.Align.CENTER,
+                )
+            ctx.canvas.drawText("印", sealRect.centerX(), sealRect.centerY() + sealSize * 0.2f, sealPaint)
+
+            if (ctx.hasAuthor) {
+                val authorPaint =
+                    makeTextPaint(
+                        color = withAlpha(ctx.req.fgColorArgb, 0.90f),
+                        sizePx = ctx.w * 0.050f,
+                        tf = Typeface.create(Typeface.SERIF, Typeface.NORMAL),
+                    )
+                val maxAuthorW = (ctx.w - (sealRect.right + sealSize * 0.3f) - ctx.padRight).coerceAtLeast(16f)
+                val clipped = TextUtils.ellipsize(ctx.req.author, authorPaint, maxAuthorW, TextUtils.TruncateAt.END)
+                ctx.canvas.drawText(
+                    clipped.toString(),
+                    sealRect.right + sealSize * 0.3f,
+                    sealRect.centerY() + sealSize * 0.18f,
+                    authorPaint,
+                )
+            }
+        } else if (ctx.hasAuthor) {
+            val authorPaint =
+                makeTextPaint(
+                    color = withAlpha(ctx.req.fgColorArgb, 0.78f),
+                    sizePx = ctx.w * 0.046f,
+                    tf = Typeface.create(Typeface.SERIF, Typeface.NORMAL),
+                )
+            val clipped = TextUtils.ellipsize(ctx.req.author, authorPaint, ctx.contentWidth * 0.65f, TextUtils.TruncateAt.END)
+            ctx.canvas.drawText(clipped.toString(), ctx.padLeft, ctx.h * 0.16f, authorPaint)
+        }
+    }
+
+    private fun resolvePlaqueLayout(ctx: CoverDrawContext): ResolvedCoverLayout {
         val isGlass = ctx.style.frame == BookCoverFrame.GLASS
         val cx = ctx.padLeft + ctx.contentWidth * 0.5f
-        val titlePx = ctx.w * 0.088f
-        val authorPx = ctx.w * 0.050f
+        val authorPx = ctx.w * 0.048f
         val plaquePad = ctx.w * 0.055f
         val innerW = (ctx.contentWidth - plaquePad * 2f).coerceAtLeast(24f)
-        val titleLayout =
-            buildStaticLayout(
-                ctx.req.title,
-                innerW.toInt(),
-                titlePx,
-                ctx.centerTextColor,
-                ctx.typeface(bold = true),
-                Layout.Alignment.ALIGN_CENTER,
-                maxLines = 3,
+        val tf = ctx.typeface(bold = true)
+        val (titleLayout, titlePx) =
+            measureTitleLayout(
+                text = ctx.req.title,
+                widthPx = innerW.toInt(),
+                baseSizePx = ctx.w * 0.094f,
+                minSizePx = ctx.w * 0.064f,
+                color = ctx.centerTextColor,
+                tf = tf,
+                align = Layout.Alignment.ALIGN_CENTER,
+                maxLines = 4,
+                maxHeightPx = ctx.h * 0.38f,
             )
         val authorLayout =
-            buildStaticLayout(
-                ctx.req.author,
-                innerW.toInt(),
-                authorPx,
-                withAlpha(ctx.centerTextColor, 0.85f),
-                Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
-                Layout.Alignment.ALIGN_CENTER,
-                maxLines = 1,
-            )
+            if (ctx.hasAuthor) {
+                buildStaticLayout(
+                    text = ctx.req.author,
+                    width = innerW.toInt(),
+                    sizePx = authorPx,
+                    color = withAlpha(ctx.centerTextColor, 0.85f),
+                    tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
+                    align = Layout.Alignment.ALIGN_CENTER,
+                    maxLines = 1,
+                )
+            } else {
+                null
+            }
+
         val insideMotif =
             if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.CENTER) {
                 ctx.motifSizePx * 0.62f
             } else {
                 0f
             }
-        val cardH = plaquePad * 2f + insideMotif + titleLayout.height + authorPx * 1.4f + authorLayout.height
+        val authorBlockH = authorLayout?.let { authorPx * 1.4f + it.height } ?: 0f
+        val cardH = plaquePad * 2f + insideMotif + titleLayout.height + authorBlockH
         val topShift = if (ctx.style.motifPosition == BookCoverMotifPosition.TOP && ctx.hasMotif) ctx.h * 0.10f else 0f
         val cardTop = (ctx.h - cardH) * 0.5f + topShift
         val cardRect = RectF(ctx.padLeft, cardTop, ctx.padLeft + ctx.contentWidth, cardTop + cardH)
-        val radius = if (isGlass) ctx.w * 0.045f else ctx.w * 0.012f
-        val cardFill =
-            if (isGlass) {
-                if (ctx.centerBgIsLight) withAlpha(Color.WHITE, 0.64f) else withAlpha(Color.WHITE, 0.16f)
-            } else {
-                if (ctx.centerBgIsLight) withAlpha(Color.WHITE, 0.44f) else withAlpha(Color.BLACK, 0.24f)
-            }
-        val cardBorder =
-            if (ctx.centerBgIsLight) withAlpha(0xFF2A241E.toInt(), 0.30f) else withAlpha(Color.WHITE, 0.30f)
-        ctx.canvas.drawRoundRect(cardRect, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardFill })
-        val bPaint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = cardBorder
-                strokeWidth = (ctx.w * 0.004f).coerceAtLeast(1.2f)
-            }
-        ctx.canvas.drawRoundRect(cardRect, radius, radius, bPaint)
+        val ty = cardTop + plaquePad + if (insideMotif > 0f) insideMotif + authorPx * 0.5f else 0f
 
-        var y = cardTop + plaquePad
-        if (insideMotif > 0f) {
-            drawMotif(ctx, cx, y + insideMotif * 0.5f, insideMotif, ctx.centerTextColor, ctx.centerBgIsLight)
-            y += insideMotif + authorPx * 0.5f
-        }
-        drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft + plaquePad, y)
-        y += titleLayout.height + authorPx * 0.65f
-        val rw = ctx.w * 0.12f
-        val divPaint =
-            Paint().apply {
-                color = withAlpha(ctx.centerTextColor, 0.42f)
-                strokeWidth = 1.2f
-            }
-        ctx.canvas.drawLine(cx - rw * 0.5f, y, cx + rw * 0.5f, y, divPaint)
-        drawStaticLayout(ctx.canvas, authorLayout, ctx.padLeft + plaquePad, y + authorPx * 0.45f)
-
-        if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.TOP) {
-            val topSize = min(ctx.motifSizePx * 0.8f, cardTop * 0.72f)
-            drawMotif(ctx, cx, cardTop * 0.52f, topSize, ctx.centerTextColor, ctx.centerBgIsLight)
-        } else if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.BOTTOM) {
-            val avail = ctx.h - cardRect.bottom
-            val botSize = min(ctx.motifSizePx * 0.8f, avail * 0.72f)
-            drawMotif(ctx, cx, cardRect.bottom + avail * 0.5f, botSize, ctx.centerTextColor, ctx.centerBgIsLight)
-        }
-    }
-
-    private fun drawEditorialLayout(ctx: CoverDrawContext) {
-        val initial =
-            ctx.req.title
-                .trim()
-                .firstOrNull()
-                ?.uppercaseChar()
-                ?.toString()
-                ?: "B"
-        val wmPaint =
-            makeTextPaint(
-                color = withAlpha(ctx.req.fgColorArgb, 0.11f),
-                sizePx = ctx.w * 0.72f,
-                tf = Typeface.create(Typeface.SERIF, Typeface.BOLD),
-                align = Paint.Align.RIGHT,
-            )
-        ctx.canvas.drawText(initial, ctx.w * 1.03f, ctx.h * 0.99f, wmPaint)
-
-        val metaPx = ctx.w * 0.042f
-        val metaPaint =
-            makeTextPaint(
-                color = withAlpha(ctx.req.fgColorArgb, 0.76f),
-                sizePx = metaPx,
-                tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
-            )
-        val topMetaY = if (ctx.isTriband) ctx.h * 0.19f else ctx.padTop + metaPx
-        ctx.canvas.drawText("VOL. I", ctx.padLeft, topMetaY, metaPaint)
-        metaPaint.textAlign = Paint.Align.RIGHT
-        ctx.canvas.drawText("EDITION", ctx.padLeft + ctx.contentWidth, topMetaY, metaPaint)
-        val rulePaint =
-            Paint().apply {
-                color = withAlpha(ctx.req.fgColorArgb, 0.5f)
-                strokeWidth = (ctx.h * 0.002f).coerceAtLeast(1f)
-            }
-        val topRuleY = topMetaY + metaPx * 0.55f
-        ctx.canvas.drawLine(ctx.padLeft, topRuleY, ctx.padLeft + ctx.contentWidth, topRuleY, rulePaint)
-
-        val titleY = if (ctx.isTriband) ctx.h * 0.31f else topMetaY + metaPx * 1.6f
-        val titleLayout =
-            buildStaticLayout(
-                ctx.req.title,
-                ctx.contentWidth.toInt(),
-                ctx.w * 0.105f,
-                ctx.centerTextColor,
-                ctx.typeface(bold = true),
-                Layout.Alignment.ALIGN_NORMAL,
-                maxLines = 3,
-            )
-        drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, titleY)
-
-        val authorPx = ctx.w * 0.052f
-        val authorY = ctx.h - ctx.padBottom
-        val authorRuleY = authorY - authorPx * 1.35f
-        ctx.canvas.drawLine(ctx.padLeft, authorRuleY, ctx.padLeft + ctx.contentWidth, authorRuleY, rulePaint)
-        val authorPaint =
-            makeTextPaint(
-                color = withAlpha(ctx.req.fgColorArgb, 0.90f),
-                sizePx = authorPx,
-                tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
-            )
-        val upperAuthor = ctx.req.author.uppercase(Locale.getDefault())
-        val clipped = TextUtils.ellipsize(upperAuthor, authorPaint, ctx.contentWidth, TextUtils.TruncateAt.END)
-        ctx.canvas.drawText(clipped.toString(), ctx.padLeft, authorY, authorPaint)
-
-        if (ctx.hasMotif) {
-            val mSize = ctx.motifSizePx
-            val my =
-                when (ctx.style.motifPosition) {
-                    BookCoverMotifPosition.TOP -> titleY + titleLayout.height + mSize * 0.65f
-                    BookCoverMotifPosition.CENTER -> (titleY + titleLayout.height + authorY - authorPx * 1.5f) * 0.5f
-                    BookCoverMotifPosition.BOTTOM -> authorY - authorPx * 1.8f - mSize * 0.5f
+        val motifPlacement =
+            when {
+                insideMotif > 0f ->
+                    MotifPlacement(cx, cardTop + plaquePad + insideMotif * 0.5f, insideMotif, ctx.centerTextColor, ctx.centerBgIsLight)
+                ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.TOP -> {
+                    val topSize = min(ctx.motifSizePx * 0.8f, cardTop * 0.72f)
+                    if (topSize > 16f) MotifPlacement(cx, cardTop * 0.52f, topSize, ctx.centerTextColor, ctx.centerBgIsLight) else null
                 }
-            drawMotif(ctx, ctx.padLeft + ctx.contentWidth * 0.5f, my, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
-        }
+                ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.BOTTOM -> {
+                    val avail = ctx.h - cardRect.bottom
+                    val botSize = min(ctx.motifSizePx * 0.8f, avail * 0.72f)
+                    if (botSize >
+                        16f
+                    ) {
+                        MotifPlacement(cx, cardRect.bottom + avail * 0.5f, botSize, ctx.centerTextColor, ctx.centerBgIsLight)
+                    } else {
+                        null
+                    }
+                }
+                else -> null
+            }
+
+        return ResolvedCoverLayout(
+            horizontalTitle =
+                HorizontalTitlePlacement(
+                    layout = titleLayout,
+                    x = ctx.padLeft + plaquePad,
+                    y = ty,
+                    text = ctx.req.title,
+                    widthPx = innerW.toInt(),
+                    sizePx = titlePx,
+                    typeface = tf,
+                    alignment = Layout.Alignment.ALIGN_CENTER,
+                    maxLines = 4,
+                    letterSpacing = 0f,
+                    deboss = false,
+                ),
+            motif = motifPlacement,
+            extraDraw = { drawCtx ->
+                val radius = if (isGlass) drawCtx.w * 0.045f else drawCtx.w * 0.012f
+                val cardFill =
+                    if (isGlass) {
+                        if (drawCtx.centerBgIsLight) withAlpha(Color.WHITE, 0.64f) else withAlpha(Color.WHITE, 0.16f)
+                    } else {
+                        if (drawCtx.centerBgIsLight) withAlpha(Color.WHITE, 0.44f) else withAlpha(Color.BLACK, 0.24f)
+                    }
+                val cardBorder =
+                    if (drawCtx.centerBgIsLight) withAlpha(0xFF2A241E.toInt(), 0.30f) else withAlpha(Color.WHITE, 0.30f)
+                drawCtx.canvas.drawRoundRect(cardRect, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardFill })
+                val bPaint =
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        color = cardBorder
+                        strokeWidth = (drawCtx.w * 0.004f).coerceAtLeast(1.2f)
+                    }
+                drawCtx.canvas.drawRoundRect(cardRect, radius, radius, bPaint)
+                if (authorLayout != null) {
+                    val divY = ty + titleLayout.height + authorPx * 0.65f
+                    val rw = drawCtx.w * 0.12f
+                    val divPaint =
+                        Paint().apply {
+                            color = withAlpha(drawCtx.centerTextColor, 0.42f)
+                            strokeWidth = 1.2f
+                        }
+                    drawCtx.canvas.drawLine(cx - rw * 0.5f, divY, cx + rw * 0.5f, divY, divPaint)
+                    drawStaticLayout(drawCtx.canvas, authorLayout, drawCtx.padLeft + plaquePad, divY + authorPx * 0.45f)
+                }
+            },
+        )
     }
 
-    private fun drawObiLayout(ctx: CoverDrawContext) {
+    /**
+     * Editorial layout (used by Field Notes with `RULE_ACCENT`, and legacy editorial presets).
+     * Never invents "VOL. I" or "EDITION" metadata.
+     */
+    private fun resolveEditorialLayout(ctx: CoverDrawContext): ResolvedCoverLayout {
+        val isFieldNotes = ctx.style.frame == BookCoverFrame.RULE_ACCENT
+        val tf = ctx.typeface(bold = !isFieldNotes)
+        val (titleLayout, titlePx) =
+            measureTitleLayout(
+                text = ctx.req.title,
+                widthPx = ctx.contentWidth.toInt(),
+                baseSizePx = ctx.w * if (isFieldNotes) 0.118f else 0.108f,
+                minSizePx = ctx.w * 0.070f,
+                color = ctx.centerTextColor,
+                tf = tf,
+                align = Layout.Alignment.ALIGN_NORMAL,
+                maxLines = 4,
+                maxHeightPx = ctx.h * 0.44f,
+            )
+
+        val titleY =
+            when {
+                ctx.isTriband -> ctx.h * 0.30f
+                isFieldNotes -> ctx.h * 0.18f
+                else -> ctx.padTop + ctx.h * 0.05f
+            }
+
+        val authorPx = ctx.w * if (isFieldNotes) 0.048f else 0.050f
+        val ruleY = titleY + titleLayout.height + ctx.h * 0.042f
+        val authorY =
+            if (isFieldNotes) {
+                ruleY + ctx.h * 0.048f
+            } else {
+                ctx.h - ctx.padBottom
+            }
+
+        val motifPlacement =
+            if (ctx.hasMotif && !isFieldNotes) {
+                val availTop = titleY + titleLayout.height + ctx.h * 0.03f
+                val availBot = if (ctx.hasAuthor) authorY - authorPx * 1.8f else ctx.h - ctx.padBottom
+                val space = availBot - availTop
+                if (space >= ctx.motifSizePx * 0.8f) {
+                    val mSize = min(ctx.motifSizePx, space * 0.85f)
+                    val my =
+                        when (ctx.style.motifPosition) {
+                            BookCoverMotifPosition.TOP -> availTop + mSize * 0.5f
+                            BookCoverMotifPosition.CENTER -> (availTop + availBot) * 0.5f
+                            BookCoverMotifPosition.BOTTOM -> availBot - mSize * 0.5f
+                        }
+                    MotifPlacement(ctx.padLeft + ctx.contentWidth * 0.5f, my, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+
+        return ResolvedCoverLayout(
+            horizontalTitle =
+                HorizontalTitlePlacement(
+                    layout = titleLayout,
+                    x = ctx.padLeft,
+                    y = titleY,
+                    text = ctx.req.title,
+                    widthPx = ctx.contentWidth.toInt(),
+                    sizePx = titlePx,
+                    typeface = tf,
+                    alignment = Layout.Alignment.ALIGN_NORMAL,
+                    maxLines = 4,
+                    letterSpacing = 0f,
+                    deboss = false,
+                ),
+            motif = motifPlacement,
+            extraDraw = { drawCtx ->
+                if (isFieldNotes) {
+                    // Short red accent rule (#A54130) below title
+                    val redRulePaint =
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = FIELD_NOTES_RULE_RED
+                            strokeWidth = (drawCtx.h * 0.0055f).coerceAtLeast(2f)
+                            strokeCap = Paint.Cap.SQUARE
+                        }
+                    drawCtx.canvas.drawLine(drawCtx.padLeft, ruleY, drawCtx.padLeft + drawCtx.w * 0.16f, ruleY, redRulePaint)
+                    if (drawCtx.hasAuthor) {
+                        val authorPaint =
+                            makeTextPaint(
+                                color = withAlpha(drawCtx.req.fgColorArgb, 0.82f),
+                                sizePx = authorPx,
+                                tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
+                            )
+                        val clipped =
+                            TextUtils.ellipsize(
+                                drawCtx.req.author.trim(),
+                                authorPaint,
+                                drawCtx.contentWidth,
+                                TextUtils.TruncateAt.END,
+                            )
+                        drawCtx.canvas.drawText(clipped.toString(), drawCtx.padLeft, authorY, authorPaint)
+                    }
+                } else {
+                    val rulePaint =
+                        Paint().apply {
+                            color = withAlpha(drawCtx.req.fgColorArgb, 0.40f)
+                            strokeWidth = (drawCtx.h * 0.002f).coerceAtLeast(1f)
+                        }
+                    val topRuleY = titleY - drawCtx.h * 0.03f
+                    drawCtx.canvas.drawLine(drawCtx.padLeft, topRuleY, drawCtx.padLeft + drawCtx.contentWidth, topRuleY, rulePaint)
+                    if (drawCtx.hasAuthor) {
+                        val authorRuleY = authorY - authorPx * 1.35f
+                        drawCtx.canvas.drawLine(
+                            drawCtx.padLeft,
+                            authorRuleY,
+                            drawCtx.padLeft + drawCtx.contentWidth,
+                            authorRuleY,
+                            rulePaint,
+                        )
+                        val authorPaint =
+                            makeTextPaint(
+                                color = withAlpha(drawCtx.req.fgColorArgb, 0.90f),
+                                sizePx = authorPx,
+                                tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
+                            )
+                        val clipped =
+                            TextUtils.ellipsize(
+                                drawCtx.req.author
+                                    .trim()
+                                    .uppercase(Locale.getDefault()),
+                                authorPaint,
+                                drawCtx.contentWidth,
+                                TextUtils.TruncateAt.END,
+                            )
+                        drawCtx.canvas.drawText(clipped.toString(), drawCtx.padLeft, authorY, authorPaint)
+                    }
+                }
+            },
+        )
+    }
+
+    /** Obi belly-band layout (never invents "EDITION" text). */
+    private fun resolveObiLayout(ctx: CoverDrawContext): ResolvedCoverLayout {
         val bandTop = ctx.h * 0.68f
         val bandBg = if (ctx.isLightBg) 0xFF2D3A3A.toInt() else 0xFFF4EFE4.toInt()
         val bandInk = if (ctx.isLightBg) 0xFFF5F2EB.toInt() else 0xFF24201C.toInt()
         val cx = ctx.padLeft + ctx.contentWidth * 0.5f
-
-        val titleLayout =
-            buildStaticLayout(
-                ctx.req.title,
-                ctx.contentWidth.toInt(),
-                ctx.w * 0.095f,
-                ctx.centerTextColor,
-                ctx.typeface(bold = true),
-                Layout.Alignment.ALIGN_NORMAL,
-                maxLines = 3,
+        val tf = ctx.typeface(bold = true)
+        val (titleLayout, titlePx) =
+            measureTitleLayout(
+                text = ctx.req.title,
+                widthPx = ctx.contentWidth.toInt(),
+                baseSizePx = ctx.w * 0.102f,
+                minSizePx = ctx.w * 0.068f,
+                color = ctx.centerTextColor,
+                tf = tf,
+                align = Layout.Alignment.ALIGN_NORMAL,
+                maxLines = 4,
+                maxHeightPx = (bandTop - ctx.padTop) * 0.68f,
             )
-        val titleY =
-            if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.TOP) {
-                val mSize = ctx.motifSizePx * 0.85f
-                drawMotif(ctx, cx, ctx.padTop + mSize * 0.5f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
-                ctx.padTop + mSize + ctx.h * 0.04f
-            } else {
-                ctx.padTop + (bandTop - ctx.padTop - titleLayout.height) * 0.42f
-            }
-        drawStaticLayout(ctx.canvas, titleLayout, ctx.padLeft, titleY)
-        ctx.canvas.drawLine(
-            ctx.padLeft,
-            titleY + titleLayout.height + ctx.h * 0.025f,
-            ctx.padLeft + ctx.w * 0.10f,
-            titleY + titleLayout.height + ctx.h * 0.025f,
-            Paint().apply {
-                color = withAlpha(ctx.centerTextColor, 0.45f)
-                strokeWidth = 1.5f
-            },
-        )
-        if (ctx.hasMotif && ctx.style.motifPosition != BookCoverMotifPosition.TOP) {
-            val mSize = min(ctx.motifSizePx * 0.78f, (bandTop - (titleY + titleLayout.height)) * 0.82f)
-            if (mSize > 16f) {
-                drawMotif(ctx, cx, bandTop - mSize * 0.58f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
-            }
+
+        val motifPlacement: MotifPlacement?
+        val titleY: Float
+        if (ctx.hasMotif && ctx.style.motifPosition == BookCoverMotifPosition.TOP) {
+            val mSize = ctx.motifSizePx * 0.85f
+            motifPlacement = MotifPlacement(cx, ctx.padTop + mSize * 0.5f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+            titleY = ctx.padTop + mSize + ctx.h * 0.04f
+        } else {
+            titleY = ctx.padTop + ((bandTop - ctx.padTop - titleLayout.height) * 0.42f).coerceAtLeast(0f)
+            val avail = bandTop - (titleY + titleLayout.height)
+            motifPlacement =
+                if (ctx.hasMotif && avail >= ctx.motifSizePx * 0.65f) {
+                    val mSize = min(ctx.motifSizePx * 0.78f, avail * 0.82f)
+                    MotifPlacement(cx, bandTop - mSize * 0.58f, mSize, ctx.centerTextColor, ctx.centerBgIsLight)
+                } else {
+                    null
+                }
         }
 
-        // Paper belly-band (sits smooth above spine ridge)
-        ctx.canvas.drawRect(0f, bandTop, ctx.w, ctx.h, Paint().apply { color = bandBg })
-        val bandTopRule =
-            Paint().apply {
-                color = withAlpha(Color.BLACK, 0.14f)
-                strokeWidth = 1.5f
-            }
-        ctx.canvas.drawLine(0f, bandTop, ctx.w, bandTop, bandTopRule)
-        val authorPx = ctx.w * 0.055f
-        val authorPaint = makeTextPaint(bandInk, authorPx, Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL))
-        val tagW = ctx.w * 0.14f
-        val maxAuthorW = (ctx.contentWidth - tagW - 8f).coerceAtLeast(16f)
-        val clipped = TextUtils.ellipsize(ctx.req.author, authorPaint, maxAuthorW, TextUtils.TruncateAt.END)
-        val bandTextY = bandTop + (ctx.h - bandTop) * 0.36f
-        ctx.canvas.drawText(clipped.toString(), ctx.padLeft, bandTextY, authorPaint)
-
-        val tagLeft = ctx.w - ctx.padRight - tagW
-        val tagRect = RectF(tagLeft, bandTextY - authorPx * 0.9f, ctx.w - ctx.padRight, bandTextY + authorPx * 0.25f)
-        ctx.canvas.drawRoundRect(
-            tagRect,
-            3f,
-            3f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = withAlpha(bandInk, 0.65f)
-                strokeWidth = 1.1f
+        return ResolvedCoverLayout(
+            horizontalTitle =
+                HorizontalTitlePlacement(
+                    layout = titleLayout,
+                    x = ctx.padLeft,
+                    y = titleY,
+                    text = ctx.req.title,
+                    widthPx = ctx.contentWidth.toInt(),
+                    sizePx = titlePx,
+                    typeface = tf,
+                    alignment = Layout.Alignment.ALIGN_NORMAL,
+                    maxLines = 4,
+                    letterSpacing = 0f,
+                    deboss = false,
+                ),
+            motif = motifPlacement,
+            extraDraw = { drawCtx ->
+                drawCtx.canvas.drawLine(
+                    drawCtx.padLeft,
+                    titleY + titleLayout.height + drawCtx.h * 0.025f,
+                    drawCtx.padLeft + drawCtx.w * 0.10f,
+                    titleY + titleLayout.height + drawCtx.h * 0.025f,
+                    Paint().apply {
+                        color = withAlpha(drawCtx.centerTextColor, 0.45f)
+                        strokeWidth = 1.5f
+                    },
+                )
+                drawCtx.canvas.drawRect(0f, bandTop, drawCtx.w, drawCtx.h, Paint().apply { color = bandBg })
+                val bandTopRule =
+                    Paint().apply {
+                        color = withAlpha(Color.BLACK, 0.14f)
+                        strokeWidth = 1.5f
+                    }
+                drawCtx.canvas.drawLine(0f, bandTop, drawCtx.w, bandTop, bandTopRule)
+                if (drawCtx.hasAuthor) {
+                    val authorPx = drawCtx.w * 0.054f
+                    val authorPaint = makeTextPaint(bandInk, authorPx, Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL))
+                    val clipped =
+                        TextUtils.ellipsize(
+                            drawCtx.req.author.trim(),
+                            authorPaint,
+                            drawCtx.contentWidth,
+                            TextUtils.TruncateAt.END,
+                        )
+                    val bandTextY = bandTop + (drawCtx.h - bandTop) * 0.54f
+                    drawCtx.canvas.drawText(clipped.toString(), drawCtx.padLeft, bandTextY, authorPaint)
+                }
             },
         )
-        val tagPaint =
-            makeTextPaint(
-                color = withAlpha(bandInk, 0.80f),
-                sizePx = authorPx * 0.62f,
-                tf = Typeface.create(Typeface.SERIF, Typeface.NORMAL),
-                align = Paint.Align.CENTER,
-            )
-        ctx.canvas.drawText("文庫", tagRect.centerX(), tagRect.centerY() + authorPx * 0.22f, tagPaint)
-
-        val divY = bandTop + (ctx.h - bandTop) * 0.60f
-        val divPaint =
-            Paint().apply {
-                color = withAlpha(bandInk, 0.20f)
-                strokeWidth = 1f
-            }
-        ctx.canvas.drawLine(ctx.padLeft, divY, ctx.w - ctx.padRight, divY, divPaint)
-        val subPaint =
-            makeTextPaint(
-                color = withAlpha(bandInk, 0.72f),
-                sizePx = ctx.w * 0.038f,
-                tf = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL),
-            )
-        ctx.canvas.drawText("EDITION", ctx.padLeft, bandTop + (ctx.h - bandTop) * 0.82f, subPaint)
     }
 
-    private fun drawDebossedLayout(
-        ctx: CoverDrawContext,
-        layout: StaticLayout,
-        x: Float,
-        y: Float,
-    ) {
-        val bevel = (ctx.w * 0.004f).coerceAtLeast(1f)
-        val inset =
-            buildStaticLayout(
-                ctx.req.title,
-                ctx.contentWidth.toInt(),
-                ctx.w * if (ctx.req.compact) 0.115f else 0.105f,
-                withAlpha(mixColors(ctx.req.bgColorArgb, Color.BLACK, 0.48f), 0.68f),
-                ctx.typeface(bold = true),
-                Layout.Alignment.ALIGN_NORMAL,
-                maxLines = if (ctx.req.compact) 3 else 4,
-            )
-        drawStaticLayout(ctx.canvas, inset, x, y - bevel)
-        drawStaticLayout(ctx.canvas, layout, x, y)
-    }
+    // -------------------------------------------------------------------------
+    // TEXT MEASUREMENT & SCRIPT HELPERS
+    // -------------------------------------------------------------------------
 
     @Suppress("LongParameterList")
-    private fun drawMotif(
-        ctx: CoverDrawContext,
-        cx: Float,
-        cy: Float,
-        sizePx: Float,
-        primaryColor: Int,
-        isLightBg: Boolean,
-    ) {
-        BookCoverPatternsAndMotifs.drawMotif(
-            canvas = ctx.canvas,
-            motif = ctx.style.motif,
-            centerX = cx,
-            centerY = cy,
-            sizePx = sizePx,
-            primaryColor = primaryColor,
-            accentColor = ctx.accent,
-            isLightBg = isLightBg,
-            tint = ctx.style.motifTint,
-        )
+    private fun measureTitleLayout(
+        text: String,
+        widthPx: Int,
+        baseSizePx: Float,
+        minSizePx: Float,
+        color: Int,
+        tf: Typeface,
+        align: Layout.Alignment,
+        maxLines: Int,
+        maxHeightPx: Float,
+        letterSpacing: Float = 0f,
+    ): Pair<StaticLayout, Float> {
+        var sizePx = baseSizePx
+        var layout = buildStaticLayout(text, widthPx, sizePx, color, tf, align, maxLines, letterSpacing)
+        var attempts = 0
+        while (attempts < 6 && sizePx > minSizePx) {
+            val truncated = layout.lineCount > 0 && layout.getEllipsisCount(layout.lineCount - 1) > 0
+            val tooTall = layout.height > maxHeightPx
+            if (!truncated && !tooTall) break
+            sizePx = (sizePx * 0.88f).coerceAtLeast(minSizePx)
+            layout = buildStaticLayout(text, widthPx, sizePx, color, tf, align, maxLines, letterSpacing)
+            attempts++
+        }
+        return layout to sizePx
+    }
+
+    internal fun splitGraphemes(text: String): List<String> {
+        if (text.isEmpty()) return emptyList()
+        val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+        iterator.setText(text)
+        val result = mutableListOf<String>()
+        var start = iterator.first()
+        var end = iterator.next()
+        while (end != BreakIterator.DONE) {
+            val cluster = text.substring(start, end)
+            if (cluster.isNotBlank()) {
+                result.add(cluster)
+            }
+            start = end
+            end = iterator.next()
+        }
+        return result
+    }
+
+    internal fun isShortCjkTitle(
+        title: String,
+        graphemes: List<String> = splitGraphemes(title.trim()),
+    ): Boolean {
+        if (graphemes.isEmpty() || graphemes.size > MAX_VERTICAL_CJK_GRAPHEMES) return false
+        var hasCjk = false
+        for (ch in title) {
+            if (ch in 'A'..'Z' || ch in 'a'..'z') return false
+            val block = Character.UnicodeBlock.of(ch)
+            if (
+                block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
+                block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A ||
+                block == Character.UnicodeBlock.HIRAGANA ||
+                block == Character.UnicodeBlock.KATAKANA ||
+                block == Character.UnicodeBlock.HANGUL_SYLLABLES
+            ) {
+                hasCjk = true
+            }
+        }
+        return hasCjk
+    }
+
+    private fun isShortLatinTitle(title: String): Boolean {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty() || trimmed.length > SHORT_LATIN_MAX_CHARS) return false
+        var hasLatin = false
+        for (ch in trimmed) {
+            if (ch.isLetter()) {
+                if (ch.code <= 0x024F) {
+                    hasLatin = true
+                } else {
+                    return false
+                }
+            }
+        }
+        return hasLatin
     }
 
     private fun makeTextPaint(
@@ -1509,12 +1925,16 @@ internal object BookCoverRenderer {
         sizePx: Float,
         tf: Typeface,
         align: Paint.Align = Paint.Align.LEFT,
+        letterSpacing: Float = 0f,
     ): TextPaint =
         TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             this.color = color
             textSize = sizePx
             typeface = tf
             textAlign = align
+            if (letterSpacing != 0f) {
+                this.letterSpacing = letterSpacing
+            }
         }
 
     @Suppress("LongParameterList")
@@ -1526,8 +1946,9 @@ internal object BookCoverRenderer {
         tf: Typeface,
         align: Layout.Alignment,
         maxLines: Int,
+        letterSpacing: Float = 0f,
     ): StaticLayout {
-        val paint = makeTextPaint(color, sizePx, tf)
+        val paint = makeTextPaint(color, sizePx, tf, letterSpacing = letterSpacing)
         return StaticLayout.Builder
             .obtain(text, 0, text.length, paint, width.coerceAtLeast(16))
             .setAlignment(align)

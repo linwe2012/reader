@@ -86,6 +86,7 @@ import com.linleon.reader.feature.library.BookCoverThumbnail
 import com.linleon.reader.feature.library.BookLaunchAnchor
 import com.linleon.reader.feature.library.BookSpineFace
 import com.linleon.reader.feature.library.LibraryTransitionHooks
+import com.linleon.reader.feature.library.LocalCoverLightConfig
 import com.linleon.reader.feature.library.PbrBookCoverSurface
 import com.linleon.reader.feature.library.ShelfNeighborMetrics
 import com.linleon.reader.feature.library.pbrSmoothstep
@@ -97,10 +98,12 @@ import com.linleon.reader.model.BookCoverColorPresets
 import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.CoverLightConfig
 import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -446,6 +449,115 @@ class BookStageController {
             }
     }
 
+    fun beginInteractiveOpen(
+        book: Book,
+        origin: ResolvedLaunchOrigin?,
+        speed: BookAnimationSpeed,
+        reduceMotion: Boolean,
+        scope: CoroutineScope,
+    ) {
+        activeJob?.cancel()
+        useSpineClosePath = false
+        activeBook = book
+        activeOrigin = origin
+        activeSpeed = speed
+        useFallbackAnimation = reduceMotion || origin == null
+        phase = BookStagePhase.SCRUBBING
+        activeJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                rawProgress.snapTo(0f)
+            }
+    }
+
+    fun updateInteractiveOpen(
+        progress: Float,
+        scope: CoroutineScope,
+    ) {
+        if (phase != BookStagePhase.SCRUBBING) return
+        val clamped = progress.coerceIn(0f, 1f)
+        activeJob?.cancel()
+        activeJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                rawProgress.snapTo(clamped)
+            }
+    }
+
+    fun finishInteractiveOpen(
+        commit: Boolean,
+        speed: BookAnimationSpeed,
+        reduceMotion: Boolean,
+        scope: CoroutineScope,
+        baseDurationMs: Int = speed.gridListOpenDurationMs,
+    ) {
+        if (phase != BookStagePhase.SCRUBBING) return
+        activeJob?.cancel()
+        if (commit) {
+            phase = BookStagePhase.OPENING
+            activeJob =
+                scope.launch {
+                    val fullDurationMs =
+                        when {
+                            reduceMotion -> REDUCE_MOTION_FADE_MS
+                            activeOrigin == null -> FALLBACK_OPEN_MS
+                            else -> baseDurationMs
+                        }
+                    if (reduceMotion) {
+                        val remaining = (1f - rawProgress.value).coerceIn(0f, 1f)
+                        val durationMs = (fullDurationMs * remaining).toInt().coerceAtLeast(1)
+                        rawProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+                        )
+                    } else {
+                        rawProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec =
+                                spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = springStiffnessForDuration(fullDurationMs),
+                                    visibilityThreshold = SPRING_VISIBILITY_THRESHOLD,
+                                ),
+                        )
+                    }
+                    phase = BookStagePhase.OPEN
+                }
+        } else {
+            phase = BookStagePhase.CLOSING
+            activeJob =
+                scope.launch {
+                    val fullDurationMs =
+                        when {
+                            reduceMotion -> REDUCE_MOTION_FADE_MS
+                            activeOrigin == null -> FALLBACK_OPEN_MS
+                            else -> BookAnimationSpeed.gridListCloseDurationFor(baseDurationMs)
+                        }
+                    if (reduceMotion) {
+                        val remaining = rawProgress.value.coerceIn(0f, 1f)
+                        val durationMs = (fullDurationMs * remaining).toInt().coerceAtLeast(1)
+                        rawProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+                        )
+                    } else {
+                        rawProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec =
+                                spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = springStiffnessForDuration(fullDurationMs),
+                                    visibilityThreshold = SPRING_VISIBILITY_THRESHOLD,
+                                ),
+                        )
+                    }
+                    phase = BookStagePhase.CLOSED
+                    activeBook = null
+                    activeOrigin = null
+                    useFallbackAnimation = false
+                    useSpineClosePath = false
+                }
+        }
+    }
+
     fun close(
         latestOrigin: ResolvedLaunchOrigin?,
         speed: BookAnimationSpeed,
@@ -779,11 +891,16 @@ private fun GridOrListBook3DOverlay(
     val startRect = origin.localBounds
     val startCornerDp = origin.cornerRadiusDp.coerceIn(0f, 24f)
     val sheet = book.format == BookFormat.PDF
-    // Reuse the exact shelf layout for typography, image fit and progress at both ends.
+    // Preserve the cover's natural aspect ratio while rasterizing its offscreen layer at enlarged
+    // stage resolution so scaling stays <= 1f with zero blur and zero vertical aspect distortion.
     val coverLayoutW = startRect.width
     val coverLayoutH = startRect.height
-    val coverLayoutWDp = with(density) { coverLayoutW.toDp() }
-    val coverLayoutHDp = with(density) { coverLayoutH.toDp() }
+    val coverRender = computeCoverRenderSize(coverLayoutW, coverLayoutH, stageHeightPx)
+    val coverAspect = coverRender.aspectRatio
+    val coverRenderW = coverRender.widthPx
+    val coverRenderH = coverRender.heightPx
+    val coverRenderWDp = with(density) { coverRenderW.toDp() }
+    val coverRenderHDp = with(density) { coverRenderH.toDp() }
 
     fun frame(raw: Float): FlatBookFrame {
         // `openProgress` is already driven by a critically damped velocity-preserving spring (0 = closed, 1 = open),
@@ -803,7 +920,7 @@ private fun GridOrListBook3DOverlay(
             sheenProgress = lerp(-0.65f, 0.85f, u),
             sheenAlpha = sweep * if (sheet) 0.09f else 0.52f,
             castShadowAlpha = if (sheet) 0f else 1f - u,
-            dropShadowAlpha = sweep * if (sheet) 0.44f else 0.77f,
+            dropShadowAlpha = (sweep * (1.8f - 0.8f * sweep)) * if (sheet) 0.56f else 0.88f,
             pageEdgeAlpha = sweep * (1f - u) * 0.8f,
             shadowElevationDp = if (sheet) sweep * 5f else 0f,
         )
@@ -821,11 +938,11 @@ private fun GridOrListBook3DOverlay(
                 alphaProvider = { motionFrame.at(openProgress()).dropShadowAlpha },
                 centerProvider = {
                     val f = motionFrame.at(openProgress())
-                    Offset(f.leftPx + f.currW * 0.5f, f.topPx + f.currH * 0.54f)
+                    Offset(f.leftPx + f.currW * 0.5f, f.topPx + f.currH * 0.56f)
                 },
                 radiiProvider = {
                     val f = motionFrame.at(openProgress())
-                    Size(f.currW * 1.24f, f.currH * 1.14f)
+                    Size(f.currW * 1.52f, f.currH * 1.40f)
                 },
                 densityPx = densityScale,
             )
@@ -927,24 +1044,21 @@ private fun GridOrListBook3DOverlay(
             )
         }
 
-        // Hinged 3D Front Cover swinging around left spine at its natural aspect ratio (sx == sy at launch).
+        // Hinged 3D Front Cover swinging around left spine at its true natural aspect ratio (sx == sy).
         Box(
             modifier =
                 Modifier
                     .wrapContentSize(Alignment.TopStart, unbounded = true)
-                    .requiredSize(width = coverLayoutWDp, height = coverLayoutHDp)
+                    .requiredSize(width = coverRenderWDp, height = coverRenderHDp)
                     .graphicsLayer {
                         val f = motionFrame.at(openProgress())
-                        val rawSx = (f.currW / coverLayoutW).coerceAtLeast(0.01f)
-                        val rawSy = (f.currH / coverLayoutH).coerceAtLeast(0.01f)
-                        val sx = if (sheet) minOf(rawSx, rawSy) else rawSx
-                        val sy = if (sheet) sx else rawSy
+                        val (sx, sy) = computeCoverScale(f.currW, f.currH, coverRenderW, coverRenderH, isSheet = sheet)
                         val cornerPx = f.cornerDp * densityScale
                         cameraDistance = camDist
                         compositingStrategy = CompositingStrategy.Offscreen
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         translationX = f.leftPx
-                        translationY = (f.topPx + f.currH * 0.5f) - coverLayoutH * 0.5f
+                        translationY = (f.topPx + f.currH * 0.5f) - coverRenderH * 0.5f
                         scaleX = sx
                         scaleY = sy
                         rotationY = f.coverAngle
@@ -1005,8 +1119,10 @@ private fun GridOrListBook3DOverlay(
                         bgColor = paper,
                         fgColor = ink,
                         coverStyle = coverStyle,
-                        compact = origin.compact,
+                        compact = false,
+                        highRes = true,
                         progressBar = coverProgress,
+                        pivotX = 0f,
                         rotationYDegProvider = { motionFrame.at(openProgress()).coverAngle },
                         liveWeightProvider = {
                             val u = openProgress()
@@ -1022,10 +1138,11 @@ private fun GridOrListBook3DOverlay(
                 } else {
                     BookCoverThumbnail(
                         book = book,
-                        compact = origin.compact,
+                        compact = false,
                         progressBar = coverProgress,
                         cornerRadius = 0.dp,
                         coverStyle = coverStyle,
+                        maxDimPxOverride = STAGE_COVER_MAX_DIM_PX,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1062,7 +1179,8 @@ private fun GridOrListBook3DOverlay(
         }
         CoverBevel(sheet, readerBackgroundColor, camDist) {
             val f = motionFrame.at(openProgress())
-            Board(f.leftPx, f.topPx + f.currH * .5f, f.currW, f.currH, f.coverAngle)
+            val coverCurrW = if (sheet) f.currW else f.currH * coverAspect
+            Board(f.leftPx, f.topPx + f.currH * .5f, coverCurrW, f.currH, f.coverAngle)
         }
     }
 }
@@ -1110,11 +1228,15 @@ private fun SpineBook3DOverlay(
     val pocketLeft = spineRightEdge - (origin.neighborMetrics?.overflowRightPx ?: 0f)
     val spineTop = origin.localBounds.top
     val sheet = book.format == BookFormat.PDF
-    // Match the cover's physical 0.71 aspect ratio so the jacket is never stretched 1.58x horizontally.
+    // Match the cover's physical 0.71 aspect ratio at full stage render resolution (zero blur, sx == sy).
     val coverLayoutW = initCoverW
     val coverLayoutH = spineH
-    val coverLayoutWDp = with(density) { coverLayoutW.toDp() }
-    val coverLayoutHDp = with(density) { coverLayoutH.toDp() }
+    val coverRender = computeCoverRenderSize(coverLayoutW, coverLayoutH, stageHeightPx)
+    val coverAspect = coverRender.aspectRatio
+    val coverRenderW = coverRender.widthPx
+    val coverRenderH = coverRender.heightPx
+    val coverRenderWDp = with(density) { coverRenderW.toDp() }
+    val coverRenderHDp = with(density) { coverRenderH.toDp() }
 
     fun frameKinematics(raw: Float): SpineFrame {
         // Continuous overlapped kinematics on normalized wall-clock progress `u` (0..1):
@@ -1176,12 +1298,12 @@ private fun SpineBook3DOverlay(
                 centerProvider = {
                     val f = motionFrame.at(openProgress())
                     val projW = f.currW * cos(f.rotY * PI / 180.0).toFloat().coerceAtLeast(0.18f)
-                    Offset(f.hingeX + projW * 0.46f, f.topY + f.currH * 0.54f)
+                    Offset(f.hingeX + projW * 0.46f, f.topY + f.currH * 0.56f)
                 },
                 radiiProvider = {
                     val f = motionFrame.at(openProgress())
                     val projW = f.currW * cos(f.rotY * PI / 180.0).toFloat().coerceAtLeast(0.28f)
-                    Size(projW * 1.32f, f.currH * 1.14f)
+                    Size(projW * 1.56f, f.currH * 1.38f)
                 },
                 densityPx = densityScale,
             )
@@ -1356,28 +1478,33 @@ private fun SpineBook3DOverlay(
             )
         }
 
-        // SIBLING 2B: Hinged Front Cover anchored at hingeX at its true 0.71 aspect ratio (sx == sy while visible).
+        // SIBLING 2B: Hinged Front Cover anchored at hingeX at its true 0.71 aspect ratio (sx == sy).
         Box(
             modifier =
                 Modifier
                     .wrapContentSize(Alignment.TopStart, unbounded = true)
-                    .requiredSize(width = coverLayoutWDp, height = coverLayoutHDp)
+                    .requiredSize(width = coverRenderWDp, height = coverRenderHDp)
                     .graphicsLayer {
                         val f = motionFrame.at(openProgress())
                         if (f.hideOverlay) {
                             alpha = 0f
                             return@graphicsLayer
                         }
-                        val rawSx = ((f.currW / coverLayoutW) * f.pullScale).coerceAtLeast(0.01f)
-                        val rawSy = ((f.currH / coverLayoutH) * f.pullScale).coerceAtLeast(0.01f)
-                        val sx = if (sheet) minOf(rawSx, rawSy) else rawSx
-                        val sy = if (sheet) sx else rawSy
+                        val (sx, sy) =
+                            computeCoverScale(
+                                currW = f.currW,
+                                currH = f.currH,
+                                coverRenderW = coverRenderW,
+                                coverRenderH = coverRenderH,
+                                isSheet = sheet,
+                                pullScale = f.pullScale,
+                            )
                         val cornerPx = f.cornerDp * densityScale
                         cameraDistance = camDist
                         compositingStrategy = CompositingStrategy.Offscreen
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         translationX = f.hingeX
-                        translationY = (f.topY + f.currH * 0.5f) - coverLayoutH * 0.5f
+                        translationY = (f.topY + f.currH * 0.5f) - coverRenderH * 0.5f
                         scaleX = sx
                         scaleY = sy
                         rotationY = f.rotY + f.coverAngle
@@ -1440,6 +1567,8 @@ private fun SpineBook3DOverlay(
                         fgColor = ink,
                         coverStyle = coverStyle,
                         compact = false,
+                        highRes = true,
+                        pivotX = 0f,
                         rotationYDegProvider = {
                             val f = motionFrame.at(openProgress())
                             f.rotY + f.coverAngle
@@ -1461,6 +1590,7 @@ private fun SpineBook3DOverlay(
                         compact = false,
                         cornerRadius = 0.dp,
                         coverStyle = coverStyle,
+                        maxDimPxOverride = STAGE_COVER_MAX_DIM_PX,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1505,10 +1635,11 @@ private fun SpineBook3DOverlay(
         }
         CoverBevel(sheet, readerBackgroundColor, camDist) {
             val f = motionFrame.at(openProgress())
+            val coverCurrW = if (sheet) f.currW else f.currH * coverAspect
             Board(
                 f.hingeX,
                 f.topY + f.currH * .5f,
-                f.currW * f.pullScale,
+                coverCurrW * f.pullScale,
                 f.currH * f.pullScale,
                 f.rotY + f.coverAngle,
                 enabled = !f.hideOverlay,
@@ -2057,43 +2188,106 @@ private fun CoverAmbientShadeOverlay(
     )
 }
 
-/** Layer 3: Cover-angle-driven interior cast shadow on the first page from the hinged front cover. */
+/** Layer 3: 3D point-light-driven cast shadow from the hinged front cover onto the opening page. */
 @Composable
 private fun InteriorCastShadowOverlay(
     alphaProvider: () -> Float,
     coverAngleProvider: () -> Float,
+    lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
 ) {
+    val light = remember(lightConfig) { lightConfig.sanitized() }
+    val shadowPath = remember { Path() }
     Canvas(modifier = Modifier.fillMaxSize()) {
         val baseAlpha = alphaProvider().coerceIn(0f, 1f)
         if (baseAlpha <= 0.005f) return@Canvas
-        val angleDeg = coverAngleProvider()
-        val cosFactor = cos(angleDeg.coerceIn(-90f, 0f) * PI / 180.0).toFloat().coerceIn(0f, 1f)
-        val reachFraction = lerp(0.14f, 0.92f, cosFactor)
-        val shadowWidth = (size.width * reachFraction).coerceAtLeast(1f)
-        val peakAlpha = lerp(0.24f, 0.54f, cosFactor) * baseAlpha
+        val w = size.width
+        val h = size.height
+        val angleDeg = coverAngleProvider().coerceIn(-175f, 0f)
+        val theta = abs(angleDeg) * PI / 180.0
+        val cosT = cos(theta).toFloat()
+        val sinT = sin(theta).toFloat()
+
+        // Outer cover edge in page space (spine fixed at x = 0, negative rotationY lifts toward +z).
+        val cx = w * cosT
+        val cz = w * sinT
+        val lx = w * 0.5f + light.x * h
+        val ly = h * 0.5f + light.y * h
+        val lz = (light.z * h).coerceAtLeast(h * 0.25f)
+        val intensityNorm = (light.intensity / CoverLightConfig.DEFAULT.intensity.coerceAtLeast(0.1f)).coerceIn(0.25f, 1.65f)
+
+        // Subtle hinge/gutter ambient occlusion independent of lamp side.
+        val openCloseFactor = (1f - (abs(angleDeg) / 150f).coerceIn(0f, 1f))
+        val aoWidth = (w * lerp(0.08f, 0.22f, openCloseFactor)).coerceAtLeast(1f)
+        val aoAlpha = lerp(0.08f, 0.26f, openCloseFactor) * baseAlpha
         drawRect(
             brush =
                 Brush.horizontalGradient(
-                    0.00f to Color.Black.copy(alpha = peakAlpha),
-                    0.42f to Color.Black.copy(alpha = peakAlpha * 0.48f),
-                    0.80f to Color.Black.copy(alpha = peakAlpha * 0.14f),
+                    0.00f to Color.Black.copy(alpha = aoAlpha),
+                    0.45f to Color.Black.copy(alpha = aoAlpha * 0.42f),
                     1.00f to Color.Transparent,
                     startX = 0f,
-                    endX = shadowWidth,
+                    endX = aoWidth,
                 ),
-            size = Size(shadowWidth, size.height),
+            size = Size(aoWidth, h),
         )
+
+        // Analytical 3D point-light ray projection of the outer cover corners onto z = 0.
+        if (cz > 0.005f * w) {
+            val denom = lz - cz
+            val t = if (denom > h * 0.08f) lz / denom else lz / (h * 0.08f)
+            val sx = (lx + (cx - lx) * t).coerceIn(0f, w * 1.35f)
+            val syTop = ly + (0f - ly) * t
+            val syBottom = ly + (h - ly) * t
+            val reachFrac = (sx / w.coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+            // When light is to the left of the tilted cover's outer edge (or cover is nearly closed), it casts rightward.
+            val blocksLamp = cx >= lx || abs(angleDeg) < 92f
+            if (blocksLamp && sx > 1f) {
+                val lampHeightSoft =
+                    ((light.z - CoverLightConfig.MIN_Z) / (CoverLightConfig.MAX_Z - CoverLightConfig.MIN_Z)).coerceIn(
+                        0f,
+                        1f,
+                    )
+                val castPeak =
+                    (lerp(0.56f, 0.30f, lampHeightSoft) * intensityNorm * baseAlpha * (0.45f + 0.55f * (1f - reachFrac * 0.25f)))
+                        .coerceIn(0f, 0.72f)
+                val pad = h * 0.15f
+                val topY = syTop.coerceIn(-pad, h * 0.5f)
+                val botY = syBottom.coerceIn(h * 0.5f, h + pad)
+                shadowPath.reset()
+                shadowPath.moveTo(0f, 0f)
+                shadowPath.lineTo(sx, topY)
+                shadowPath.lineTo(sx, botY)
+                shadowPath.lineTo(0f, h)
+                shadowPath.close()
+
+                val penumbraStop = lerp(0.84f, 0.60f, lampHeightSoft)
+                drawPath(
+                    path = shadowPath,
+                    brush =
+                        Brush.horizontalGradient(
+                            0.00f to Color.Black.copy(alpha = castPeak),
+                            penumbraStop to Color.Black.copy(alpha = castPeak * 0.55f),
+                            1.00f to Color.Transparent,
+                            startX = 0f,
+                            endX = sx,
+                        ),
+                )
+            }
+        }
     }
 }
 
-/** Layer 4: True aspect-scaled soft elliptical radial drop shadow cast onto the receding library layer. */
+/** Layer 4: True aspect-scaled soft elliptical radial drop shadow shifted opposite the 3D reading light. */
 @Composable
 private fun EllipticalDropShadow(
     alphaProvider: () -> Float,
     centerProvider: () -> Offset,
     radiiProvider: () -> Size,
     densityPx: Float,
+    lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
 ) {
+    val light = remember(lightConfig) { lightConfig.sanitized() }
     val blurModifier =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val blurEffect =
@@ -2108,21 +2302,30 @@ private fun EllipticalDropShadow(
             Modifier
         }
     Canvas(modifier = Modifier.fillMaxSize().then(blurModifier)) {
-        val alpha = alphaProvider().coerceIn(0f, 1f)
+        val intensityNorm = (light.intensity / CoverLightConfig.DEFAULT.intensity.coerceAtLeast(0.1f)).coerceIn(0.35f, 1.45f)
+        val alpha = (alphaProvider() * intensityNorm).coerceIn(0f, 1f)
         if (alpha <= 0.005f) return@Canvas
-        val center = centerProvider()
+        val baseCenter = centerProvider()
         val radii = radiiProvider()
-        val rx = (radii.width * 0.5f).coerceAtLeast(1f)
-        val ry = (radii.height * 0.5f).coerceAtLeast(1f)
+        val heightNorm = ((light.z - CoverLightConfig.MIN_Z) / (CoverLightConfig.MAX_Z - CoverLightConfig.MIN_Z)).coerceIn(0f, 1f)
+        val spread = lerp(1.16f, 0.94f, heightNorm)
+        val rx = (radii.width * 0.5f * spread).coerceAtLeast(1f)
+        val ry = (radii.height * 0.5f * spread).coerceAtLeast(1f)
+        val shiftScale = lerp(0.12f, 0.04f, heightNorm)
+        val center =
+            Offset(
+                x = baseCenter.x - light.x * radii.width * shiftScale,
+                y = baseCenter.y - light.y * radii.height * shiftScale,
+            )
         withTransform({
             scale(scaleX = 1f, scaleY = ry / rx, pivot = center)
         }) {
             drawCircle(
                 brush =
                     Brush.radialGradient(
-                        0.00f to Color.Black.copy(alpha = 0.62f * alpha),
-                        0.38f to Color.Black.copy(alpha = 0.32f * alpha),
-                        0.74f to Color.Transparent,
+                        0.00f to Color.Black.copy(alpha = 0.72f * alpha),
+                        0.52f to Color.Black.copy(alpha = 0.42f * alpha),
+                        0.85f to Color.Black.copy(alpha = 0.14f * alpha),
                         1.00f to Color.Transparent,
                         center = center,
                         radius = rx,
@@ -2414,10 +2617,48 @@ private const val SPINE_HINGE_START_U = 0.14f
 private const val PDF_DISSOLVE_END_U = 0.24f
 private const val SPINE_CLOSE_HANDOFF_T = 0.985f
 private const val LIST_TITLE_COMPLETE_U = 0.35f
+
+internal data class CoverRenderSize(
+    val widthPx: Float,
+    val heightPx: Float,
+    val aspectRatio: Float,
+)
+
+internal fun computeCoverRenderSize(
+    coverLayoutW: Float,
+    coverLayoutH: Float,
+    stageHeightPx: Float,
+): CoverRenderSize {
+    val safeH = coverLayoutH.coerceAtLeast(1f)
+    val aspect = (coverLayoutW / safeH).coerceIn(0.45f, 1.15f)
+    val renderH = maxOf(safeH, minOf(stageHeightPx.coerceAtLeast(safeH), MAX_COVER_RENDER_HEIGHT_PX))
+    return CoverRenderSize(widthPx = renderH * aspect, heightPx = renderH, aspectRatio = aspect)
+}
+
+internal fun computeCoverScale(
+    currW: Float,
+    currH: Float,
+    coverRenderW: Float,
+    coverRenderH: Float,
+    isSheet: Boolean,
+    pullScale: Float = 1f,
+): Pair<Float, Float> {
+    val rawSx = ((currW / coverRenderW.coerceAtLeast(1f)) * pullScale).coerceAtLeast(0.01f)
+    val rawSy = ((currH / coverRenderH.coerceAtLeast(1f)) * pullScale).coerceAtLeast(0.01f)
+    return if (isSheet) {
+        val uniform = minOf(rawSx, rawSy)
+        uniform to uniform
+    } else {
+        rawSy to rawSy
+    }
+}
+
 private const val SHELF_RECEDE_SCALE = 0.935f
 private const val SHELF_MAX_BLUR_DP = 1.5f
-private const val DROP_SHADOW_BLUR_DP = 12f
+private const val DROP_SHADOW_BLUR_DP = 16f
 private const val FALLBACK_SCALE_MIN = 0.88f
+private const val MAX_COVER_RENDER_HEIGHT_PX = 1920f
+private const val STAGE_COVER_MAX_DIM_PX = 1080
 
 private val EaseTurnSpine = CubicBezierEasing(0.22f, 0.0f, 0.30f, 1.0f)
 private val EaseSpineUnfold = CubicBezierEasing(0.20f, 0.0f, 0.14f, 1.0f)

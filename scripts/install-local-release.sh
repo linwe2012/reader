@@ -28,7 +28,14 @@ if [[ "$SKIP_BUILD" != true ]]; then
   ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease
 fi
 
-UNSIGNED_APK="app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
+if [[ -n "${READER_BUILD_DIR:-}" ]]; then
+  APP_BUILD_DIR="${READER_BUILD_DIR}/app"
+elif [[ "$(uname -s)" == "Darwin" && "${CI:-}" != "true" ]]; then
+  APP_BUILD_DIR="${HOME}/Library/Caches/reader/build/app"
+else
+  APP_BUILD_DIR="app/build"
+fi
+UNSIGNED_APK="${APP_BUILD_DIR}/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
 test -s "$UNSIGNED_APK"
 
 APKSIGNER=""

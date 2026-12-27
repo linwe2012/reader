@@ -1,0 +1,190 @@
+package com.linleon.reader.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class BookIrCodecTest {
+    @Test
+    fun decodeManifestRoundTripsExpectedFields() {
+        val out = BinaryWriter()
+        out.writeHeader(kind = 1)
+        out.writeU8(IrBookFormatKind.EPUB.code)
+        out.writeString("Test Book")
+        out.writeString("Jane Doe")
+        out.writeString("en")
+        out.writeString("images/cover.jpg")
+        out.writeU8(IrFallbackReason.NONE.code)
+        out.writeString("")
+        // 1 chapter
+        out.writeU32(1)
+        out.writeU32(0)
+        out.writeString("ch1.xhtml")
+        out.writeString("Chapter 1")
+        out.writeU32(1200)
+        // 1 toc item
+        out.writeU32(1)
+        out.writeString("Chapter 1")
+        out.writeString("ch1.xhtml")
+        out.writeU32(0)
+        out.writeString("")
+        out.writeU8(1)
+
+        val manifest = BookIrBinaryCodec.decodeManifest(out.toByteArray()).getOrThrow()
+        assertEquals(IrBookFormatKind.EPUB, manifest.format)
+        assertEquals("Test Book", manifest.title)
+        assertEquals("Jane Doe", manifest.author)
+        assertEquals("en", manifest.language)
+        assertEquals("images/cover.jpg", manifest.coverResource)
+        assertEquals(IrFallbackReason.NONE, manifest.fallbackReason)
+        assertFalse(manifest.fallbackReason.requiresFallback)
+        assertEquals(1, manifest.chapters.size)
+        assertEquals("Chapter 1", manifest.chapters.first().title)
+        assertEquals("ch1.xhtml", manifest.chapters.first().href)
+        assertEquals(1200, manifest.chapters.first().estimatedChars)
+        assertEquals(1, manifest.toc.size)
+        assertEquals("Chapter 1", manifest.toc.first().title)
+    }
+
+    @Test
+    fun decodeChapterAndFlattenSpansWorksForRichBlocks() {
+        val out = BinaryWriter()
+        out.writeHeader(kind = 2)
+        out.writeU32(0)
+        out.writeString("ch1.xhtml")
+        out.writeString("Chapter 1")
+        out.writeU8(IrFallbackReason.NONE.code)
+        out.writeString("")
+        // 3 blocks: Heading, Paragraph, Image
+        out.writeU32(3)
+
+        // Block 0: Heading (tag = 0)
+        out.writeU8(0)
+        out.writeU8(1) // level 1
+        out.writeString("h1") // id
+        out.writeBlockStyle(IrTextAlign.INHERIT.code, 0, 0, 0)
+        out.writeU32(1) // 1 inline
+        out.writeU8(0) // Text inline
+        out.writeString("Opening")
+        out.writeStyle(IrInlineStyle.FLAG_BOLD, 0, 100)
+
+        // Block 1: Paragraph (tag = 1)
+        out.writeU8(1)
+        out.writeString("p1") // id
+        out.writeBlockStyle(IrTextAlign.JUSTIFY.code, 200, 0, 0)
+        out.writeU32(2) // 2 inlines
+        out.writeU8(0) // Text
+        out.writeString("Hello ")
+        out.writeStyle(0, 0, 100)
+        out.writeU8(1) // Link
+        out.writeString("world")
+        out.writeString("https://example.com")
+        out.writeStyle(IrInlineStyle.FLAG_ITALIC, 0, 100)
+
+        // Block 2: Image (tag = 5)
+        out.writeU8(5)
+        out.writeString("img1") // id
+        out.writeString("images/fig1.png")
+        out.writeString("Figure 1")
+        out.writeString("A sample figure")
+        out.writeU32(800)
+        out.writeU32(600)
+
+        val chapter = BookIrBinaryCodec.decodeChapter(out.toByteArray()).getOrThrow()
+        assertEquals(3, chapter.blocks.size)
+
+        val heading = chapter.blocks[0] as IrBlock.Heading
+        assertEquals(1, heading.level)
+        val (headingText, headingSpans) = flattenIrInlines(heading.inlines)
+        assertEquals("Opening", headingText)
+        assertEquals(1, headingSpans.size)
+        assertTrue(headingSpans[0].style.isBold)
+
+        val paragraph = chapter.blocks[1] as IrBlock.Paragraph
+        assertEquals(IrTextAlign.JUSTIFY, paragraph.style.align)
+        val (pText, pSpans) = flattenIrInlines(paragraph.inlines)
+        assertEquals("Hello world", pText)
+        assertEquals(1, pSpans.size)
+        assertEquals(6, pSpans[0].start)
+        assertEquals(11, pSpans[0].end)
+        assertTrue(pSpans[0].style.isItalic)
+        assertEquals("https://example.com", pSpans[0].linkHref)
+
+        val image = chapter.blocks[2] as IrBlock.Image
+        assertEquals("images/fig1.png", image.resourcePath)
+        assertEquals("Figure 1", image.alt)
+        assertEquals("A sample figure", image.caption)
+        assertEquals(800, image.widthPx)
+        assertEquals(600, image.heightPx)
+    }
+
+    @Test
+    fun renderEngineModeMapCodecRoundTrips() {
+        val original =
+            mapOf(
+                "book-1" to BookRenderEngineMode.FAST_IR,
+                "book-2" to BookRenderEngineMode.COMPATIBILITY_WEBVIEW,
+            )
+        val encoded = BookRenderEngineModeCodec.encodeMap(original)
+        val decoded = BookRenderEngineModeCodec.decodeMap(encoded)
+        assertEquals(original, decoded)
+    }
+
+    private class BinaryWriter {
+        private val out = ByteArrayOutputStream()
+
+        fun writeHeader(kind: Int) {
+            out.write("RBIR".toByteArray(Charsets.US_ASCII))
+            writeU16(1)
+            writeU8(kind)
+        }
+
+        fun writeU8(v: Int) {
+            out.write(v and 0xFF)
+        }
+
+        fun writeU16(v: Int) {
+            val buf = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(v.toShort())
+            out.write(buf.array())
+        }
+
+        fun writeU32(v: Int) {
+            val buf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v)
+            out.write(buf.array())
+        }
+
+        fun writeString(s: String) {
+            val bytes = s.toByteArray(Charsets.UTF_8)
+            writeU32(bytes.size)
+            out.write(bytes)
+        }
+
+        fun writeStyle(
+            flags: Int,
+            colorArgb: Int,
+            scaleX100: Int,
+        ) {
+            writeU16(flags)
+            writeU32(colorArgb)
+            writeU16(scaleX100)
+        }
+
+        fun writeBlockStyle(
+            align: Int,
+            indentEmX100: Int,
+            marginTopEmX100: Int,
+            marginBottomEmX100: Int,
+        ) {
+            writeU8(align)
+            writeU16(indentEmX100)
+            writeU16(marginTopEmX100)
+            writeU16(marginBottomEmX100)
+        }
+
+        fun toByteArray(): ByteArray = out.toByteArray()
+    }
+}

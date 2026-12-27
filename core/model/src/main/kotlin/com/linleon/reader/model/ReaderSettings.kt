@@ -193,6 +193,41 @@ data class CustomBackgroundTexture(
     val tileRepeat: Boolean = true,
 )
 
+/** Configurable 3D reading-lamp point light used by PBR book covers across shelf, detail, and 3D open/close. */
+data class CoverLightConfig(
+    val x: Float = DEFAULT_X,
+    val y: Float = DEFAULT_Y,
+    val z: Float = DEFAULT_Z,
+    val intensity: Float = DEFAULT_INTENSITY,
+    val warmth: Float = DEFAULT_WARMTH,
+) {
+    fun sanitized(): CoverLightConfig =
+        CoverLightConfig(
+            x = if (x.isFinite()) x.coerceIn(MIN_XY, MAX_XY) else DEFAULT_X,
+            y = if (y.isFinite()) y.coerceIn(MIN_XY, MAX_XY) else DEFAULT_Y,
+            z = if (z.isFinite()) z.coerceIn(MIN_Z, MAX_Z) else DEFAULT_Z,
+            intensity = if (intensity.isFinite()) intensity.coerceIn(MIN_INTENSITY, MAX_INTENSITY) else DEFAULT_INTENSITY,
+            warmth = if (warmth.isFinite()) warmth.coerceIn(0f, 1f) else DEFAULT_WARMTH,
+        )
+
+    companion object {
+        const val MIN_XY = -1.2f
+        const val MAX_XY = 1.2f
+        const val MIN_Z = 0.45f
+        const val MAX_Z = 3.0f
+        const val MIN_INTENSITY = 0.0f
+        const val MAX_INTENSITY = 5.0f
+
+        const val DEFAULT_X = 0.0f
+        const val DEFAULT_Y = 0.0f
+        const val DEFAULT_Z = 2.5f
+        const val DEFAULT_INTENSITY = 0.7f
+        const val DEFAULT_WARMTH = 0.35f
+
+        val DEFAULT = CoverLightConfig()
+    }
+}
+
 /** Typed typography, theme, layout and navigation preferences persisted in DataStore. */
 data class ReaderSettings(
     val themePreset: ReaderThemePreset = ReaderThemePreset.LIGHT,
@@ -316,11 +351,19 @@ data class ReaderSettings(
     val selectedLocalAiModelId: String? = null,
     val disabledDictionaryPackIds: Set<String> = emptySet(),
     val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
+    val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
+    val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val accentColorHex: String? = null,
     val autoCheckUpdates: Boolean = false,
+    val developerOptionsEnabled: Boolean = false,
+    val coverLightX: Float = CoverLightConfig.DEFAULT_X,
+    val coverLightY: Float = CoverLightConfig.DEFAULT_Y,
+    val coverLightZ: Float = CoverLightConfig.DEFAULT_Z,
+    val coverLightIntensity: Float = CoverLightConfig.DEFAULT_INTENSITY,
+    val coverLightWarmth: Float = CoverLightConfig.DEFAULT_WARMTH,
     val trackReadingStats: Boolean = true,
     val readingStatsIdleTimeoutMinutes: Int = DEFAULT_READING_STATS_IDLE_TIMEOUT_MINUTES,
     val scanAutostart: Boolean = false,
@@ -453,6 +496,18 @@ data class ReaderSettings(
         }
 
     fun coverStyleFor(bookId: String): BookCoverStyle = bookCoverStyles[bookId] ?: BookCoverStyle()
+
+    fun renderEngineModeFor(bookId: String): BookRenderEngineMode = bookRenderEngineModes[bookId] ?: epubRenderEngineMode
+
+    val coverLightConfig: CoverLightConfig
+        get() =
+            CoverLightConfig(
+                x = coverLightX,
+                y = coverLightY,
+                z = coverLightZ,
+                intensity = coverLightIntensity,
+                warmth = coverLightWarmth,
+            ).sanitized()
 
     fun effectiveLibraryFrameMode(isList: Boolean): LibraryCardFrameMode =
         if (isList) {

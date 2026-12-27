@@ -7,6 +7,22 @@ plugins {
     alias(libs.plugins.hilt) apply false
 }
 
+val isCi = providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.orElse(false).get()
+val isMac = providers.systemProperty("os.name").map { it.startsWith("Mac", ignoreCase = true) }.orElse(false).get()
+val customBuildRoot =
+    providers
+        .environmentVariable("READER_BUILD_DIR")
+        .orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: if (isMac && !isCi) "${providers.systemProperty("user.home").get()}/Library/Caches/reader/build" else null
+
+if (customBuildRoot != null) {
+    allprojects {
+        val relPath = path.trimStart(':').replace(':', '/').ifEmpty { "root" }
+        layout.buildDirectory.set(file("$customBuildRoot/$relPath"))
+    }
+}
+
 fun cliConfiguration(name: String) = configurations.create(name) {
     isCanBeConsumed = false
     isCanBeResolved = true

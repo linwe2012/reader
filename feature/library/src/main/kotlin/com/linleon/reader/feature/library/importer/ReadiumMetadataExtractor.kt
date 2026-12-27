@@ -416,7 +416,8 @@ class ReadiumMetadataExtractor(
         extension: String,
     ): String {
         val digest =
-            MessageDigest.getInstance("SHA-256")
+            MessageDigest
+                .getInstance("SHA-256")
                 .digest(bytes)
                 .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
         val file = File(coversDir, "${bookId.value}-$digest.$extension")

@@ -40,23 +40,77 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Immutable tileable PBR source arrays (256×256) shared by offscreen cover synthesis. */
+/** Immutable PBR source arrays shared by offscreen cover synthesis (tiled or full-cover non-tiled). */
 internal class PbrMaterialTile(
-    val size: Int,
+    val width: Int,
+    val height: Int,
+    val tiled: Boolean,
     val nx: FloatArray,
     val ny: FloatArray,
     val roughness: FloatArray,
     val ao: FloatArray,
     val tone: FloatArray,
-)
+) {
+    val size: Int get() = width
+
+    /** Bilinearly samples `(nx, ny, roughness, ao, tone)` at normalized coordinates `(u, v)`. */
+    fun sampleBilinear(
+        u: Float,
+        v: Float,
+        out: FloatArray,
+    ) {
+        val fx: Float
+        val fy: Float
+        val x0: Int
+        val y0: Int
+        val x1: Int
+        val y1: Int
+        if (tiled) {
+            val wu = u - floor(u)
+            val wv = v - floor(v)
+            val sx = wu * width
+            val sy = wv * height
+            x0 = floor(sx).toInt().coerceIn(0, width - 1)
+            y0 = floor(sy).toInt().coerceIn(0, height - 1)
+            x1 = (x0 + 1) % width
+            y1 = (y0 + 1) % height
+            fx = sx - x0
+            fy = sy - y0
+        } else {
+            val cu = u.coerceIn(0f, 1f)
+            val cv = v.coerceIn(0f, 1f)
+            val sx = cu * (width - 1)
+            val sy = cv * (height - 1)
+            x0 = floor(sx).toInt().coerceIn(0, width - 1)
+            y0 = floor(sy).toInt().coerceIn(0, height - 1)
+            x1 = (x0 + 1).coerceAtMost(width - 1)
+            y1 = (y0 + 1).coerceAtMost(height - 1)
+            fx = sx - x0
+            fy = sy - y0
+        }
+        val i00 = y0 * width + x0
+        val i10 = y0 * width + x1
+        val i01 = y1 * width + x0
+        val i11 = y1 * width + x1
+        val w00 = (1f - fx) * (1f - fy)
+        val w10 = fx * (1f - fy)
+        val w01 = (1f - fx) * fy
+        val w11 = fx * fy
+        out[0] = nx[i00] * w00 + nx[i10] * w10 + nx[i01] * w01 + nx[i11] * w11
+        out[1] = ny[i00] * w00 + ny[i10] * w10 + ny[i01] * w01 + ny[i11] * w11
+        out[2] = roughness[i00] * w00 + roughness[i10] * w10 + roughness[i01] * w01 + roughness[i11] * w11
+        out[3] = ao[i00] * w00 + ao[i10] * w10 + ao[i01] * w01 + ao[i11] * w11
+        out[4] = tone[i00] * w00 + tone[i10] * w10 + tone[i01] * w01 + tone[i11] * w11
+    }
+}
 
 /**
  * Generates and caches color-independent tileable relief shaders AND full PBR source maps
@@ -69,6 +123,11 @@ internal class PbrMaterialTile(
 internal object CoverMaterialCache {
     internal const val TILE_PX = 256
     private const val ASSETS_DIR = "book-materials/book-pattern"
+    private const val LEATHER_ASSETS_DIR = "book-materials/brown-leather"
+    private const val LEATHER_CROP_X_NUM = 160
+    private const val LEATHER_CROP_W_NUM = 696
+    private const val LEATHER_SRC_DIM = 1024
+    private const val LEATHER_GRAIN_STRENGTH = 1.35f
     private const val LIGHT_ANGLE_RAD = -32.0 * PI / 180.0
     private const val TILT_ANGLE_RAD = -12.0 * PI / 180.0
 
@@ -214,23 +273,29 @@ internal object CoverMaterialCache {
         val appContext = context.applicationContext
         loadMutex.withLock {
             if (isReady) return
-            // All covers share this initialization, including procedural PBR fallbacks.
+            // Load real CC0 asset maps first to avoid building procedural leather only to overwrite it.
             withContext(Dispatchers.Default) {
+                val lightAndDark = withContext(Dispatchers.IO) { buildBookClothShaders(appContext) }
+                if (lightAndDark != null) {
+                    clothLight = lightAndDark.first
+                    clothDark = lightAndDark.second
+                }
+                val leatherPair = withContext(Dispatchers.IO) { buildBrownLeatherShaders(appContext) }
+                if (leatherPair != null) {
+                    leatherLight = leatherPair.first
+                    leatherDark = leatherPair.second
+                } else {
+                    proceduralShader(BookCoverMaterial.BURNISHED_LEATHER, false)
+                    proceduralShader(BookCoverMaterial.BURNISHED_LEATHER, true)
+                }
                 proceduralShader(BookCoverMaterial.BINDERY_WEAVE, false)
                 proceduralShader(BookCoverMaterial.BINDERY_WEAVE, true)
                 proceduralShader(BookCoverMaterial.MATTE_BOARD, false)
                 proceduralShader(BookCoverMaterial.MATTE_BOARD, true)
                 proceduralShader(BookCoverMaterial.GLOSSY_JACKET, false)
                 proceduralShader(BookCoverMaterial.GLOSSY_JACKET, true)
-                proceduralShader(BookCoverMaterial.BURNISHED_LEATHER, false)
-                proceduralShader(BookCoverMaterial.BURNISHED_LEATHER, true)
                 proceduralShader(BookCoverMaterial.MULBERRY_PAPER, false)
                 proceduralShader(BookCoverMaterial.MULBERRY_PAPER, true)
-                val lightAndDark = withContext(Dispatchers.IO) { buildBookClothShaders(appContext) }
-                if (lightAndDark != null) {
-                    clothLight = lightAndDark.first
-                    clothDark = lightAndDark.second
-                }
                 isReady = true
             }
         }
@@ -387,14 +452,17 @@ internal object CoverMaterialCache {
                         toneArr[idx] = noise * 0.008f
                     }
                     BookCoverMaterial.BURNISHED_LEATHER -> {
-                        val px = x * 2.0 * PI / 16.0
-                        val py = y * 2.0 * PI / 16.0
-                        val cell = (sin(px) * cos(py) + 0.45 * sin(px * 2.1 + py * 1.3)).toFloat()
-                        nxArr[idx] = (cos(px).toFloat() * 0.24f) + noise * 0.12f
-                        nyArr[idx] = (sin(py).toFloat() * 0.24f) + noise * 0.12f
-                        roughArr[idx] = (params.roughness - cell * 0.08f + noise * 0.05f).coerceIn(0.32f, 0.62f)
-                        aoArr[idx] = (0.86f + cell * 0.11f).coerceIn(0.65f, 1.0f)
-                        toneArr[idx] = cell * 0.025f + noise * 0.018f
+                        // Organic multi-octave fallback used only when CC0 brown_leather assets are unavailable.
+                        val n1 = organicHash(x / 6, y / 6) - 0.5f
+                        val n2 = organicHash(x / 3 + 17, y / 3 + 29) - 0.5f
+                        val dx = organicHash(x / 4 + 1, y / 4) - organicHash(x / 4 - 1, y / 4)
+                        val dy = organicHash(x / 4, y / 4 + 1) - organicHash(x / 4, y / 4 - 1)
+                        val grain = n1 * 0.65f + n2 * 0.35f
+                        nxArr[idx] = dx * 0.28f + noise * 0.08f
+                        nyArr[idx] = dy * 0.28f + noise * 0.08f
+                        roughArr[idx] = (params.roughness - grain * 0.10f + noise * 0.04f).coerceIn(0.32f, 0.68f)
+                        aoArr[idx] = (0.88f + grain * 0.14f).coerceIn(0.68f, 1.0f)
+                        toneArr[idx] = grain * 0.032f + noise * 0.014f
                     }
                     BookCoverMaterial.MULBERRY_PAPER -> {
                         val fx = x * 2.0 * PI / 24.0
@@ -428,7 +496,17 @@ internal object CoverMaterialCache {
                 }
             }
         }
-        return PbrMaterialTile(TILE_PX, nxArr, nyArr, roughArr, aoArr, toneArr)
+        return PbrMaterialTile(TILE_PX, TILE_PX, true, nxArr, nyArr, roughArr, aoArr, toneArr)
+    }
+
+    private fun organicHash(
+        ix: Int,
+        iy: Int,
+    ): Float {
+        var h = ix * 374761393 + iy * 668265263
+        h = (h xor (h ushr 13)) * 1274126177
+        h = h xor (h ushr 16)
+        return (h and 0x7FFFFFFF).toFloat() / 2147483647f
     }
 
     private fun buildBookClothShaders(context: Context): Pair<Tile, Tile>? {
@@ -496,7 +574,7 @@ internal object CoverMaterialCache {
                     darkPixels[idx] = shadeReliefPixel(nx, ny, tone * 1.34f, lx, ly, lz, hx, hz, 20.0, 132.92f, 17.25f, 1.48f)
                 }
             }
-            clothPbr = PbrMaterialTile(w, pbrNx, pbrNy, pbrRough, pbrAo, pbrTone)
+            clothPbr = PbrMaterialTile(w, h, true, pbrNx, pbrNy, pbrRough, pbrAo, pbrTone)
             val lightBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val darkBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             lightBmp.setPixels(lightPixels, 0, w, 0, 0, w, h)
@@ -506,6 +584,113 @@ internal object CoverMaterialCache {
             // another bitmap or changing the cover's underlying color.
             val darkShader = Tile(darkBmp, denseScale = 1.85f)
             lightShader to darkShader
+        } finally {
+            decoded.forEach { it.recycle() }
+        }
+    }
+
+    /**
+     * Loads the bundled CC0 `brown_leather` maps (Rob Tuytel, Poly Haven), crops the non-tiled
+     * `696×1024` portrait window starting at `(160, 0)` (scaled proportionally at `inSampleSize = 2`),
+     * reads `nor_gl`, `Rough`, and `AO` linearly, and caches a non-tiled [PbrMaterialTile].
+     */
+    private fun buildBrownLeatherShaders(context: Context): Pair<Tile, Tile>? {
+        val decoded = mutableListOf<Bitmap>()
+
+        fun load(name: String): Bitmap? =
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                context.assets.open("$LEATHER_ASSETS_DIR/$name").use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            }.getOrNull()?.also { decoded.add(it) }
+
+        return try {
+            val diffuse = load("Diffuse.jpg") ?: return null
+            val normal = load("nor_gl.jpg") ?: return null
+            val roughBmp = load("Rough.jpg") ?: return null
+            val aoBmp = load("AO.jpg") ?: return null
+            val srcW = diffuse.width
+            val srcH = diffuse.height
+            if (normal.width != srcW || normal.height != srcH) return null
+            if (roughBmp.width != srcW || roughBmp.height != srcH) return null
+            if (aoBmp.width != srcW || aoBmp.height != srcH) return null
+
+            val cropX = ((srcW * LEATHER_CROP_X_NUM) / LEATHER_SRC_DIM).coerceIn(0, (srcW - 1).coerceAtLeast(0))
+            val cropW = ((srcW * LEATHER_CROP_W_NUM) / LEATHER_SRC_DIM).coerceIn(1, srcW - cropX)
+            val cropH = srcH
+            val count = cropW * cropH
+
+            val diffPx = IntArray(count)
+            val normPx = IntArray(count)
+            val roughPx = IntArray(count)
+            val aoPx = IntArray(count)
+            diffuse.getPixels(diffPx, 0, cropW, cropX, 0, cropW, cropH)
+            normal.getPixels(normPx, 0, cropW, cropX, 0, cropW, cropH)
+            roughBmp.getPixels(roughPx, 0, cropW, cropX, 0, cropW, cropH)
+            aoBmp.getPixels(aoPx, 0, cropW, cropX, 0, cropW, cropH)
+
+            val pbrNx = FloatArray(count)
+            val pbrNy = FloatArray(count)
+            val pbrRough = FloatArray(count)
+            val pbrAo = FloatArray(count)
+            val pbrTone = FloatArray(count)
+            val leatherParams = BookCoverMaterial.BURNISHED_LEATHER.pbrParams
+
+            val lumaArr = FloatArray(count)
+            for (i in 0 until count) {
+                lumaArr[i] = luma(diffPx[i])
+            }
+
+            val lightPixels = IntArray(count)
+            val darkPixels = IntArray(count)
+            val lx = -0.48f
+            val ly = -0.60f
+            val lz = 0.64f
+            val hx = -0.26f
+            val hz = 0.90f
+
+            for (y in 0 until cropH) {
+                val up = (y - 1).coerceAtLeast(0)
+                val down = (y + 1).coerceAtMost(cropH - 1)
+                for (x in 0 until cropW) {
+                    val left = (x - 1).coerceAtLeast(0)
+                    val right = (x + 1).coerceAtMost(cropW - 1)
+                    val idx = y * cropW + x
+                    val nPx = normPx[idx]
+                    val rawNx = ((nPx shr 16) and 0xFF) / 127.5f - 1f
+                    // OpenGL nor_gl has +Y up; flip Y for Android screen coordinates (+Y down).
+                    val rawNy = -(((nPx shr 8) and 0xFF) / 127.5f - 1f)
+                    val rawNz = ((nPx and 0xFF) / 127.5f - 1f).coerceAtLeast(0.18f)
+                    val nx = (rawNx / rawNz) * leatherParams.normalStrength
+                    val ny = (rawNy / rawNz) * leatherParams.normalStrength
+
+                    val center = lumaArr[idx]
+                    val neighbors =
+                        (lumaArr[y * cropW + left] + lumaArr[y * cropW + right] + lumaArr[up * cropW + x] + lumaArr[down * cropW + x]) *
+                            0.25f
+                    val highPass = ((center - neighbors) * LEATHER_GRAIN_STRENGTH).coerceIn(-0.14f, 0.14f)
+                    val aoLinear = ((aoPx[idx] shr 16) and 0xFF) / 255f
+                    val roughLinear = ((roughPx[idx] shr 16) and 0xFF) / 255f
+
+                    pbrNx[idx] = nx
+                    pbrNy[idx] = ny
+                    pbrRough[idx] = (roughLinear * 0.65f + leatherParams.roughness * 0.35f).coerceIn(0.32f, 0.78f)
+                    pbrAo[idx] = aoLinear.coerceIn(0.35f, 1.0f)
+                    pbrTone[idx] = highPass * 0.45f + (aoLinear - 0.78f) * 0.08f
+
+                    val shadeTone = highPass * 140f + (aoLinear - 0.75f) * 8f
+                    lightPixels[idx] = shadeReliefPixel(nx, ny, shadeTone, lx, ly, lz, hx, hz, 24.0, 58f, 16f, 1.15f)
+                    darkPixels[idx] = shadeReliefPixel(nx, ny, shadeTone * 1.25f, lx, ly, lz, hx, hz, 24.0, 74f, 16f, 1.45f)
+                }
+            }
+
+            leatherPbr = PbrMaterialTile(cropW, cropH, false, pbrNx, pbrNy, pbrRough, pbrAo, pbrTone)
+            val lightBmp = Bitmap.createBitmap(cropW, cropH, Bitmap.Config.ARGB_8888)
+            val darkBmp = Bitmap.createBitmap(cropW, cropH, Bitmap.Config.ARGB_8888)
+            lightBmp.setPixels(lightPixels, 0, cropW, 0, 0, cropW, cropH)
+            darkBmp.setPixels(darkPixels, 0, cropW, 0, 0, cropW, cropH)
+            Tile(lightBmp) to Tile(darkBmp)
         } finally {
             decoded.forEach { it.recycle() }
         }
@@ -551,11 +736,26 @@ internal object CoverMaterialCache {
         val z = 1f / sqrt(1f + nx * nx + ny * ny)
         val diffuse = (nx * lx + ny * ly + lz) * z
         val specInput = (nx * hx - ny * 0.13f + hz) * z
-        val spec = if (specInput > 0f) specInput.toDouble().pow(specPow).toFloat() else 0f
+        val spec = if (specInput > 0f) fastPowInt(specInput, specPow.toInt()) else 0f
         val delta = tone + (diffuse - lz) * diffScale + spec * specScale
         val alpha = (kotlin.math.abs(delta) * 2.2f * alphaBoost).toInt().coerceIn(0, 70)
         val rgb = if (delta >= 0f) 0x00FFFDF8 else 0x00000000
         return (alpha shl 24) or rgb
+    }
+
+    private fun fastPowInt(
+        base: Float,
+        exp: Int,
+    ): Float {
+        var result = 1f
+        var b = base
+        var e = exp
+        while (e > 0) {
+            if ((e and 1) != 0) result *= b
+            b *= b
+            e = e ushr 1
+        }
+        return result
     }
 }
 
@@ -607,6 +807,7 @@ internal fun ClothboundGeneratedCover(
     val resolvedMaterial = if (coverStyle.materialAuto) coverStyle.resolveMaterial() else material
     val effectiveStyle = if (coverStyle.materialAuto) coverStyle else coverStyle.copy(material = resolvedMaterial)
     val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
+    val lightConfig = LocalCoverLightConfig.current
     val (bucketW, bucketH) = remember(compact) { GeneratedCoverCache.bucketSize(compact) }
     val dBucket = remember(density) { GeneratedCoverCache.densityBucket(density) }
     val request =
@@ -622,6 +823,7 @@ internal fun ClothboundGeneratedCover(
             bucketW,
             bucketH,
             dBucket,
+            lightConfig,
         ) {
             CoverRenderRequest(
                 bookId = book.id.value,
@@ -635,6 +837,7 @@ internal fun ClothboundGeneratedCover(
                 widthPx = bucketW,
                 heightPx = bucketH,
                 densityBucket = dBucket,
+                lightConfig = lightConfig,
             )
         }
     val cacheKey = remember(request) { GeneratedCoverCache.computeKey(request) }
@@ -649,14 +852,11 @@ internal fun ClothboundGeneratedCover(
             CoverMaterialCache.ensureReady(context)
             if (!isActive) return@LaunchedEffect
             val rendered =
-                withContext(Dispatchers.Default) {
-                    val tile = CoverMaterialCache.pbrTile(resolvedMaterial)
-                    val bundle = BookCoverPbrRenderer.renderBundle(request, tile)
-                    bundle.albedo.recycle()
-                    bundle.normal.recycle()
-                    bundle.orm.recycle()
-                    bundle.coat.recycle()
-                    bundle.preview
+                BookCoverPbrRenderer.renderSemaphore.withPermit {
+                    withContext(Dispatchers.Default) {
+                        val tile = CoverMaterialCache.pbrTile(resolvedMaterial)
+                        BookCoverPbrRenderer.renderPreviewOnly(request, tile)
+                    }
                 }
             if (!isActive) {
                 rendered.recycle()

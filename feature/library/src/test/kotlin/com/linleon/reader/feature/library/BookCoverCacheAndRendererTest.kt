@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.linleon.reader.model.BookCoverBinding
 import com.linleon.reader.model.BookCoverFontStyle
 import com.linleon.reader.model.BookCoverFrame
+import com.linleon.reader.model.BookCoverMaterial
 import com.linleon.reader.model.BookCoverMotif
 import com.linleon.reader.model.BookCoverMotifPosition
 import com.linleon.reader.model.BookCoverMotifSize
@@ -13,10 +14,12 @@ import com.linleon.reader.model.BookCoverMotifTint
 import com.linleon.reader.model.BookCoverPattern
 import com.linleon.reader.model.BookCoverPatternIntensity
 import com.linleon.reader.model.BookCoverPatternPlacement
+import com.linleon.reader.model.BookCoverPresets
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookCoverTextLayout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -318,6 +321,114 @@ class BookCoverCacheAndRendererTest {
             GeneratedCoverCache.putPbr(context, "pbr_$i", next, persistToDisk = true)
         }
         assertEquals(GeneratedCoverCache.MAX_PBR_DISK_SETS, GeneratedCoverCache.pbrDiskSetCount(context))
+    }
+
+    @Test
+    fun leatherAndHairlineFoilMasksExcludeVignetteSpineAndDisabledFoil() {
+        val leatherReq =
+            sampleRequest(
+                BookCoverStyle(
+                    binding = BookCoverBinding.HARDCOVER,
+                    frame = BookCoverFrame.LEATHER,
+                    motif = BookCoverMotif.NONE,
+                    goldFoilEnabled = true,
+                ),
+            )
+        val leatherMasks = BookCoverRenderer.renderPbrMasks(leatherReq)
+        // Spine rib & corner vignette pixels must have ZERO foil mask alpha
+        assertEquals(0, Color.alpha(leatherMasks.giltMask.getPixel(1, 1)))
+        assertEquals(0, Color.alpha(leatherMasks.giltMask.getPixel(5, leatherReq.heightPx / 5)))
+        assertEquals(0, Color.alpha(leatherMasks.giltMask.getPixel(leatherReq.widthPx / 2, leatherReq.heightPx / 2)))
+        assertTrue(leatherMasks.isGiltTextLayout)
+
+        // Disabling goldFoilEnabled must produce a completely empty gilt mask
+        val noFoilMasks =
+            BookCoverRenderer.renderPbrMasks(leatherReq.copy(style = leatherReq.style.copy(goldFoilEnabled = false)))
+        assertFalse(noFoilMasks.isGiltTextLayout)
+        for (y in 0 until noFoilMasks.giltMask.height step 2) {
+            for (x in 0 until noFoilMasks.giltMask.width step 2) {
+                assertEquals(0, Color.alpha(noFoilMasks.giltMask.getPixel(x, y)))
+            }
+        }
+
+        // Midnight preset: gold star is in giltMask, but ivory title is NOT metallic (isGiltTextLayout == false)
+        val midnight = BookCoverPresets.featured.first { it.id == "midnight" }
+        val midnightMasks = BookCoverRenderer.renderPbrMasks(sampleRequest(BookCoverStyle().applyPreset(midnight)))
+        assertFalse(midnightMasks.isGiltTextLayout)
+        var starPixels = 0
+        for (y in 0 until midnightMasks.giltMask.height) {
+            for (x in 0 until midnightMasks.giltMask.width) {
+                if (Color.alpha(midnightMasks.giltMask.getPixel(x, y)) > 128) starPixels++
+            }
+        }
+        assertTrue("Expected gold star pixels in Midnight giltMask", starPixels > 10)
+    }
+
+    @Test
+    fun pngRoundTripPreservesNormalAndOrmAcrossClearcoatLevels() {
+        val cases =
+            listOf(
+                BookCoverStyle(material = BookCoverMaterial.MATTE_BOARD, materialAuto = false, goldFoilEnabled = false),
+                BookCoverStyle(material = BookCoverMaterial.BURNISHED_LEATHER, materialAuto = false, goldFoilEnabled = false),
+                BookCoverStyle(material = BookCoverMaterial.GLOSSY_JACKET, materialAuto = false, spotUvTitle = true),
+            )
+        cases.forEachIndexed { idx, style ->
+            val req = sampleRequest(style)
+            val key = "clearcoat_case_$idx"
+            val before = BookCoverPbrRenderer.renderBundle(req, tile = null)
+            val sx = req.widthPx / 2
+            val sy = (req.heightPx * 0.65f).toInt()
+            val normBefore = before.normal.getPixel(sx, sy)
+            val ormBefore = before.orm.getPixel(sx, sy)
+            GeneratedCoverCache.putPbr(context, key, before, persistToDisk = true)
+            GeneratedCoverCache.clearMemory()
+            val after = GeneratedCoverCache.getPbrDisk(context, key)
+            assertNotNull(after)
+            val normAfter = after!!.normal.getPixel(sx, sy)
+            val ormAfter = after.orm.getPixel(sx, sy)
+            assertTrue(kotlin.math.abs(Color.red(normBefore) - Color.red(normAfter)) <= 2)
+            assertTrue(kotlin.math.abs(Color.green(normBefore) - Color.green(normAfter)) <= 2)
+            assertTrue(kotlin.math.abs(Color.blue(normBefore) - Color.blue(normAfter)) <= 2)
+            assertTrue(kotlin.math.abs(Color.red(ormBefore) - Color.red(ormAfter)) <= 2)
+            assertTrue(kotlin.math.abs(Color.green(ormBefore) - Color.green(ormAfter)) <= 2)
+            assertTrue(kotlin.math.abs(Color.blue(ormBefore) - Color.blue(ormAfter)) <= 2)
+        }
+    }
+
+    @Test
+    fun fiveFeaturedPresetsAndEdgeCaseTitlesRenderCleanly() {
+        val titles =
+            listOf(
+                "Meditations" to "Marcus Aurelius",
+                "A Very Long Historical Treatise on Architecture and Material Craftsmanship" to "",
+                "道德经" to "老子",
+            )
+        BookCoverPresets.featured.forEach { preset ->
+            val style = BookCoverStyle().applyPreset(preset)
+            titles.forEach { (title, author) ->
+                val req = sampleRequest(style).copy(title = title, author = author)
+                val preview = BookCoverPbrRenderer.renderPreviewOnly(req, tile = null)
+                assertEquals(req.widthPx, preview.width)
+                assertEquals(req.heightPx, preview.height)
+            }
+        }
+        assertTrue(BookCoverRenderer.isShortCjkTitle("道德经"))
+        assertFalse(BookCoverRenderer.isShortCjkTitle("Meditations"))
+        assertEquals(listOf("道", "德", "经"), BookCoverRenderer.splitGraphemes("道德经"))
+    }
+
+    @Test
+    fun highResBucketExceedsStandardAndProducesDistinctCacheKey() {
+        val (compactW, compactH) = GeneratedCoverCache.bucketSize(compact = true, highRes = false)
+        val (stdW, stdH) = GeneratedCoverCache.bucketSize(compact = false, highRes = false)
+        val (hiW, hiH) = GeneratedCoverCache.bucketSize(compact = false, highRes = true)
+        assertTrue(compactW < stdW && stdW < hiW)
+        assertTrue(compactH < stdH && stdH < hiH)
+        assertEquals(720, hiW)
+
+        val stdReq = sampleRequest(BookCoverStyle()).copy(widthPx = stdW, heightPx = stdH)
+        val hiReq = stdReq.copy(widthPx = hiW, heightPx = hiH)
+        assertNotEquals(GeneratedCoverCache.computeKey(stdReq), GeneratedCoverCache.computeKey(hiReq))
     }
 
     private fun sampleRequest(style: BookCoverStyle): CoverRenderRequest =

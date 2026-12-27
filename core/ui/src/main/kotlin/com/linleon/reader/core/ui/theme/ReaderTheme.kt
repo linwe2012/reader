@@ -254,7 +254,7 @@ object ReaderThemeResolver {
     const val DEFAULT_LIGHT_TEXT_HEX = "#4E463E"
     private const val SEPIA_BG_HEX = "#F6EFE0"
     private const val SEPIA_TEXT_HEX = "#3D3024"
-    const val DEFAULT_DARK_BG_HEX = "#231F1A" // Warm Night default for dark mode
+    const val DEFAULT_DARK_BG_HEX = "#211D24" // Warm Night default for dark mode
     const val DEFAULT_DARK_TEXT_HEX = "#C4B8A2"
     const val OLED_BG_HEX = "#000000"
     const val OLED_TEXT_HEX = "#D8D8D8"

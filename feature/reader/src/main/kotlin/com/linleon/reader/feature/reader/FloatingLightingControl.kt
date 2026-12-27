@@ -58,7 +58,7 @@ import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Floating vertical lighting capsules anchored to the left edge with the reader UI:
- * - Brightness capsule: top `A` (Auto / System brightness toggle) + vertical brightness scrub bar.
+ * - Brightness capsule: vertical brightness scrub bar + bottom `A` (Auto / System brightness toggle).
  * - Extra dim capsule: vertical dim-strength scrub bar + bottom round Extra dim toggle.
  * - Night mode capsule: vertical warm-tint scrub bar + bottom round blue-light filter toggle.
  */
@@ -167,7 +167,7 @@ internal fun FloatingLightingControl(
                 modifier = Modifier.padding(start = 12.dp),
             ) {
                 val glassEnabled = LocalQuietGlassEnabled.current
-                // Capsule 1: Auto ('A') + Vertical Brightness scrub bar
+                // Capsule 1: Vertical Brightness scrub bar + Auto ('A') toggle button
                 QuietGlassSurface(
                     chrome = chrome,
                     shape = RoundedCornerShape(30.dp),
@@ -181,6 +181,25 @@ internal fun FloatingLightingControl(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp, horizontal = 8.dp),
                     ) {
+                        VerticalCapsuleScrubBar(
+                            fraction = draftBrightness.coerceIn(MIN_BRIGHT, 1f),
+                            isDimmed = useSystemBrightness,
+                            icon = Lucide.Sun,
+                            contentDescription = stringResource(UiR.string.reader_theme_brightness),
+                            label =
+                                if (useSystemBrightness) {
+                                    null
+                                } else {
+                                    "${(draftBrightness.coerceIn(MIN_BRIGHT, 1f) * 100f).roundToInt()}%"
+                                },
+                            chrome = chrome,
+                            onScrub = { ratio ->
+                                val next = ratio.coerceIn(MIN_BRIGHT, 1f)
+                                draftBrightness = next
+                                currentOnUpdate { it.copy(brightnessOverride = next) }
+                            },
+                        )
+
                         Surface(
                             shape = CircleShape,
                             color = if (useSystemBrightness) chrome.accent else chrome.card,
@@ -214,25 +233,6 @@ internal fun FloatingLightingControl(
                                 )
                             }
                         }
-
-                        VerticalCapsuleScrubBar(
-                            fraction = draftBrightness.coerceIn(MIN_BRIGHT, 1f),
-                            isDimmed = useSystemBrightness,
-                            icon = Lucide.Sun,
-                            contentDescription = stringResource(UiR.string.reader_theme_brightness),
-                            label =
-                                if (useSystemBrightness) {
-                                    null
-                                } else {
-                                    "${(draftBrightness.coerceIn(MIN_BRIGHT, 1f) * 100f).roundToInt()}%"
-                                },
-                            chrome = chrome,
-                            onScrub = { ratio ->
-                                val next = ratio.coerceIn(MIN_BRIGHT, 1f)
-                                draftBrightness = next
-                                currentOnUpdate { it.copy(brightnessOverride = next) }
-                            },
-                        )
                     }
                 }
 

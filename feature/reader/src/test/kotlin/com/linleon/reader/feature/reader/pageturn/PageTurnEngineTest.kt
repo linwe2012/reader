@@ -355,6 +355,11 @@ class PageTurnEngineTest {
         assertTrue("Broad width should be 4..16 dp", atMidLight.broadWidthPx / density in 4f..16f)
         assertTrue("Night mode contact shadow should be softer", atMidDark.contactAlpha < atMidLight.contactAlpha)
         assertTrue("Night mode broad shadow should be softer", atMidDark.broadAlpha < atMidLight.broadAlpha)
+
+        val atContact = computeCurlShadowParams(0.5f, density, isDark = false, distanceFactor = 0f)
+        assertEquals(0f, atContact.offsetPx.x, 1e-6f)
+        assertEquals(0f, atContact.offsetPx.y, 1e-6f)
+        assertTrue("Lifted offset should exceed contact offset", atMidLight.offsetPx.x > atContact.offsetPx.x)
     }
 
     @Test

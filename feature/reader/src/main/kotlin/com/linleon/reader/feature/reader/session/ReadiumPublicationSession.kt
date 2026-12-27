@@ -154,9 +154,9 @@ class ReadiumPublicationSession(
                         }
                     }
                 }
-                if (existing != null) {
+                existing?.let {
                     runCatching { openedPub.close() }
-                    return@runCatching existing!!
+                    return@runCatching it
                 }
                 evicted?.let { runCatching { it.close() } }
                 openedPub

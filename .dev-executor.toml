@@ -4,10 +4,18 @@
 allow_all = false
 allow_release = true
 allow_scripts_dir = true
+release_first_guards = false
 scripts_dir = "scripts"
 release_cmd = "scripts/release.sh"
-allow = ["./gradlew", "adb", "emulator", "avdmanager", "apksigner", "java", "gh", "git", "python3", "jarsigner", "keytool"]
+allow = [
+  "./gradlew", "adb", "emulator", "avdmanager", "sdkmanager",
+  "apksigner", "java", "gh", "git", "python", "python3", "pip", "pip3",
+  "jarsigner", "keytool",
+  "cargo", "rustc", "rustup", "cargo-ndk", "cbindgen", "uniffi-bindgen",
+  "cmake", "ninja", "pkg-config", "clang",
+  "llvm-nm", "llvm-readobj", "llvm-strip", "nm", "objdump", "readelf",
+]
 
 [devices]
-redmi-k50 = "192.168.31.65:45793"
+redmi-k50 = "192.168.31.65:46549"
 redmi-k70 = "192.168.31.237:41301"

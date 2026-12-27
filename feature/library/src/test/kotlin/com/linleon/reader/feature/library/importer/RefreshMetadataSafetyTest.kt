@@ -60,7 +60,10 @@ class RefreshMetadataSafetyTest {
             addedAtEpochMs = 10,
         )
 
-    private fun extracted(title: String, cover: String) = ExtractedBookMetadata(title, "Author", cover)
+    private fun extracted(
+        title: String,
+        cover: String,
+    ) = ExtractedBookMetadata(title, "Author", cover)
 
     private class MutableBookRepository : BookRepository {
         var current: Book? = null
@@ -88,9 +91,15 @@ class RefreshMetadataSafetyTest {
             return previous == null
         }
 
-        override suspend fun updateMetadataOverride(bookId: BookId, override: BookMetadataOverride) = Unit
+        override suspend fun updateMetadataOverride(
+            bookId: BookId,
+            override: BookMetadataOverride,
+        ) = Unit
 
-        override suspend fun markOpened(bookId: BookId, openedAtEpochMs: Long) = Unit
+        override suspend fun markOpened(
+            bookId: BookId,
+            openedAtEpochMs: Long,
+        ) = Unit
 
         override suspend fun updateDownloadState(
             bookId: BookId,
@@ -101,7 +110,10 @@ class RefreshMetadataSafetyTest {
             checksumSha256: String?,
         ) = Unit
 
-        override suspend fun markAccessRevoked(bookId: BookId, revoked: Boolean) = Unit
+        override suspend fun markAccessRevoked(
+            bookId: BookId,
+            revoked: Boolean,
+        ) = Unit
 
         override suspend fun removeFromLibrary(bookId: BookId) {
             if (current?.id == bookId) current = null

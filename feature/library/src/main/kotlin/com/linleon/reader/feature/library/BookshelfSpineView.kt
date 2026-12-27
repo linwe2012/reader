@@ -655,9 +655,10 @@ fun BookSpineFace(
     spineWidth: Dp = REFERENCE_SPINE_WIDTH_DP.dp,
     coverStyle: BookCoverStyle = BookCoverStyle(),
 ) {
+    val resolvedSpineHex = coverStyle.sanitizedSpineColorHex ?: coverStyle.sanitizedColorHex
     val palette =
-        remember(book.id.value, isDark, coverStyle.sanitizedColorHex, coverStyle.sanitizedTextColorHex) {
-            spinePaletteFor(book.id.value, isDark, coverStyle.sanitizedColorHex, coverStyle.sanitizedTextColorHex)
+        remember(book.id.value, isDark, resolvedSpineHex, coverStyle.sanitizedTextColorHex) {
+            spinePaletteFor(book.id.value, isDark, resolvedSpineHex, coverStyle.sanitizedTextColorHex)
         }
     val title = book.effectiveTitle
     val isCjk = remember(title) { title.any { it.code in 0x2E80..0x9FFF || it.code in 0x3040..0x30FF } }

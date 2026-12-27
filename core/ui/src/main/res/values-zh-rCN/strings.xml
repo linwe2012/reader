@@ -102,6 +102,16 @@
     <string name="about_formats_value">EPUB · PDF · TXT · Markdown</string>
     <string name="about_privacy_title">本地优先与隐私保护</string>
     <string name="about_version_label">版本号</string>
+    <string name="about_section_developer">开发者</string>
+    <string name="about_developer_options">开发者选项</string>
+    <string name="about_developer_options_sub">显示封面材质与着色器调试控件</string>
+    <string name="cover_light_section">阅读点光源</string>
+    <string name="cover_light_x">水平位置 (X)</string>
+    <string name="cover_light_y">垂直位置 (Y)</string>
+    <string name="cover_light_z">光源距离 (Z)</string>
+    <string name="cover_light_intensity">亮度</string>
+    <string name="cover_light_warmth">色温</string>
+    <string name="cover_light_reset">重置</string>
     <string name="about_installed_version">当前版本：v%1$s</string>
     <string name="about_auto_check">启动时检查更新</string>
     <string name="about_auto_check_sub">仅检查 GitHub Releases</string>
@@ -296,7 +306,7 @@
     <string name="theme_preset_old_paper_name">古籍纸韵</string>
     <string name="theme_preset_old_paper_sub">经典典藏纸与石板灰点缀</string>
     <string name="theme_preset_warm_night_name">暖夜灯影</string>
-    <string name="theme_preset_warm_night_sub">深暖暗纸与琥珀灰墨</string>
+    <string name="theme_preset_warm_night_sub">暮霭梅紫暗纸与柔薰墨色</string>
     <string name="theme_preset_ink_night_name">墨夜低蓝</string>
     <string name="theme_preset_ink_night_sub">低蓝光深墨石板夜色</string>
     <string name="theme_preset_mist_pink_name">陶土玫瑰</string>
@@ -925,6 +935,7 @@
     <string name="book_detail_material_weave">编织布</string>
     <string name="book_detail_material_board">哑光纸板</string>
     <string name="book_detail_cover_color">封面颜色</string>
+    <string name="book_detail_spine_color">书脊颜色</string>
     <string name="book_detail_text_color">文字颜色</string>
     <string name="book_detail_custom_cover">自定义封面</string>
     <string name="book_detail_custom_cover_sub">使用自定义装帧封面替换原书封面或 PDF 首页</string>
@@ -1162,6 +1173,7 @@
     <string name="cover_presets_label">预设</string>
     <string name="cover_reset_action">重置</string>
     <string name="cover_tab_finish">装帧</string>
+    <string name="cover_tab_spine">书脊</string>
     <string name="cover_tab_pattern">底纹</string>
     <string name="cover_tab_motif">插画</string>
     <string name="cover_tab_text">排版</string>
@@ -1245,6 +1257,20 @@
     <string name="cover_preset_obi">书腰</string>
     <string name="cover_preset_editorial">编辑</string>
     <string name="cover_preset_glass">磨砂</string>
+    <string name="cover_preset_oxblood">牛血红</string>
+    <string name="cover_preset_midnight">午夜蓝</string>
+    <string name="cover_preset_field_notes">田野笔记</string>
+    <string name="cover_preset_ink_wash">水墨</string>
+    <string name="cover_preset_signal">信号</string>
+    <string name="cover_presets_more">更多</string>
+    <string name="cover_presets_less">收起</string>
+    <string name="cover_undo_action">撤销</string>
+    <string name="cover_tab_typography">排版</string>
+    <string name="cover_tab_decoration">装饰</string>
+    <string name="cover_frame_hairline">细线框</string>
+    <string name="cover_frame_rule_accent">短红线</string>
+    <string name="cover_frame_rising_sun">旭日</string>
+    <string name="cover_motif_eight_point_star">八芒星</string>
     <string name="cover_material_auto">自动</string>
     <string name="cover_material_glossy">亮面护封</string>
     <string name="cover_material_leather">柔光皮革</string>
@@ -1260,4 +1286,8 @@
     <string name="cover_pbr_roughness">粗糙度</string>
     <string name="cover_pbr_metallic">金属度</string>
     <string name="cover_pbr_normal">法线</string>
+    <string name="reader_switch_to_compat_mode">切换到兼容模式</string>
+    <string name="reader_switch_to_fast_mode">切换到极速原生模式</string>
+    <string name="reader_engine_fast_active">当前：极速模式（原生引擎）</string>
+    <string name="reader_engine_compat_active">当前：兼容模式（WebView）</string>
 </resources>
