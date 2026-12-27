@@ -1,15 +1,17 @@
 package com.linleon.reader.feature.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,17 +42,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +79,7 @@ import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -85,6 +91,7 @@ import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.LibraryViewMode
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import java.util.Locale
 import com.linleon.reader.core.ui.R as UiR
@@ -111,6 +118,10 @@ fun BookDetailScreen(
     modifier: Modifier = Modifier,
     onDeleteBookFromDisk: (Book) -> Unit = {},
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
+    bookmarkCount: Int = 0,
+    bookProgress: Double = 0.0,
+    spineShowFormat: Boolean = true,
+    spineShowRibbons: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     val chrome = rememberMaterialQuietChrome()
@@ -157,18 +168,23 @@ fun BookDetailScreen(
     var newCollectionName by remember { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
     var inspectChannel by remember(book.id.value) { mutableStateOf(PbrInspectChannel.LIT) }
-    var targetTiltY by remember(book.id.value) { mutableFloatStateOf(0f) }
-    var targetTiltX by remember(book.id.value) { mutableFloatStateOf(0f) }
-    val tiltY by animateFloatAsState(
-        targetValue = targetTiltY,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "cover tilt y",
-    )
-    val tiltX by animateFloatAsState(
-        targetValue = targetTiltX,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "cover tilt x",
-    )
+    val isDark = LocalReaderIsDark.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val turnProgress = remember(book.id.value) { Animatable(0f) }
+    val frontOverDragDeg = remember(book.id.value) { Animatable(0f) }
+    var dragStartTurn by remember(book.id.value) { mutableFloatStateOf(0f) }
+    var dragStartedAtFront by remember(book.id.value) { mutableStateOf(true) }
+    var cumulativeDragX by remember(book.id.value) { mutableFloatStateOf(0f) }
+    val currentBook by rememberUpdatedState(book)
+    val currentOnOpenBook by rememberUpdatedState(onOpenBook)
+    val turnDragDistancePx = with(density) { HERO_COVER_WIDTH_DP.dp.toPx() }.coerceAtLeast(1f)
+    val openSwipeThresholdPx = with(density) { HERO_OPEN_SWIPE_THRESHOLD_DP.dp.toPx() }
+    val flingVelocityPx = with(density) { HERO_FLING_VELOCITY_DP_PER_SEC.dp.toPx() }
+    val heroCoverWidthPx = with(density) { HERO_COVER_WIDTH_DP.dp.toPx() }
+    val heroSpineWidthPx = with(density) { HERO_SPINE_WIDTH_DP.dp.toPx() }
+    val spineRestHingeX = (heroCoverWidthPx + heroSpineWidthPx) * 0.5f
+    val showingSpine = turnProgress.value >= 0.5f
 
     val metadataDirty =
         titleInput.trim() != book.effectiveTitle.trim() ||
@@ -204,69 +220,236 @@ fun BookDetailScreen(
                     .padding(horizontal = 20.dp, vertical = spacing.xs),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Hero live cover preview + title + primary action directly on page canvas
+            // Hero interactive 3D cover <-> spine preview + title + primary action directly on page canvas
             Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val heroModifier =
-                    Modifier
-                        .width(148.dp)
-                        .aspectRatio(0.68f)
-                        .graphicsLayer {
-                            rotationY = tiltY
-                            rotationX = tiltX
-                            cameraDistance = 14f * density
-                        }.shadow(10.dp, RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
-                        .clip(RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
-                        .pointerInput(customCoverEnabled) {
-                            if (!customCoverEnabled) return@pointerInput
-                            detectDragGestures(
-                                onDragEnd = {
-                                    targetTiltY = 0f
-                                    targetTiltX = 0f
+                val spineShape =
+                    RoundedCornerShape(
+                        topStart = 5.dp,
+                        topEnd = 5.dp,
+                        bottomStart = 1.dp,
+                        bottomEnd = 1.dp,
+                    )
+                val autoInk =
+                    remember(activeHex) {
+                        QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(activeHex))
+                    }
+                val heroInk =
+                    coverStyle.sanitizedTextColorHex?.let(QuietReaderPalettes::parseHexColor) ?: autoInk
+
+                // Shared two-face 3D hinge: right drag scrubs front (0) -> upright spine (1);
+                // left drag from spine turns back to front (0); second left swipe from front opens book.
+                Box(
+                    modifier =
+                        Modifier
+                            .size(width = HERO_COVER_WIDTH_DP.dp, height = HERO_COVER_HEIGHT_DP.dp)
+                            .graphicsLayer { clip = false }
+                            .onGloballyPositioned { coords ->
+                                onRegisterLaunchAnchor(
+                                    BookLaunchAnchor(
+                                        bookId = book.id.value,
+                                        mode = LibraryViewMode.GRID,
+                                        boundsInRoot = coords.boundsInRoot(),
+                                        cornerRadiusDp = HERO_COVER_CORNER_DP,
+                                        slot = WeakReference(coords),
+                                    ),
+                                )
+                            }.pointerInput(book.id.value) {
+                                detectTapGestures {
+                                    if (turnProgress.value >= 0.5f) {
+                                        scope.launch {
+                                            turnProgress.animateTo(0f, HERO_SNAP_SPRING)
+                                        }
+                                    }
+                                }
+                            }.pointerInput(book.id.value, turnDragDistancePx, openSwipeThresholdPx, flingVelocityPx) {
+                                val velocityTracker = VelocityTracker()
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        velocityTracker.resetTracking()
+                                        dragStartTurn = turnProgress.value
+                                        dragStartedAtFront = turnProgress.value <= HERO_FRONT_SETTLED_EPSILON
+                                        cumulativeDragX = 0f
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        cumulativeDragX += dragAmount
+                                        val rawTurn = dragStartTurn + (cumulativeDragX / turnDragDistancePx)
+                                        if (dragStartedAtFront && rawTurn < 0f) {
+                                            scope.launch {
+                                                turnProgress.snapTo(0f)
+                                                frontOverDragDeg.snapTo(
+                                                    (rawTurn * HERO_OVERDRAG_DEG_SCALE).coerceIn(-HERO_OVERDRAG_MAX_DEG, 0f),
+                                                )
+                                            }
+                                        } else {
+                                            val clamped = rawTurn.coerceIn(0f, 1f)
+                                            scope.launch {
+                                                frontOverDragDeg.snapTo(0f)
+                                                turnProgress.snapTo(clamped)
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val velocityX = velocityTracker.calculateVelocity().x
+                                        val action =
+                                            resolveBookHeroReleaseAction(
+                                                turnProgress = turnProgress.value,
+                                                startedAtFront = dragStartedAtFront,
+                                                cumulativeDragX = cumulativeDragX,
+                                                velocityX = velocityX,
+                                                openSwipeThresholdPx = openSwipeThresholdPx,
+                                                flingVelocityPx = flingVelocityPx,
+                                                canOpenBook = currentBook.isLocallyReadable,
+                                            )
+                                        scope.launch {
+                                            frontOverDragDeg.snapTo(0f)
+                                            when (action) {
+                                                BookHeroReleaseAction.SNAP_FRONT ->
+                                                    turnProgress.animateTo(0f, HERO_SNAP_SPRING)
+                                                BookHeroReleaseAction.SNAP_SPINE ->
+                                                    turnProgress.animateTo(1f, HERO_SNAP_SPRING)
+                                                BookHeroReleaseAction.OPEN_BOOK -> {
+                                                    turnProgress.snapTo(0f)
+                                                    currentOnOpenBook(currentBook)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        val action =
+                                            resolveBookHeroReleaseAction(
+                                                turnProgress = turnProgress.value,
+                                                startedAtFront = false,
+                                                cumulativeDragX = cumulativeDragX,
+                                                velocityX = 0f,
+                                                openSwipeThresholdPx = openSwipeThresholdPx,
+                                                flingVelocityPx = flingVelocityPx,
+                                                canOpenBook = false,
+                                            )
+                                        scope.launch {
+                                            frontOverDragDeg.animateTo(0f, HERO_SNAP_SPRING)
+                                            val target = if (action == BookHeroReleaseAction.SNAP_SPINE) 1f else 0f
+                                            turnProgress.animateTo(target, HERO_SNAP_SPRING)
+                                        }
+                                    },
+                                )
+                            },
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    // Sibling 1: Upright book spine hinged on its right edge (rotates -90° -> 0°).
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(width = HERO_SPINE_WIDTH_DP.dp, height = HERO_COVER_HEIGHT_DP.dp)
+                                .graphicsLayer {
+                                    val t = turnProgress.value.coerceIn(0f, 1f)
+                                    val hingeX = spineRestHingeX * t
+                                    val spineAngle = 90f * t - 90f
+                                    clip = false
+                                    cameraDistance = HERO_CAMERA_DIST_MULT * density.density
+                                    transformOrigin = TransformOrigin(1f, 0.5f)
+                                    translationX = hingeX - heroSpineWidthPx
+                                    rotationY = spineAngle
+                                    alpha =
+                                        if (t <= 0.01f) {
+                                            0f
+                                        } else {
+                                            ((t * 90f) / HERO_EDGE_FADE_DEG).coerceIn(0f, 1f)
+                                        }
+                                    shadowElevation = 0f
                                 },
-                                onDragCancel = {
-                                    targetTiltY = 0f
-                                    targetTiltX = 0f
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    targetTiltY = (targetTiltY + dragAmount.x * 0.25f).coerceIn(-28f, 28f)
-                                    targetTiltX = (targetTiltX - dragAmount.y * 0.16f).coerceIn(-16f, 16f)
-                                },
-                            )
-                        }.onGloballyPositioned { coords ->
-                            onRegisterLaunchAnchor(
-                                BookLaunchAnchor(
-                                    bookId = book.id.value,
-                                    mode = LibraryViewMode.GRID,
-                                    boundsInRoot = coords.boundsInRoot(),
-                                    cornerRadiusDp = HERO_COVER_CORNER_DP,
-                                    slot = WeakReference(coords),
-                                ),
-                            )
-                        }
-                if (customCoverEnabled) {
-                    val autoInk =
-                        remember(activeHex) {
-                            QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(activeHex))
-                        }
-                    val heroInk =
-                        coverStyle.sanitizedTextColorHex?.let(QuietReaderPalettes::parseHexColor) ?: autoInk
-                    Box(modifier = heroModifier) {
-                        PbrBookCoverSurface(
+                    ) {
+                        BookSpineFace(
                             book = book,
-                            bgColor = activeSwatchColor,
-                            fgColor = heroInk,
+                            height = HERO_COVER_HEIGHT_DP.dp,
+                            progress = bookProgress,
+                            showFormat = spineShowFormat,
+                            isDark = isDark,
+                            bookmarkCount = bookmarkCount,
+                            showBookmarkRibbons = spineShowRibbons,
+                            spineWidth = HERO_SPINE_WIDTH_DP.dp,
                             coverStyle = coverStyle,
-                            rotationYDegProvider = { tiltY },
-                            tiltXDegProvider = { tiltX },
-                            inspectChannel = inspectChannel,
                             modifier = Modifier.fillMaxSize(),
                         )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(spineShape)
+                                    .graphicsLayer {
+                                        alpha = (1f - turnProgress.value.coerceIn(0f, 1f)) * 0.42f
+                                    }.background(Color.Black),
+                        )
                     }
+
+                    // Sibling 2: Front cover hinged on its left edge (rotates 0° -> +90°, subtle left over-drag).
+                    val coverShape = RoundedCornerShape(HERO_COVER_CORNER_DP.dp)
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(width = HERO_COVER_WIDTH_DP.dp, height = HERO_COVER_HEIGHT_DP.dp)
+                                .graphicsLayer {
+                                    val t = turnProgress.value.coerceIn(0f, 1f)
+                                    val hingeX = spineRestHingeX * t
+                                    val angle = 90f * t + frontOverDragDeg.value
+                                    cameraDistance = HERO_CAMERA_DIST_MULT * density.density
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    translationX = hingeX
+                                    rotationY = angle
+                                    alpha =
+                                        if (t >= 0.99f) {
+                                            0f
+                                        } else {
+                                            ((90f - angle.coerceAtLeast(0f)) / HERO_EDGE_FADE_DEG).coerceIn(0f, 1f)
+                                        }
+                                    shadowElevation =
+                                        with(density) { (10f * (1f - (t / 0.12f)).coerceIn(0f, 1f)).dp.toPx() }
+                                    shape = coverShape
+                                    clip = true
+                                }.clip(coverShape),
+                    ) {
+                        if (customCoverEnabled) {
+                            PbrBookCoverSurface(
+                                book = book,
+                                bgColor = activeSwatchColor,
+                                fgColor = heroInk,
+                                coverStyle = coverStyle,
+                                rotationYDegProvider = {
+                                    90f * turnProgress.value.coerceIn(0f, 1f) + frontOverDragDeg.value
+                                },
+                                tiltXDegProvider = { 0f },
+                                inspectChannel = inspectChannel,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            BookCoverThumbnail(
+                                book = book,
+                                compact = false,
+                                cornerRadius = HERO_COVER_CORNER_DP.dp,
+                                coverStyle = coverStyle,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text =
+                        stringResource(
+                            when {
+                                showingSpine -> UiR.string.book_detail_swipe_hint_spine
+                                book.isLocallyReadable -> UiR.string.book_detail_swipe_hint_front
+                                else -> UiR.string.book_detail_swipe_hint_front_spine_only
+                            },
+                        ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.inkMuted,
+                )
+                if (customCoverEnabled) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -287,14 +470,6 @@ fun BookDetailScreen(
                             )
                         }
                     }
-                } else {
-                    BookCoverThumbnail(
-                        book = book,
-                        compact = false,
-                        cornerRadius = HERO_COVER_CORNER_DP.dp,
-                        coverStyle = coverStyle,
-                        modifier = heroModifier,
-                    )
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -699,5 +874,49 @@ private fun BookDetailSectionLabel(
     )
 }
 
+internal enum class BookHeroReleaseAction {
+    SNAP_FRONT,
+    SNAP_SPINE,
+    OPEN_BOOK,
+}
+
+/**
+ * Resolves what the Book Detail 3D cover/spine hero should do when a horizontal drag ends:
+ * - Swiping left past the threshold opens the book ONLY if the drag started settled on the front cover.
+ * - Dragging back from the upright spine or mid-turn always snaps to the front cover (or back to spine),
+ *   so a second swipe left from the front is required to open.
+ */
+internal fun resolveBookHeroReleaseAction(
+    turnProgress: Float,
+    startedAtFront: Boolean,
+    cumulativeDragX: Float,
+    velocityX: Float,
+    openSwipeThresholdPx: Float,
+    flingVelocityPx: Float,
+    canOpenBook: Boolean,
+): BookHeroReleaseAction {
+    if (startedAtFront && canOpenBook && (cumulativeDragX <= -openSwipeThresholdPx || velocityX <= -flingVelocityPx)) {
+        return BookHeroReleaseAction.OPEN_BOOK
+    }
+    return when {
+        velocityX >= flingVelocityPx -> BookHeroReleaseAction.SNAP_SPINE
+        velocityX <= -flingVelocityPx -> BookHeroReleaseAction.SNAP_FRONT
+        turnProgress >= 0.5f -> BookHeroReleaseAction.SNAP_SPINE
+        else -> BookHeroReleaseAction.SNAP_FRONT
+    }
+}
+
 private const val HERO_COVER_CORNER_DP = 12f
+private const val HERO_COVER_WIDTH_DP = 148f
+private const val HERO_COVER_HEIGHT_DP = 218f
+private const val HERO_SPINE_WIDTH_DP = 46f
+private const val HERO_CAMERA_DIST_MULT = 16f
+private const val HERO_EDGE_FADE_DEG = 12f
+private const val HERO_FRONT_SETTLED_EPSILON = 0.04f
+private const val HERO_OPEN_SWIPE_THRESHOLD_DP = 64f
+private const val HERO_FLING_VELOCITY_DP_PER_SEC = 520f
+private const val HERO_OVERDRAG_DEG_SCALE = 36f
+private const val HERO_OVERDRAG_MAX_DEG = 24f
 private const val COLOR_RGB_MASK = 0xFFFFFF
+private val HERO_SNAP_SPRING =
+    spring<Float>(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.86f)
