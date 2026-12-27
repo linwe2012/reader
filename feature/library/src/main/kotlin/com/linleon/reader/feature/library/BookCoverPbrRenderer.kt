@@ -10,19 +10,21 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** Synchronized 4-map PBR bundle plus rest-angle pre-lit preview matching the GPU AGSL shader. */
+/** Synchronized 5-map PBR bundle (`albedo`, `normal`, `orm`, `coat`, `preview`) matching the GPU AGSL shader. */
 internal class PbrCoverBitmaps(
     val albedo: Bitmap,
     val normal: Bitmap,
     val orm: Bitmap,
+    val coat: Bitmap,
     val preview: Bitmap,
 )
 
 /**
  * Synthesizes physically based cover maps from [BookCoverRenderer] and [PbrMaterialTile]:
  * - `albedo`: unlit base color modulated subtly by material micro-tone
- * - `normal`: opaque RGB (`R = nx*0.5+0.5`, `G = ny*0.5+0.5`, `B = clearcoat`); Z is reconstructed in shader
- * - `orm`: opaque RGB (`R = AO`, `G = Roughness`, `B = Metallic`)
+ * - `normal`: tangent-space OpenGL normal combining material grain + relief/deboss/stitch/rib gradients
+ * - `orm`: opaque packed RGB (`R = AO`, `G = Roughness`, `B = Metallic`, `A = 255`) to avoid alpha premultiplication
+ * - `coat`: opaque grayscale clearcoat intensity (`R = G = B = Clearcoat`, `A = 255`)
  * - `preview`: CPU Cook-Torrance GGX evaluation at rest angle (`rotY = 0`)
  *
  * Also models Obi belly-band physics: the bottom 32% band resets to matte paper and flattens the
@@ -49,7 +51,7 @@ internal object BookCoverPbrRenderer {
         val material = style.resolveMaterial()
         val params = material.pbrParams
 
-        val albedoBmp = BookCoverRenderer.render(request, { null }, includeRelief = false)
+        val albedoBmp = BookCoverRenderer.render(request, includeRelief = false)
         val masks = BookCoverRenderer.renderPbrMasks(request)
 
         val albedoPx = IntArray(count)
@@ -70,6 +72,7 @@ internal object BookCoverPbrRenderer {
         val outAlbedo = IntArray(count)
         val outNormal = IntArray(count)
         val outOrm = IntArray(count)
+        val outCoat = IntArray(count)
         val outPreview = IntArray(count)
 
         val tileSize = tile?.size ?: 1
@@ -185,9 +188,15 @@ internal object BookCoverPbrRenderer {
                     clearcoat = max(clearcoat, SPOT_UV_CLEARCOAT * titleAlpha)
                 }
 
-                // Metallic Gold Foil: ornate border, filigree, leather gilt rule, gold motif & gilt text
-                val rawGilt = ((giltPx[idx] ushr 24) and 0xFF) / 255f
-                val textGilt = if (masks.isGiltTextLayout) titleAlpha else 0f
+                // Metallic Gold Foil: ornate border, filigree, leather gilt rule, gold motif & gilt text.
+                // Boost partial alpha from hairline gilt strokes so foil stamping remains crisp metallic gold.
+                val rawGilt = (((giltPx[idx] ushr 24) and 0xFF) / 255f * 1.65f).coerceIn(0f, 1f)
+                val textGilt =
+                    if (masks.isGiltTextLayout) {
+                        (titleAlpha * 1.35f).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
                 val giltMask = max(rawGilt, textGilt)
                 if (giltMask > 0.12f && !inObiBand && !inRibbon) {
                     rough = rough * (1f - giltMask) + params.foilRoughness * giltMask
@@ -205,8 +214,9 @@ internal object BookCoverPbrRenderer {
                 val nnz = invLen
 
                 outAlbedo[idx] = rgbByte(aR, aG, aB)
-                outNormal[idx] = rgbByte(nnx * 0.5f + 0.5f, nny * 0.5f + 0.5f, clearcoat)
+                outNormal[idx] = rgbByte(nnx * 0.5f + 0.5f, nny * 0.5f + 0.5f, nnz * 0.5f + 0.5f)
                 outOrm[idx] = rgbByte(ao, rough, metallic)
+                outCoat[idx] = rgbByte(clearcoat, clearcoat, clearcoat)
                 outPreview[idx] =
                     shadeRestPixel(
                         aR = aR,
@@ -238,10 +248,18 @@ internal object BookCoverPbrRenderer {
         normalOut.setPixels(outNormal, 0, w, 0, 0, w, h)
         val ormOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         ormOut.setPixels(outOrm, 0, w, 0, 0, w, h)
+        val coatOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        coatOut.setPixels(outCoat, 0, w, 0, 0, w, h)
         val previewOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         previewOut.setPixels(outPreview, 0, w, 0, 0, w, h)
         albedoBmp.recycle()
-        return PbrCoverBitmaps(albedo = albedoOut, normal = normalOut, orm = ormOut, preview = previewOut)
+        return PbrCoverBitmaps(
+            albedo = albedoOut,
+            normal = normalOut,
+            orm = ormOut,
+            coat = coatOut,
+            preview = previewOut,
+        )
     }
 
     private fun isInRibbon(

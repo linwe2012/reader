@@ -925,7 +925,7 @@
     <string name="library_settings_book_depth_blur">Profundidad y desenfoque de fondo</string>
     <string name="library_settings_book_depth_blur_sub">Escala, oscurece y desenfoca suavemente la biblioteca detrás del libro</string>
     <string name="reader_float_lighting_title">Iluminación flotante en el borde izquierdo</string>
-    <string name="reader_float_lighting_sub">Muestra una cápsula vertical estilo iPhone (Auto, brillo, atenuación extra)</string>
+    <string name="reader_float_lighting_sub">Muestra un control vertical (Auto, brillo, atenuación extra, modo noche) con la interfaz de lectura</string>
     <string name="reader_hide_notification_bar">Ocultar barra de notificaciones</string>
     <string name="reader_hide_notification_bar_sub">Mantener oculta la barra de estado superior incluso con los controles abiertos</string>
     <string name="reader_hide_navigation_bar">Ocultar barra de navegación</string>
@@ -936,7 +936,7 @@
     <string name="theme_texture_tile">Mosaico</string>
     <string name="theme_texture_fill_page">Rellenar</string>
     <string name="reader_lighting_float_edge">Flotar en el borde izquierdo</string>
-    <string name="reader_lighting_float_edge_sub">Control vertical estilo iPhone (Auto, brillo, atenuación extra)</string>
+    <string name="reader_lighting_float_edge_sub">Mostrar control vertical (Auto, brillo, atenuación extra, modo noche) con la interfaz de lectura</string>
     <string name="theme_texture_remove_cd">Quitar textura personalizada</string>
     <string name="reader_control_lighting">Iluminación</string>
     <string name="reader_lighting_open_cd">Abrir control de iluminación</string>
@@ -1042,6 +1042,14 @@
     <string name="context_menu_add_to_collection">Añadir a colección</string>
     <string name="context_menu_select_multiple">Seleccionar varios</string>
     <string name="context_menu_dismiss_cd">Cerrar menú</string>
+    <string name="library_delete_from_disk">Eliminar del disco</string>
+    <string name="library_delete_from_disk_confirm_title">¿Eliminar archivo del disco?</string>
+    <string name="library_delete_from_disk_confirm_body">\"%1$s\" se quitará de Reader y se eliminará permanentemente del almacenamiento del dispositivo. Esta acción no se puede deshacer.</string>
+    <string name="action_delete_permanently">Eliminar permanentemente</string>
+    <string name="settings_night_warmth">Modo noche (tono cálido)</string>
+    <string name="settings_night_warmth_sub">Añade un tinte ámbar suave para reducir la luz azul</string>
+    <string name="settings_night_warmth_strength">Calidez</string>
+    <string name="reader_lighting_toggle_warmth_cd">Alternar tono cálido del modo noche</string>
     <string name="library_selected_count">%1$d seleccionados</string>
     <string name="library_select_all">Seleccionar todo</string>
     <string name="library_deselect_all">Deseleccionar todo</string>

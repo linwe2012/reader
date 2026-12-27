@@ -445,6 +445,8 @@ class RoomAppDataBackupManager(
             .put("brightnessOverride", s.brightnessOverride?.toDouble() ?: JSONObject.NULL)
             .put("extraDimEnabled", s.extraDimEnabled)
             .put("extraDimLevel", s.extraDimLevel.toDouble())
+            .put("nightWarmthEnabled", s.nightWarmthEnabled)
+            .put("nightWarmthLevel", s.nightWarmthLevel.toDouble())
             .put("publisherStyles", s.publisherStyles)
             .put("fontFamily", s.fontFamily)
             .put("customFontId", s.customFontId ?: JSONObject.NULL)
@@ -618,6 +620,8 @@ class RoomAppDataBackupManager(
                 },
             extraDimEnabled = o.optBoolean("extraDimEnabled", base.extraDimEnabled),
             extraDimLevel = o.optFloat("extraDimLevel", base.extraDimLevel),
+            nightWarmthEnabled = o.optBoolean("nightWarmthEnabled", base.nightWarmthEnabled),
+            nightWarmthLevel = o.optFloat("nightWarmthLevel", base.nightWarmthLevel),
             publisherStyles = o.optBoolean("publisherStyles", base.publisherStyles),
             fontFamily = o.optString("fontFamily", base.fontFamily),
             customFontId = o.optStringOrNull("customFontId"),

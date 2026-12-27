@@ -949,7 +949,7 @@
     <string name="library_settings_book_depth_blur">Background depth &amp; blur</string>
     <string name="library_settings_book_depth_blur_sub">Scale, dim, and softly blur the library behind the opening book</string>
     <string name="reader_float_lighting_title">Float lighting on left edge</string>
-    <string name="reader_float_lighting_sub">Show an iPhone-style vertical Auto / brightness / extra dim capsule</string>
+    <string name="reader_float_lighting_sub">Show a vertical Auto / brightness / extra dim / night mode control with the reader UI</string>
     <string name="reader_hide_notification_bar">Hide notification bar</string>
     <string name="reader_hide_notification_bar_sub">Keep the top status/notification bar hidden even when controls are open</string>
     <string name="reader_hide_navigation_bar">Hide navigation bar</string>
@@ -960,7 +960,7 @@
     <string name="theme_texture_tile">Tile</string>
     <string name="theme_texture_fill_page">Fill page</string>
     <string name="reader_lighting_float_edge">Float on left edge</string>
-    <string name="reader_lighting_float_edge_sub">iPhone-style vertical control (Auto, brightness, extra dim)</string>
+    <string name="reader_lighting_float_edge_sub">Display a vertical control (Auto, brightness, extra dim, night mode) with the reader UI</string>
     <string name="theme_texture_remove_cd">Remove custom texture</string>
     <string name="reader_control_lighting">Lighting</string>
     <string name="reader_lighting_open_cd">Open lighting control</string>
@@ -1066,6 +1066,14 @@
     <string name="context_menu_add_to_collection">Add to collection</string>
     <string name="context_menu_select_multiple">Select multiple</string>
     <string name="context_menu_dismiss_cd">Close menu</string>
+    <string name="library_delete_from_disk">Delete from disk</string>
+    <string name="library_delete_from_disk_confirm_title">Delete file from disk?</string>
+    <string name="library_delete_from_disk_confirm_body">\"%1$s\" will be removed from Reader and permanently deleted from your device storage. This cannot be undone.</string>
+    <string name="action_delete_permanently">Delete permanently</string>
+    <string name="settings_night_warmth">Night mode (warm tint)</string>
+    <string name="settings_night_warmth_sub">Add a soft amber tint to reduce blue light</string>
+    <string name="settings_night_warmth_strength">Warmth</string>
+    <string name="reader_lighting_toggle_warmth_cd">Toggle night mode warm tint</string>
     <string name="library_selected_count">%1$d selected</string>
     <string name="library_select_all">Select all</string>
     <string name="library_deselect_all">Deselect all</string>

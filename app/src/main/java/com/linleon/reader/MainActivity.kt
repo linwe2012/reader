@@ -333,6 +333,7 @@ class MainActivity : AppCompatActivity() {
                 oledBlack = appSettings.oledPureBlack,
                 accentColorHex = appSettings.accentColorHex,
                 extraDimAlpha = if (appSettings.extraDimEnabled) appSettings.sanitizedExtraDimLevel else 0f,
+                nightWarmthLevel = if (appSettings.nightWarmthEnabled) appSettings.sanitizedNightWarmthLevel else 0f,
             ) {
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
@@ -892,6 +893,7 @@ class MainActivity : AppCompatActivity() {
                                     onSetCollections = libraryViewModel::onSetBookCollections,
                                     onRefreshBook = libraryViewModel::onRefreshBook,
                                     onRemoveBook = libraryViewModel::onRemoveFromLibrary,
+                                    onDeleteBookFromDisk = libraryViewModel::onDeleteFromDisk,
                                     onDownloadBook = libraryViewModel::onDownloadBook,
                                     onDismissStatus = libraryViewModel::onDismissStatus,
                                 )
@@ -1469,6 +1471,7 @@ class MainActivity : AppCompatActivity() {
                                     onCreateCollection = libraryViewModel::onCreateCollection,
                                     onRefreshBook = libraryViewModel::onRefreshBook,
                                     onRemoveBook = libraryViewModel::onRemoveFromLibrary,
+                                    onDeleteBookFromDisk = libraryViewModel::onDeleteFromDisk,
                                 )
                             } else {
                                 LaunchedEffect(targetBookId) {

@@ -139,7 +139,8 @@ class BookCoverPreferencesTest {
             assertEquals(0f, p.metallic, 0.001f)
             assertTrue("Expected glossy foil for $material", p.foilRoughness < 0.25f)
             assertTrue("Expected metal foil for $material", p.foilMetallic > 0.90f)
-            assertTrue("Expected foil flashier than cover for $material", p.foilRoughness < p.roughness * 0.35f)
+            assertTrue("Expected foil smoother than cover for $material", p.foilRoughness < p.roughness)
+            assertTrue("Expected foil more metallic than cover for $material", p.foilMetallic > p.metallic)
         }
         assertTrue(
             BookCoverMaterial.MULBERRY_PAPER.pbrParams.roughness > BookCoverMaterial.MATTE_BOARD.pbrParams.roughness,

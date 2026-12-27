@@ -8,6 +8,7 @@ import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookDownloadManager
+import com.linleon.reader.model.BookFileDeleteResult
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookMetadataOverride
@@ -675,6 +676,24 @@ class LibraryViewModel(
         viewModelScope.launch {
             bookRepository.removeFromLibrary(bookId)
             statusFlow.value = "Removed from library (source file kept)"
+        }
+    }
+
+    fun onDeleteFromDisk(book: Book) {
+        viewModelScope.launch {
+            when (bookImporter.deleteBookFile(book)) {
+                BookFileDeleteResult.DELETED -> {
+                    bookRepository.removeFromLibrary(book.id)
+                    statusFlow.value = "Deleted from library and disk"
+                }
+                BookFileDeleteResult.NOT_FOUND -> {
+                    bookRepository.removeFromLibrary(book.id)
+                    statusFlow.value = "Removed from library (file was not found on disk)"
+                }
+                BookFileDeleteResult.FAILED -> {
+                    statusFlow.value = "Could not delete file from disk (permission denied or read-only)"
+                }
+            }
         }
     }
 

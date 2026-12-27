@@ -119,10 +119,14 @@ class ModelContractTest {
         assertTrue(defaults.ttsOverlayBlurEnabled)
         assertEquals(TtsPlayerGlassStyle.FROSTED, defaults.ttsPlayerGlassStyle)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL, defaults.sanitizedTtsPlayerDimLevel, 0.001f)
+        assertEquals(0.50f, defaults.sanitizedTtsPlayerDimLevel, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY, defaults.sanitizedTtsPlayerTransparency, 0.001f)
+        assertEquals(0.60f, defaults.sanitizedTtsPlayerTransparency, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP, defaults.sanitizedTtsPlayerBlurRadiusDp, 0.001f)
         assertEquals(0f, defaults.sanitizedTtsPlayerDepth, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW, defaults.sanitizedTtsPlayerShadow, 0.001f)
+        assertFalse(defaults.nightWarmthEnabled)
+        assertEquals(ReaderSettings.DEFAULT_NIGHT_WARMTH_LEVEL, defaults.sanitizedNightWarmthLevel, 0.001f)
 
         val clamped =
             ReaderSettings(
@@ -140,6 +144,16 @@ class ModelContractTest {
         assertEquals(
             ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP,
             ReaderSettings(ttsPlayerBlurRadiusDp = -5f).sanitizedTtsPlayerBlurRadiusDp,
+            0.001f,
+        )
+        assertEquals(
+            ReaderSettings.MAX_NIGHT_WARMTH_LEVEL,
+            ReaderSettings(nightWarmthLevel = 2f).sanitizedNightWarmthLevel,
+            0.001f,
+        )
+        assertEquals(
+            ReaderSettings.MIN_NIGHT_WARMTH_LEVEL,
+            ReaderSettings(nightWarmthLevel = -1f).sanitizedNightWarmthLevel,
             0.001f,
         )
     }

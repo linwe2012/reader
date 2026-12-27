@@ -1725,7 +1725,7 @@ fun ReaderScreen(
                 }
             }
 
-            // Floating iPhone-style vertical lighting capsules on the left edge when controls are visible.
+            // Floating vertical lighting capsules on the left edge when controls are visible.
             if (state.settings.showFloatingLightingControl &&
                 state.showOverlay &&
                 hasReadableContent &&

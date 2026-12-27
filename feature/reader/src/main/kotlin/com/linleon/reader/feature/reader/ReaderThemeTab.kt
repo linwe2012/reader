@@ -814,6 +814,54 @@ internal fun QuietLightingPanel(
             }
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
+                title = stringResource(UiR.string.settings_night_warmth),
+                subtitle = stringResource(UiR.string.settings_night_warmth_sub),
+                checked = settings.nightWarmthEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(nightWarmthEnabled = enabled) }
+                },
+                chrome = chrome,
+            )
+            if (settings.nightWarmthEnabled) {
+                var warmthLevel by remember(settings.sanitizedNightWarmthLevel) {
+                    mutableFloatStateOf(settings.sanitizedNightWarmthLevel)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.settings_night_warmth_strength),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = chrome.inkMuted,
+                    )
+                    Text(
+                        text = "${(warmthLevel * PERCENT_SCALE).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = chrome.inkMuted,
+                    )
+                }
+                QuietThinSlider(
+                    value = warmthLevel,
+                    onValueChange = {
+                        warmthLevel = it
+                        onUpdateSettings { current ->
+                            current.copy(
+                                nightWarmthLevel =
+                                    it.coerceIn(
+                                        ReaderSettings.MIN_NIGHT_WARMTH_LEVEL,
+                                        ReaderSettings.MAX_NIGHT_WARMTH_LEVEL,
+                                    ),
+                            )
+                        }
+                    },
+                    chrome = chrome,
+                    valueRange = ReaderSettings.MIN_NIGHT_WARMTH_LEVEL..ReaderSettings.MAX_NIGHT_WARMTH_LEVEL,
+                )
+            }
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
                 title = stringResource(UiR.string.reader_lighting_float_edge),
                 subtitle = stringResource(UiR.string.reader_lighting_float_edge_sub),
                 checked = settings.showFloatingLightingControl,

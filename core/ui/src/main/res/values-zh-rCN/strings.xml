@@ -939,7 +939,7 @@
     <string name="library_settings_book_depth_blur">背景景深与模糊</string>
     <string name="library_settings_book_depth_blur_sub">翻开书籍时缩放、压暗并柔和模糊后方书架</string>
     <string name="reader_float_lighting_title">左侧边缘悬浮亮度条</string>
-    <string name="reader_float_lighting_sub">显示 iPhone 风格的竖向自动 / 亮度 / 极暗胶囊</string>
+    <string name="reader_float_lighting_sub">随阅读界面显示竖向自动 / 亮度 / 极暗 / 护眼模式控制条</string>
     <string name="reader_hide_notification_bar">隐藏通知栏</string>
     <string name="reader_hide_notification_bar_sub">即使打开菜单也保持顶部状态栏和通知栏隐藏</string>
     <string name="reader_hide_navigation_bar">隐藏导航栏</string>
@@ -950,7 +950,7 @@
     <string name="theme_texture_tile">平铺</string>
     <string name="theme_texture_fill_page">铺满页面</string>
     <string name="reader_lighting_float_edge">左侧边缘悬浮</string>
-    <string name="reader_lighting_float_edge_sub">iPhone 风格竖向控制条（自动、亮度、极暗）</string>
+    <string name="reader_lighting_float_edge_sub">随阅读界面显示竖向控制条（自动、亮度、极暗、护眼模式）</string>
     <string name="theme_texture_remove_cd">移除自定义纹理</string>
     <string name="reader_control_lighting">亮度</string>
     <string name="reader_lighting_open_cd">打开亮度控制</string>
@@ -1056,6 +1056,14 @@
     <string name="context_menu_add_to_collection">添加到合集</string>
     <string name="context_menu_select_multiple">批量选择（多选模式）</string>
     <string name="context_menu_dismiss_cd">关闭菜单</string>
+    <string name="library_delete_from_disk">从本地删除文件</string>
+    <string name="library_delete_from_disk_confirm_title">永久删除本地文件？</string>
+    <string name="library_delete_from_disk_confirm_body">“%1$s”将从 Reader 移除，并从设备存储中永久删除。此操作无法撤销。</string>
+    <string name="action_delete_permanently">永久删除</string>
+    <string name="settings_night_warmth">护眼模式（暖黄滤镜）</string>
+    <string name="settings_night_warmth_sub">叠加柔和暖黄色调以减少蓝光</string>
+    <string name="settings_night_warmth_strength">色温强度</string>
+    <string name="reader_lighting_toggle_warmth_cd">切换护眼模式暖黄滤镜</string>
     <string name="library_selected_count">已选 %1$d 本</string>
     <string name="library_select_all">全选</string>
     <string name="library_deselect_all">取消全选</string>

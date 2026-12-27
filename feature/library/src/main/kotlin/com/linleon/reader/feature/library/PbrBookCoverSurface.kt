@@ -162,6 +162,7 @@ fun PbrBookCoverSurface(
                 rendered.albedo.recycle()
                 rendered.normal.recycle()
                 rendered.orm.recycle()
+                rendered.coat.recycle()
                 rendered.preview.recycle()
                 return@LaunchedEffect
             }
@@ -274,6 +275,10 @@ private fun AgslPbrCanvas(
         remember(bundle) {
             BitmapShader(bundle.orm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
+    val coatShader =
+        remember(bundle) {
+            BitmapShader(bundle.coat, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
     val basePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val livePaint = remember(shader) { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val matrix = remember { Matrix() }
@@ -318,11 +323,13 @@ private fun AgslPbrCanvas(
         albedoShader.setLocalMatrix(matrix)
         normalShader.setLocalMatrix(matrix)
         ormShader.setLocalMatrix(matrix)
+        coatShader.setLocalMatrix(matrix)
 
         // Keep albedo color-managed; bind numerical normal/ORM maps as raw buffers.
         shader.setInputShader("uAlbedo", albedoShader)
         shader.setInputBuffer("uNormal", normalShader)
         shader.setInputBuffer("uOrm", ormShader)
+        shader.setInputBuffer("uCoat", coatShader)
         shader.setFloatUniform("uResolution", w, h)
         shader.setFloatUniform("uRotYRad", (rotationYDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uTiltXRad", (tiltXDegProvider() * PI / 180.0).toFloat())
@@ -342,6 +349,7 @@ private const val COVER_PBR_AGSL = """
     uniform shader uAlbedo;
     uniform shader uNormal;
     uniform shader uOrm;
+    uniform shader uCoat;
     uniform float2 uResolution;
     uniform float uRotYRad;
     uniform float uTiltXRad;
@@ -404,6 +412,7 @@ private const val COVER_PBR_AGSL = """
         half4 aS = uAlbedo.eval(fragCoord);
         half4 nS = uNormal.eval(fragCoord);
         half4 oS = uOrm.eval(fragCoord);
+        half4 cS = uCoat.eval(fragCoord);
 
         float2 nxy = float2(nS.rg) * 2.0 - 1.0;
         float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
@@ -421,7 +430,7 @@ private const val COVER_PBR_AGSL = """
         float ao = float(oS.r);
         float roughness = float(oS.g);
         float metallic = float(oS.b);
-        float clearcoat = float(nS.b);
+        float clearcoat = float(cS.r);
 
         float3 F0 = mix(float3(0.04), albedoLin, metallic);
         float3 Lkey = normalize(float3(0.32, -0.36, 0.88));

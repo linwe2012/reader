@@ -215,6 +215,8 @@ data class ReaderSettings(
     val brightnessOverride: Float? = null,
     val extraDimEnabled: Boolean = false,
     val extraDimLevel: Float = DEFAULT_EXTRA_DIM_LEVEL,
+    val nightWarmthEnabled: Boolean = false,
+    val nightWarmthLevel: Float = DEFAULT_NIGHT_WARMTH_LEVEL,
     val publisherStyles: Boolean = true,
     val fontFamily: String = "System Serif",
     val customFontId: String? = null,
@@ -375,6 +377,9 @@ data class ReaderSettings(
     val sanitizedExtraDimLevel: Float
         get() = extraDimLevel.coerceIn(MIN_EXTRA_DIM_LEVEL, MAX_EXTRA_DIM_LEVEL)
 
+    val sanitizedNightWarmthLevel: Float
+        get() = nightWarmthLevel.coerceIn(MIN_NIGHT_WARMTH_LEVEL, MAX_NIGHT_WARMTH_LEVEL)
+
     val sanitizedTtsPlayerDimLevel: Float
         get() = ttsPlayerDimLevel.coerceIn(MIN_TTS_PLAYER_DIM_LEVEL, MAX_TTS_PLAYER_DIM_LEVEL)
 
@@ -513,13 +518,17 @@ data class ReaderSettings(
         const val MAX_EXTRA_DIM_LEVEL = 0.80f
         const val DEFAULT_EXTRA_DIM_LEVEL = 0.35f
 
+        const val MIN_NIGHT_WARMTH_LEVEL = 0.05f
+        const val MAX_NIGHT_WARMTH_LEVEL = 0.80f
+        const val DEFAULT_NIGHT_WARMTH_LEVEL = 0.40f
+
         const val MIN_TTS_PLAYER_DIM_LEVEL = 0.0f
         const val MAX_TTS_PLAYER_DIM_LEVEL = 0.75f
-        const val DEFAULT_TTS_PLAYER_DIM_LEVEL = 0.25f
+        const val DEFAULT_TTS_PLAYER_DIM_LEVEL = 0.50f
 
         const val MIN_TTS_PLAYER_TRANSPARENCY = 0.0f
         const val MAX_TTS_PLAYER_TRANSPARENCY = 0.80f
-        const val DEFAULT_TTS_PLAYER_TRANSPARENCY = 0.20f
+        const val DEFAULT_TTS_PLAYER_TRANSPARENCY = 0.60f
 
         const val MIN_TTS_PLAYER_BLUR_RADIUS_DP = 0f
         const val MAX_TTS_PLAYER_BLUR_RADIUS_DP = 40f

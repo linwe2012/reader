@@ -89,6 +89,8 @@ class RoomAppDataBackupManagerTest {
                     fontSizeScale = 1.35f,
                     ttsSpeechRate = 1.5f,
                     extraDimEnabled = true,
+                    nightWarmthEnabled = true,
+                    nightWarmthLevel = 0.62f,
                     accentColorHex = "#4C6A5B",
                     chineseScriptMode = ChineseScriptMode.TRADITIONAL_TW,
                     scrollBackgroundTextureWithText = true,
@@ -230,6 +232,8 @@ class RoomAppDataBackupManagerTest {
             assertEquals(1.35f, restoredSettings.fontSizeScale, 0.001f)
             assertEquals(1.5f, restoredSettings.ttsSpeechRate, 0.001f)
             assertTrue(restoredSettings.extraDimEnabled)
+            assertTrue(restoredSettings.nightWarmthEnabled)
+            assertEquals(0.62f, restoredSettings.nightWarmthLevel, 0.001f)
             assertEquals("#4C6A5B", restoredSettings.accentColorHex)
             assertEquals(ChineseScriptMode.TRADITIONAL_TW, restoredSettings.chineseScriptMode)
             assertTrue(restoredSettings.scrollBackgroundTextureWithText)

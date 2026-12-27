@@ -47,8 +47,8 @@ internal object BookCoverRenderer {
 
     fun render(
         request: CoverRenderRequest,
-        materialShaderProvider: (isDarkBg: Boolean) -> BitmapShader?,
         includeRelief: Boolean = true,
+        materialShaderProvider: (isDarkBg: Boolean) -> BitmapShader? = { null },
     ): Bitmap {
         val w = request.widthPx.coerceAtLeast(64)
         val h = request.heightPx.coerceAtLeast(96)
@@ -195,7 +195,7 @@ internal object BookCoverRenderer {
             patternMask = patternBmp,
             isGiltTextLayout =
                 style.goldFoilEnabled &&
-                (style.frame == BookCoverFrame.ORNATE || style.frame == BookCoverFrame.LEATHER),
+                    (style.frame == BookCoverFrame.ORNATE || style.frame == BookCoverFrame.LEATHER),
         )
     }
 

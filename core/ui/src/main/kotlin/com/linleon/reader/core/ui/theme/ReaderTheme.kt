@@ -446,6 +446,7 @@ fun ReaderTheme(
     oledBlack: Boolean = false,
     accentColorHex: String? = null,
     extraDimAlpha: Float = 0f,
+    nightWarmthLevel: Float = 0f,
     content: @Composable () -> Unit,
 ) {
     val baseColorScheme =
@@ -462,6 +463,9 @@ fun ReaderTheme(
         }
     val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
     val clampedDimAlpha = extraDimAlpha.coerceIn(0f, ReaderSettings.MAX_EXTRA_DIM_LEVEL)
+    val clampedWarmth = nightWarmthLevel.coerceIn(0f, ReaderSettings.MAX_NIGHT_WARMTH_LEVEL)
+    val warmthTint = if (darkTheme) Color(0xFFFF9828) else Color(0xFFFFB450)
+    val warmthAlpha = if (darkTheme) clampedWarmth * 0.22f else clampedWarmth * 0.38f
     CompositionLocalProvider(
         LocalReaderSpacing provides ReaderSpacing(),
         LocalReaderSemanticColors provides semanticColors,
@@ -479,6 +483,14 @@ fun ReaderTheme(
                             Modifier
                                 .matchParentSize()
                                 .background(Color.Black.copy(alpha = clampedDimAlpha)),
+                    )
+                }
+                if (warmthAlpha > 0f) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .matchParentSize()
+                                .background(warmthTint.copy(alpha = warmthAlpha)),
                     )
                 }
             }

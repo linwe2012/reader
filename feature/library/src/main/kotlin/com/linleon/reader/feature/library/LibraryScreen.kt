@@ -239,6 +239,7 @@ data class LibraryScreenCallbacks(
     val onSetCollections: (BookId, Set<String>) -> Unit,
     val onRefreshBook: (BookId) -> Unit,
     val onRemoveBook: (BookId) -> Unit,
+    val onDeleteBookFromDisk: (Book) -> Unit = {},
     val onDownloadBook: (Book) -> Unit,
     val onDismissStatus: () -> Unit,
 )
@@ -290,6 +291,7 @@ fun LibraryScreen(
     val contextMenuProgress = remember { Animatable(0f) }
     var collectionSheetBookIds by remember { mutableStateOf<List<String>?>(null) }
     var deleteConfirmBooks by remember { mutableStateOf<List<Book>?>(null) }
+    var deleteFromDiskConfirmBook by remember { mutableStateOf<Book?>(null) }
 
     LaunchedEffect(selectionState.isActive) {
         onMultiSelectChanged(selectionState.isActive)
@@ -756,6 +758,7 @@ fun LibraryScreen(
                     selectionState = enterMultiSelectWith(book.id.value)
                 },
                 onRemove = { book -> deleteConfirmBooks = listOf(book) },
+                onDeleteFromDisk = { book -> deleteFromDiskConfirmBook = book },
             )
         }
     }
@@ -807,6 +810,19 @@ fun LibraryScreen(
         )
     } else if (pendingDeleteBooks != null && !state.isLoading) {
         LaunchedEffect(pendingDeleteBooks) { deleteConfirmBooks = null }
+    }
+
+    val pendingDiskDeleteBook = deleteFromDiskConfirmBook
+    if (pendingDiskDeleteBook != null) {
+        LibraryDeleteConfirmSheet(
+            targetBooks = listOf(pendingDiskDeleteBook),
+            deleteFromDisk = true,
+            onConfirm = {
+                deleteFromDiskConfirmBook = null
+                callbacks.onDeleteBookFromDisk(pendingDiskDeleteBook)
+            },
+            onDismiss = { deleteFromDiskConfirmBook = null },
+        )
     }
 
     if (showCollectionsPickerDialog) {

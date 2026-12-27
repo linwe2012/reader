@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookFileDeleteResult
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookIdentity
@@ -704,6 +705,111 @@ class SafBookImporter(
                 listOf(ScanBookChange(refreshed, ScanLookupBook.fromBook(expected))),
             )
         return imported + updated > 0
+    }
+
+    override suspend fun deleteBookFile(book: Book): BookFileDeleteResult =
+        withContext(Dispatchers.IO) {
+            val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+            val (localAttempted, localDeleted, localFailed) = deleteLocalFile(localPath)
+
+            val uri = book.sourceUri.takeIf { it.isNotBlank() }?.let { runCatching { it.toUri() }.getOrNull() }
+            val (uriAttempted, uriDeleted, uriFailed) =
+                if (uri != null) {
+                    deleteSourceUri(uri = uri, localPath = localPath, alreadyDeleted = localDeleted)
+                } else {
+                    DeleteAttempt(attempted = false, deleted = false, failed = false)
+                }
+
+            val deleted = localDeleted || uriDeleted
+            val failed = localFailed || uriFailed
+            val attempted = localAttempted || uriAttempted
+            val result =
+                when {
+                    deleted -> BookFileDeleteResult.DELETED
+                    failed -> BookFileDeleteResult.FAILED
+                    !attempted -> BookFileDeleteResult.NOT_FOUND
+                    else -> BookFileDeleteResult.NOT_FOUND
+                }
+            if (result != BookFileDeleteResult.FAILED) {
+                deleteInternalCoverFile(book.coverPath)
+            }
+            result
+        }
+
+    private fun deleteLocalFile(path: String?): DeleteAttempt {
+        if (path == null) return DeleteAttempt(attempted = false, deleted = false, failed = false)
+        val file = File(path)
+        if (!file.exists()) return DeleteAttempt(attempted = false, deleted = false, failed = false)
+        val ok = runCatching { file.delete() && !file.exists() }.getOrDefault(false)
+        return DeleteAttempt(attempted = true, deleted = ok, failed = !ok)
+    }
+
+    private fun deleteSourceUri(
+        uri: Uri,
+        localPath: String?,
+        alreadyDeleted: Boolean,
+    ): DeleteAttempt =
+        when (uri.scheme) {
+            "file" -> deleteFileSchemeUri(uri, localPath)
+            "content" -> deleteContentSchemeUri(uri, alreadyDeleted)
+            else -> DeleteAttempt(attempted = false, deleted = false, failed = false)
+        }
+
+    private fun deleteFileSchemeUri(
+        uri: Uri,
+        localPath: String?,
+    ): DeleteAttempt {
+        val path = uri.path?.takeIf { it != localPath } ?: return DeleteAttempt(false, false, false)
+        return deleteLocalFile(path)
+    }
+
+    private fun deleteContentSchemeUri(
+        uri: Uri,
+        alreadyDeleted: Boolean,
+    ): DeleteAttempt {
+        val isMediaStore = uri.authority == MediaStore.AUTHORITY
+        if (alreadyDeleted) {
+            if (isMediaStore) runCatching { context.contentResolver.delete(uri, null, null) }
+            return DeleteAttempt(attempted = false, deleted = false, failed = false)
+        }
+        val isDoc = runCatching { DocumentsContract.isDocumentUri(context, uri) }.getOrDefault(false)
+        if (isDoc) {
+            val ok =
+                runCatching {
+                    DocumentsContract.deleteDocument(context.contentResolver, uri)
+                }.getOrDefault(false)
+            return DeleteAttempt(attempted = true, deleted = ok, failed = !ok)
+        }
+        if (isMediaStore) {
+            val rows = runCatching { context.contentResolver.delete(uri, null, null) }.getOrDefault(-1)
+            return when {
+                rows > 0 -> DeleteAttempt(attempted = true, deleted = true, failed = false)
+                rows < 0 -> DeleteAttempt(attempted = true, deleted = false, failed = true)
+                else -> DeleteAttempt(attempted = true, deleted = false, failed = false)
+            }
+        }
+        return DeleteAttempt(attempted = false, deleted = false, failed = false)
+    }
+
+    private data class DeleteAttempt(
+        val attempted: Boolean,
+        val deleted: Boolean,
+        val failed: Boolean,
+    )
+
+    private fun deleteInternalCoverFile(coverPath: String?) {
+        val path = coverPath?.takeIf { it.isNotBlank() } ?: return
+        runCatching {
+            val file = File(path).canonicalFile
+            val filesRoot = context.filesDir.canonicalPath
+            val cacheRoot = context.cacheDir.canonicalPath
+            val inAppStorage =
+                file.path.startsWith(filesRoot + File.separator) ||
+                    file.path.startsWith(cacheRoot + File.separator)
+            if (inAppStorage && file.exists()) {
+                file.delete()
+            }
+        }
     }
 
     private suspend fun importSingleUriFull(
