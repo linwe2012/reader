@@ -1,12 +1,17 @@
 package com.linleon.reader.feature.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,7 +47,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -146,6 +154,19 @@ fun BookDetailScreen(
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
+    var inspectChannel by remember(book.id.value) { mutableStateOf(PbrInspectChannel.LIT) }
+    var targetTiltY by remember(book.id.value) { mutableFloatStateOf(0f) }
+    var targetTiltX by remember(book.id.value) { mutableFloatStateOf(0f) }
+    val tiltY by animateFloatAsState(
+        targetValue = targetTiltY,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "cover tilt y",
+    )
+    val tiltX by animateFloatAsState(
+        targetValue = targetTiltX,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "cover tilt x",
+    )
 
     val metadataDirty =
         titleInput.trim() != book.effectiveTitle.trim() ||
@@ -187,29 +208,92 @@ fun BookDetailScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                BookCoverThumbnail(
-                    book = book,
-                    compact = false,
-                    cornerRadius = HERO_COVER_CORNER_DP.dp,
-                    coverStyle = coverStyle,
-                    modifier =
-                        Modifier
-                            .width(148.dp)
-                            .aspectRatio(0.68f)
-                            .shadow(10.dp, RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
-                            .clip(RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
-                            .onGloballyPositioned { coords ->
-                                onRegisterLaunchAnchor(
-                                    BookLaunchAnchor(
-                                        bookId = book.id.value,
-                                        mode = LibraryViewMode.GRID,
-                                        boundsInRoot = coords.boundsInRoot(),
-                                        cornerRadiusDp = HERO_COVER_CORNER_DP,
-                                        slot = WeakReference(coords),
-                                    ),
-                                )
-                            },
-                )
+                val heroModifier =
+                    Modifier
+                        .width(148.dp)
+                        .aspectRatio(0.68f)
+                        .graphicsLayer {
+                            rotationY = tiltY
+                            rotationX = tiltX
+                            cameraDistance = 14f * density
+                        }.shadow(10.dp, RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
+                        .clip(RoundedCornerShape(HERO_COVER_CORNER_DP.dp))
+                        .pointerInput(customCoverEnabled) {
+                            if (!customCoverEnabled) return@pointerInput
+                            detectDragGestures(
+                                onDragEnd = {
+                                    targetTiltY = 0f
+                                    targetTiltX = 0f
+                                },
+                                onDragCancel = {
+                                    targetTiltY = 0f
+                                    targetTiltX = 0f
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    targetTiltY = (targetTiltY + dragAmount.x * 0.25f).coerceIn(-28f, 28f)
+                                    targetTiltX = (targetTiltX - dragAmount.y * 0.16f).coerceIn(-16f, 16f)
+                                },
+                            )
+                        }.onGloballyPositioned { coords ->
+                            onRegisterLaunchAnchor(
+                                BookLaunchAnchor(
+                                    bookId = book.id.value,
+                                    mode = LibraryViewMode.GRID,
+                                    boundsInRoot = coords.boundsInRoot(),
+                                    cornerRadiusDp = HERO_COVER_CORNER_DP,
+                                    slot = WeakReference(coords),
+                                ),
+                            )
+                        }
+                if (customCoverEnabled) {
+                    val autoInk =
+                        remember(activeHex) {
+                            QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(activeHex))
+                        }
+                    val heroInk =
+                        coverStyle.sanitizedTextColorHex?.let(QuietReaderPalettes::parseHexColor) ?: autoInk
+                    Box(modifier = heroModifier) {
+                        PbrBookCoverSurface(
+                            book = book,
+                            bgColor = activeSwatchColor,
+                            fgColor = heroInk,
+                            coverStyle = coverStyle,
+                            rotationYDegProvider = { tiltY },
+                            tiltXDegProvider = { tiltX },
+                            inspectChannel = inspectChannel,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        listOf(
+                            PbrInspectChannel.LIT to UiR.string.cover_pbr_lit,
+                            PbrInspectChannel.ALBEDO to UiR.string.cover_pbr_albedo,
+                            PbrInspectChannel.ROUGHNESS to UiR.string.cover_pbr_roughness,
+                            PbrInspectChannel.METALLIC to UiR.string.cover_pbr_metallic,
+                            PbrInspectChannel.NORMAL to UiR.string.cover_pbr_normal,
+                        ).forEach { (channel, labelRes) ->
+                            QuietChoicePill(
+                                label = stringResource(labelRes),
+                                selected = inspectChannel == channel,
+                                chrome = chrome,
+                                onClick = { inspectChannel = channel },
+                            )
+                        }
+                    }
+                } else {
+                    BookCoverThumbnail(
+                        book = book,
+                        compact = false,
+                        cornerRadius = HERO_COVER_CORNER_DP.dp,
+                        coverStyle = coverStyle,
+                        modifier = heroModifier,
+                    )
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),

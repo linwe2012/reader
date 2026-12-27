@@ -30,6 +30,16 @@ internal data class CoverRenderRequest(
     val densityBucket: Float,
 )
 
+/** Immutable cached PBR texture bundle held in RAM for real-time AGSL shading and fallback display. */
+internal class CachedPbrBundle(
+    val albedo: Bitmap,
+    val normal: Bitmap,
+    val orm: Bitmap,
+    val preview: Bitmap,
+) {
+    val previewImage: ImageBitmap = preview.asImageBitmap()
+}
+
 /**
  * Two-tier cache for rendered customizable book covers:
  * - Tier 1: bounded in-memory [LruCache] (16 MB) for O(1) Compose draw hits.
@@ -39,10 +49,13 @@ internal data class CoverRenderRequest(
  * [RENDER_VERSION], so any edit automatically invalidates without manual purging.
  */
 internal object GeneratedCoverCache {
-    private const val RENDER_VERSION = 1
+    private const val RENDER_VERSION = 2
     private const val DISK_DIR_NAME = "generated_covers"
+    private const val PBR_DISK_DIR_NAME = "generated_covers/pbr"
     private const val MAX_MEMORY_BYTES = 16 * 1024 * 1024
+    private const val MAX_PBR_MEMORY_BYTES = 16 * 1024 * 1024
     internal const val MAX_DISK_FILES = 64
+    internal const val MAX_PBR_DISK_SETS = 12
     private const val COMPACT_WIDTH_PX = 200
     private const val COMPACT_MIN_HEIGHT_PX = 220
     private const val COMPACT_MAX_HEIGHT_PX = 340
@@ -60,6 +73,14 @@ internal object GeneratedCoverCache {
                 key: String,
                 value: ImageBitmap,
             ): Int = value.width * value.height * BYTES_PER_ARGB_PIXEL
+        }
+
+    private val pbrMemoryCache =
+        object : LruCache<String, CachedPbrBundle>(MAX_PBR_MEMORY_BYTES) {
+            override fun sizeOf(
+                key: String,
+                value: CachedPbrBundle,
+            ): Int = value.albedo.width * value.albedo.height * BYTES_PER_ARGB_PIXEL * 4
         }
 
     private val diskLock = Any()
@@ -155,21 +176,121 @@ internal object GeneratedCoverCache {
         }
     }
 
+    fun getPbrMemory(key: String): CachedPbrBundle? = pbrMemoryCache.get(key)
+
+    fun getPbrDisk(
+        context: Context,
+        key: String,
+    ): CachedPbrBundle? {
+        val dir = pbrCacheDir(context)
+        val aFile = File(dir, "${key}_albedo.png")
+        val nFile = File(dir, "${key}_normal.png")
+        val oFile = File(dir, "${key}_orm.png")
+        val pFile = File(dir, "${key}_preview.png")
+        if (!aFile.exists() || !nFile.exists() || !oFile.exists() || !pFile.exists()) return null
+        val loaded =
+            synchronized(diskLock) {
+                runCatching {
+                    val albedo = BitmapFactory.decodeFile(aFile.absolutePath) ?: return@runCatching null
+                    val normal = BitmapFactory.decodeFile(nFile.absolutePath) ?: return@runCatching null
+                    val orm = BitmapFactory.decodeFile(oFile.absolutePath) ?: return@runCatching null
+                    val preview = BitmapFactory.decodeFile(pFile.absolutePath) ?: return@runCatching null
+                    val now = System.currentTimeMillis()
+                    aFile.setLastModified(now)
+                    nFile.setLastModified(now)
+                    oFile.setLastModified(now)
+                    pFile.setLastModified(now)
+                    CachedPbrBundle(albedo, normal, orm, preview)
+                }.getOrNull()
+            } ?: return null
+        pbrMemoryCache.put(key, loaded)
+        memoryCache.put(key, loaded.previewImage)
+        return loaded
+    }
+
+    fun putPbr(
+        context: Context,
+        key: String,
+        bitmaps: PbrCoverBitmaps,
+        persistToDisk: Boolean = true,
+    ): CachedPbrBundle {
+        val bundle = CachedPbrBundle(bitmaps.albedo, bitmaps.normal, bitmaps.orm, bitmaps.preview)
+        pbrMemoryCache.put(key, bundle)
+        memoryCache.put(key, bundle.previewImage)
+        if (persistToDisk) {
+            synchronized(diskLock) {
+                val dir = pbrCacheDir(context)
+                if (!dir.exists()) dir.mkdirs()
+                writePngAtomic(File(dir, "${key}_albedo.png"), bitmaps.albedo)
+                writePngAtomic(File(dir, "${key}_normal.png"), bitmaps.normal)
+                writePngAtomic(File(dir, "${key}_orm.png"), bitmaps.orm)
+                writePngAtomic(File(dir, "${key}_preview.png"), bitmaps.preview)
+                trimPbrDiskLocked(dir)
+            }
+        }
+        return bundle
+    }
+
     fun clearMemory() {
         memoryCache.evictAll()
+        pbrMemoryCache.evictAll()
     }
 
     fun clearAll(context: Context) {
         memoryCache.evictAll()
+        pbrMemoryCache.evictAll()
         synchronized(diskLock) {
             cacheDir(context).listFiles()?.forEach { it.delete() }
+            pbrCacheDir(context).listFiles()?.forEach { it.delete() }
         }
     }
+
+    fun pbrDiskSetCount(context: Context): Int =
+        synchronized(diskLock) {
+            pbrCacheDir(context).listFiles { file -> file.isFile && file.name.endsWith("_albedo.png") }?.size ?: 0
+        }
 
     fun diskFileCount(context: Context): Int =
         synchronized(diskLock) {
             cacheDir(context).listFiles { file -> file.isFile && file.name.endsWith(".png") }?.size ?: 0
         }
+
+    private fun writePngAtomic(
+        target: File,
+        bitmap: Bitmap,
+    ): Boolean {
+        val tmp = File(target.parentFile, ".${target.name}.tmp")
+        val ok =
+            runCatching {
+                FileOutputStream(tmp).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)
+                }
+                if (tmp.renameTo(target)) {
+                    target.setLastModified(System.currentTimeMillis())
+                    true
+                } else {
+                    tmp.delete()
+                    false
+                }
+            }.getOrDefault(false)
+        if (!ok) tmp.delete()
+        return ok
+    }
+
+    private fun trimPbrDiskLocked(dir: File) {
+        val anchors = dir.listFiles { file -> file.isFile && file.name.endsWith("_albedo.png") } ?: return
+        if (anchors.size <= MAX_PBR_DISK_SETS) return
+        val victims = anchors.sortedBy { it.lastModified() }.take(anchors.size - MAX_PBR_DISK_SETS)
+        victims.forEach { anchor ->
+            val key = anchor.name.removeSuffix("_albedo.png")
+            File(dir, "${key}_albedo.png").delete()
+            File(dir, "${key}_normal.png").delete()
+            File(dir, "${key}_orm.png").delete()
+            File(dir, "${key}_preview.png").delete()
+        }
+    }
+
+    private fun pbrCacheDir(context: Context): File = File(context.applicationContext.cacheDir, PBR_DISK_DIR_NAME)
 
     private fun writeDisk(
         context: Context,

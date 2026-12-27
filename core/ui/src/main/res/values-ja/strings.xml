@@ -1226,4 +1226,19 @@
     <string name="cover_preset_obi">帯</string>
     <string name="cover_preset_editorial">雑誌風</string>
     <string name="cover_preset_glass">フロスト</string>
+    <string name="cover_material_auto">自動</string>
+    <string name="cover_material_glossy">光沢</string>
+    <string name="cover_material_leather">革</string>
+    <string name="cover_material_mulberry">楮紙</string>
+    <string name="cover_gold_foil_label">金箔メタリック</string>
+    <string name="cover_gold_foil_sub">飾り枠と金模様に強い金属光沢を付与</string>
+    <string name="cover_spot_uv_label">タイトル部分ニス</string>
+    <string name="cover_spot_uv_sub">マット表紙上のタイトル文字に艶を追加</string>
+    <string name="cover_blind_emboss_label">空押しエンボス</string>
+    <string name="cover_blind_emboss_sub">背景模様を法線・AOマップに彫り込む</string>
+    <string name="cover_pbr_lit">完成</string>
+    <string name="cover_pbr_albedo">アルベド</string>
+    <string name="cover_pbr_roughness">粗さ</string>
+    <string name="cover_pbr_metallic">金属度</string>
+    <string name="cover_pbr_normal">法線</string>
 </resources>

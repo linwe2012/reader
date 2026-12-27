@@ -1232,4 +1232,19 @@
     <string name="cover_preset_obi">Obi</string>
     <string name="cover_preset_editorial">Editorial</string>
     <string name="cover_preset_glass">Cristal</string>
+    <string name="cover_material_auto">Auto</string>
+    <string name="cover_material_glossy">Brillante</string>
+    <string name="cover_material_leather">Cuero</string>
+    <string name="cover_material_mulberry">Morera</string>
+    <string name="cover_gold_foil_label">Oro metálico</string>
+    <string name="cover_gold_foil_sub">Reflejo metálico brillante en marcos y motivos dorados</string>
+    <string name="cover_spot_uv_label">Barniz UV en título</string>
+    <string name="cover_spot_uv_sub">Brillo selectivo en el título sobre portadas mate</string>
+    <string name="cover_blind_emboss_label">Bajorrelieve</string>
+    <string name="cover_blind_emboss_sub">Grabar la trama en los mapas normal y AO</string>
+    <string name="cover_pbr_lit">Iluminado</string>
+    <string name="cover_pbr_albedo">Albedo</string>
+    <string name="cover_pbr_roughness">Rugosidad</string>
+    <string name="cover_pbr_metallic">Metálico</string>
+    <string name="cover_pbr_normal">Normal</string>
 </resources>

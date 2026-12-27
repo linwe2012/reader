@@ -96,12 +96,26 @@ class BookCoverPreferencesTest {
             )
         val applied = base.applyPreset(presets.first { it.id == "ancient" })
         assertEquals(BookCoverRenderMode.GENERATED, applied.renderMode)
-        assertEquals(BookCoverMaterial.BINDERY_WEAVE, applied.material)
+        assertTrue(applied.materialAuto)
+        assertEquals(BookCoverMaterial.MULBERRY_PAPER, applied.resolveMaterial())
         assertTrue(applied.showRibbon)
         assertEquals(BookCoverBinding.STITCHED, applied.binding)
         assertEquals(BookCoverTextLayout.VERTICAL_SLIP, applied.textLayout)
         assertEquals(BookCoverPattern.CLOUD, applied.pattern)
         assertEquals(BookCoverMotif.SHANSHUI, applied.motif)
+
+        assertEquals(
+            BookCoverMaterial.BURNISHED_LEATHER,
+            applied.copy(binding = BookCoverBinding.HARDCOVER, frame = BookCoverFrame.LEATHER).resolveMaterial(),
+        )
+        assertEquals(
+            BookCoverMaterial.GLOSSY_JACKET,
+            applied.copy(binding = BookCoverBinding.FLAT, frame = BookCoverFrame.GLASS).resolveMaterial(),
+        )
+        assertEquals(
+            BookCoverMaterial.BINDERY_WEAVE,
+            applied.copy(materialAuto = false, material = BookCoverMaterial.BINDERY_WEAVE).resolveMaterial(),
+        )
     }
 
     @Test
@@ -116,5 +130,32 @@ class BookCoverPreferencesTest {
 
         assertEquals(BookCoverColorPresets.LIGHT_INK_HEX, BookCoverColorPresets.contrastInkHex("#20272E"))
         assertEquals(BookCoverColorPresets.DARK_INK_HEX, BookCoverColorPresets.contrastInkHex("#DCCFBE"))
+    }
+
+    @Test
+    fun pbrMaterialParametersSeparateDielectricCoverFromMetallicGoldFoil() {
+        BookCoverMaterial.entries.forEach { material ->
+            val p = material.pbrParams
+            assertEquals(0f, p.metallic, 0.001f)
+            assertTrue("Expected glossy foil for $material", p.foilRoughness < 0.25f)
+            assertTrue("Expected metal foil for $material", p.foilMetallic > 0.90f)
+            assertTrue("Expected foil flashier than cover for $material", p.foilRoughness < p.roughness * 0.35f)
+        }
+        assertTrue(
+            BookCoverMaterial.MULBERRY_PAPER.pbrParams.roughness > BookCoverMaterial.MATTE_BOARD.pbrParams.roughness,
+        )
+        assertTrue(
+            BookCoverMaterial.MATTE_BOARD.pbrParams.roughness > BookCoverMaterial.BOOK_CLOTH.pbrParams.roughness,
+        )
+        assertTrue(
+            BookCoverMaterial.BOOK_CLOTH.pbrParams.roughness > BookCoverMaterial.BINDERY_WEAVE.pbrParams.roughness,
+        )
+        assertTrue(
+            BookCoverMaterial.BURNISHED_LEATHER.pbrParams.clearcoat > BookCoverMaterial.BOOK_CLOTH.pbrParams.clearcoat,
+        )
+        assertTrue(
+            BookCoverMaterial.GLOSSY_JACKET.pbrParams.clearcoat >
+                BookCoverMaterial.BURNISHED_LEATHER.pbrParams.clearcoat,
+        )
     }
 }

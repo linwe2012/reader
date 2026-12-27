@@ -154,6 +154,79 @@ class BookCoverCacheAndRendererTest {
         }
     }
 
+    @Test
+    fun pbrBundleDistinguishesMetallicGoldFoilFromMatteCoverAndFlattensObiBand() {
+        val ornate =
+            sampleRequest(
+                BookCoverStyle(
+                    frame = BookCoverFrame.ORNATE,
+                    motif = BookCoverMotif.FLORAL,
+                    motifTint = BookCoverMotifTint.GOLD,
+                    textLayout = BookCoverTextLayout.CENTERED,
+                    goldFoilEnabled = true,
+                    spotUvTitle = true,
+                ),
+            )
+        val bundle = BookCoverPbrRenderer.renderBundle(ornate, tile = null)
+        assertEquals(ornate.widthPx, bundle.albedo.width)
+        assertEquals(ornate.widthPx, bundle.normal.width)
+        assertEquals(ornate.widthPx, bundle.orm.width)
+        assertEquals(ornate.widthPx, bundle.preview.width)
+
+        var sawMetallic = false
+        var sawDielectricMatte = false
+        for (y in 0 until bundle.orm.height step 2) {
+            for (x in 0 until bundle.orm.width step 2) {
+                val px = bundle.orm.getPixel(x, y)
+                val rough = Color.green(px)
+                val metal = Color.blue(px)
+                if (metal > 180 && rough < 80) sawMetallic = true
+                if (metal < 10 && rough > 180) sawDielectricMatte = true
+            }
+        }
+        assertTrue("Expected metallic glossy gold foil pixels", sawMetallic)
+        assertTrue("Expected dielectric matte cloth pixels", sawDielectricMatte)
+
+        // Obi band (bottom 32%) resets to matte paper with zero metallic reflection.
+        val obiReq =
+            sampleRequest(
+                BookCoverStyle(
+                    textLayout = BookCoverTextLayout.OBI,
+                    frame = BookCoverFrame.GLASS,
+                    materialAuto = true,
+                ),
+            )
+        val obiBundle = BookCoverPbrRenderer.renderBundle(obiReq, tile = null)
+        val bandPx = obiBundle.orm.getPixel(obiReq.widthPx / 2, (obiReq.heightPx * 0.85f).toInt())
+        assertEquals(0, Color.blue(bandPx))
+        assertTrue("Expected matte paper roughness under Obi band", Color.green(bandPx) > 200)
+        assertEquals(0, Color.alpha(bandPx))
+    }
+
+    @Test
+    fun pbrDiskCachePersistsFourMapsAndEvictsOldest() {
+        val req = sampleRequest(BookCoverStyle(frame = BookCoverFrame.ORNATE, goldFoilEnabled = true))
+        val key = GeneratedCoverCache.computeKey(req)
+        val bitmaps = BookCoverPbrRenderer.renderBundle(req, tile = null)
+        GeneratedCoverCache.putPbr(context, key, bitmaps, persistToDisk = true)
+        assertEquals(1, GeneratedCoverCache.pbrDiskSetCount(context))
+
+        GeneratedCoverCache.clearMemory()
+        assertNull(GeneratedCoverCache.getPbrMemory(key))
+        val restored = GeneratedCoverCache.getPbrDisk(context, key)
+        assertNotNull(restored)
+        assertEquals(req.widthPx, restored?.albedo?.width)
+        assertEquals(req.widthPx, restored?.normal?.width)
+        assertEquals(req.widthPx, restored?.orm?.width)
+        assertEquals(req.widthPx, restored?.preview?.width)
+
+        for (i in 0 until GeneratedCoverCache.MAX_PBR_DISK_SETS + 3) {
+            val next = BookCoverPbrRenderer.renderBundle(req.copy(title = "PBR $i"), tile = null)
+            GeneratedCoverCache.putPbr(context, "pbr_$i", next, persistToDisk = true)
+        }
+        assertEquals(GeneratedCoverCache.MAX_PBR_DISK_SETS, GeneratedCoverCache.pbrDiskSetCount(context))
+    }
+
     private fun sampleRequest(style: BookCoverStyle): CoverRenderRequest =
         CoverRenderRequest(
             bookId = "b1",

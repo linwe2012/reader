@@ -1232,4 +1232,19 @@
     <string name="cover_preset_obi">Obi</string>
     <string name="cover_preset_editorial">Édito</string>
     <string name="cover_preset_glass">Dépoli</string>
+    <string name="cover_material_auto">Auto</string>
+    <string name="cover_material_glossy">Brillant</string>
+    <string name="cover_material_leather">Cuir</string>
+    <string name="cover_material_mulberry">Mûrier</string>
+    <string name="cover_gold_foil_label">Dorure métallique</string>
+    <string name="cover_gold_foil_sub">Reflet métallique vif sur les ornements et motifs dorés</string>
+    <string name="cover_spot_uv_label">Vernis UV du titre</string>
+    <string name="cover_spot_uv_sub">Brillance sélective sur le titre sur fond mat</string>
+    <string name="cover_blind_emboss_label">Embossage à sec</string>
+    <string name="cover_blind_emboss_sub">Graver le motif dans les cartes normale et AO</string>
+    <string name="cover_pbr_lit">Rendu</string>
+    <string name="cover_pbr_albedo">Albédo</string>
+    <string name="cover_pbr_roughness">Rugosité</string>
+    <string name="cover_pbr_metallic">Métallique</string>
+    <string name="cover_pbr_normal">Normale</string>
 </resources>

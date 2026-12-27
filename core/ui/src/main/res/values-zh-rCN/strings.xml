@@ -1232,4 +1232,19 @@
     <string name="cover_preset_obi">书腰</string>
     <string name="cover_preset_editorial">编辑</string>
     <string name="cover_preset_glass">磨砂</string>
+    <string name="cover_material_auto">自动</string>
+    <string name="cover_material_glossy">亮面护封</string>
+    <string name="cover_material_leather">柔光皮革</string>
+    <string name="cover_material_mulberry">桑皮纸</string>
+    <string name="cover_gold_foil_label">金属烫金</string>
+    <string name="cover_gold_foil_sub">为花边边框、烫金纹样与标题赋予高光泽金属反射</string>
+    <string name="cover_spot_uv_label">局部 UV 标题</string>
+    <string name="cover_spot_uv_sub">在哑光封面上为标题文字叠加亮面清漆反光</string>
+    <string name="cover_blind_emboss_label">盲压暗纹</string>
+    <string name="cover_blind_emboss_sub">将背景底纹压印进法线与环境光遮蔽贴图</string>
+    <string name="cover_pbr_lit">成品</string>
+    <string name="cover_pbr_albedo">反照率</string>
+    <string name="cover_pbr_roughness">粗糙度</string>
+    <string name="cover_pbr_metallic">金属度</string>
+    <string name="cover_pbr_normal">法线</string>
 </resources>

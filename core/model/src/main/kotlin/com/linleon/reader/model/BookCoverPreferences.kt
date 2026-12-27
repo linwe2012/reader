@@ -1,10 +1,107 @@
 package com.linleon.reader.model
 
+/** Physically based rendering parameters defining how a cover material reacts to 3D lighting. */
+data class BookCoverPbrParams(
+    val roughness: Float,
+    val metallic: Float,
+    val clearcoat: Float,
+    val clearcoatRoughness: Float,
+    val sheen: Float,
+    val normalStrength: Float,
+    val aoStrength: Float,
+    val foilRoughness: Float,
+    val foilMetallic: Float,
+    val foilClearcoat: Float,
+)
+
 /** Surface material finish used when rendering generated hardcover book covers. */
-enum class BookCoverMaterial {
-    BOOK_CLOTH,
-    BINDERY_WEAVE,
-    MATTE_BOARD,
+enum class BookCoverMaterial(
+    val pbrParams: BookCoverPbrParams,
+) {
+    BOOK_CLOTH(
+        BookCoverPbrParams(
+            roughness = 0.82f,
+            metallic = 0.0f,
+            clearcoat = 0.0f,
+            clearcoatRoughness = 0.45f,
+            sheen = 0.34f,
+            normalStrength = 0.94f,
+            aoStrength = 0.85f,
+            foilRoughness = 0.16f,
+            foilMetallic = 0.96f,
+            foilClearcoat = 0.24f,
+        ),
+    ),
+    BINDERY_WEAVE(
+        BookCoverPbrParams(
+            roughness = 0.72f,
+            metallic = 0.0f,
+            clearcoat = 0.04f,
+            clearcoatRoughness = 0.38f,
+            sheen = 0.24f,
+            normalStrength = 0.86f,
+            aoStrength = 0.75f,
+            foilRoughness = 0.18f,
+            foilMetallic = 0.96f,
+            foilClearcoat = 0.22f,
+        ),
+    ),
+    MATTE_BOARD(
+        BookCoverPbrParams(
+            roughness = 0.92f,
+            metallic = 0.0f,
+            clearcoat = 0.0f,
+            clearcoatRoughness = 0.55f,
+            sheen = 0.16f,
+            normalStrength = 0.42f,
+            aoStrength = 0.45f,
+            foilRoughness = 0.20f,
+            foilMetallic = 0.94f,
+            foilClearcoat = 0.20f,
+        ),
+    ),
+    GLOSSY_JACKET(
+        BookCoverPbrParams(
+            roughness = 0.22f,
+            metallic = 0.0f,
+            clearcoat = 0.72f,
+            clearcoatRoughness = 0.14f,
+            sheen = 0.04f,
+            normalStrength = 0.18f,
+            aoStrength = 0.22f,
+            foilRoughness = 0.12f,
+            foilMetallic = 0.98f,
+            foilClearcoat = 0.42f,
+        ),
+    ),
+    BURNISHED_LEATHER(
+        BookCoverPbrParams(
+            roughness = 0.46f,
+            metallic = 0.0f,
+            clearcoat = 0.44f,
+            clearcoatRoughness = 0.26f,
+            sheen = 0.12f,
+            normalStrength = 0.88f,
+            aoStrength = 0.80f,
+            foilRoughness = 0.15f,
+            foilMetallic = 0.97f,
+            foilClearcoat = 0.28f,
+        ),
+    ),
+    MULBERRY_PAPER(
+        BookCoverPbrParams(
+            roughness = 0.94f,
+            metallic = 0.0f,
+            clearcoat = 0.0f,
+            clearcoatRoughness = 0.65f,
+            sheen = 0.28f,
+            normalStrength = 0.78f,
+            aoStrength = 0.62f,
+            foilRoughness = 0.20f,
+            foilMetallic = 0.94f,
+            foilClearcoat = 0.18f,
+        ),
+    ),
 }
 
 /** Per-book rule controlling whether embedded artwork or a generated hardcover cover is shown. */
@@ -134,12 +231,35 @@ data class BookCoverStyle(
     val textLayout: BookCoverTextLayout = BookCoverTextLayout.CLASSIC,
     val fontStyle: BookCoverFontStyle = BookCoverFontStyle.AUTO,
     val showRibbon: Boolean = false,
+    val materialAuto: Boolean = false,
+    val goldFoilEnabled: Boolean = true,
+    val spotUvTitle: Boolean = false,
+    val blindEmbossPattern: Boolean = false,
 ) {
     val sanitizedColorHex: String?
         get() = sanitizeHex(colorHex)
 
     val sanitizedTextColorHex: String?
         get() = sanitizeHex(textColorHex)
+
+    /** Resolves smart binding/frame material defaults when [materialAuto] is enabled. */
+    fun resolveMaterial(): BookCoverMaterial {
+        if (!materialAuto) return material
+        return when (binding) {
+            BookCoverBinding.STITCHED -> BookCoverMaterial.MULBERRY_PAPER
+            BookCoverBinding.HARDCOVER ->
+                when (frame) {
+                    BookCoverFrame.LEATHER -> BookCoverMaterial.BURNISHED_LEATHER
+                    BookCoverFrame.LINEN -> BookCoverMaterial.BINDERY_WEAVE
+                    else -> BookCoverMaterial.BOOK_CLOTH
+                }
+            BookCoverBinding.FLAT ->
+                when (frame) {
+                    BookCoverFrame.GLASS -> BookCoverMaterial.GLOSSY_JACKET
+                    else -> BookCoverMaterial.MATTE_BOARD
+                }
+        }
+    }
 
     val hasDefaultDesign: Boolean
         get() =
@@ -154,7 +274,11 @@ data class BookCoverStyle(
                 motifTint == BookCoverMotifTint.AUTO &&
                 textLayout == BookCoverTextLayout.CLASSIC &&
                 fontStyle == BookCoverFontStyle.AUTO &&
-                !showRibbon
+                !showRibbon &&
+                !materialAuto &&
+                goldFoilEnabled &&
+                !spotUvTitle &&
+                !blindEmbossPattern
 
     val isDefault: Boolean
         get() =
@@ -164,7 +288,7 @@ data class BookCoverStyle(
                 sanitizedTextColorHex == null &&
                 hasDefaultDesign
 
-    /** Applies [preset] layers while preserving the user's [renderMode] and [material]. */
+    /** Applies [preset] layers using smart binding material defaults while preserving [renderMode]. */
     fun applyPreset(preset: BookCoverPreset): BookCoverStyle =
         copy(
             colorHex = preset.defaultColorHex,
@@ -180,6 +304,11 @@ data class BookCoverStyle(
             motifTint = preset.motifTint,
             textLayout = preset.textLayout,
             fontStyle = preset.fontStyle,
+            materialAuto = true,
+            goldFoilEnabled =
+                preset.frame == BookCoverFrame.ORNATE ||
+                    preset.frame == BookCoverFrame.LEATHER ||
+                    preset.motifTint == BookCoverMotifTint.GOLD,
         )
 
     private fun sanitizeHex(rawValue: String?): String? =
@@ -435,6 +564,10 @@ object BookCoverStyleCodec {
     private const val IDX_TEXT_LAYOUT = 13
     private const val IDX_FONT_STYLE = 14
     private const val IDX_SHOW_RIBBON = 15
+    private const val IDX_MATERIAL_AUTO = 16
+    private const val IDX_GOLD_FOIL = 17
+    private const val IDX_SPOT_UV_TITLE = 18
+    private const val IDX_BLIND_EMBOSS = 19
 
     fun encodeStyle(style: BookCoverStyle): String {
         if (style.hasDefaultDesign) {
@@ -462,6 +595,10 @@ object BookCoverStyleCodec {
             style.textLayout.name,
             style.fontStyle.name,
             if (style.showRibbon) "1" else "0",
+            if (style.materialAuto) "1" else "0",
+            if (style.goldFoilEnabled) "1" else "0",
+            if (style.spotUvTitle) "1" else "0",
+            if (style.blindEmbossPattern) "1" else "0",
         ).joinToString(FIELD_SEPARATOR)
     }
 
@@ -495,6 +632,10 @@ object BookCoverStyleCodec {
             textLayout = parseEnum(parts.getOrNull(IDX_TEXT_LAYOUT), BookCoverTextLayout.CLASSIC),
             fontStyle = parseEnum(parts.getOrNull(IDX_FONT_STYLE), BookCoverFontStyle.AUTO),
             showRibbon = parts.getOrNull(IDX_SHOW_RIBBON) == "1",
+            materialAuto = parts.getOrNull(IDX_MATERIAL_AUTO) == "1",
+            goldFoilEnabled = parts.getOrNull(IDX_GOLD_FOIL) != "0",
+            spotUvTitle = parts.getOrNull(IDX_SPOT_UV_TITLE) == "1",
+            blindEmbossPattern = parts.getOrNull(IDX_BLIND_EMBOSS) == "1",
         )
     }
 

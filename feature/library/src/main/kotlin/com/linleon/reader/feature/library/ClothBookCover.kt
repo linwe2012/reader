@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverMaterial
 import com.linleon.reader.model.BookCoverStyle
@@ -45,15 +48,26 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Immutable tileable PBR source arrays (256×256) shared by offscreen cover synthesis. */
+internal class PbrMaterialTile(
+    val size: Int,
+    val nx: FloatArray,
+    val ny: FloatArray,
+    val roughness: FloatArray,
+    val ao: FloatArray,
+    val tone: FloatArray,
+)
+
 /**
- * Generates and caches color-independent tileable relief shaders for the three cover materials
- * documented in `docs/book-materials/README.md`:
- * - [BookCoverMaterial.BOOK_CLOTH]: Poly Haven CC0 `book_pattern` normal + high-pass relief + AO.
- * - [BookCoverMaterial.BINDERY_WEAVE]: procedural regular 3.4 px basketweave.
+ * Generates and caches color-independent tileable relief shaders AND full PBR source maps
+ * (`normal`, `roughness`, `AO`, `tone`) for the three cover materials documented in
+ * `docs/book-materials/README.md`:
+ * - [BookCoverMaterial.BOOK_CLOTH]: Poly Haven CC0 `book_pattern` normal + roughness + high-pass relief + AO.
+ * - [BookCoverMaterial.BINDERY_WEAVE]: procedural regular basketweave.
  * - [BookCoverMaterial.MATTE_BOARD]: procedural shallow matte paper grain.
  */
 internal object CoverMaterialCache {
-    private const val TILE_PX = 256
+    internal const val TILE_PX = 256
     private const val ASSETS_DIR = "book-materials/book-pattern"
     private const val LIGHT_ANGLE_RAD = -32.0 * PI / 180.0
     private const val TILT_ANGLE_RAD = -12.0 * PI / 180.0
@@ -112,6 +126,42 @@ internal object CoverMaterialCache {
     @Volatile
     private var boardDark: Tile? = null
 
+    @Volatile
+    private var glossyLight: Tile? = null
+
+    @Volatile
+    private var glossyDark: Tile? = null
+
+    @Volatile
+    private var leatherLight: Tile? = null
+
+    @Volatile
+    private var leatherDark: Tile? = null
+
+    @Volatile
+    private var mulberryLight: Tile? = null
+
+    @Volatile
+    private var mulberryDark: Tile? = null
+
+    @Volatile
+    private var clothPbr: PbrMaterialTile? = null
+
+    @Volatile
+    private var weavePbr: PbrMaterialTile? = null
+
+    @Volatile
+    private var boardPbr: PbrMaterialTile? = null
+
+    @Volatile
+    private var glossyPbr: PbrMaterialTile? = null
+
+    @Volatile
+    private var leatherPbr: PbrMaterialTile? = null
+
+    @Volatile
+    private var mulberryPbr: PbrMaterialTile? = null
+
     private val loadMutex = Mutex()
 
     @Volatile
@@ -141,6 +191,22 @@ internal object CoverMaterialCache {
                 if (isDarkBg) clothDark ?: weaveDark else clothLight ?: weaveLight
             BookCoverMaterial.BINDERY_WEAVE -> if (isDarkBg) weaveDark else weaveLight
             BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark else boardLight
+            BookCoverMaterial.GLOSSY_JACKET -> if (isDarkBg) glossyDark ?: boardDark else glossyLight ?: boardLight
+            BookCoverMaterial.BURNISHED_LEATHER ->
+                if (isDarkBg) leatherDark ?: weaveDark else leatherLight ?: weaveLight
+            BookCoverMaterial.MULBERRY_PAPER ->
+                if (isDarkBg) mulberryDark ?: boardDark else mulberryLight ?: boardLight
+        }
+
+    /** Returns the cached tileable PBR channel arrays for [material] (safe off main thread after [ensureReady]). */
+    fun pbrTile(material: BookCoverMaterial): PbrMaterialTile? =
+        when (material) {
+            BookCoverMaterial.BOOK_CLOTH -> clothPbr ?: weavePbr
+            BookCoverMaterial.BINDERY_WEAVE -> weavePbr
+            BookCoverMaterial.MATTE_BOARD -> boardPbr
+            BookCoverMaterial.GLOSSY_JACKET -> glossyPbr ?: boardPbr
+            BookCoverMaterial.BURNISHED_LEATHER -> leatherPbr ?: clothPbr
+            BookCoverMaterial.MULBERRY_PAPER -> mulberryPbr ?: boardPbr
         }
 
     suspend fun ensureReady(context: Context) {
@@ -148,13 +214,18 @@ internal object CoverMaterialCache {
         val appContext = context.applicationContext
         loadMutex.withLock {
             if (isReady) return
-            // All covers share this initialization, including the two procedural
-            // fallbacks. No bitmap generation or asset decoding runs during draw.
+            // All covers share this initialization, including procedural PBR fallbacks.
             withContext(Dispatchers.Default) {
                 proceduralShader(BookCoverMaterial.BINDERY_WEAVE, false)
                 proceduralShader(BookCoverMaterial.BINDERY_WEAVE, true)
                 proceduralShader(BookCoverMaterial.MATTE_BOARD, false)
                 proceduralShader(BookCoverMaterial.MATTE_BOARD, true)
+                proceduralShader(BookCoverMaterial.GLOSSY_JACKET, false)
+                proceduralShader(BookCoverMaterial.GLOSSY_JACKET, true)
+                proceduralShader(BookCoverMaterial.BURNISHED_LEATHER, false)
+                proceduralShader(BookCoverMaterial.BURNISHED_LEATHER, true)
+                proceduralShader(BookCoverMaterial.MULBERRY_PAPER, false)
+                proceduralShader(BookCoverMaterial.MULBERRY_PAPER, true)
                 val lightAndDark = withContext(Dispatchers.IO) { buildBookClothShaders(appContext) }
                 if (lightAndDark != null) {
                     clothLight = lightAndDark.first
@@ -169,31 +240,44 @@ internal object CoverMaterialCache {
         material: BookCoverMaterial,
         isDarkBg: Boolean,
     ): Tile {
-        val existing =
-            when (material) {
-                BookCoverMaterial.BOOK_CLOTH,
-                BookCoverMaterial.BINDERY_WEAVE,
-                -> if (isDarkBg) weaveDark else weaveLight
-                BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark else boardLight
-            }
+        val existing = getProceduralSlot(material, isDarkBg)
         if (existing != null) return existing
         synchronized(this) {
-            val recheck =
-                when (material) {
-                    BookCoverMaterial.BOOK_CLOTH,
-                    BookCoverMaterial.BINDERY_WEAVE,
-                    -> if (isDarkBg) weaveDark else weaveLight
-                    BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark else boardLight
-                }
+            val recheck = getProceduralSlot(material, isDarkBg)
             if (recheck != null) return recheck
             val shader = buildProceduralShader(material, isDarkBg)
-            when (material) {
-                BookCoverMaterial.BOOK_CLOTH,
-                BookCoverMaterial.BINDERY_WEAVE,
-                -> if (isDarkBg) weaveDark = shader else weaveLight = shader
-                BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark = shader else boardLight = shader
-            }
+            setProceduralSlot(material, isDarkBg, shader)
             return shader
+        }
+    }
+
+    private fun getProceduralSlot(
+        material: BookCoverMaterial,
+        isDarkBg: Boolean,
+    ): Tile? =
+        when (material) {
+            BookCoverMaterial.BOOK_CLOTH,
+            BookCoverMaterial.BINDERY_WEAVE,
+            -> if (isDarkBg) weaveDark else weaveLight
+            BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark else boardLight
+            BookCoverMaterial.GLOSSY_JACKET -> if (isDarkBg) glossyDark else glossyLight
+            BookCoverMaterial.BURNISHED_LEATHER -> if (isDarkBg) leatherDark else leatherLight
+            BookCoverMaterial.MULBERRY_PAPER -> if (isDarkBg) mulberryDark else mulberryLight
+        }
+
+    private fun setProceduralSlot(
+        material: BookCoverMaterial,
+        isDarkBg: Boolean,
+        tile: Tile,
+    ) {
+        when (material) {
+            BookCoverMaterial.BOOK_CLOTH,
+            BookCoverMaterial.BINDERY_WEAVE,
+            -> if (isDarkBg) weaveDark = tile else weaveLight = tile
+            BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark = tile else boardLight = tile
+            BookCoverMaterial.GLOSSY_JACKET -> if (isDarkBg) glossyDark = tile else glossyLight = tile
+            BookCoverMaterial.BURNISHED_LEATHER -> if (isDarkBg) leatherDark = tile else leatherLight = tile
+            BookCoverMaterial.MULBERRY_PAPER -> if (isDarkBg) mulberryDark = tile else mulberryLight = tile
         }
     }
 
@@ -201,51 +285,150 @@ internal object CoverMaterialCache {
         material: BookCoverMaterial,
         isDarkBg: Boolean,
     ): Tile {
+        val pbr = ensureProceduralPbrTile(material)
         val bitmap = Bitmap.createBitmap(TILE_PX, TILE_PX, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(TILE_PX * TILE_PX)
-        val isBoard = material == BookCoverMaterial.MATTE_BOARD
-        val seedInit = if (isBoard) 837 else 836
-        var seed = seedInit.toLong()
+        val isBoard = material == BookCoverMaterial.MATTE_BOARD || material == BookCoverMaterial.GLOSSY_JACKET
+        val lx = (sin(LIGHT_ANGLE_RAD - TILT_ANGLE_RAD) * 0.85).toFloat()
+        val ly = -0.34f
+        val lz = (cos(LIGHT_ANGLE_RAD - TILT_ANGLE_RAD) * 0.85).toFloat()
+        val hx = (sin(LIGHT_ANGLE_RAD * 0.5 - TILT_ANGLE_RAD) * 0.9).toFloat()
+        val hz = (cos(LIGHT_ANGLE_RAD * 0.5 - TILT_ANGLE_RAD) * 0.9).toFloat()
+        val specPow =
+            when (material) {
+                BookCoverMaterial.GLOSSY_JACKET -> 36.0
+                BookCoverMaterial.BURNISHED_LEATHER -> 24.0
+                BookCoverMaterial.MATTE_BOARD, BookCoverMaterial.MULBERRY_PAPER -> 12.0
+                else -> 20.0
+            }
+        val diffScale =
+            when (material) {
+                BookCoverMaterial.GLOSSY_JACKET -> 12f
+                BookCoverMaterial.MATTE_BOARD -> 24f
+                BookCoverMaterial.MULBERRY_PAPER -> 36f
+                BookCoverMaterial.BURNISHED_LEATHER -> 54f
+                else -> 68f
+            }
+        val specScale = if (isBoard) 10f else 18f
+        val alphaBoost = if (isDarkBg) 1.48f else 1.15f
+
+        for (i in pixels.indices) {
+            pixels[i] =
+                shadeReliefPixel(
+                    pbr.nx[i],
+                    pbr.ny[i],
+                    pbr.tone[i] * 80f,
+                    lx,
+                    ly,
+                    lz,
+                    hx,
+                    hz,
+                    specPow,
+                    diffScale,
+                    specScale,
+                    alphaBoost,
+                )
+        }
+        bitmap.setPixels(pixels, 0, TILE_PX, 0, 0, TILE_PX, TILE_PX)
+        return Tile(bitmap)
+    }
+
+    private fun ensureProceduralPbrTile(material: BookCoverMaterial): PbrMaterialTile {
+        val current =
+            when (material) {
+                BookCoverMaterial.BOOK_CLOTH,
+                BookCoverMaterial.BINDERY_WEAVE,
+                -> weavePbr
+                BookCoverMaterial.MATTE_BOARD -> boardPbr
+                BookCoverMaterial.GLOSSY_JACKET -> glossyPbr
+                BookCoverMaterial.BURNISHED_LEATHER -> leatherPbr
+                BookCoverMaterial.MULBERRY_PAPER -> mulberryPbr
+            }
+        if (current != null) return current
+        val built = buildProceduralPbrTile(material)
+        when (material) {
+            BookCoverMaterial.BOOK_CLOTH,
+            BookCoverMaterial.BINDERY_WEAVE,
+            -> weavePbr = built
+            BookCoverMaterial.MATTE_BOARD -> boardPbr = built
+            BookCoverMaterial.GLOSSY_JACKET -> glossyPbr = built
+            BookCoverMaterial.BURNISHED_LEATHER -> leatherPbr = built
+            BookCoverMaterial.MULBERRY_PAPER -> mulberryPbr = built
+        }
+        return built
+    }
+
+    private fun buildProceduralPbrTile(material: BookCoverMaterial): PbrMaterialTile {
+        val count = TILE_PX * TILE_PX
+        val nxArr = FloatArray(count)
+        val nyArr = FloatArray(count)
+        val roughArr = FloatArray(count)
+        val aoArr = FloatArray(count)
+        val toneArr = FloatArray(count)
+        var seed = (836 + material.ordinal * 31).toLong()
 
         fun nextFloat(): Float {
             seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
             return seed.toFloat() / 4294967296f
         }
 
-        val lx = (sin(LIGHT_ANGLE_RAD - TILT_ANGLE_RAD) * 0.85).toFloat()
-        val ly = -0.34f
-        val lz = (cos(LIGHT_ANGLE_RAD - TILT_ANGLE_RAD) * 0.85).toFloat()
-        val hx = (sin(LIGHT_ANGLE_RAD * 0.5 - TILT_ANGLE_RAD) * 0.9).toFloat()
-        val hz = (cos(LIGHT_ANGLE_RAD * 0.5 - TILT_ANGLE_RAD) * 0.9).toFloat()
-        val specPow = if (isBoard) 12.0 else 20.0
-        val reliefGain = if (isBoard) 1.4f else 1.6f
-        val diffScale = (if (isBoard) 17f else 43f) * reliefGain
-        val specScale = (if (isBoard) 8f else 15f) * 1.15f
-        val alphaBoost = if (isDarkBg) 1.48f else 1.15f
-
+        val params = material.pbrParams
         for (y in 0 until TILE_PX) {
             for (x in 0 until TILE_PX) {
-                val nx: Float
-                val ny: Float
-                val tone: Float
-                if (isBoard) {
-                    nx = (nextFloat() - 0.5f) * 0.045f
-                    ny = (nextFloat() - 0.5f) * 0.045f
-                    tone = (nextFloat() - 0.5f) * 2.8f
-                } else {
-                    val a = x * 2.0 * PI / WEAVE_PERIOD
-                    val b = y * 2.0 * PI / WEAVE_PERIOD
-                    val over = if ((floor(x / WEAVE_PERIOD).toInt() + floor(y / WEAVE_PERIOD).toInt()) % 2 == 1) 1f else -1f
-                    nx = cos(a).toFloat() * (0.14f + 0.045f * over)
-                    ny = cos(b).toFloat() * (0.14f - 0.045f * over)
-                    tone = (sin(a) + sin(b)).toFloat() * 0.65f + (nextFloat() - 0.5f) * 0.9f
+                val idx = y * TILE_PX + x
+                val noise = nextFloat() - 0.5f
+                when (material) {
+                    BookCoverMaterial.GLOSSY_JACKET -> {
+                        val ripple = sin(x * 2.0 * PI / 64.0) * sin(y * 2.0 * PI / 64.0)
+                        nxArr[idx] = (ripple * 0.015).toFloat()
+                        nyArr[idx] = (noise * 0.012f)
+                        roughArr[idx] = (params.roughness + noise * 0.04f).coerceIn(0.14f, 0.32f)
+                        aoArr[idx] = 0.99f
+                        toneArr[idx] = noise * 0.008f
+                    }
+                    BookCoverMaterial.BURNISHED_LEATHER -> {
+                        val px = x * 2.0 * PI / 16.0
+                        val py = y * 2.0 * PI / 16.0
+                        val cell = (sin(px) * cos(py) + 0.45 * sin(px * 2.1 + py * 1.3)).toFloat()
+                        nxArr[idx] = (cos(px).toFloat() * 0.24f) + noise * 0.12f
+                        nyArr[idx] = (sin(py).toFloat() * 0.24f) + noise * 0.12f
+                        roughArr[idx] = (params.roughness - cell * 0.08f + noise * 0.05f).coerceIn(0.32f, 0.62f)
+                        aoArr[idx] = (0.86f + cell * 0.11f).coerceIn(0.65f, 1.0f)
+                        toneArr[idx] = cell * 0.025f + noise * 0.018f
+                    }
+                    BookCoverMaterial.MULBERRY_PAPER -> {
+                        val fx = x * 2.0 * PI / 24.0
+                        val fy = y * 2.0 * PI / 14.0
+                        val fiber = (sin(fx + sin(fy * 0.8) * 1.5) * 0.6 + sin(fy * 1.7 + fx * 0.4) * 0.4).toFloat()
+                        nxArr[idx] = fiber * 0.16f + noise * 0.09f
+                        nyArr[idx] = noise * 0.12f - fiber * 0.08f
+                        roughArr[idx] = (params.roughness + noise * 0.06f - fiber * 0.03f).coerceIn(0.84f, 0.99f)
+                        aoArr[idx] = (0.92f + fiber * 0.06f).coerceIn(0.76f, 1.0f)
+                        toneArr[idx] = fiber * 0.038f + noise * 0.026f
+                    }
+                    BookCoverMaterial.MATTE_BOARD -> {
+                        nxArr[idx] = (nextFloat() - 0.5f) * 0.06f
+                        nyArr[idx] = (nextFloat() - 0.5f) * 0.06f
+                        roughArr[idx] = (params.roughness + noise * 0.06f).coerceIn(0.84f, 0.98f)
+                        aoArr[idx] = (0.97f + noise * 0.05f).coerceIn(0.90f, 1.0f)
+                        toneArr[idx] = noise * 0.03f
+                    }
+                    else -> {
+                        val a = x * 2.0 * PI / WEAVE_PERIOD
+                        val b = y * 2.0 * PI / WEAVE_PERIOD
+                        val cell = floor(x / WEAVE_PERIOD).toInt() + floor(y / WEAVE_PERIOD).toInt()
+                        val over = if (cell % 2 == 1) 1f else -1f
+                        val crest = ((sin(a) + sin(b)) * 0.5).toFloat()
+                        nxArr[idx] = cos(a).toFloat() * (0.28f + 0.08f * over)
+                        nyArr[idx] = cos(b).toFloat() * (0.28f - 0.08f * over)
+                        roughArr[idx] = (params.roughness - crest * 0.08f).coerceIn(0.58f, 0.86f)
+                        aoArr[idx] = (0.86f + crest * 0.14f).coerceIn(0.68f, 1.0f)
+                        toneArr[idx] = crest * 0.035f + noise * 0.02f
+                    }
                 }
-                pixels[y * TILE_PX + x] =
-                    shadeReliefPixel(nx, ny, tone * reliefGain, lx, ly, lz, hx, hz, specPow, diffScale, specScale, alphaBoost)
             }
         }
-        bitmap.setPixels(pixels, 0, TILE_PX, 0, 0, TILE_PX, TILE_PX)
-        return Tile(bitmap)
+        return PbrMaterialTile(TILE_PX, nxArr, nyArr, roughArr, aoArr, toneArr)
     }
 
     private fun buildBookClothShaders(context: Context): Pair<Tile, Tile>? {
@@ -257,17 +440,25 @@ internal object CoverMaterialCache {
             val color2 = load("color-2.jpg") ?: return null
             val normal = load("normal-gl.jpg") ?: return null
             val occlusion = load("ambient-occlusion.jpg") ?: return null
+            val roughnessBmp = load("roughness.jpg")
             val w = TILE_PX
             val h = TILE_PX
             val c1 = IntArray(w * h)
             val c2 = IntArray(w * h)
             val nm = IntArray(w * h)
             val ao = IntArray(w * h)
+            val rg = roughnessBmp?.let { IntArray(w * h).also { arr -> it.getPixels(arr, 0, w, 0, 0, w, h) } }
             color1.getPixels(c1, 0, w, 0, 0, w, h)
             color2.getPixels(c2, 0, w, 0, 0, w, h)
             normal.getPixels(nm, 0, w, 0, 0, w, h)
             occlusion.getPixels(ao, 0, w, 0, 0, w, h)
 
+            val pbrNx = FloatArray(w * h)
+            val pbrNy = FloatArray(w * h)
+            val pbrRough = FloatArray(w * h)
+            val pbrAo = FloatArray(w * h)
+            val pbrTone = FloatArray(w * h)
+            val clothParams = BookCoverMaterial.BOOK_CLOTH.pbrParams
             val lightPixels = IntArray(w * h)
             val darkPixels = IntArray(w * h)
             val lx = (sin(LIGHT_ANGLE_RAD - TILT_ANGLE_RAD) * 0.85).toFloat()
@@ -286,17 +477,26 @@ internal object CoverMaterialCache {
                     val nPx = nm[idx]
                     val nr = (nPx shr 16) and 0xFF
                     val ng = (nPx shr 8) and 0xFF
-                    val nx = (nr / 127.5f - 1f) * 0.94f
-                    val ny = (ng / 127.5f - 1f) * 0.94f
+                    val nx = (nr / 127.5f - 1f) * clothParams.normalStrength
+                    val ny = (ng / 127.5f - 1f) * clothParams.normalStrength
                     val center = (luma(c1[idx]) + luma(c2[idx])) * 0.5f
                     val neighbors =
                         (luma(c1[y * w + left]) + luma(c1[y * w + right]) + luma(c1[up * w + x]) + luma(c1[down * w + x])) * 0.25f
-                    var tone = (center - neighbors).coerceIn(-0.16f, 0.16f) * 193.2f
-                    tone += (luma(ao[idx]) - 0.7f).coerceIn(-0.3f, 0.3f) * 3f
+                    val highPass = (center - neighbors).coerceIn(-0.16f, 0.16f)
+                    val aoVal = luma(ao[idx]).coerceIn(0.35f, 1.0f)
+                    val roughSample = rg?.let { luma(it[idx]) } ?: clothParams.roughness
+                    pbrNx[idx] = nx
+                    pbrNy[idx] = ny
+                    pbrRough[idx] = (roughSample * 0.45f + clothParams.roughness * 0.55f).coerceIn(0.58f, 0.96f)
+                    pbrAo[idx] = aoVal
+                    pbrTone[idx] = highPass * 0.42f + (aoVal - 0.72f) * 0.08f
+                    var tone = highPass * 193.2f
+                    tone += (aoVal - 0.7f).coerceIn(-0.3f, 0.3f) * 3f
                     lightPixels[idx] = shadeReliefPixel(nx, ny, tone, lx, ly, lz, hx, hz, 20.0, 98.9f, 17.25f, 1.15f)
                     darkPixels[idx] = shadeReliefPixel(nx, ny, tone * 1.34f, lx, ly, lz, hx, hz, 20.0, 132.92f, 17.25f, 1.48f)
                 }
             }
+            clothPbr = PbrMaterialTile(w, pbrNx, pbrNy, pbrRough, pbrAo, pbrTone)
             val lightBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val darkBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             lightBmp.setPixels(lightPixels, 0, w, 0, 0, w, h)
@@ -404,7 +604,8 @@ internal fun ClothboundGeneratedCover(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
-    val effectiveStyle = if (coverStyle.material == material) coverStyle else coverStyle.copy(material = material)
+    val resolvedMaterial = if (coverStyle.materialAuto) coverStyle.resolveMaterial() else material
+    val effectiveStyle = if (coverStyle.materialAuto) coverStyle else coverStyle.copy(material = resolvedMaterial)
     val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
     val (bucketW, bucketH) = remember(compact) { GeneratedCoverCache.bucketSize(compact) }
     val dBucket = remember(density) { GeneratedCoverCache.densityBucket(density) }
@@ -449,9 +650,12 @@ internal fun ClothboundGeneratedCover(
             if (!isActive) return@LaunchedEffect
             val rendered =
                 withContext(Dispatchers.Default) {
-                    BookCoverRenderer.render(request) { isDarkBg ->
-                        CoverMaterialCache.freshShader(effectiveStyle.material, isDarkBg, dBucket)
-                    }
+                    val tile = CoverMaterialCache.pbrTile(resolvedMaterial)
+                    val bundle = BookCoverPbrRenderer.renderBundle(request, tile)
+                    bundle.albedo.recycle()
+                    bundle.normal.recycle()
+                    bundle.orm.recycle()
+                    bundle.preview
                 }
             if (!isActive) {
                 rendered.recycle()
@@ -470,12 +674,13 @@ internal fun ClothboundGeneratedCover(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(bgColor),
+                .background(bgColor)
+                .semantics { text = AnnotatedString(book.effectiveTitle) },
     ) {
         if (loaded != null) {
             Image(
                 bitmap = loaded,
-                contentDescription = book.effectiveTitle,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.Medium,
                 modifier = Modifier.fillMaxSize(),
@@ -483,8 +688,8 @@ internal fun ClothboundGeneratedCover(
         } else {
             // Instant solid + cached material fallback prevents blank flash on cold cache miss.
             val fallbackShader =
-                remember(material, isDarkBg, density) {
-                    CoverMaterialCache.cachedShader(material, isDarkBg, density)
+                remember(resolvedMaterial, isDarkBg, density) {
+                    CoverMaterialCache.cachedShader(resolvedMaterial, isDarkBg, density)
                 }
             val fallbackPaint =
                 remember(fallbackShader) {

@@ -262,56 +262,97 @@ private fun FinishAndColorsTab(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
         // Existing tactile material selector (kept identical)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = stringResource(UiR.string.book_detail_material),
-                style = MaterialTheme.typography.labelMedium,
-                color = chrome.inkMuted,
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val materials =
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.book_detail_material),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                )
+                QuietChoicePill(
+                    label =
+                        if (coverStyle.materialAuto) {
+                            "${stringResource(UiR.string.cover_material_auto)} · " +
+                                stringResource(materialLabelRes(coverStyle.resolveMaterial()))
+                        } else {
+                            stringResource(UiR.string.cover_material_auto)
+                        },
+                    selected = coverStyle.materialAuto,
+                    chrome = chrome,
+                    onClick = { onUpdateCoverStyle(coverStyle.copy(materialAuto = !coverStyle.materialAuto)) },
+                )
+            }
+            val materialRows =
+                listOf(
                     listOf(
-                        BookCoverMaterial.BOOK_CLOTH to UiR.string.book_detail_material_cloth,
-                        BookCoverMaterial.BINDERY_WEAVE to UiR.string.book_detail_material_weave,
-                        BookCoverMaterial.MATTE_BOARD to UiR.string.book_detail_material_board,
-                    )
-                materials.forEach { (material, labelRes) ->
-                    val selected = coverStyle.material == material
-                    val shape = RoundedCornerShape(12.dp)
-                    Column(
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .clip(shape)
-                                .background(if (selected) chrome.card else chrome.groupBg)
-                                .border(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                                    shape = shape,
-                                ).clickable { onUpdateCoverStyle(coverStyle.copy(material = material)) }
-                                .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        MaterialSwatchPreview(
-                            material = material,
-                            color = activeSwatchColor,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(7.dp)),
-                        )
-                        Text(
-                            text = stringResource(labelRes),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) chrome.ink else chrome.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        BookCoverMaterial.BOOK_CLOTH,
+                        BookCoverMaterial.BINDERY_WEAVE,
+                        BookCoverMaterial.MATTE_BOARD,
+                    ),
+                    listOf(
+                        BookCoverMaterial.GLOSSY_JACKET,
+                        BookCoverMaterial.BURNISHED_LEATHER,
+                        BookCoverMaterial.MULBERRY_PAPER,
+                    ),
+                )
+            val resolvedMaterial = coverStyle.resolveMaterial()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                materialRows.forEach { rowItems ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { material ->
+                            val selected = resolvedMaterial == material
+                            val shape = RoundedCornerShape(12.dp)
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(shape)
+                                        .background(if (selected) chrome.card else chrome.groupBg)
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) chrome.accent else chrome.borderSubtle,
+                                            shape = shape,
+                                        ).clickable {
+                                            onUpdateCoverStyle(
+                                                coverStyle.copy(material = material, materialAuto = false),
+                                            )
+                                        }.padding(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                MaterialSwatchPreview(
+                                    material = material,
+                                    color = activeSwatchColor,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(36.dp)
+                                            .clip(RoundedCornerShape(7.dp)),
+                                )
+                                Text(
+                                    text = stringResource(materialLabelRes(material)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) chrome.ink else chrome.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
+            QuietSwitchRow(
+                title = stringResource(UiR.string.cover_gold_foil_label),
+                subtitle = stringResource(UiR.string.cover_gold_foil_sub),
+                checked = coverStyle.goldFoilEnabled,
+                onCheckedChange = { enabled -> onUpdateCoverStyle(coverStyle.copy(goldFoilEnabled = enabled)) },
+                chrome = chrome,
+                fullBleedInCard = false,
+            )
         }
 
         // Physical binding selector
@@ -528,6 +569,14 @@ private fun PatternAndFrameTab(
                         }
                     }
                 }
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.cover_blind_emboss_label),
+                    subtitle = stringResource(UiR.string.cover_blind_emboss_sub),
+                    checked = coverStyle.blindEmbossPattern,
+                    onCheckedChange = { enabled -> onUpdate(coverStyle.copy(blindEmbossPattern = enabled)) },
+                    chrome = chrome,
+                    fullBleedInCard = false,
+                )
             }
         }
     }
@@ -676,6 +725,14 @@ private fun TextAndRibbonTab(
                 }
             }
         }
+        QuietSwitchRow(
+            title = stringResource(UiR.string.cover_spot_uv_label),
+            subtitle = stringResource(UiR.string.cover_spot_uv_sub),
+            checked = coverStyle.spotUvTitle,
+            onCheckedChange = { checked -> onUpdate(coverStyle.copy(spotUvTitle = checked)) },
+            chrome = chrome,
+            fullBleedInCard = false,
+        )
         QuietSwitchRow(
             title = stringResource(UiR.string.cover_ribbon_label),
             subtitle = stringResource(UiR.string.cover_ribbon_sub),
@@ -839,6 +896,16 @@ private fun textLayoutLabelRes(layout: BookCoverTextLayout): Int =
         BookCoverTextLayout.PLAQUE -> UiR.string.cover_layout_plaque
         BookCoverTextLayout.EDITORIAL -> UiR.string.cover_layout_editorial
         BookCoverTextLayout.OBI -> UiR.string.cover_layout_obi
+    }
+
+private fun materialLabelRes(material: BookCoverMaterial): Int =
+    when (material) {
+        BookCoverMaterial.BOOK_CLOTH -> UiR.string.book_detail_material_cloth
+        BookCoverMaterial.BINDERY_WEAVE -> UiR.string.book_detail_material_weave
+        BookCoverMaterial.MATTE_BOARD -> UiR.string.book_detail_material_board
+        BookCoverMaterial.GLOSSY_JACKET -> UiR.string.cover_material_glossy
+        BookCoverMaterial.BURNISHED_LEATHER -> UiR.string.cover_material_leather
+        BookCoverMaterial.MULBERRY_PAPER -> UiR.string.cover_material_mulberry
     }
 
 private fun fontStyleLabelRes(font: BookCoverFontStyle): Int =

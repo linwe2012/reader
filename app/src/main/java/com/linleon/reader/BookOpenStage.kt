@@ -955,6 +955,9 @@ private fun GridOrListBook3DOverlay(
                     ),
         ) {
             // Swap the front and the lining at the edge-on pose.
+            val useGeneratedPbr =
+                !sheet && (coverStyle.renderMode == BookCoverRenderMode.GENERATED || book.effectiveCoverPath == null)
+            var pbrShaderActive by remember(book.id.value, coverStyle) { mutableStateOf(false) }
             Box(
                 modifier =
                     Modifier
@@ -963,46 +966,67 @@ private fun GridOrListBook3DOverlay(
                             alpha = if (motionFrame.at(openProgress()).coverAngle >= -90f) 1f else 0f
                         },
             ) {
-                BookCoverThumbnail(
-                    book = book,
-                    compact = origin.compact,
-                    progressBar = coverProgress,
-                    cornerRadius = 0.dp,
-                    coverStyle = coverStyle,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (origin.compact &&
-                    (coverStyle.renderMode == BookCoverRenderMode.GENERATED || (!sheet && book.effectiveCoverPath == null))
-                ) {
-                    // The compact slot carries an initial. Reveal a second, fixed-size
-                    // jacket as it grows without reflowing the title at every pixel.
-                    val detailScale = (160.dp / coverLayoutWDp).coerceAtLeast(1f)
+                if (useGeneratedPbr) {
+                    val palette = com.linleon.reader.core.ui.theme.LocalReaderSemanticColors.current.coverPalette
+                    val defaultPair =
+                        if (palette.isEmpty()) {
+                            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            palette[
+                                book.id.value
+                                    .hashCode()
+                                    .mod(palette.size),
+                            ]
+                        }
+                    val customHex = coverStyle.sanitizedColorHex
+                    val paper =
+                        if (customHex != null) {
+                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(customHex)
+                        } else {
+                            defaultPair.first
+                        }
+                    val autoInk =
+                        if (customHex != null) {
+                            val inkHex = com.linleon.reader.model.BookCoverColorPresets.contrastInkHex(customHex)
+                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(inkHex)
+                        } else {
+                            defaultPair.second
+                        }
+                    val ink =
+                        coverStyle.sanitizedTextColorHex
+                            ?.let(com.linleon.reader.core.ui.theme.QuietReaderPalettes::parseHexColor)
+                            ?: autoInk
+                    com.linleon.reader.feature.library.PbrBookCoverSurface(
+                        book = book,
+                        bgColor = paper,
+                        fgColor = ink,
+                        coverStyle = coverStyle,
+                        compact = false,
+                        rotationYDegProvider = { motionFrame.at(openProgress()).coverAngle },
+                        onPbrShaderActive = { pbrShaderActive = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
                     BookCoverThumbnail(
                         book = book,
+                        compact = origin.compact,
+                        progressBar = coverProgress,
                         cornerRadius = 0.dp,
                         coverStyle = coverStyle,
-                        modifier =
-                            Modifier
-                                .wrapContentSize(Alignment.TopStart, unbounded = true)
-                                .requiredSize(coverLayoutWDp * detailScale, coverLayoutHDp * detailScale)
-                                .graphicsLayer {
-                                    transformOrigin = TransformOrigin(0f, 0f)
-                                    scaleX = 1f / detailScale
-                                    scaleY = scaleX
-                                    val width = motionFrame.at(openProgress()).currW / densityScale
-                                    alpha = FastOutSlowInEasing.segment(width, 72f, 100f)
-                                },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
-                SpecularCoverSheenOverlay(
-                    sweepProgressProvider = { motionFrame.at(openProgress()).sheenProgress },
-                    alphaProvider = { motionFrame.at(openProgress()).sheenAlpha },
-                )
-                if (!sheet) {
-                    CoverAmbientShadeOverlay(
-                        angleProvider = { motionFrame.at(openProgress()).coverAngle },
-                        isFrontFace = true,
+                if (!pbrShaderActive) {
+                    SpecularCoverSheenOverlay(
+                        sweepProgressProvider = { motionFrame.at(openProgress()).sheenProgress },
+                        alphaProvider = { motionFrame.at(openProgress()).sheenAlpha },
                     )
+                    if (!sheet) {
+                        CoverAmbientShadeOverlay(
+                            angleProvider = { motionFrame.at(openProgress()).coverAngle },
+                            isFrontFace = true,
+                        )
+                    }
                 }
             }
             // Layer 6: Counter-mirrored Inside Front-Cover Lining gradient + spine shadow.
@@ -1355,6 +1379,9 @@ private fun SpineBook3DOverlay(
                     ),
         ) {
             // Swap the front and the lining at the edge-on pose.
+            val useSpinePbr =
+                !sheet && (coverStyle.renderMode == BookCoverRenderMode.GENERATED || book.effectiveCoverPath == null)
+            var spinePbrActive by remember(book.id.value, coverStyle) { mutableStateOf(false) }
             Box(
                 modifier =
                     Modifier
@@ -1364,26 +1391,73 @@ private fun SpineBook3DOverlay(
                             alpha = if (f.rotY + f.coverAngle >= -90f) 1f else 0f
                         },
             ) {
-                BookCoverThumbnail(
-                    book = book,
-                    compact = false,
-                    cornerRadius = 0.dp,
-                    coverStyle = coverStyle,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                // Layer 2: 105° angled specular sheen sweep with BlendMode.Screen.
-                SpecularCoverSheenOverlay(
-                    sweepProgressProvider = { motionFrame.at(openProgress()).sheenProgress },
-                    alphaProvider = { motionFrame.at(openProgress()).sheenAlpha },
-                )
-                if (!sheet) {
-                    CoverAmbientShadeOverlay(
-                        angleProvider = {
+                if (useSpinePbr) {
+                    val palette = com.linleon.reader.core.ui.theme.LocalReaderSemanticColors.current.coverPalette
+                    val defaultPair =
+                        if (palette.isEmpty()) {
+                            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            palette[
+                                book.id.value
+                                    .hashCode()
+                                    .mod(palette.size),
+                            ]
+                        }
+                    val customHex = coverStyle.sanitizedColorHex
+                    val paper =
+                        if (customHex != null) {
+                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(customHex)
+                        } else {
+                            defaultPair.first
+                        }
+                    val autoInk =
+                        if (customHex != null) {
+                            val inkHex = com.linleon.reader.model.BookCoverColorPresets.contrastInkHex(customHex)
+                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(inkHex)
+                        } else {
+                            defaultPair.second
+                        }
+                    val ink =
+                        coverStyle.sanitizedTextColorHex
+                            ?.let(com.linleon.reader.core.ui.theme.QuietReaderPalettes::parseHexColor)
+                            ?: autoInk
+                    com.linleon.reader.feature.library.PbrBookCoverSurface(
+                        book = book,
+                        bgColor = paper,
+                        fgColor = ink,
+                        coverStyle = coverStyle,
+                        compact = false,
+                        rotationYDegProvider = {
                             val f = motionFrame.at(openProgress())
                             f.rotY + f.coverAngle
                         },
-                        isFrontFace = true,
+                        onPbrShaderActive = { spinePbrActive = it },
+                        modifier = Modifier.fillMaxSize(),
                     )
+                } else {
+                    BookCoverThumbnail(
+                        book = book,
+                        compact = false,
+                        cornerRadius = 0.dp,
+                        coverStyle = coverStyle,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (!spinePbrActive) {
+                    // Layer 2: 105° angled specular sheen sweep with BlendMode.Screen (API 26–32 / artwork fallback).
+                    SpecularCoverSheenOverlay(
+                        sweepProgressProvider = { motionFrame.at(openProgress()).sheenProgress },
+                        alphaProvider = { motionFrame.at(openProgress()).sheenAlpha },
+                    )
+                    if (!sheet) {
+                        CoverAmbientShadeOverlay(
+                            angleProvider = {
+                                val f = motionFrame.at(openProgress())
+                                f.rotY + f.coverAngle
+                            },
+                            isFrontFace = true,
+                        )
+                    }
                 }
             }
             // Layer 6: Counter-mirrored Inside Front-Cover Lining gradient + right spine shadow.

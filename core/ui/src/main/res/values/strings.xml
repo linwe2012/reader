@@ -1232,4 +1232,19 @@
     <string name="cover_preset_obi">Obi</string>
     <string name="cover_preset_editorial">Editorial</string>
     <string name="cover_preset_glass">Frosted</string>
+    <string name="cover_material_auto">Auto</string>
+    <string name="cover_material_glossy">Glossy</string>
+    <string name="cover_material_leather">Leather</string>
+    <string name="cover_material_mulberry">Mulberry</string>
+    <string name="cover_gold_foil_label">Metallic gold foil</string>
+    <string name="cover_gold_foil_sub">High-gloss metallic reflection on ornate trim and gilt motifs</string>
+    <string name="cover_spot_uv_label">Spot-UV title ink</string>
+    <string name="cover_spot_uv_sub">Clearcoat gloss on title lettering over matte covers</string>
+    <string name="cover_blind_emboss_label">Blind-emboss pattern</string>
+    <string name="cover_blind_emboss_sub">Deboss repeating pattern into normal and AO maps</string>
+    <string name="cover_pbr_lit">Lit</string>
+    <string name="cover_pbr_albedo">Albedo</string>
+    <string name="cover_pbr_roughness">Roughness</string>
+    <string name="cover_pbr_metallic">Metallic</string>
+    <string name="cover_pbr_normal">Normal</string>
 </resources>
