@@ -39,6 +39,72 @@ class BookCoverPreferencesTest {
     }
 
     @Test
+    fun styleCodecRoundTripsFullLayeredCustomization() {
+        val custom =
+            BookCoverStyle(
+                renderMode = BookCoverRenderMode.GENERATED,
+                material = BookCoverMaterial.MATTE_BOARD,
+                colorHex = "#173a5e",
+                textColorHex = "#eee7d7",
+                binding = BookCoverBinding.STITCHED,
+                frame = BookCoverFrame.ORNATE,
+                pattern = BookCoverPattern.SEIGAIHA,
+                patternIntensity = BookCoverPatternIntensity.BOLD,
+                patternPlacement = BookCoverPatternPlacement.BORDER,
+                motif = BookCoverMotif.SHANSHUI,
+                motifPosition = BookCoverMotifPosition.BOTTOM,
+                motifSize = BookCoverMotifSize.LARGE,
+                motifTint = BookCoverMotifTint.GOLD,
+                textLayout = BookCoverTextLayout.VERTICAL_SLIP,
+                fontStyle = BookCoverFontStyle.SERIF,
+                showRibbon = true,
+            )
+        val decoded = BookCoverStyleCodec.decodeStyle(BookCoverStyleCodec.encodeStyle(custom))
+        assertEquals(custom.copy(colorHex = "#173A5E", textColorHex = "#EEE7D7"), decoded)
+        assertFalse(custom.isDefault)
+        assertFalse(custom.hasDefaultDesign)
+    }
+
+    @Test
+    fun legacyEncodedStringsAndInvalidEnumsFallbackGracefully() {
+        val legacyThree = BookCoverStyleCodec.decodeStyle("GENERATED|BINDERY_WEAVE|#6E3B3B")
+        assertEquals(BookCoverRenderMode.GENERATED, legacyThree?.renderMode)
+        assertEquals(BookCoverMaterial.BINDERY_WEAVE, legacyThree?.material)
+        assertEquals("#6E3B3B", legacyThree?.colorHex)
+        assertEquals(BookCoverBinding.HARDCOVER, legacyThree?.binding)
+        assertEquals(BookCoverTextLayout.CLASSIC, legacyThree?.textLayout)
+        assertFalse(legacyThree?.showRibbon == true)
+
+        val broken =
+            BookCoverStyleCodec.decodeStyle(
+                "NOPE|BAD|BADHEX|BADINK|BAD|BAD|BAD|BAD|BAD|BAD|BAD|BAD|BAD|BAD|BAD|0",
+            )
+        assertTrue(broken?.isDefault == true)
+    }
+
+    @Test
+    fun presetsAreUniqueAndPreserveMaterialAndRenderMode() {
+        val presets = BookCoverPresets.items
+        assertEquals(12, presets.size)
+        assertEquals(presets.size, presets.map { it.id }.toSet().size)
+
+        val base =
+            BookCoverStyle(
+                renderMode = BookCoverRenderMode.GENERATED,
+                material = BookCoverMaterial.BINDERY_WEAVE,
+                showRibbon = true,
+            )
+        val applied = base.applyPreset(presets.first { it.id == "ancient" })
+        assertEquals(BookCoverRenderMode.GENERATED, applied.renderMode)
+        assertEquals(BookCoverMaterial.BINDERY_WEAVE, applied.material)
+        assertTrue(applied.showRibbon)
+        assertEquals(BookCoverBinding.STITCHED, applied.binding)
+        assertEquals(BookCoverTextLayout.VERTICAL_SLIP, applied.textLayout)
+        assertEquals(BookCoverPattern.CLOUD, applied.pattern)
+        assertEquals(BookCoverMotif.SHANSHUI, applied.motif)
+    }
+
+    @Test
     fun colorValidationAndContrastInkSelectReadableForeground() {
         val bad = BookCoverStyle(colorHex = "not-a-color")
         assertNull(bad.sanitizedColorHex)

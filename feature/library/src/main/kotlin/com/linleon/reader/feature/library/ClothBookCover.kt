@@ -10,44 +10,31 @@ import android.graphics.Shader
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverMaterial
+import com.linleon.reader.model.BookCoverStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -65,7 +52,7 @@ import kotlin.math.sqrt
  * - [BookCoverMaterial.BINDERY_WEAVE]: procedural regular 3.4 px basketweave.
  * - [BookCoverMaterial.MATTE_BOARD]: procedural shallow matte paper grain.
  */
-private object CoverMaterialCache {
+internal object CoverMaterialCache {
     private const val TILE_PX = 256
     private const val ASSETS_DIR = "book-materials/book-pattern"
     private const val LIGHT_ANGLE_RAD = -32.0 * PI / 180.0
@@ -76,7 +63,7 @@ private object CoverMaterialCache {
 
     private class Tile(
         private val bitmap: Bitmap,
-        denseScale: Float = 1.7f,
+        private val denseScale: Float = 1.7f,
     ) {
         private fun scaled(scale: Float): BitmapShader =
             BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
@@ -96,6 +83,15 @@ private object CoverMaterialCache {
                 density >= 1.5f -> phone
                 else -> normal
             }
+
+        fun freshForDensity(density: Float): BitmapShader =
+            scaled(
+                when {
+                    density >= 2.5f -> denseScale
+                    density >= 1.5f -> 1.3f
+                    else -> 1f
+                },
+            )
     }
 
     @Volatile
@@ -127,16 +123,25 @@ private object CoverMaterialCache {
         material: BookCoverMaterial,
         isDarkBg: Boolean,
         density: Float,
-    ): BitmapShader? {
-        val tile =
-            when (material) {
-                BookCoverMaterial.BOOK_CLOTH ->
-                    if (isDarkBg) clothDark ?: weaveDark else clothLight ?: weaveLight
-                BookCoverMaterial.BINDERY_WEAVE -> if (isDarkBg) weaveDark else weaveLight
-                BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark else boardLight
-            }
-        return tile?.forDensity(density)
-    }
+    ): BitmapShader? = tileFor(material, isDarkBg)?.forDensity(density)
+
+    /** Creates a dedicated [BitmapShader] instance sharing the cached immutable bitmap for offscreen threads. */
+    fun freshShader(
+        material: BookCoverMaterial,
+        isDarkBg: Boolean,
+        density: Float,
+    ): BitmapShader? = tileFor(material, isDarkBg)?.freshForDensity(density)
+
+    private fun tileFor(
+        material: BookCoverMaterial,
+        isDarkBg: Boolean,
+    ): Tile? =
+        when (material) {
+            BookCoverMaterial.BOOK_CLOTH ->
+                if (isDarkBg) clothDark ?: weaveDark else clothLight ?: weaveLight
+            BookCoverMaterial.BINDERY_WEAVE -> if (isDarkBg) weaveDark else weaveLight
+            BookCoverMaterial.MATTE_BOARD -> if (isDarkBg) boardDark else boardLight
+        }
 
     suspend fun ensureReady(context: Context) {
         if (isReady) return
@@ -383,9 +388,9 @@ internal fun MaterialSwatchPreview(
 }
 
 /**
- * Refined, tactile hardcover for generated covers (or when a book forces generated cover rendering).
- * Supports Book cloth (Poly Haven CC0), Bindery weave, and Matte board materials from
- * `docs/book-materials/README.md`.
+ * Refined, tactile, customizable cover backed by the two-tier [GeneratedCoverCache] (RAM + disk).
+ * Preserves all three tactile material textures from `docs/book-materials/README.md`:
+ * Book cloth (Poly Haven CC0), Bindery weave, and Matte board.
  */
 @Composable
 internal fun ClothboundGeneratedCover(
@@ -394,199 +399,105 @@ internal fun ClothboundGeneratedCover(
     fgColor: Color,
     compact: Boolean,
     material: BookCoverMaterial = BookCoverMaterial.BOOK_CLOTH,
+    coverStyle: BookCoverStyle = BookCoverStyle(material = material),
+    persistToDisk: Boolean = true,
 ) {
-    val isDarkBg = bgColor.luminance() < 0.45f
-    val density = LocalDensity.current
-    val alreadyReady = CoverMaterialCache.isReady
-    var ready by remember { mutableStateOf(alreadyReady) }
-    if (!ready) {
-        val context = LocalContext.current
-        LaunchedEffect(context) {
-            CoverMaterialCache.ensureReady(context)
-            ready = true
-        }
-    }
-    val materialOpacity =
-        if (alreadyReady) {
-            1f
-        } else {
-            animateFloatAsState(if (ready) 1f else 0f, tween(140), label = "Cover material").value
-        }
-    val scrim = MaterialTheme.colorScheme.scrim
-    val surface = MaterialTheme.colorScheme.surface
-    val bindingShadow = lerp(bgColor, scrim, if (isDarkBg) 0.42f else 0.26f)
-    val grooveDark = lerp(bgColor, scrim, if (isDarkBg) 0.52f else 0.34f)
-    val grooveLight = lerp(bgColor, if (isDarkBg) fgColor else surface, if (isDarkBg) 0.18f else 0.28f)
-    val topBevelHighlight = lerp(bgColor, if (isDarkBg) fgColor else surface, if (isDarkBg) 0.16f else 0.32f)
-    val bottomBevelShadow = lerp(bgColor, scrim, if (isDarkBg) 0.48f else 0.28f)
-    val materialShader =
-        remember(material, isDarkBg, ready, density.density) {
-            CoverMaterialCache.cachedShader(material, isDarkBg, density.density)
-        }
-    val materialPaint =
-        remember(materialShader) {
-            materialShader?.let { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = it } }
-        }
-    val shoulderDp = if (compact) 4.dp else 8.dp
-    val titleSize = if (compact) 10.sp else 15.sp
-    val labelSize = if (compact) 7.5.sp else 10.sp
-    val insetInk = lerp(bgColor, Color.Black, 0.48f).copy(alpha = 0.62f)
-    val titleShadow =
-        remember(insetInk, density.density) {
-            Shadow(
-                color = insetInk,
-                offset = Offset(0f, -0.75f * density.density),
-                blurRadius = 0.5f * density.density,
+    val context = LocalContext.current
+    val density = LocalDensity.current.density
+    val effectiveStyle = if (coverStyle.material == material) coverStyle else coverStyle.copy(material = material)
+    val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
+    val (bucketW, bucketH) = remember(compact) { GeneratedCoverCache.bucketSize(compact) }
+    val dBucket = remember(density) { GeneratedCoverCache.densityBucket(density) }
+    val request =
+        remember(
+            book.id.value,
+            book.effectiveTitle,
+            book.effectiveAuthor,
+            formatText,
+            bgColor,
+            fgColor,
+            effectiveStyle,
+            compact,
+            bucketW,
+            bucketH,
+            dBucket,
+        ) {
+            CoverRenderRequest(
+                bookId = book.id.value,
+                title = book.effectiveTitle,
+                author = book.effectiveAuthor,
+                formatLabel = formatText,
+                bgColorArgb = bgColor.toArgb(),
+                fgColorArgb = fgColor.toArgb(),
+                style = effectiveStyle,
+                compact = compact,
+                widthPx = bucketW,
+                heightPx = bucketH,
+                densityBucket = dBucket,
             )
         }
+    val cacheKey = remember(request) { GeneratedCoverCache.computeKey(request) }
+    var image by remember(cacheKey) { mutableStateOf(GeneratedCoverCache.getMemory(cacheKey)) }
+    if (image == null) {
+        LaunchedEffect(cacheKey, context, persistToDisk) {
+            val fromDisk = withContext(Dispatchers.IO) { GeneratedCoverCache.getDisk(context, cacheKey) }
+            if (fromDisk != null) {
+                if (isActive) image = fromDisk
+                return@LaunchedEffect
+            }
+            CoverMaterialCache.ensureReady(context)
+            if (!isActive) return@LaunchedEffect
+            val rendered =
+                withContext(Dispatchers.Default) {
+                    BookCoverRenderer.render(request) { isDarkBg ->
+                        CoverMaterialCache.freshShader(effectiveStyle.material, isDarkBg, dBucket)
+                    }
+                }
+            if (!isActive) {
+                rendered.recycle()
+                return@LaunchedEffect
+            }
+            val stored =
+                withContext(Dispatchers.IO) {
+                    GeneratedCoverCache.put(context, cacheKey, rendered, persistToDisk = persistToDisk)
+                }
+            image = stored
+        }
+    }
+    val isDarkBg = bgColor.luminance() < 0.45f
+    val loaded = image
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(bgColor)
-                .drawWithCache {
-                    val w = size.width
-                    val h = size.height
-                    val shoulderPx = minOf(shoulderDp.toPx(), w * 0.08f)
-                    val isMini = compact && w < 72.dp.toPx()
-                    val bevel = 1.dp.toPx()
-                    val grooveW = (if (isMini) 0.55.dp else 0.8.dp).toPx()
-                    val ridgeShadowStart = shoulderPx + grooveW * 1.65f
-                    val ridgeShadowW = (if (isMini) 1.5.dp else 3.dp).toPx()
-                    val sheenBrush =
-                        Brush.linearGradient(
-                            0f to topBevelHighlight.copy(alpha = if (isDarkBg) 0.18f else 0.22f),
-                            0.48f to Color.Transparent,
-                            1f to bottomBevelShadow.copy(alpha = if (isDarkBg) 0.28f else 0.16f),
-                            start = Offset.Zero,
-                            end = Offset(w, h),
-                        )
-                    val shoulderBrush =
-                        Brush.horizontalGradient(
-                            0f to bindingShadow.copy(alpha = 0.40f),
-                            0.32f to grooveLight.copy(alpha = 0.24f),
-                            0.74f to Color.Transparent,
-                            1f to bindingShadow.copy(alpha = 0.20f),
-                            startX = 0f,
-                            endX = shoulderPx,
-                        )
-                    val ridgeShadowBrush =
-                        Brush.horizontalGradient(
-                            colors =
-                                listOf(
-                                    grooveDark.copy(alpha = if (isDarkBg) 0.12f else 0.08f),
-                                    Color.Transparent,
-                                ),
-                            startX = ridgeShadowStart,
-                            endX = ridgeShadowStart + ridgeShadowW,
-                        )
-                    val topBevelColor = topBevelHighlight.copy(alpha = 0.36f)
-                    val bottomBevelColor = bottomBevelShadow.copy(alpha = 0.38f)
-                    val rightBevelColor = bottomBevelShadow.copy(alpha = 0.30f)
-                    val grooveDarkColor = grooveDark.copy(alpha = 0.52f)
-                    val grooveLightColor = grooveLight.copy(alpha = if (isDarkBg) 0.28f else 0.36f)
-                    onDrawBehind {
-                        drawRect(brush = sheenBrush)
-                        if (materialPaint != null) {
-                            drawIntoCanvas { canvas ->
-                                materialPaint.alpha = (255 * materialOpacity).toInt()
-                                canvas.nativeCanvas.drawRect(0f, 0f, w, h, materialPaint)
-                            }
-                        }
-                        drawLine(
-                            color = topBevelColor,
-                            start = Offset(0f, bevel * 0.5f),
-                            end = Offset(w, bevel * 0.5f),
-                            strokeWidth = bevel,
-                        )
-                        drawLine(
-                            color = bottomBevelColor,
-                            start = Offset(0f, h - bevel * 0.5f),
-                            end = Offset(w, h - bevel * 0.5f),
-                            strokeWidth = bevel,
-                        )
-                        drawLine(
-                            color = rightBevelColor,
-                            start = Offset(w - bevel * 0.5f, 0f),
-                            end = Offset(w - bevel * 0.5f, h),
-                            strokeWidth = bevel,
-                        )
-                        drawRect(
-                            brush = shoulderBrush,
-                            topLeft = Offset.Zero,
-                            size = Size(shoulderPx, h),
-                        )
-                        drawRect(
-                            color = grooveDarkColor,
-                            topLeft = Offset(shoulderPx, 0f),
-                            size = Size(grooveW, h),
-                        )
-                        drawRect(
-                            color = grooveLightColor,
-                            topLeft = Offset(shoulderPx + grooveW, 0f),
-                            size = Size(grooveW * 0.65f, h),
-                        )
-                        drawRect(
-                            brush = ridgeShadowBrush,
-                            topLeft = Offset(ridgeShadowStart, 0f),
-                            size = Size(ridgeShadowW, h),
-                        )
-                    }
-                },
+                .background(bgColor),
     ) {
-        val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
-        val padStart = shoulderDp + if (compact) 3.dp else 8.dp
-        val padSide = if (compact) 4.dp else 12.dp
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = padStart,
-                        end = padSide,
-                        top = if (compact) 5.dp else 14.dp,
-                        bottom = if (compact) 5.dp else 12.dp,
-                    ),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = formatText,
-                color = fgColor.copy(alpha = 0.82f),
-                style =
-                    TextStyle(
-                        fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = labelSize,
-                    ),
-                maxLines = 1,
+        if (loaded != null) {
+            Image(
+                bitmap = loaded,
+                contentDescription = book.effectiveTitle,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
+                modifier = Modifier.fillMaxSize(),
             )
-            Box(
-                modifier = if (compact) Modifier.weight(1f).fillMaxWidth().padding(vertical = 3.dp) else Modifier,
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = book.effectiveTitle,
-                    color = fgColor,
-                    style =
-                        TextStyle(
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = titleSize,
-                            lineHeight = titleSize * 1.18f,
-                            shadow = titleShadow,
-                        ),
-                    maxLines = if (compact) 3 else 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (!compact) {
-                Text(
-                    text = book.effectiveAuthor,
-                    color = fgColor.copy(alpha = 0.82f),
-                    style = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = labelSize),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        } else {
+            // Instant solid + cached material fallback prevents blank flash on cold cache miss.
+            val fallbackShader =
+                remember(material, isDarkBg, density) {
+                    CoverMaterialCache.cachedShader(material, isDarkBg, density)
+                }
+            val fallbackPaint =
+                remember(fallbackShader) {
+                    fallbackShader?.let {
+                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = it }
+                    }
+                }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawIntoCanvas { canvas ->
+                    if (fallbackPaint != null) {
+                        canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, fallbackPaint)
+                    }
+                }
             }
         }
     }

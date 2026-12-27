@@ -2113,6 +2113,7 @@ fun BookCoverThumbnail(
                 fgColor = ink,
                 compact = compact,
                 material = coverStyle.material,
+                coverStyle = coverStyle,
             )
         }
         if (progressBar != null) {

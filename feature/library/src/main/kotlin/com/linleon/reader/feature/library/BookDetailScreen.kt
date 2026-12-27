@@ -6,11 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -56,7 +51,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.BookOpen
-import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
@@ -64,7 +58,6 @@ import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
-import com.linleon.reader.core.ui.components.QuietHsvColorPicker
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
@@ -79,7 +72,6 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookCoverColorPresets
-import com.linleon.reader.model.BookCoverMaterial
 import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookId
@@ -151,8 +143,6 @@ fun BookDetailScreen(
     var authorInput by remember(book.id.value, book.authorOverride, book.author) {
         mutableStateOf(book.effectiveAuthor)
     }
-    var showCustomColorPicker by remember(book.id.value) { mutableStateOf(false) }
-    var showCustomTextColorPicker by remember(book.id.value) { mutableStateOf(false) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -329,210 +319,17 @@ fun BookDetailScreen(
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = stringResource(UiR.string.book_detail_material),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                val materials =
-                                    listOf(
-                                        BookCoverMaterial.BOOK_CLOTH to UiR.string.book_detail_material_cloth,
-                                        BookCoverMaterial.BINDERY_WEAVE to UiR.string.book_detail_material_weave,
-                                        BookCoverMaterial.MATTE_BOARD to UiR.string.book_detail_material_board,
-                                    )
-                                materials.forEach { (material, labelRes) ->
-                                    val selected = coverStyle.material == material
-                                    val shape = RoundedCornerShape(12.dp)
-                                    Column(
-                                        modifier =
-                                            Modifier
-                                                .weight(1f)
-                                                .clip(shape)
-                                                .background(if (selected) chrome.card else chrome.groupBg)
-                                                .border(
-                                                    width = if (selected) 1.5.dp else 1.dp,
-                                                    color = if (selected) chrome.accent else chrome.borderSubtle,
-                                                    shape = shape,
-                                                ).clickable {
-                                                    onUpdateCoverStyle(coverStyle.copy(material = material))
-                                                }.padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        MaterialSwatchPreview(
-                                            material = material,
-                                            color = activeSwatchColor,
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .height(44.dp)
-                                                    .clip(RoundedCornerShape(7.dp)),
-                                        )
-                                        Text(
-                                            text = stringResource(labelRes),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) chrome.ink else chrome.inkMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = stringResource(UiR.string.book_detail_cover_color),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                QuietChoicePill(
-                                    label = stringResource(UiR.string.book_detail_color_default),
-                                    selected = coverStyle.sanitizedColorHex == null && !showCustomColorPicker,
-                                    chrome = chrome,
-                                    onClick = {
-                                        showCustomColorPicker = false
-                                        onUpdateCoverStyle(coverStyle.copy(colorHex = null))
-                                    },
-                                )
-                                BookCoverColorPresets.swatches.forEach { hex ->
-                                    val selected = coverStyle.sanitizedColorHex.equals(hex, ignoreCase = true)
-                                    val swatchColor = QuietReaderPalettes.parseHexColor(hex)
-                                    val checkColor =
-                                        QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(hex))
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                                .border(
-                                                    width = if (selected) 2.dp else 1.dp,
-                                                    color = if (selected) chrome.accent else chrome.border,
-                                                    shape = CircleShape,
-                                                ).clickable {
-                                                    onUpdateCoverStyle(coverStyle.copy(colorHex = hex))
-                                                },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Lucide.Check,
-                                                contentDescription = null,
-                                                tint = checkColor,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                QuietChoicePill(
-                                    label = stringResource(UiR.string.theme_studio_tab_custom),
-                                    selected = showCustomColorPicker || isCustomNonPresetColor,
-                                    chrome = chrome,
-                                    onClick = { showCustomColorPicker = !showCustomColorPicker },
-                                )
-                            }
-                            AnimatedVisibility(
-                                visible = showCustomColorPicker,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut(),
-                            ) {
-                                QuietHsvColorPicker(
-                                    hexColor = activeHex,
-                                    chrome = chrome,
-                                    onColorChange = { nextHex ->
-                                        onUpdateCoverStyle(coverStyle.copy(colorHex = nextHex))
-                                    },
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = stringResource(UiR.string.book_detail_text_color),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                QuietChoicePill(
-                                    label = stringResource(UiR.string.book_detail_color_default),
-                                    selected = coverStyle.sanitizedTextColorHex == null && !showCustomTextColorPicker,
-                                    chrome = chrome,
-                                    onClick = {
-                                        showCustomTextColorPicker = false
-                                        onUpdateCoverStyle(coverStyle.copy(textColorHex = null))
-                                    },
-                                )
-                                BookCoverColorPresets.textSwatches.forEach { hex ->
-                                    val selected = coverStyle.sanitizedTextColorHex.equals(hex, ignoreCase = true)
-                                    val swatchColor = QuietReaderPalettes.parseHexColor(hex)
-                                    val checkColor =
-                                        QuietReaderPalettes.parseHexColor(BookCoverColorPresets.contrastInkHex(hex))
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                                .border(
-                                                    width = if (selected) 2.dp else 1.dp,
-                                                    color = if (selected) chrome.accent else chrome.border,
-                                                    shape = CircleShape,
-                                                ).clickable {
-                                                    onUpdateCoverStyle(coverStyle.copy(textColorHex = hex))
-                                                },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Lucide.Check,
-                                                contentDescription = null,
-                                                tint = checkColor,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                QuietChoicePill(
-                                    label = stringResource(UiR.string.theme_studio_tab_custom),
-                                    selected = showCustomTextColorPicker || isCustomNonPresetTextColor,
-                                    chrome = chrome,
-                                    onClick = { showCustomTextColorPicker = !showCustomTextColorPicker },
-                                )
-                            }
-                            AnimatedVisibility(
-                                visible = showCustomTextColorPicker,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut(),
-                            ) {
-                                QuietHsvColorPicker(
-                                    hexColor = activeTextHex,
-                                    chrome = chrome,
-                                    onColorChange = { nextHex ->
-                                        onUpdateCoverStyle(coverStyle.copy(textColorHex = nextHex))
-                                    },
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                        }
-                    }
+                    BookCoverCustomizer(
+                        book = book,
+                        coverStyle = coverStyle,
+                        activeSwatchColor = activeSwatchColor,
+                        activeHex = activeHex,
+                        activeTextHex = activeTextHex,
+                        isCustomNonPresetColor = isCustomNonPresetColor,
+                        isCustomNonPresetTextColor = isCustomNonPresetTextColor,
+                        chrome = chrome,
+                        onUpdateCoverStyle = onUpdateCoverStyle,
+                    )
                 }
             }
 

@@ -14,12 +14,126 @@ enum class BookCoverRenderMode {
     ARTWORK,
 }
 
+/** Physical binding silhouette drawn along the left edge of a generated cover. */
+enum class BookCoverBinding {
+    FLAT,
+    HARDCOVER,
+    STITCHED,
+}
+
+/** Decorative frame or surface finish layered over the base cover color and material. */
+enum class BookCoverFrame {
+    CLEAN,
+    ACCENT_BAR,
+    ORNATE,
+    LINEN,
+    LEATHER,
+    TRIBAND,
+    BAUHAUS,
+    GLASS,
+}
+
+/** Repeating procedural vector pattern rendered beneath frame, binding, and typography. */
+enum class BookCoverPattern {
+    NONE,
+    SEIGAIHA,
+    ART_DECO,
+    CLOUD,
+    BOTANICAL,
+    FRETWORK,
+    CELESTIAL,
+    HERRINGBONE,
+}
+
+/** Opacity strength for [BookCoverPattern] overlays. */
+enum class BookCoverPatternIntensity(
+    val alpha: Float,
+) {
+    SUBTLE(0.08f),
+    BALANCED(0.16f),
+    BOLD(0.28f),
+}
+
+/** Spatial mask controlling where [BookCoverPattern] appears on the cover. */
+enum class BookCoverPatternPlacement {
+    FULL,
+    BORDER,
+    BAND,
+}
+
+/** Spot illustration / emblem layered on generated book covers. */
+enum class BookCoverMotif {
+    NONE,
+    FLORAL,
+    PENCIL_PEAK,
+    CRIMSON_SUN,
+    QUILL,
+    MOON_STARS,
+    BAMBOO,
+    SHANSHUI,
+    COMPASS,
+    OPEN_BOOK,
+    ARCH_LAMP,
+    CRANE,
+}
+
+/** Vertical placement for [BookCoverMotif]. */
+enum class BookCoverMotifPosition {
+    TOP,
+    CENTER,
+    BOTTOM,
+}
+
+/** Relative scale of [BookCoverMotif]. */
+enum class BookCoverMotifSize {
+    SMALL,
+    MEDIUM,
+    LARGE,
+}
+
+/** Color treatment applied to [BookCoverMotif] artwork. */
+enum class BookCoverMotifTint {
+    AUTO,
+    GOLD,
+    DUOTONE,
+}
+
+/** Title and author arrangement on generated covers. */
+enum class BookCoverTextLayout {
+    CLASSIC,
+    CENTERED,
+    TOP_SPLIT,
+    VERTICAL_SLIP,
+    PLAQUE,
+    EDITORIAL,
+    OBI,
+}
+
+/** Font family preference for generated cover typography. */
+enum class BookCoverFontStyle {
+    AUTO,
+    SERIF,
+    SANS,
+}
+
 /** Per-book cover appearance preferences persisted in [ReaderSettings.bookCoverStyles]. */
 data class BookCoverStyle(
     val renderMode: BookCoverRenderMode = BookCoverRenderMode.AUTO,
     val material: BookCoverMaterial = BookCoverMaterial.BOOK_CLOTH,
     val colorHex: String? = null,
     val textColorHex: String? = null,
+    val binding: BookCoverBinding = BookCoverBinding.HARDCOVER,
+    val frame: BookCoverFrame = BookCoverFrame.CLEAN,
+    val pattern: BookCoverPattern = BookCoverPattern.NONE,
+    val patternIntensity: BookCoverPatternIntensity = BookCoverPatternIntensity.BALANCED,
+    val patternPlacement: BookCoverPatternPlacement = BookCoverPatternPlacement.FULL,
+    val motif: BookCoverMotif = BookCoverMotif.NONE,
+    val motifPosition: BookCoverMotifPosition = BookCoverMotifPosition.CENTER,
+    val motifSize: BookCoverMotifSize = BookCoverMotifSize.MEDIUM,
+    val motifTint: BookCoverMotifTint = BookCoverMotifTint.AUTO,
+    val textLayout: BookCoverTextLayout = BookCoverTextLayout.CLASSIC,
+    val fontStyle: BookCoverFontStyle = BookCoverFontStyle.AUTO,
+    val showRibbon: Boolean = false,
 ) {
     val sanitizedColorHex: String?
         get() = sanitizeHex(colorHex)
@@ -27,20 +141,207 @@ data class BookCoverStyle(
     val sanitizedTextColorHex: String?
         get() = sanitizeHex(textColorHex)
 
+    val hasDefaultDesign: Boolean
+        get() =
+            binding == BookCoverBinding.HARDCOVER &&
+                frame == BookCoverFrame.CLEAN &&
+                pattern == BookCoverPattern.NONE &&
+                patternIntensity == BookCoverPatternIntensity.BALANCED &&
+                patternPlacement == BookCoverPatternPlacement.FULL &&
+                motif == BookCoverMotif.NONE &&
+                motifPosition == BookCoverMotifPosition.CENTER &&
+                motifSize == BookCoverMotifSize.MEDIUM &&
+                motifTint == BookCoverMotifTint.AUTO &&
+                textLayout == BookCoverTextLayout.CLASSIC &&
+                fontStyle == BookCoverFontStyle.AUTO &&
+                !showRibbon
+
     val isDefault: Boolean
         get() =
             renderMode == BookCoverRenderMode.AUTO &&
                 material == BookCoverMaterial.BOOK_CLOTH &&
                 sanitizedColorHex == null &&
-                sanitizedTextColorHex == null
+                sanitizedTextColorHex == null &&
+                hasDefaultDesign
+
+    /** Applies [preset] layers while preserving the user's [renderMode] and [material]. */
+    fun applyPreset(preset: BookCoverPreset): BookCoverStyle =
+        copy(
+            colorHex = preset.defaultColorHex,
+            textColorHex = null,
+            binding = preset.binding,
+            frame = preset.frame,
+            pattern = preset.pattern,
+            patternIntensity = preset.patternIntensity,
+            patternPlacement = preset.patternPlacement,
+            motif = preset.motif,
+            motifPosition = preset.motifPosition,
+            motifSize = preset.motifSize,
+            motifTint = preset.motifTint,
+            textLayout = preset.textLayout,
+            fontStyle = preset.fontStyle,
+        )
 
     private fun sanitizeHex(rawValue: String?): String? =
         rawValue
             ?.takeIf { it.isNotBlank() }
             ?.let { raw ->
-                val normalized = if (raw.trim().startsWith("#")) raw.trim() else "#${raw.trim()}"
+                val trimmed = raw.trim()
+                val normalized = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
                 if (ReaderSettings.isValidHexColor(normalized)) normalized.uppercase() else null
             }
+}
+
+/** One-tap curated composition combining binding, frame, pattern, motif, and typography. */
+data class BookCoverPreset(
+    val id: String,
+    val defaultColorHex: String,
+    val binding: BookCoverBinding,
+    val frame: BookCoverFrame,
+    val pattern: BookCoverPattern = BookCoverPattern.NONE,
+    val patternIntensity: BookCoverPatternIntensity = BookCoverPatternIntensity.BALANCED,
+    val patternPlacement: BookCoverPatternPlacement = BookCoverPatternPlacement.FULL,
+    val motif: BookCoverMotif = BookCoverMotif.NONE,
+    val motifPosition: BookCoverMotifPosition = BookCoverMotifPosition.CENTER,
+    val motifSize: BookCoverMotifSize = BookCoverMotifSize.MEDIUM,
+    val motifTint: BookCoverMotifTint = BookCoverMotifTint.AUTO,
+    val textLayout: BookCoverTextLayout,
+    val fontStyle: BookCoverFontStyle = BookCoverFontStyle.AUTO,
+)
+
+/** Curated cover presets inspired by classic bindings and modern editorial editions. */
+object BookCoverPresets {
+    val items: List<BookCoverPreset> =
+        listOf(
+            BookCoverPreset(
+                id = "kingdom", // i18n-ignore
+                defaultColorHex = "#272A30",
+                binding = BookCoverBinding.HARDCOVER,
+                frame = BookCoverFrame.ORNATE,
+                motif = BookCoverMotif.FLORAL,
+                motifPosition = BookCoverMotifPosition.CENTER,
+                motifSize = BookCoverMotifSize.LARGE,
+                motifTint = BookCoverMotifTint.GOLD,
+                textLayout = BookCoverTextLayout.CENTERED,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "memoir", // i18n-ignore
+                defaultColorHex = "#EFE8D8",
+                binding = BookCoverBinding.FLAT,
+                frame = BookCoverFrame.CLEAN,
+                motif = BookCoverMotif.PENCIL_PEAK,
+                motifPosition = BookCoverMotifPosition.CENTER,
+                motifSize = BookCoverMotifSize.LARGE,
+                motifTint = BookCoverMotifTint.DUOTONE,
+                textLayout = BookCoverTextLayout.TOP_SPLIT,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "modern", // i18n-ignore
+                defaultColorHex = "#1E293B",
+                binding = BookCoverBinding.FLAT,
+                frame = BookCoverFrame.ACCENT_BAR,
+                textLayout = BookCoverTextLayout.TOP_SPLIT,
+                fontStyle = BookCoverFontStyle.SANS,
+            ),
+            BookCoverPreset(
+                id = "ornate", // i18n-ignore
+                defaultColorHex = "#272A30",
+                binding = BookCoverBinding.HARDCOVER,
+                frame = BookCoverFrame.ORNATE,
+                pattern = BookCoverPattern.BOTANICAL,
+                motif = BookCoverMotif.FLORAL,
+                motifPosition = BookCoverMotifPosition.CENTER,
+                motifTint = BookCoverMotifTint.GOLD,
+                textLayout = BookCoverTextLayout.CENTERED,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "ancient", // i18n-ignore
+                defaultColorHex = "#173A5E",
+                binding = BookCoverBinding.STITCHED,
+                frame = BookCoverFrame.CLEAN,
+                pattern = BookCoverPattern.CLOUD,
+                motif = BookCoverMotif.SHANSHUI,
+                motifPosition = BookCoverMotifPosition.BOTTOM,
+                textLayout = BookCoverTextLayout.VERTICAL_SLIP,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "linen", // i18n-ignore
+                defaultColorHex = "#2A473C",
+                binding = BookCoverBinding.HARDCOVER,
+                frame = BookCoverFrame.LINEN,
+                pattern = BookCoverPattern.HERRINGBONE,
+                motifPosition = BookCoverMotifPosition.TOP,
+                textLayout = BookCoverTextLayout.PLAQUE,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "leather", // i18n-ignore
+                defaultColorHex = "#5B232E",
+                binding = BookCoverBinding.HARDCOVER,
+                frame = BookCoverFrame.LEATHER,
+                pattern = BookCoverPattern.FRETWORK,
+                motif = BookCoverMotif.COMPASS,
+                motifPosition = BookCoverMotifPosition.TOP,
+                motifTint = BookCoverMotifTint.GOLD,
+                textLayout = BookCoverTextLayout.CENTERED,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "triband", // i18n-ignore
+                defaultColorHex = "#964B3B",
+                binding = BookCoverBinding.FLAT,
+                frame = BookCoverFrame.TRIBAND,
+                motifPosition = BookCoverMotifPosition.BOTTOM,
+                textLayout = BookCoverTextLayout.CENTERED,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "bauhaus", // i18n-ignore
+                defaultColorHex = "#EFE8D8",
+                binding = BookCoverBinding.FLAT,
+                frame = BookCoverFrame.BAUHAUS,
+                motifTint = BookCoverMotifTint.DUOTONE,
+                textLayout = BookCoverTextLayout.TOP_SPLIT,
+                fontStyle = BookCoverFontStyle.SANS,
+            ),
+            BookCoverPreset(
+                id = "obi", // i18n-ignore
+                defaultColorHex = "#EFE8D8",
+                binding = BookCoverBinding.FLAT,
+                frame = BookCoverFrame.CLEAN,
+                pattern = BookCoverPattern.SEIGAIHA,
+                motif = BookCoverMotif.BAMBOO,
+                motifPosition = BookCoverMotifPosition.TOP,
+                textLayout = BookCoverTextLayout.OBI,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "editorial", // i18n-ignore
+                defaultColorHex = "#272A30",
+                binding = BookCoverBinding.FLAT,
+                frame = BookCoverFrame.CLEAN,
+                motif = BookCoverMotif.CRIMSON_SUN,
+                motifPosition = BookCoverMotifPosition.BOTTOM,
+                motifTint = BookCoverMotifTint.DUOTONE,
+                textLayout = BookCoverTextLayout.EDITORIAL,
+                fontStyle = BookCoverFontStyle.SERIF,
+            ),
+            BookCoverPreset(
+                id = "glass", // i18n-ignore
+                defaultColorHex = "#1E293B",
+                binding = BookCoverBinding.FLAT,
+                frame = BookCoverFrame.GLASS,
+                pattern = BookCoverPattern.CELESTIAL,
+                motif = BookCoverMotif.MOON_STARS,
+                motifPosition = BookCoverMotifPosition.TOP,
+                textLayout = BookCoverTextLayout.PLAQUE,
+                fontStyle = BookCoverFontStyle.SANS,
+            ),
+        )
 }
 
 /** Curated literary cloth color swatches and WCAG luminance-based contrast ink selection. */
@@ -73,6 +374,13 @@ object BookCoverColorPresets {
             "#20272E",
             "#B8AD9E",
             "#DCCFBE",
+            "#1E293B",
+            "#964B3B",
+            "#2A473C",
+            "#EFE8D8",
+            "#5B232E",
+            "#272A30",
+            "#173A5E",
         )
 
     val textSwatches: List<String> =
@@ -111,44 +419,82 @@ object BookCoverStyleCodec {
     private const val KEY_VALUE_SEPARATOR = "="
     private const val FIELD_SEPARATOR = "|"
 
-    fun encodeStyle(style: BookCoverStyle): String =
-        listOfNotNull(
+    private const val IDX_RENDER_MODE = 0
+    private const val IDX_MATERIAL = 1
+    private const val IDX_COLOR_HEX = 2
+    private const val IDX_TEXT_COLOR_HEX = 3
+    private const val IDX_BINDING = 4
+    private const val IDX_FRAME = 5
+    private const val IDX_PATTERN = 6
+    private const val IDX_PATTERN_INTENSITY = 7
+    private const val IDX_PATTERN_PLACEMENT = 8
+    private const val IDX_MOTIF = 9
+    private const val IDX_MOTIF_POSITION = 10
+    private const val IDX_MOTIF_SIZE = 11
+    private const val IDX_MOTIF_TINT = 12
+    private const val IDX_TEXT_LAYOUT = 13
+    private const val IDX_FONT_STYLE = 14
+    private const val IDX_SHOW_RIBBON = 15
+
+    fun encodeStyle(style: BookCoverStyle): String {
+        if (style.hasDefaultDesign) {
+            return listOfNotNull(
+                style.renderMode.name,
+                style.material.name,
+                style.sanitizedColorHex.orEmpty(),
+                style.sanitizedTextColorHex,
+            ).joinToString(FIELD_SEPARATOR)
+        }
+        return listOf(
             style.renderMode.name,
             style.material.name,
             style.sanitizedColorHex.orEmpty(),
-            style.sanitizedTextColorHex,
+            style.sanitizedTextColorHex.orEmpty(),
+            style.binding.name,
+            style.frame.name,
+            style.pattern.name,
+            style.patternIntensity.name,
+            style.patternPlacement.name,
+            style.motif.name,
+            style.motifPosition.name,
+            style.motifSize.name,
+            style.motifTint.name,
+            style.textLayout.name,
+            style.fontStyle.name,
+            if (style.showRibbon) "1" else "0",
         ).joinToString(FIELD_SEPARATOR)
+    }
 
     fun decodeStyle(raw: String): BookCoverStyle? {
         val parts = raw.split(FIELD_SEPARATOR)
         if (parts.isEmpty()) return null
-        val renderMode =
-            parts
-                .getOrNull(0)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { name -> runCatching { BookCoverRenderMode.valueOf(name) }.getOrNull() }
-                ?: BookCoverRenderMode.AUTO
-        val material =
-            parts
-                .getOrNull(1)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { name -> runCatching { BookCoverMaterial.valueOf(name) }.getOrNull() }
-                ?: BookCoverMaterial.BOOK_CLOTH
-        val colorHex =
-            parts
-                .getOrNull(2)
-                ?.takeIf { it.isNotBlank() && ReaderSettings.isValidHexColor(it) }
-                ?.uppercase()
-        val textColorHex =
-            parts
-                .getOrNull(3)
-                ?.takeIf { it.isNotBlank() && ReaderSettings.isValidHexColor(it) }
-                ?.uppercase()
+        val colorHex = parts.getOrNull(IDX_COLOR_HEX)?.let(::parseValidHex)
+        val textColorHex = parts.getOrNull(IDX_TEXT_COLOR_HEX)?.let(::parseValidHex)
         return BookCoverStyle(
-            renderMode = renderMode,
-            material = material,
+            renderMode = parseEnum(parts.getOrNull(IDX_RENDER_MODE), BookCoverRenderMode.AUTO),
+            material = parseEnum(parts.getOrNull(IDX_MATERIAL), BookCoverMaterial.BOOK_CLOTH),
             colorHex = colorHex,
             textColorHex = textColorHex,
+            binding = parseEnum(parts.getOrNull(IDX_BINDING), BookCoverBinding.HARDCOVER),
+            frame = parseEnum(parts.getOrNull(IDX_FRAME), BookCoverFrame.CLEAN),
+            pattern = parseEnum(parts.getOrNull(IDX_PATTERN), BookCoverPattern.NONE),
+            patternIntensity =
+                parseEnum(
+                    parts.getOrNull(IDX_PATTERN_INTENSITY),
+                    BookCoverPatternIntensity.BALANCED,
+                ),
+            patternPlacement =
+                parseEnum(
+                    parts.getOrNull(IDX_PATTERN_PLACEMENT),
+                    BookCoverPatternPlacement.FULL,
+                ),
+            motif = parseEnum(parts.getOrNull(IDX_MOTIF), BookCoverMotif.NONE),
+            motifPosition = parseEnum(parts.getOrNull(IDX_MOTIF_POSITION), BookCoverMotifPosition.CENTER),
+            motifSize = parseEnum(parts.getOrNull(IDX_MOTIF_SIZE), BookCoverMotifSize.MEDIUM),
+            motifTint = parseEnum(parts.getOrNull(IDX_MOTIF_TINT), BookCoverMotifTint.AUTO),
+            textLayout = parseEnum(parts.getOrNull(IDX_TEXT_LAYOUT), BookCoverTextLayout.CLASSIC),
+            fontStyle = parseEnum(parts.getOrNull(IDX_FONT_STYLE), BookCoverFontStyle.AUTO),
+            showRibbon = parts.getOrNull(IDX_SHOW_RIBBON) == "1",
         )
     }
 
@@ -175,5 +521,18 @@ object BookCoverStyleCodec {
             }
         }
         return result
+    }
+
+    private fun parseValidHex(raw: String): String? =
+        raw
+            .takeIf { it.isNotBlank() && ReaderSettings.isValidHexColor(it) }
+            ?.uppercase()
+
+    private inline fun <reified T : Enum<T>> parseEnum(
+        raw: String?,
+        fallback: T,
+    ): T {
+        val candidate = raw?.takeIf { it.isNotBlank() } ?: return fallback
+        return runCatching { enumValueOf<T>(candidate) }.getOrDefault(fallback)
     }
 }
