@@ -49,7 +49,7 @@ internal object BookCoverPbrRenderer {
         val material = style.resolveMaterial()
         val params = material.pbrParams
 
-        val albedoBmp = BookCoverRenderer.render(request, { null }, includeRelief = false)
+        val albedoBmp = BookCoverRenderer.render(request, includeRelief = false)
         val masks = BookCoverRenderer.renderPbrMasks(request)
 
         val albedoPx = IntArray(count)
