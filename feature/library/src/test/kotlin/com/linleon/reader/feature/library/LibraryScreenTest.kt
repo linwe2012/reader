@@ -260,4 +260,85 @@ class LibraryScreenTest {
             )
         assertEquals(listOf(19, 18, 17, 16, 26, 27), backward)
     }
+
+    @Test
+    fun bookHeroReleaseActionRequiresSecondLeftSwipeAfterTurningFromSpine() {
+        // Mid-turn slow release snaps to nearest resting face (front < 0.5, spine >= 0.5).
+        assertEquals(
+            BookHeroReleaseAction.SNAP_FRONT,
+            resolveBookHeroReleaseAction(
+                turnProgress = 0.42f,
+                startedAtFront = true,
+                cumulativeDragX = 62f,
+                velocityX = 0f,
+                openSwipeThresholdPx = 120f,
+                flingVelocityPx = 900f,
+                canOpenBook = true,
+            ),
+        )
+        assertEquals(
+            BookHeroReleaseAction.SNAP_SPINE,
+            resolveBookHeroReleaseAction(
+                turnProgress = 0.52f,
+                startedAtFront = true,
+                cumulativeDragX = 78f,
+                velocityX = 0f,
+                openSwipeThresholdPx = 120f,
+                flingVelocityPx = 900f,
+                canOpenBook = true,
+            ),
+        )
+        // Fast right flick snaps to spine even before halfway.
+        assertEquals(
+            BookHeroReleaseAction.SNAP_SPINE,
+            resolveBookHeroReleaseAction(
+                turnProgress = 0.25f,
+                startedAtFront = true,
+                cumulativeDragX = 40f,
+                velocityX = 1200f,
+                openSwipeThresholdPx = 120f,
+                flingVelocityPx = 900f,
+                canOpenBook = true,
+            ),
+        )
+        // Dragging left from the spine (even far past 0) turns back to front without opening.
+        assertEquals(
+            BookHeroReleaseAction.SNAP_FRONT,
+            resolveBookHeroReleaseAction(
+                turnProgress = 0f,
+                startedAtFront = false,
+                cumulativeDragX = -260f,
+                velocityX = -1400f,
+                openSwipeThresholdPx = 120f,
+                flingVelocityPx = 900f,
+                canOpenBook = true,
+            ),
+        )
+        // Second left swipe starting settled on front opens the book when readable.
+        assertEquals(
+            BookHeroReleaseAction.OPEN_BOOK,
+            resolveBookHeroReleaseAction(
+                turnProgress = 0f,
+                startedAtFront = true,
+                cumulativeDragX = -140f,
+                velocityX = -200f,
+                openSwipeThresholdPx = 120f,
+                flingVelocityPx = 900f,
+                canOpenBook = true,
+            ),
+        )
+        // When not locally readable, swiping left from front stays on front.
+        assertEquals(
+            BookHeroReleaseAction.SNAP_FRONT,
+            resolveBookHeroReleaseAction(
+                turnProgress = 0f,
+                startedAtFront = true,
+                cumulativeDragX = -180f,
+                velocityX = -1100f,
+                openSwipeThresholdPx = 120f,
+                flingVelocityPx = 900f,
+                canOpenBook = false,
+            ),
+        )
+    }
 }

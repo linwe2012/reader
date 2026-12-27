@@ -895,6 +895,9 @@
     <string name="notes_save_action">Guardar nota</string>
     <string name="annotation_highlight_underline">Resaltar y subrayar</string>
     <string name="book_detail_title">Detalles del libro</string>
+    <string name="book_detail_swipe_hint_front">Desliza a la derecha para el lomo · Izquierda para abrir</string>
+    <string name="book_detail_swipe_hint_front_spine_only">Desliza a la derecha para el lomo</string>
+    <string name="book_detail_swipe_hint_spine">Desliza a la izquierda para la portada</string>
     <string name="book_detail_open">Abrir libro</string>
     <string name="book_detail_cover_section">Portada</string>
     <string name="book_detail_render_mode">Renderizado</string>

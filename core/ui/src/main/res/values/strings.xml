@@ -919,6 +919,9 @@
     <string name="notes_save_action">Save Note</string>
     <string name="annotation_highlight_underline">Highlight &amp; underline</string>
     <string name="book_detail_title">Book details</string>
+    <string name="book_detail_swipe_hint_front">Swipe right for spine · Swipe left to open</string>
+    <string name="book_detail_swipe_hint_front_spine_only">Swipe right for spine</string>
+    <string name="book_detail_swipe_hint_spine">Swipe left for front cover</string>
     <string name="book_detail_open">Open book</string>
     <string name="book_detail_cover_section">Cover</string>
     <string name="book_detail_render_mode">Rendering</string>

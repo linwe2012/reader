@@ -909,6 +909,9 @@
     <string name="notes_save_action">保存笔记</string>
     <string name="annotation_highlight_underline">高亮并下划线</string>
     <string name="book_detail_title">书籍详情</string>
+    <string name="book_detail_swipe_hint_front">右滑查看书脊 · 左滑打开阅读</string>
+    <string name="book_detail_swipe_hint_front_spine_only">右滑查看书脊</string>
+    <string name="book_detail_swipe_hint_spine">左滑翻回封面</string>
     <string name="book_detail_open">打开书籍</string>
     <string name="book_detail_cover_section">封面</string>
     <string name="book_detail_render_mode">渲染方式</string>

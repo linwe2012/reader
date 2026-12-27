@@ -1472,6 +1472,10 @@ class MainActivity : AppCompatActivity() {
                                     onRefreshBook = libraryViewModel::onRefreshBook,
                                     onRemoveBook = libraryViewModel::onRemoveFromLibrary,
                                     onDeleteBookFromDisk = libraryViewModel::onDeleteFromDisk,
+                                    bookmarkCount = uiState.bookmarkCounts[targetBook.id.value] ?: 0,
+                                    bookProgress = uiState.bookProgressMap[targetBook.id.value] ?: 0.0,
+                                    spineShowFormat = uiState.readerSettings.librarySpineShowFormat,
+                                    spineShowRibbons = uiState.readerSettings.librarySpineShowRibbons,
                                 )
                             } else {
                                 LaunchedEffect(targetBookId) {
