@@ -192,7 +192,10 @@ internal object BookCoverRenderer {
                 return min(contentWidth * 0.92f, w * frac)
             }
 
-        fun typeface(bold: Boolean = false, italic: Boolean = false): Typeface {
+        fun typeface(
+            bold: Boolean = false,
+            italic: Boolean = false,
+        ): Typeface {
             val useSans =
                 when (style.fontStyle) {
                     BookCoverFontStyle.SANS -> true
@@ -584,8 +587,16 @@ internal object BookCoverRenderer {
         }
         // Subtle bevel hairlines around board edges
         val bevel = (w * 0.003f).coerceAtLeast(1f)
-        val topPaint = Paint().apply { color = withAlpha(lightTone, 0.34f); strokeWidth = bevel }
-        val botPaint = Paint().apply { color = withAlpha(shadowTone, 0.36f); strokeWidth = bevel }
+        val topPaint =
+            Paint().apply {
+                color = withAlpha(lightTone, 0.34f)
+                strokeWidth = bevel
+            }
+        val botPaint =
+            Paint().apply {
+                color = withAlpha(shadowTone, 0.36f)
+                strokeWidth = bevel
+            }
         canvas.drawLine(0f, bevel * 0.5f, w, bevel * 0.5f, topPaint)
         canvas.drawLine(0f, h - bevel * 0.5f, w, h - bevel * 0.5f, botPaint)
         canvas.drawLine(w - bevel * 0.5f, 0f, w - bevel * 0.5f, h, botPaint)
@@ -869,7 +880,10 @@ internal object BookCoverRenderer {
         )
 
         // Draw upright characters vertically inside slip
-        val titleChars = ctx.req.title.trim().take(10)
+        val titleChars =
+            ctx.req.title
+                .trim()
+                .take(10)
         val charCount = titleChars.length.coerceAtLeast(1)
         val charSize = min(slipW * 0.58f, (slipH * 0.84f) / charCount).coerceAtLeast(ctx.w * 0.048f)
         val charPaint =
@@ -997,7 +1011,13 @@ internal object BookCoverRenderer {
     }
 
     private fun drawEditorialLayout(ctx: CoverDrawContext) {
-        val initial = ctx.req.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B"
+        val initial =
+            ctx.req.title
+                .trim()
+                .firstOrNull()
+                ?.uppercaseChar()
+                ?.toString()
+                ?: "B"
         val wmPaint =
             makeTextPaint(
                 color = withAlpha(ctx.req.fgColorArgb, 0.11f),
@@ -1095,7 +1115,10 @@ internal object BookCoverRenderer {
             titleY + titleLayout.height + ctx.h * 0.025f,
             ctx.padLeft + ctx.w * 0.10f,
             titleY + titleLayout.height + ctx.h * 0.025f,
-            Paint().apply { color = withAlpha(ctx.centerTextColor, 0.45f); strokeWidth = 1.5f },
+            Paint().apply {
+                color = withAlpha(ctx.centerTextColor, 0.45f)
+                strokeWidth = 1.5f
+            },
         )
         if (ctx.hasMotif && ctx.style.motifPosition != BookCoverMotifPosition.TOP) {
             val mSize = min(ctx.motifSizePx * 0.78f, (bandTop - (titleY + titleLayout.height)) * 0.82f)
