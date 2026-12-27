@@ -80,16 +80,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.core.graphics.get
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.library.ActiveSpineTransition
 import com.linleon.reader.feature.library.BookCoverThumbnail
 import com.linleon.reader.feature.library.BookLaunchAnchor
 import com.linleon.reader.feature.library.BookSpineFace
 import com.linleon.reader.feature.library.LibraryTransitionHooks
+import com.linleon.reader.feature.library.PbrBookCoverSurface
 import com.linleon.reader.feature.library.ShelfNeighborMetrics
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookAnimationSpeed
+import com.linleon.reader.model.BookCoverColorPresets
 import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookFormat
@@ -967,7 +970,7 @@ private fun GridOrListBook3DOverlay(
                         },
             ) {
                 if (useGeneratedPbr) {
-                    val palette = com.linleon.reader.core.ui.theme.LocalReaderSemanticColors.current.coverPalette
+                    val palette = LocalReaderSemanticColors.current.coverPalette
                     val defaultPair =
                         if (palette.isEmpty()) {
                             MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
@@ -981,22 +984,22 @@ private fun GridOrListBook3DOverlay(
                     val customHex = coverStyle.sanitizedColorHex
                     val paper =
                         if (customHex != null) {
-                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(customHex)
+                            QuietReaderPalettes.parseHexColor(customHex)
                         } else {
                             defaultPair.first
                         }
                     val autoInk =
                         if (customHex != null) {
-                            val inkHex = com.linleon.reader.model.BookCoverColorPresets.contrastInkHex(customHex)
-                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(inkHex)
+                            val inkHex = BookCoverColorPresets.contrastInkHex(customHex)
+                            QuietReaderPalettes.parseHexColor(inkHex)
                         } else {
                             defaultPair.second
                         }
                     val ink =
                         coverStyle.sanitizedTextColorHex
-                            ?.let(com.linleon.reader.core.ui.theme.QuietReaderPalettes::parseHexColor)
+                            ?.let(QuietReaderPalettes::parseHexColor)
                             ?: autoInk
-                    com.linleon.reader.feature.library.PbrBookCoverSurface(
+                    PbrBookCoverSurface(
                         book = book,
                         bgColor = paper,
                         fgColor = ink,
@@ -1392,7 +1395,7 @@ private fun SpineBook3DOverlay(
                         },
             ) {
                 if (useSpinePbr) {
-                    val palette = com.linleon.reader.core.ui.theme.LocalReaderSemanticColors.current.coverPalette
+                    val palette = LocalReaderSemanticColors.current.coverPalette
                     val defaultPair =
                         if (palette.isEmpty()) {
                             MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
@@ -1406,22 +1409,22 @@ private fun SpineBook3DOverlay(
                     val customHex = coverStyle.sanitizedColorHex
                     val paper =
                         if (customHex != null) {
-                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(customHex)
+                            QuietReaderPalettes.parseHexColor(customHex)
                         } else {
                             defaultPair.first
                         }
                     val autoInk =
                         if (customHex != null) {
-                            val inkHex = com.linleon.reader.model.BookCoverColorPresets.contrastInkHex(customHex)
-                            com.linleon.reader.core.ui.theme.QuietReaderPalettes.parseHexColor(inkHex)
+                            val inkHex = BookCoverColorPresets.contrastInkHex(customHex)
+                            QuietReaderPalettes.parseHexColor(inkHex)
                         } else {
                             defaultPair.second
                         }
                     val ink =
                         coverStyle.sanitizedTextColorHex
-                            ?.let(com.linleon.reader.core.ui.theme.QuietReaderPalettes::parseHexColor)
+                            ?.let(QuietReaderPalettes::parseHexColor)
                             ?: autoInk
-                    com.linleon.reader.feature.library.PbrBookCoverSurface(
+                    PbrBookCoverSurface(
                         book = book,
                         bgColor = paper,
                         fgColor = ink,
