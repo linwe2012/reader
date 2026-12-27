@@ -195,7 +195,7 @@ internal object BookCoverRenderer {
             patternMask = patternBmp,
             isGiltTextLayout =
                 style.goldFoilEnabled &&
-                (style.frame == BookCoverFrame.ORNATE || style.frame == BookCoverFrame.LEATHER),
+                    (style.frame == BookCoverFrame.ORNATE || style.frame == BookCoverFrame.LEATHER),
         )
     }
 
