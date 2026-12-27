@@ -60,7 +60,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -536,7 +536,7 @@ private fun BookSpineItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
-    var latestBounds by remember { mutableStateOf(Rect.Zero) }
+    val spineCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val liftY by animateDpAsState(
         targetValue =
             when {
@@ -574,8 +574,8 @@ private fun BookSpineItem(
             Modifier
                 .width(width)
                 .height(height)
-                .onGloballyPositioned { coords ->
-                    latestBounds = coords.boundsInRoot()
+                .onPlaced { coords ->
+                    spineCoordsRef[0] = coords
                     onSpineBoundsChanged(coords)
                 }.then(modifier)
                 .graphicsLayer {
@@ -597,7 +597,8 @@ private fun BookSpineItem(
                     onClick = onClick,
                     onLongClick = {
                         if (onLongClickWithBounds != null) {
-                            onLongClickWithBounds(latestBounds)
+                            val bounds = spineCoordsRef[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+                            onLongClickWithBounds(bounds)
                         } else {
                             onLongClick()
                         }

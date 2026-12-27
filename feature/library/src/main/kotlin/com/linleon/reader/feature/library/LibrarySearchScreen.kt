@@ -141,7 +141,7 @@ fun LibrarySearchScreen(
     val allAuthors =
         remember(books) {
             books
-                .mapNotNull { it.author?.trim()?.takeIf { a -> a.isNotEmpty() } }
+                .mapNotNull { it.author.trim().takeIf { a -> a.isNotEmpty() } }
                 .groupingBy { it }
                 .eachCount()
                 .entries
@@ -167,7 +167,7 @@ fun LibrarySearchScreen(
                     .filter { book ->
                         val matchesAuthor =
                             selectedAuthor == null ||
-                                book.author?.trim()?.equals(selectedAuthor, ignoreCase = true) == true
+                                book.author.trim().equals(selectedAuthor, ignoreCase = true)
                         val matchesFormat = selectedFormat == null || book.format == selectedFormat
                         val progress = (bookProgressMap[book.id.value] ?: 0.0).coerceIn(0.0, 1.0)
                         val matchesStatus =
@@ -180,7 +180,7 @@ fun LibrarySearchScreen(
                         val matchesQuery =
                             trimmedQuery.isEmpty() ||
                                 book.title.contains(trimmedQuery, ignoreCase = true) ||
-                                book.author?.contains(trimmedQuery, ignoreCase = true) == true
+                                book.author.contains(trimmedQuery, ignoreCase = true)
                         matchesAuthor && matchesFormat && matchesStatus && matchesQuery
                     }.sortedWith(
                         compareByDescending<Book> {
@@ -205,7 +205,7 @@ fun LibrarySearchScreen(
                 bookmarks
                     .mapNotNull { bm ->
                         val book = booksById[bm.bookId.value] ?: return@mapNotNull null
-                        if (selectedAuthor != null && book.author?.trim()?.equals(selectedAuthor, ignoreCase = true) != true) {
+                        if (selectedAuthor != null && !book.author.trim().equals(selectedAuthor, ignoreCase = true)) {
                             return@mapNotNull null
                         }
                         if (selectedFormat != null && book.format != selectedFormat) {
@@ -738,7 +738,7 @@ private fun SearchBookResultRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val authorText = book.author?.trim().orEmpty()
+            val authorText = book.author.trim()
             if (authorText.isNotEmpty()) {
                 Text(
                     text = highlightQueryMatch(authorText, query, accent),

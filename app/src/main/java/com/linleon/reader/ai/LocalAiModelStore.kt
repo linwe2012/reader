@@ -43,6 +43,7 @@ class LocalAiModelStore(
             .followRedirects(true)
             .build(),
 ) : LocalAiModelManager {
+    val cacheDir: File = File(context.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
     private val modelsDir: File = File(context.filesDir, MODELS_DIR_NAME).apply { mkdirs() }
     private val importedIndexFile: File = File(modelsDir, IMPORTED_INDEX_FILE)
     private val activeCalls = ConcurrentHashMap<String, Call>()
@@ -77,10 +78,11 @@ class LocalAiModelStore(
                         isAvailable = false,
                         activeBackend = LocalAiBackend.OFF,
                         activeLabel = "Turned off",
-                        detail = "Enable a local AI backend in Settings to use AI heading detection.",
+                        detail = "Enable a local AI backend in Settings to use AI heading detection and translation.",
                         aicoreStatus = aicore.status,
                         installedModelCount = installedSpecs.size,
                         isSystemRestricted = aicore.isSystemRestricted,
+                        isSystemAiSupported = aicore.isAvailable,
                     )
 
                 LocalAiBackend.AICORE ->
@@ -94,6 +96,7 @@ class LocalAiModelStore(
                                 aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
                                 isSystemRestricted = false,
+                                isSystemAiSupported = true,
                             )
 
                         aicore.isSystemRestricted ->
@@ -107,6 +110,7 @@ class LocalAiModelStore(
                                 aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
                                 isSystemRestricted = true,
+                                isSystemAiSupported = false,
                             )
 
                         aicore.status == AICORE_NOT_BUNDLED_LABEL ->
@@ -120,6 +124,7 @@ class LocalAiModelStore(
                                 aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
                                 isSystemRestricted = false,
+                                isSystemAiSupported = false,
                             )
 
                         else ->
@@ -131,6 +136,7 @@ class LocalAiModelStore(
                                 aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
                                 isSystemRestricted = false,
+                                isSystemAiSupported = false,
                             )
                     }
 
@@ -144,6 +150,7 @@ class LocalAiModelStore(
                             aicoreStatus = aicore.status,
                             installedModelCount = installedSpecs.size,
                             isSystemRestricted = aicore.isSystemRestricted,
+                            isSystemAiSupported = aicore.isAvailable,
                         )
                     } else {
                         LocalAiAvailability(
@@ -154,6 +161,7 @@ class LocalAiModelStore(
                             aicoreStatus = aicore.status,
                             installedModelCount = 0,
                             isSystemRestricted = aicore.isSystemRestricted,
+                            isSystemAiSupported = aicore.isAvailable,
                         )
                     }
 
@@ -168,6 +176,7 @@ class LocalAiModelStore(
                                 aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
                                 isSystemRestricted = false,
+                                isSystemAiSupported = true,
                             )
 
                         selectedInstalled != null ->
@@ -179,6 +188,7 @@ class LocalAiModelStore(
                                 aicoreStatus = aicore.status,
                                 installedModelCount = installedSpecs.size,
                                 isSystemRestricted = aicore.isSystemRestricted,
+                                isSystemAiSupported = aicore.isAvailable,
                             )
 
                         else ->
@@ -190,6 +200,7 @@ class LocalAiModelStore(
                                 aicoreStatus = aicore.status,
                                 installedModelCount = 0,
                                 isSystemRestricted = aicore.isSystemRestricted,
+                                isSystemAiSupported = aicore.isAvailable,
                             )
                     }
             }
@@ -559,6 +570,7 @@ class LocalAiModelStore(
 
     companion object {
         private const val MODELS_DIR_NAME = "local_ai"
+        private const val CACHE_DIR_NAME = "local_ai_cache"
         private const val IMPORTED_INDEX_FILE = "imported_models.tsv"
         private const val INDEX_SEP = "\t"
         private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024

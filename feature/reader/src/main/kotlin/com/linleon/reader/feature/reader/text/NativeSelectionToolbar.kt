@@ -1,6 +1,5 @@
 package com.linleon.reader.feature.reader.text
 
-import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -110,9 +109,7 @@ internal fun ReaderSelectionHost(
 
     val capturingClipboard =
         remember(realClipboard, captureHolder) {
-            object : Clipboard {
-                override suspend fun getClipEntry(): ClipEntry? = realClipboard.getClipEntry()
-
+            object : Clipboard by realClipboard {
                 override suspend fun setClipEntry(clipEntry: ClipEntry?) {
                     val cb = captureHolder.pending
                     if (cb != null) {
@@ -133,9 +130,6 @@ internal fun ReaderSelectionHost(
                         realClipboard.setClipEntry(clipEntry)
                     }
                 }
-
-                override val nativeClipboard: ClipboardManager
-                    get() = realClipboard.nativeClipboard
             }
         }
 

@@ -1,7 +1,6 @@
 package com.linleon.reader.di
 
 import android.content.Context
-import androidx.room.Room
 import com.linleon.reader.ai.CompositeLocalLlmAdvisor
 import com.linleon.reader.ai.LocalAiModelStore
 import com.linleon.reader.core.database.ReaderDatabase
@@ -27,6 +26,7 @@ import com.linleon.reader.feature.library.importer.ReadiumMetadataExtractor
 import com.linleon.reader.feature.library.importer.SafBookImporter
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.feature.tts.BookDialogueStore
 import com.linleon.reader.feature.tts.ReaderTtsController
 import com.linleon.reader.feature.tts.engine.AndroidTtsEngine
 import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
@@ -62,17 +62,7 @@ object AppModule {
     @Singleton
     fun provideReaderDatabase(
         @ApplicationContext context: Context,
-    ): ReaderDatabase =
-        Room
-            .databaseBuilder(context, ReaderDatabase::class.java, ReaderDatabase.DATABASE_NAME)
-            .addMigrations(
-                ReaderDatabase.MIGRATION_1_2,
-                ReaderDatabase.MIGRATION_2_3,
-                ReaderDatabase.MIGRATION_3_4,
-                ReaderDatabase.MIGRATION_4_5,
-                ReaderDatabase.MIGRATION_5_6,
-            ).fallbackToDestructiveMigration(dropAllTables = false)
-            .build()
+    ): ReaderDatabase = ReaderDatabase.open(context)
 
     @Provides
     @Singleton
@@ -219,8 +209,10 @@ object AppModule {
     @Singleton
     fun provideTtsController(
         @ApplicationContext context: Context,
+        localLlmAdvisor: LocalLlmAdvisor,
     ): TtsController {
         val packManager = OfflineVoicePackManager(context)
+        val dialogueStore = BookDialogueStore(context)
         var controllerRef: ReaderTtsController? = null
         val androidEngine = AndroidTtsEngine(context) { controllerRef?.refreshVoices() }
         val offlineEngine = SherpaOnnxOfflineEngine(packManager)
@@ -244,6 +236,8 @@ object AppModule {
                 androidEngine = androidEngine,
                 offlineEngine = offlineEngine,
                 packManager = packManager,
+                dialogueAdvisor = localLlmAdvisor,
+                dialogueStore = dialogueStore,
                 onServiceStateChanged = { active ->
                     val serviceIntent =
                         android.content.Intent(

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.feature.reader.text.TextPageRange
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
@@ -31,6 +32,7 @@ import com.linleon.reader.model.IndexedTextBookSession
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalAiAvailability
+import com.linleon.reader.model.LocalAiTranslationResult
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
@@ -52,6 +54,7 @@ import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +79,7 @@ data class ReaderUiState(
     val ghostUnbookmarked: Bookmark? = null,
     val visibleStartLine: Int? = null,
     val visibleEndLine: Int? = null,
+    val visibleTextPageRange: TextPageRange? = null,
     val collections: List<BookCollection> = emptyList(),
     val settings: ReaderSettings = ReaderSettings(),
     val showOverlay: Boolean = false,
@@ -126,6 +130,29 @@ data class ReaderUiState(
                 locator.position != null &&
                 current.position != locator.position
 
+        val textRange = visibleTextPageRange
+        if (current.href.startsWith("line:") && textRange != null) {
+            val currentLine = current.href.removePrefix("line:").toIntOrNull()
+            // A preserved anchor can be inside the reflowed page rather than at its start.
+            // Ignore a stale range while a new page's locator is being delivered.
+            val currentOffset = current.position
+            if (currentLine != null && currentOffset != null && textRange.contains(currentLine, currentOffset)) {
+                return pageBookmarks.firstOrNull { bookmark ->
+                    val locator = LocatorCodec.decode(bookmark.locatorJson) ?: return@firstOrNull false
+                    val line =
+                        locator.href
+                            .takeIf { it.startsWith("line:") }
+                            ?.removePrefix("line:")
+                            ?.toIntOrNull()
+                    val offset = locator.position
+                    if (line != null && offset != null) {
+                        textRange.contains(line, offset)
+                    } else {
+                        line != null && visibleEndLine != null && line in textRange.startLine..visibleEndLine
+                    }
+                }
+            }
+        }
         val start = visibleStartLine
         val end = visibleEndLine
         if (start != null && end != null) {
@@ -208,6 +235,7 @@ class ReaderViewModel(
     private var ghostAnchorHref: String? = null
     private var ghostAnchorProgression: Double? = null
     private var openedLocalPath: String? = null
+    private var isOpeningLocalPublication: Boolean = false
     private var lastActivityEpochMs: Long = System.currentTimeMillis()
     private var lastTimeTickEpochMs: Long = System.currentTimeMillis()
     private var isReaderForeground: Boolean = false
@@ -257,12 +285,16 @@ class ReaderViewModel(
                 val updated = books.firstOrNull { it.id == bookId } ?: return@collect
                 val previous = _uiState.value.book
                 _uiState.update { it.copy(book = updated) }
-                if (updated.downloadState == DownloadState.LOCAL &&
+                // Initial local book opening is handled by loadBook(); only reopen here if a remote
+                // book finishes downloading or its local file path changes after initial load.
+                if (!isOpeningLocalPublication &&
+                    previous != null &&
+                    updated.downloadState == DownloadState.LOCAL &&
                     _openedPublication.value == null &&
                     _uiState.value.analyzedTextBook == null &&
                     _uiState.value.comicArchivePath == null &&
                     !_uiState.value.comicLoadFailed &&
-                    (previous == null || previous.downloadState != DownloadState.LOCAL || openedLocalPath != updated.localFilePath)
+                    (previous.downloadState != DownloadState.LOCAL || openedLocalPath != updated.localFilePath)
                 ) {
                     openLocalPublication(updated)
                 }
@@ -273,59 +305,74 @@ class ReaderViewModel(
     private fun loadBook() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val book = bookRepository.getBook(bookId)
+            val bookDeferred = async(Dispatchers.IO) { bookRepository.getBook(bookId) }
+            val progressDeferred = async(Dispatchers.IO) { progressRepository.getProgress(bookId) }
+            val book = bookDeferred.await()
             if (book == null) {
+                progressDeferred.cancel()
                 _uiState.update { it.copy(isLoading = false, errorMessage = "Book not found") }
                 return@launch
             }
-            bookRepository.markOpened(bookId, System.currentTimeMillis())
+            // Persist last-opened timestamp off the critical path so it never delays first-page render.
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { bookRepository.markOpened(bookId, System.currentTimeMillis()) }
+            }
             if (book.downloadState != DownloadState.LOCAL) {
+                progressDeferred.cancel()
                 _uiState.update { it.copy(book = book, isLoading = false, errorMessage = null) }
                 return@launch
             }
-            openLocalPublication(book)
+            openLocalPublication(book, preloadedProgress = progressDeferred.await())
         }
     }
 
-    private suspend fun openLocalPublication(book: Book) {
-        _uiState.update { it.copy(book = book, isLoading = true, errorMessage = null) }
-        val savedProgress = progressRepository.getProgress(bookId)
-        val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
+    private suspend fun openLocalPublication(
+        book: Book,
+        preloadedProgress: ReadingProgress? = null,
+    ) {
+        if (isOpeningLocalPublication) return
+        isOpeningLocalPublication = true
+        try {
+            _uiState.update { it.copy(book = book, isLoading = true, errorMessage = null) }
+            val savedProgress = preloadedProgress ?: progressRepository.getProgress(bookId)
+            val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
 
-        if (book.format.isPlainOrMarkdown) {
-            openPlainOrMarkdownBook(book, savedProgress, restoredLocator)
-            return
-        }
-        if (book.format.isComic) {
-            openComicBook(book, savedProgress, restoredLocator)
-            return
-        }
-
-        publicationSession
-            .openBook(book)
-            .onSuccess { opened ->
-                openedLocalPath = book.localFilePath
-                _openedPublication.value?.close()
-                _openedPublication.value = opened
-                _uiState.update {
-                    it.copy(
-                        book = book,
-                        isLoading = false,
-                        isFixedLayout = opened.isFixedLayout,
-                        tocItems = opened.tocItems,
-                        currentLocator = restoredLocator,
-                        currentProgression = savedProgress?.progression ?: 0.0,
-                    )
-                }
-            }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        book = book,
-                        isLoading = false,
-                        errorMessage = error.message ?: "Unable to open publication",
-                    )
-                }
+            if (book.format.isPlainOrMarkdown) {
+                openPlainOrMarkdownBook(book, savedProgress, restoredLocator)
+                return
             }
+            if (book.format.isComic) {
+                openComicBook(book, savedProgress, restoredLocator)
+                return
+            }
+
+            publicationSession
+                .openBook(book)
+                .onSuccess { opened ->
+                    openedLocalPath = book.localFilePath
+                    _openedPublication.value = opened
+                    _uiState.update {
+                        it.copy(
+                            book = book,
+                            isLoading = false,
+                            isFixedLayout = opened.isFixedLayout,
+                            tocItems = opened.tocItems,
+                            currentLocator = restoredLocator,
+                            currentProgression = savedProgress?.progression ?: 0.0,
+                        )
+                    }
+                }.onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            book = book,
+                            isLoading = false,
+                            errorMessage = error.message ?: "Unable to open publication",
+                        )
+                    }
+                }
+        } finally {
+            isOpeningLocalPublication = false
+        }
     }
 
     private suspend fun openComicBook(
@@ -1122,16 +1169,17 @@ class ReaderViewModel(
             }
     }
 
-    /** Records user scroll/page-turn activity so idle sessions (>5 min) stop counting. */
+    /** Records user scroll/page-turn activity so idle sessions stop counting after the configured timeout. */
     fun onReaderActivity(nowEpochMs: Long = System.currentTimeMillis()) {
-        val wasIdle = (nowEpochMs - lastActivityEpochMs) > READING_IDLE_TIMEOUT_MS
+        val idleTimeoutMs = _uiState.value.settings.sanitizedReadingStatsIdleTimeoutMs
+        val wasIdle = (nowEpochMs - lastActivityEpochMs) > idleTimeoutMs
         if (wasIdle) {
             lastTimeTickEpochMs = nowEpochMs
         }
         lastActivityEpochMs = nowEpochMs
     }
 
-    /** Tracks foreground/background state and owns the 5-min idle-aware reading timer loop. */
+    /** Tracks foreground/background state and owns the idle-aware reading timer loop. */
     fun setForegroundActive(active: Boolean) {
         if (!active && isReaderForeground) {
             flushReadingTimeNow()
@@ -1160,7 +1208,7 @@ class ReaderViewModel(
             }
     }
 
-    private fun flushReadingTimeNow(nowEpochMs: Long = System.currentTimeMillis()) {
+    internal fun flushReadingTimeNow(nowEpochMs: Long = System.currentTimeMillis()) {
         if (!isReaderForeground) return
         if (!_uiState.value.settings.trackReadingStats) {
             lastTimeTickEpochMs = nowEpochMs
@@ -1170,13 +1218,14 @@ class ReaderViewModel(
             pendingPagesTurned = 0
             return
         }
+        val idleTimeoutMs = _uiState.value.settings.sanitizedReadingStatsIdleTimeoutMs
         val idleMs = nowEpochMs - lastActivityEpochMs
-        if (idleMs > READING_IDLE_TIMEOUT_MS) {
-            // Do not count time after 5 minutes without scroll or page-turn activity.
+        if (idleMs > idleTimeoutMs) {
+            // Do not count time after the configured idle timeout without scroll or page-turn activity.
             lastTimeTickEpochMs = nowEpochMs
             return
         }
-        val elapsedMs = (nowEpochMs - lastTimeTickEpochMs).coerceIn(0L, READING_IDLE_TIMEOUT_MS)
+        val elapsedMs = (nowEpochMs - lastTimeTickEpochMs).coerceIn(0L, idleTimeoutMs)
         val deltaSeconds = elapsedMs / ONE_SECOND_MS
         if (deltaSeconds <= 0L) return
         lastTimeTickEpochMs = nowEpochMs
@@ -1357,14 +1406,44 @@ class ReaderViewModel(
                     .orEmpty()
             }
         _uiState.update { it.copy(lookupText = seed, showOverlay = false) }
+        viewModelScope.launch {
+            val status = localLlmAdvisor?.availability()
+            if (status != null) {
+                _uiState.update { it.copy(aiAvailability = status) }
+            }
+        }
     }
 
     fun dismissLookup() {
         _uiState.update { it.copy(lookupText = null) }
     }
 
+    suspend fun translateWithLocalAi(
+        text: String,
+        targetLanguageName: String,
+        targetLanguageCode: String,
+    ): LocalAiTranslationResult {
+        val advisor =
+            localLlmAdvisor
+                ?: return LocalAiTranslationResult(
+                    success = false,
+                    errorMessage = "No local AI model installed.",
+                    needsSetup = true,
+                )
+        val result = advisor.translateText(text, targetLanguageName, targetLanguageCode)
+        val refreshed = advisor.availability()
+        _uiState.update { it.copy(aiAvailability = refreshed) }
+        return result
+    }
+
     fun setZoomedImageUrl(url: String?) {
         _uiState.update { it.copy(zoomedImageUrl = url) }
+    }
+
+    fun onVisibleTextPageRangeChanged(range: TextPageRange?) {
+        _uiState.update { cur ->
+            if (cur.visibleTextPageRange == range) cur else cur.copy(visibleTextPageRange = range)
+        }
     }
 
     fun onVisibleLineRangeChanged(
@@ -1954,7 +2033,6 @@ class ReaderViewModel(
         flushProgressNow()
         activeTextSession?.close()
         activeTextSession = null
-        _openedPublication.value?.close()
         _openedPublication.value = null
         super.onCleared()
     }
@@ -1975,7 +2053,6 @@ class ReaderViewModel(
         private const val MAX_KEEP_AWAKE_SECONDS = MAX_KEEP_AWAKE_MINUTES * SECONDS_PER_MINUTE
         private const val ONE_SECOND_MS = 1_000L
         private const val READING_TICK_INTERVAL_MS = 15_000L
-        private const val READING_IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
         private const val LLM_SAMPLE_LIMIT = 8_000
         private const val READ_BUFFER_BYTES = 32 * 1024
         private const val MAX_TEXT_FILE_BYTES = 24 * 1024 * 1024

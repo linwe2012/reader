@@ -76,6 +76,9 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ScanPhase
+import com.linleon.reader.model.ScanProgress
+import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 /** UI state rendered by the full-screen File Scan management screen. */
@@ -85,14 +88,17 @@ data class FileScanUiState(
     val totalDocuments: Int = 0,
     val totalAuthors: Int = 0,
     val activeScanTasks: Int = 0,
+    val scanProgress: ScanProgress? = null,
     val hasAllFilesAccess: Boolean = false,
     val statusMessage: String? = null,
+    val scanFeedback: ScanFeedback? = null,
 )
 
 /** Callbacks from FileScanScreen to the host navigation / ViewModel layer. */
 data class FileScanScreenCallbacks(
     val onBack: () -> Unit,
     val onStartScan: () -> Unit,
+    val onCancelScan: () -> Unit = {},
     val onAddFolder: () -> Unit,
     val onRescanFolder: (FolderScanConfig) -> Unit,
     val onToggleFolderEnabled: (String, Boolean) -> Unit = { _, _ -> },
@@ -129,8 +135,9 @@ fun FileScanScreen(
     var showFormatsDialog by remember { mutableStateOf(false) }
     var showPermissionDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.statusMessage) {
-        val msg = state.statusMessage ?: return@LaunchedEffect
+    val scanMessage = scanFeedbackText(state.scanFeedback)
+    LaunchedEffect(state.statusMessage, scanMessage) {
+        val msg = scanMessage ?: state.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         callbacks.onDismissStatus()
     }
@@ -176,6 +183,7 @@ fun FileScanScreen(
                         callbacks.onStartScan()
                     }
                 },
+                onCancelScan = callbacks.onCancelScan,
                 onToggleAutostart = { enabled ->
                     callbacks.onUpdateSettings { it.copy(scanAutostart = enabled) }
                 },
@@ -284,6 +292,7 @@ private fun FileScanOverviewCard(
     state: FileScanUiState,
     chrome: QuietChromeTokens,
     onScanNow: () -> Unit,
+    onCancelScan: () -> Unit,
     onToggleAutostart: (Boolean) -> Unit,
 ) {
     val isScanning = state.activeScanTasks > 0
@@ -357,37 +366,32 @@ private fun FileScanOverviewCard(
         }
 
         if (isScanning) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                color = chrome.accent,
-                trackColor = chrome.borderSubtle,
-            )
+            ScanProgressPanel(progress = state.scanProgress, chrome = chrome)
         }
 
         Button(
-            onClick = onScanNow,
-            enabled = !isScanning,
+            onClick = if (isScanning) onCancelScan else onScanNow,
             shape = RoundedCornerShape(12.dp),
             colors =
                 ButtonDefaults.buttonColors(
-                    containerColor = chrome.accent,
-                    contentColor = Color.White,
-                    disabledContainerColor = chrome.accent.copy(alpha = 0.45f),
-                    disabledContentColor = Color.White.copy(alpha = 0.85f),
+                    containerColor = if (isScanning) chrome.card else chrome.accent,
+                    contentColor = if (isScanning) chrome.ink else Color.White,
                 ),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         ) {
-            Icon(
-                Lucide.RefreshCw,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(8.dp))
+            if (!isScanning) {
+                Icon(
+                    Lucide.RefreshCw,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text =
                     if (isScanning) {
-                        stringResource(UiR.string.scan_scanning_label)
+                        stringResource(UiR.string.scan_cancel_cta)
                     } else {
                         stringResource(UiR.string.scan_now_cta)
                     },
@@ -405,6 +409,101 @@ private fun FileScanOverviewCard(
             onCheckedChange = onToggleAutostart,
             chrome = chrome,
         )
+    }
+}
+
+@Composable
+private fun ScanProgressPanel(
+    progress: ScanProgress?,
+    chrome: QuietChromeTokens,
+) {
+    val phaseLabel =
+        when (progress?.phase) {
+            ScanPhase.IMPORTING -> stringResource(UiR.string.scan_phase_importing)
+            ScanPhase.HYDRATING -> stringResource(UiR.string.scan_phase_hydrating)
+            else -> stringResource(UiR.string.scan_phase_discovering)
+        }
+    val headerLeft =
+        if (!progress?.sourceName.isNullOrBlank()) {
+            "$phaseLabel · ${progress.sourceName}"
+        } else {
+            phaseLabel
+        }
+    val fraction = progress?.fraction
+    val headerRight =
+        when {
+            fraction != null -> "${progress.processedCount}/${progress.totalCount} (${(fraction * PERCENT_SCALE).roundToInt()}%)"
+            progress != null && progress.discoveredCount > 0 ->
+                stringResource(UiR.string.scan_discovered_count, progress.discoveredCount)
+            else -> ""
+        }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = headerLeft,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            if (headerRight.isNotEmpty()) {
+                Text(
+                    text = headerRight,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.accent,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (fraction != null) {
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                color = chrome.accent,
+                trackColor = chrome.borderSubtle,
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                color = chrome.accent,
+                trackColor = chrome.borderSubtle,
+            )
+        }
+        val detailParts =
+            buildList {
+                if (progress != null && (progress.importedCount > 0 || progress.updatedCount > 0 || progress.skippedCount > 0)) {
+                    add(
+                        stringResource(
+                            UiR.string.scan_progress_counts,
+                            progress.importedCount,
+                            progress.updatedCount,
+                            progress.skippedCount,
+                        ),
+                    )
+                }
+                if (!progress?.currentFileName.isNullOrBlank()) {
+                    add(progress.currentFileName)
+                }
+            }
+        if (detailParts.isNotEmpty()) {
+            Text(
+                text = detailParts.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = chrome.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -1035,3 +1134,4 @@ private fun FormatsDialog(
 
 private const val BYTES_PER_KB = 1024L
 private const val DISABLED_OPTION_ALPHA = 0.48f
+private const val PERCENT_SCALE = 100f

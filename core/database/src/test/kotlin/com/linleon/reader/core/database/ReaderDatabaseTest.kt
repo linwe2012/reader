@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.linleon.reader.core.database.repository.RoomBookRepository
 import com.linleon.reader.core.database.repository.RoomBookmarkRepository
 import com.linleon.reader.core.database.repository.RoomCollectionRepository
+import com.linleon.reader.core.database.repository.RoomFolderScanRepository
 import com.linleon.reader.core.database.repository.RoomReadingProgressRepository
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookFormat
@@ -13,6 +14,7 @@ import com.linleon.reader.model.BookIdentity
 import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.Bookmark
+import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LocatorCodec
@@ -59,6 +61,27 @@ class ReaderDatabaseTest {
     fun tearDown() {
         database.close()
     }
+
+    @Test
+    fun finishingScanCannotRestoreRemovedOrReenableDisabledFolder() =
+        runTest {
+            val folders = RoomFolderScanRepository(database.folderScanConfigDao())
+            val config = FolderScanConfig(treeUri = "content://test/folder", displayName = "Books")
+            folders.saveConfig(config)
+            folders.setEnabled(config.treeUri, false)
+            folders.markScanned(config.treeUri, 100L)
+            val disabled = folders.getConfig(config.treeUri)!!
+            assertFalse(disabled.isEnabled)
+            assertNull(disabled.lastScannedAtEpochMs)
+            folders.setEnabled(config.treeUri, true)
+            folders.markScanned(config.treeUri, 200L)
+            folders.markScanned(config.treeUri, 100L)
+            assertEquals(200L, folders.getConfig(config.treeUri)?.lastScannedAtEpochMs)
+            folders.deleteConfig(config.treeUri)
+            folders.markScanned(config.treeUri, 300L)
+            folders.setEnabled(config.treeUri, true)
+            assertNull(folders.getConfig(config.treeUri))
+        }
 
     @Test
     fun reimportPreservesUserOverridesAndDeduplicates() =
@@ -172,5 +195,59 @@ class ReaderDatabaseTest {
             bookRepository.removeFromLibrary(id)
             assertNull(progressRepository.getProgress(id))
             assertTrue(bookmarkRepository.observeBookmarks(id).first().isEmpty())
+        }
+
+    @Test
+    fun rescanUpsertPreservesCollectionsBookmarksAndProgress() =
+        runTest {
+            val collection = collectionRepository.createCollection("Favorites")
+            val id = BookIdentity.generateId(BookSourceType.LOCAL_SAF, "content://books/rescan.epub")
+            val initial =
+                Book(
+                    id = id,
+                    sourceType = BookSourceType.LOCAL_SAF,
+                    sourceUri = "content://books/rescan.epub",
+                    format = BookFormat.EPUB,
+                    title = "Initial Title",
+                    author = "Author A",
+                    addedAtEpochMs = 100L,
+                )
+            assertTrue(bookRepository.upsertBookPreservingOverrides(initial))
+            collectionRepository.setBookCollections(id, setOf(collection.id))
+            val locatorJson = LocatorCodec.encode(LocatorData(href = "/ch1.xhtml", progression = 0.25))
+            progressRepository.saveProgress(
+                ReadingProgress(bookId = id, locatorJson = locatorJson, progression = 0.25, updatedAtEpochMs = 200L),
+            )
+            bookmarkRepository.addBookmark(
+                Bookmark(
+                    id = "bm-keep",
+                    bookId = id,
+                    locatorJson = locatorJson,
+                    chapterTitle = "Chapter 1",
+                    excerpt = "Keep me",
+                    progression = 0.25,
+                    createdAtEpochMs = 210L,
+                ),
+            )
+
+            // Single upsert (metadata refresh / hydration) must not CASCADE-delete child tables.
+            assertFalse(
+                bookRepository.upsertBookPreservingOverrides(
+                    initial.copy(title = "Hydrated Title", coverPath = "/tmp/cover.jpg"),
+                ),
+            )
+            // Batch upsert (full-device rescan) must also preserve all child rows.
+            val (imported, updated) =
+                bookRepository.upsertBooksPreservingOverrides(
+                    listOf(initial.copy(title = "Rescanned Title", localFilePath = "/storage/emulated/0/Books/rescan.epub")),
+                )
+            assertEquals(0, imported)
+            assertEquals(1, updated)
+
+            val loaded = bookRepository.getBook(id)
+            assertNotNull(loaded)
+            assertEquals(setOf(collection.id), loaded!!.collectionIds)
+            assertEquals(locatorJson, progressRepository.getProgress(id)?.locatorJson)
+            assertEquals(1, bookmarkRepository.observeBookmarks(id).first().size)
         }
 }

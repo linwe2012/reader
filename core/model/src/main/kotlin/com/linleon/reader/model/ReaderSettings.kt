@@ -134,6 +134,13 @@ enum class ChineseScriptMode(
     TRADITIONAL_HK("港"),
 }
 
+/** Surface glass style for the TTS player, voice drawer, and voice popover. */
+enum class TtsPlayerGlassStyle {
+    SOLID,
+    FROSTED,
+    LIQUID_GLASS,
+}
+
 /** Reader surface theme presets. */
 enum class ReaderThemePreset {
     LIGHT,
@@ -232,7 +239,8 @@ data class ReaderSettings(
     val gestureConfig: ReaderGestureConfig = ReaderGestureConfig(),
     val verticalGestureConfig: ReaderGestureConfig? = null,
     val animatePageTurns: Boolean = true,
-    val pageTurnStyle: PageTurnStyle = PageTurnStyle.FLIP_3D,
+    val pageTurnStyle: PageTurnStyle = PageTurnStyle.PHYSICAL_CURL,
+    val pageTurnSoundEnabled: Boolean = false,
     val animateBookOpenTransition: Boolean = true,
     val bookAnimationSpeed: BookAnimationSpeed = BookAnimationSpeed.STANDARD,
     val bookAnimationSpeedMultiplier: Float = DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER,
@@ -242,6 +250,8 @@ data class ReaderSettings(
     val hideReaderNavigationBar: Boolean = true,
     val openLastBookOnLaunch: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
+    val epubBackgroundPreloadEnabled: Boolean = true,
+    val epubLastPageSnapshotEnabled: Boolean = true,
     val showLibraryBottomBar: Boolean = true,
     val libraryTitleOnly: Boolean = false,
     val showLibraryReadProgress: Boolean = false,
@@ -260,14 +270,17 @@ data class ReaderSettings(
     val librarySpineShowFormat: Boolean = true,
     val librarySpineShowProgress: Boolean = true,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
+    val lastLibraryCollectionId: String? = null,
     val showReaderBottomTabBar: Boolean = true,
     val showFloatingLightingControl: Boolean = false,
     val readerOverlayBlurEnabled: Boolean = false,
     val ttsOverlayBlurEnabled: Boolean = true,
+    val ttsPlayerGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.FROSTED,
     val ttsPlayerDimLevel: Float = DEFAULT_TTS_PLAYER_DIM_LEVEL,
     val ttsPlayerTransparency: Float = DEFAULT_TTS_PLAYER_TRANSPARENCY,
     val ttsPlayerBlurRadiusDp: Float = DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
     val ttsPlayerDepth: Float = DEFAULT_TTS_PLAYER_DEPTH,
+    val ttsPlayerShadow: Float = DEFAULT_TTS_PLAYER_SHADOW,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
     val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
     val readerMenuOrder: List<String> = emptyList(),
@@ -279,6 +292,14 @@ data class ReaderSettings(
     val ttsVoiceId: String? = null,
     val ttsSpeechRate: Float = TtsUiState.DEFAULT_SPEECH_RATE,
     val ttsPitch: Float = TtsUiState.DEFAULT_PITCH,
+    val ttsAiDialogueEnabled: Boolean = false,
+    val ttsAiToneModulationEnabled: Boolean = true,
+    val ttsAiBackend: LocalAiBackend = LocalAiBackend.AUTO,
+    val ttsAiModelId: String? = null,
+    val ttsVoiceMale1Id: String? = null,
+    val ttsVoiceMale2Id: String? = null,
+    val ttsVoiceFemale1Id: String? = null,
+    val ttsVoiceFemale2Id: String? = null,
     val showFooterBar: Boolean = true,
     val showFooterChapter: Boolean = true,
     val showFooterProgress: Boolean = true,
@@ -297,6 +318,7 @@ data class ReaderSettings(
     val accentColorHex: String? = null,
     val autoCheckUpdates: Boolean = false,
     val trackReadingStats: Boolean = true,
+    val readingStatsIdleTimeoutMinutes: Int = DEFAULT_READING_STATS_IDLE_TIMEOUT_MINUTES,
     val scanAutostart: Boolean = false,
     val scanEverywhereOnDevice: Boolean = false,
     val scanInDownloads: Boolean = true,
@@ -363,11 +385,36 @@ data class ReaderSettings(
     val sanitizedTtsPlayerDepth: Float
         get() = ttsPlayerDepth.coerceIn(MIN_TTS_PLAYER_DEPTH, MAX_TTS_PLAYER_DEPTH)
 
+    val sanitizedTtsPlayerShadow: Float
+        get() = ttsPlayerShadow.coerceIn(MIN_TTS_PLAYER_SHADOW, MAX_TTS_PLAYER_SHADOW)
+
+    fun toTtsDialogueConfig(): TtsDialogueConfig =
+        TtsDialogueConfig(
+            enabled = ttsAiDialogueEnabled,
+            toneModulationEnabled = ttsAiToneModulationEnabled,
+            backend = ttsAiBackend,
+            modelId = ttsAiModelId,
+            male1VoiceId = ttsVoiceMale1Id,
+            male2VoiceId = ttsVoiceMale2Id,
+            female1VoiceId = ttsVoiceFemale1Id,
+            female2VoiceId = ttsVoiceFemale2Id,
+        )
+
     val sanitizedLibraryGridColumns: Int
         get() = if (libraryGridColumns in MIN_LIBRARY_GRID_COLUMNS..MAX_LIBRARY_GRID_COLUMNS) libraryGridColumns else 0
 
     val sanitizedLibraryCoverRadiusDp: Int
         get() = libraryCoverRadiusDp.coerceIn(0, MAX_LIBRARY_COVER_RADIUS_DP)
+
+    val sanitizedReadingStatsIdleTimeoutMinutes: Int
+        get() =
+            readingStatsIdleTimeoutMinutes.coerceIn(
+                MIN_READING_STATS_IDLE_TIMEOUT_MINUTES,
+                MAX_READING_STATS_IDLE_TIMEOUT_MINUTES,
+            )
+
+    val sanitizedReadingStatsIdleTimeoutMs: Long
+        get() = sanitizedReadingStatsIdleTimeoutMinutes * 60_000L
 
     /** Returns the gesture config active for [mode] (vertical scroll falls back to horizontal config). */
     fun effectiveGestureConfig(mode: ReadingMode): ReaderGestureConfig =
@@ -467,7 +514,11 @@ data class ReaderSettings(
 
         const val MIN_TTS_PLAYER_DEPTH = 0.0f
         const val MAX_TTS_PLAYER_DEPTH = 1.0f
-        const val DEFAULT_TTS_PLAYER_DEPTH = 0.65f
+        const val DEFAULT_TTS_PLAYER_DEPTH = 0.0f
+
+        const val MIN_TTS_PLAYER_SHADOW = 0.0f
+        const val MAX_TTS_PLAYER_SHADOW = 1.0f
+        const val DEFAULT_TTS_PLAYER_SHADOW = 0.35f
 
         const val MIN_LIBRARY_GRID_COLUMNS = 2
         const val MAX_LIBRARY_GRID_COLUMNS = 4
@@ -517,6 +568,10 @@ data class ReaderSettings(
         const val MAX_MARGIN_DP = 64
         const val DEFAULT_HORIZONTAL_MARGIN_DP = 20
         const val DEFAULT_VERTICAL_MARGIN_DP = 16
+        const val MIN_READING_STATS_IDLE_TIMEOUT_MINUTES = 1
+        const val MAX_READING_STATS_IDLE_TIMEOUT_MINUTES = 30
+        const val DEFAULT_READING_STATS_IDLE_TIMEOUT_MINUTES = 5
+        val READING_STATS_IDLE_TIMEOUT_OPTIONS: List<Int> = listOf(2, 5, 10, 15)
 
         private val hexRegex = Regex("^#[0-9A-Fa-f]{6}$")
 

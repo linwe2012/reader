@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.reader
 
+import com.linleon.reader.feature.reader.text.TextPageRange
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.LocatorData
@@ -36,6 +37,72 @@ class ReaderUiStateBookmarkIdentityTest {
         val saved = pageBookmark(position = 2_000_000)
 
         assertSame(saved, singleLineState(textLocator(2_000_000), saved).findPageBookmark())
+    }
+
+    @Test
+    fun bookmarkInsideFirstVisibleLineAfterReflowStillMatchesPage() {
+        // A wider reflowed page starts partway through line 0 and continues to line 1.
+        // A bookmark later on line 0 remains on this page even though its offset
+        // differs from the page's starting offset.
+        val saved = pageBookmark(position = 500, line = 0)
+        val state =
+            ReaderUiState(
+                currentLocator = textLocator(position = 100, line = 0),
+                bookmarks = listOf(saved),
+                visibleStartLine = 0,
+                visibleEndLine = 1,
+                visibleTextPageRange = TextPageRange(0, 100, 1, 50),
+            )
+
+        assertSame(saved, state.findPageBookmark())
+    }
+
+    @Test
+    fun bookmarkBeforeFirstVisibleCharacterIsNotOnReflowedPage() {
+        val saved = pageBookmark(position = 50, line = 0)
+        val state =
+            ReaderUiState(
+                currentLocator = textLocator(position = 100, line = 0),
+                bookmarks = listOf(saved),
+                visibleStartLine = 0,
+                visibleEndLine = 1,
+                visibleTextPageRange = TextPageRange(0, 100, 1, 50),
+            )
+
+        assertNull(state.findPageBookmark())
+    }
+
+    @Test
+    fun sameLinePageEndIsExclusiveAndAdjacentBookmarksRemainIndependent() {
+        val inside = pageBookmark(position = 199, line = 0)
+        val atEnd = pageBookmark(position = 200, line = 0)
+        val before = pageBookmark(position = 99, line = 0)
+        val state =
+            ReaderUiState(
+                currentLocator = textLocator(position = 150, line = 0),
+                bookmarks = listOf(before, atEnd, inside),
+                visibleStartLine = 0,
+                visibleEndLine = 0,
+                visibleTextPageRange = TextPageRange(0, 100, 0, 200),
+            )
+
+        assertSame(inside, state.findPageBookmark())
+        assertNull(state.copy(bookmarks = listOf(before, atEnd)).findPageBookmark())
+    }
+
+    @Test
+    fun reflowedAnchorInsidePageMatchesBookmarkBeforeOrAfterAnchor() {
+        val saved = pageBookmark(position = 120, line = 0)
+        val state =
+            ReaderUiState(
+                currentLocator = textLocator(position = 150, line = 0),
+                bookmarks = listOf(saved),
+                visibleStartLine = 0,
+                visibleEndLine = 0,
+                visibleTextPageRange = TextPageRange(0, 100, 0, 200),
+            )
+
+        assertSame(saved, state.findPageBookmark())
     }
 
     @Test

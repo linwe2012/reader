@@ -20,13 +20,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.CircleQuestionMark
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Gauge
@@ -57,6 +61,7 @@ import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkNoteCodec
+import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingStatsDaily
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -86,11 +91,14 @@ fun ReadingStatsScreen(
     showBackButton: Boolean = true,
     trackingEnabled: Boolean = true,
     onToggleTracking: (Boolean) -> Unit = {},
+    idleTimeoutMinutes: Int = ReaderSettings.DEFAULT_READING_STATS_IDLE_TIMEOUT_MINUTES,
+    onSelectIdleTimeoutMinutes: (Int) -> Unit = {},
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
 
+    var showInfoDialog by rememberSaveable { mutableStateOf(false) }
     var selectedPeriodName by rememberSaveable { mutableStateOf(StatsPeriod.WEEK.name) }
     val selectedPeriod =
         remember(selectedPeriodName) {
@@ -221,7 +229,7 @@ fun ReadingStatsScreen(
             val trackedByBook = dailyStats.groupBy { it.bookId.value }.mapValues { (_, list) -> list.sumOf { it.readingSeconds } }
             books
                 .mapNotNull { book ->
-                    val author = book.author?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val author = book.author.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                     val sec = maxOf(book.totalReadingTimeSeconds, trackedByBook[book.id.value] ?: 0L)
                     Triple(author, 1, sec)
                 }.groupBy { it.first }
@@ -249,6 +257,15 @@ fun ReadingStatsScreen(
                         }
                     }
                 },
+                actions = {
+                    IconButton(onClick = { showInfoDialog = true }) {
+                        Icon(
+                            Lucide.CircleQuestionMark,
+                            contentDescription = stringResource(UiR.string.stats_info_cd),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                },
             )
         },
     ) { innerPadding ->
@@ -257,49 +274,113 @@ fun ReadingStatsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Tracking Toggle
+            // Tracking Toggle & Idle Timeout
             item(key = "tracking_toggle") {
                 Surface(
-                    onClick = { onToggleTracking(!trackingEnabled) },
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
                     border = BorderStroke(0.75.dp, borderColor),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onToggleTracking(!trackingEnabled) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text(
-                                text = stringResource(UiR.string.stats_tracking_toggle_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text =
-                                    stringResource(
-                                        if (trackingEnabled) {
-                                            UiR.string.stats_tracking_on_sub
-                                        } else {
-                                            UiR.string.stats_tracking_off_sub
-                                        },
-                                    ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = textSecondary,
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.stats_tracking_toggle_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text =
+                                        stringResource(
+                                            if (trackingEnabled) {
+                                                UiR.string.stats_tracking_on_sub
+                                            } else {
+                                                UiR.string.stats_tracking_off_sub
+                                            },
+                                        ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = textSecondary,
+                                )
+                            }
+                            Switch(
+                                checked = trackingEnabled,
+                                onCheckedChange = onToggleTracking,
                             )
                         }
-                        Switch(
-                            checked = trackingEnabled,
-                            onCheckedChange = onToggleTracking,
-                        )
+                        if (trackingEnabled) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = borderColor,
+                            )
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(UiR.string.stats_idle_timeout_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = stringResource(UiR.string.stats_idle_timeout_sub, idleTimeoutMinutes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = textSecondary,
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        ReaderSettings.READING_STATS_IDLE_TIMEOUT_OPTIONS.forEach { minutes ->
+                                            val selected = idleTimeoutMinutes == minutes
+                                            Surface(
+                                                onClick = { onSelectIdleTimeoutMinutes(minutes) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                                shadowElevation = if (selected) 1.dp else 0.dp,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(UiR.string.stats_idle_minutes_short, minutes),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (selected) accent else textSecondary,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -672,6 +753,54 @@ fun ReadingStatsScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showInfoDialog = false },
+            title = {
+                Text(
+                    text = stringResource(UiR.string.stats_info_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(UiR.string.stats_info_how_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.stats_info_how_body, idleTimeoutMinutes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = textSecondary,
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(UiR.string.stats_info_why_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.stats_info_why_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = textSecondary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInfoDialog = false }) {
+                    Text(text = stringResource(UiR.string.action_close))
+                }
+            },
+        )
     }
 }
 

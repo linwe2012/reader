@@ -27,6 +27,20 @@ class RoomFolderScanRepository(
         dao.upsertConfig(config.toEntity())
     }
 
+    override suspend fun markScanned(
+        treeUri: String,
+        scannedAtEpochMs: Long,
+    ) {
+        dao.markScanned(treeUri, scannedAtEpochMs)
+    }
+
+    override suspend fun setEnabled(
+        treeUri: String,
+        enabled: Boolean,
+    ) {
+        dao.setEnabled(treeUri, enabled)
+    }
+
     override suspend fun deleteConfig(treeUri: String) {
         dao.deleteConfig(treeUri)
     }

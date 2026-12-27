@@ -69,6 +69,7 @@ data class TtsUiState(
     val currentSentence: TtsSentence? = null,
     val sentenceIndex: Int = 0,
     val totalSentences: Int = 0,
+    val activeSpeakerLabel: String? = null,
     val errorMessage: String? = null,
 ) {
     companion object {

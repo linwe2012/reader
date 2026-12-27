@@ -8,9 +8,24 @@ enum class ReadingMode {
 
 /** Page turn transition style in horizontal paginated reading mode. */
 enum class PageTurnStyle {
-    FLIP_3D,
+    PHYSICAL_CURL,
+    RIDGE_PUSH,
+    BURN_THROUGH,
+    FLUID_INK_WASH,
     SLIDE,
     NONE,
+    ;
+
+    val isProcedural: Boolean
+        get() =
+            when (this) {
+                PHYSICAL_CURL,
+                RIDGE_PUSH,
+                BURN_THROUGH,
+                FLUID_INK_WASH,
+                -> true
+                SLIDE, NONE -> false
+            }
 }
 
 /** Tap regions for reader navigation and overlay toggling. */

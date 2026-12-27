@@ -7,3 +7,7 @@ allow_scripts_dir = true
 scripts_dir = "scripts"
 release_cmd = "scripts/release.sh"
 allow = ["./gradlew", "adb", "emulator", "avdmanager", "apksigner", "java", "gh", "git", "python3", "jarsigner", "keytool"]
+
+[devices]
+redmi-k50 = "192.168.31.65:45793"
+redmi-k70 = "192.168.31.237:41301"

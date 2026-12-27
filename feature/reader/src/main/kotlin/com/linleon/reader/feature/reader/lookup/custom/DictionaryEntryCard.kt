@@ -144,9 +144,10 @@ fun DictionaryEntryCard(
                     )
                 }
                 is DictionaryVisual.SvgFrames -> {
-                    SvgFramesPlaceholder(
+                    AnimatedSvgFramesSection(
                         visual = visual,
                         languageTag = languageTag,
+                        autoPlay = autoPlay,
                     )
                 }
                 DictionaryVisual.None -> Unit
@@ -426,49 +427,152 @@ private fun AnimatedGoBoardCanvas(
 }
 
 @Composable
-private fun SvgFramesPlaceholder(
+private fun AnimatedSvgFramesSection(
     visual: DictionaryVisual.SvgFrames,
     languageTag: String,
+    autoPlay: Boolean,
 ) {
+    if (visual.frames.isEmpty()) return
     var frameIndex by remember(visual) { mutableIntStateOf(0) }
+    var isPlaying by remember(visual, autoPlay) { mutableStateOf(autoPlay && visual.frames.size > 1) }
     val safeIndex = frameIndex.coerceIn(0, visual.frames.lastIndex)
     val frame = visual.frames[safeIndex]
+    val aspect = (visual.width.toFloat() / visual.height.coerceAtLeast(1).toFloat()).coerceIn(0.65f, 1.8f)
 
-    LaunchedEffect(visual, safeIndex) {
-        if (visual.frames.size <= 1) return@LaunchedEffect
-        delay(frame.durationMs.toLong().coerceAtLeast(MIN_FRAME_MS))
+    LaunchedEffect(visual, isPlaying, safeIndex) {
+        if (!isPlaying || visual.frames.size <= 1) return@LaunchedEffect
+        val waitMs =
+            if (safeIndex == visual.frames.lastIndex) {
+                maxOf(frame.durationMs.toLong(), END_HOLD_MS)
+            } else {
+                frame.durationMs.toLong().coerceAtLeast(MIN_FRAME_MS)
+            }
+        delay(waitMs)
         frameIndex = (safeIndex + 1) % visual.frames.size
     }
 
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SvgFrameCanvas(
+            svgMarkup = frame.svg,
+            fallbackWidth = visual.width,
+            fallbackHeight = visual.height,
+            modifier =
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = SVG_MAX_WIDTH_DP.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(aspect)
+                    .clip(RoundedCornerShape(10.dp)),
+        )
+
+        frame.note?.resolve(languageTag)?.let { noteText ->
+            Text(
+                text = noteText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (visual.frames.size > 1) {
+            SvgPlaybackControls(
+                currentStep = safeIndex + 1,
+                totalSteps = visual.frames.size,
+                isPlaying = isPlaying,
+                onTogglePlay = { isPlaying = !isPlaying },
+                onPrevious = {
+                    isPlaying = false
+                    frameIndex = (safeIndex - 1).coerceAtLeast(0)
+                },
+                onNext = {
+                    isPlaying = false
+                    frameIndex = (safeIndex + 1).coerceAtMost(visual.frames.lastIndex)
+                },
+                onReplay = {
+                    frameIndex = 0
+                    isPlaying = true
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SvgPlaybackControls(
+    currentStep: Int,
+    totalSteps: Int,
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onReplay: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text =
-                    stringResource(
-                        UiR.string.dictionary_svg_animation,
-                        safeIndex + 1,
-                        visual.frames.size,
-                        visual.width,
-                        visual.height,
-                    ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            frame.note?.resolve(languageTag)?.let { noteText ->
-                Text(
-                    text = noteText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onPrevious,
+                enabled = currentStep > 1,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    Lucide.SkipBack,
+                    contentDescription = stringResource(UiR.string.dictionary_previous_step),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            IconButton(
+                onClick = onTogglePlay,
+                modifier =
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
+                    contentDescription =
+                        if (isPlaying) {
+                            stringResource(UiR.string.dictionary_pause_animation)
+                        } else {
+                            stringResource(UiR.string.dictionary_play_animation)
+                        },
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            IconButton(
+                onClick = onNext,
+                enabled = currentStep < totalSteps,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    Lucide.SkipForward,
+                    contentDescription = stringResource(UiR.string.dictionary_next_step),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            IconButton(
+                onClick = onReplay,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    Lucide.RefreshCw,
+                    contentDescription = stringResource(UiR.string.dictionary_replay_animation),
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }
+        Text(
+            text = "$currentStep / $totalSteps",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -740,3 +844,4 @@ private const val MIN_VISIBLE_ALPHA = 0.02f
 private const val BOARD_CORNER_PX = 18f
 
 private const val BOARD_MAX_WIDTH_DP = 260
+private const val SVG_MAX_WIDTH_DP = 280

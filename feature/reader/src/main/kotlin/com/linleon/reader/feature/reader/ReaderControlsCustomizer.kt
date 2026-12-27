@@ -302,6 +302,10 @@ internal fun ReaderPopoverPanel(
     blurRadius: Dp = 22.dp,
     surfaceAlphaMultiplier: Float = 1f,
     chromeAlpha: Float = 1f,
+    liquidGlass: Boolean = false,
+    backdropDimAlpha: Float = 0f,
+    shadowElevation: Dp = 18.dp,
+    sheenStrength: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
@@ -324,11 +328,14 @@ internal fun ReaderPopoverPanel(
         contentColor = chrome.ink,
         border = BorderStroke(1.dp, chrome.border),
         tonalElevation = 0.dp,
-        shadowElevation = 18.dp,
+        shadowElevation = shadowElevation,
         lightAlpha = surfaceAlpha ?: 0.72f,
         darkAlpha = surfaceAlpha ?: 0.68f,
         blurRadius = blurRadius,
+        sheenStrength = sheenStrength,
         surfaceAlphaMultiplier = bgAlphaScale,
+        liquidGlass = liquidGlass,
+        backdropDimAlpha = backdropDimAlpha,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

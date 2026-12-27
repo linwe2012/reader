@@ -1,0 +1,242 @@
+package com.linleon.reader.feature.tts
+
+import android.content.Context
+import com.linleon.reader.model.BookCharacterVoice
+import com.linleon.reader.model.BookId
+import com.linleon.reader.model.CachedQuoteAttribution
+import com.linleon.reader.model.DialogueBatchItem
+import com.linleon.reader.model.DialogueGender
+import com.linleon.reader.model.DialogueQuoteAttribution
+import com.linleon.reader.model.DialogueTone
+import com.linleon.reader.model.TtsVoiceSlot
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+
+/**
+ * Atomic per-book JSON persistence for stabilized character-to-voice-slot assignments
+ * and cached sentence quote attributions so reopening a book never recomputes analyzed quotes.
+ */
+class BookDialogueStore(
+    private val cacheDir: File,
+) {
+    constructor(context: Context) : this(File(context.filesDir, CACHE_DIR_NAME))
+
+    private data class BookCache(
+        val cast: MutableMap<String, BookCharacterVoice> = linkedMapOf(),
+        val sentences: MutableMap<String, List<CachedQuoteAttribution>> = linkedMapOf(),
+    )
+
+    private val lock = Any()
+    private val memoryCache = mutableMapOf<String, BookCache>()
+
+    fun getCachedAttributions(
+        bookId: BookId,
+        sentenceHash: String,
+    ): List<CachedQuoteAttribution>? =
+        synchronized(lock) {
+            ensureLoadedLocked(bookId).sentences[sentenceHash]
+        }
+
+    fun knownCast(bookId: BookId): Map<String, DialogueGender> =
+        synchronized(lock) {
+            ensureLoadedLocked(bookId)
+                .cast
+                .values
+                .associate { it.canonicalName to it.gender }
+        }
+
+    fun recordBatchResults(
+        bookId: BookId,
+        items: List<DialogueBatchItem>,
+        attributions: List<DialogueQuoteAttribution>,
+    ) {
+        if (items.isEmpty() || attributions.isEmpty()) return
+        val byQuoteId = attributions.associateBy { it.quoteId }
+        synchronized(lock) {
+            val cache = ensureLoadedLocked(bookId)
+            var dirty = false
+            for (item in items) {
+                val resolvedForSentence = mutableListOf<CachedQuoteAttribution>()
+                for (quote in item.quotes) {
+                    val raw = byQuoteId[quote.quoteId] ?: continue
+                    val canonical = DialogueSegmenter.normalizeSpeakerName(raw.speakerName)
+                    val key = canonical.lowercase(Locale.ROOT)
+                    val existing = if (key.isNotEmpty()) cache.cast[key] else null
+                    val effectiveGender =
+                        when {
+                            existing != null && existing.gender != DialogueGender.UNKNOWN -> existing.gender
+                            else -> raw.gender
+                        }
+                    val slot =
+                        if (existing != null) {
+                            existing.slot
+                        } else {
+                            DialogueSegmenter.assignSlotForSpeaker(canonical, effectiveGender, cache.cast)
+                        }
+                    if (key.isNotEmpty() && existing == null && slot != TtsVoiceSlot.NARRATOR) {
+                        cache.cast[key] =
+                            BookCharacterVoice(
+                                canonicalName = canonical,
+                                gender = effectiveGender,
+                                slot = slot,
+                            )
+                    }
+                    resolvedForSentence +=
+                        CachedQuoteAttribution(
+                            quoteIndex = quote.quoteIndex,
+                            speakerName = existing?.canonicalName ?: canonical,
+                            gender = effectiveGender,
+                            slot = slot,
+                            tone = raw.tone,
+                        )
+                }
+                if (resolvedForSentence.isNotEmpty()) {
+                    cache.sentences[item.sentenceHash] = resolvedForSentence
+                    dirty = true
+                }
+            }
+            if (dirty) {
+                persistLocked(bookId, cache)
+            }
+        }
+    }
+
+    fun clearBook(bookId: BookId) {
+        synchronized(lock) {
+            memoryCache.remove(bookId.value)
+            val file = fileForBook(bookId)
+            if (file.exists()) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun clearAll() {
+        synchronized(lock) {
+            memoryCache.clear()
+            if (cacheDir.exists()) {
+                cacheDir.listFiles()?.forEach { runCatching { it.delete() } }
+            }
+        }
+    }
+
+    private fun ensureLoadedLocked(bookId: BookId): BookCache {
+        memoryCache[bookId.value]?.let { return it }
+        val loaded = readFromDisk(fileForBook(bookId))
+        memoryCache[bookId.value] = loaded
+        return loaded
+    }
+
+    private fun readFromDisk(file: File): BookCache {
+        val cache = BookCache()
+        if (!file.exists()) return cache
+        runCatching {
+            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val castArr = root.optJSONArray(KEY_CAST)
+            if (castArr != null) {
+                for (i in 0 until castArr.length()) {
+                    val obj = castArr.optJSONObject(i) ?: continue
+                    val name = obj.optString(KEY_NAME).trim()
+                    val gender = runCatching { DialogueGender.valueOf(obj.optString(KEY_GENDER)) }.getOrDefault(DialogueGender.UNKNOWN)
+                    val slot = runCatching { TtsVoiceSlot.valueOf(obj.optString(KEY_SLOT)) }.getOrDefault(TtsVoiceSlot.NARRATOR)
+                    if (name.isNotEmpty()) {
+                        cache.cast[name.lowercase(Locale.ROOT)] = BookCharacterVoice(name, gender, slot)
+                    }
+                }
+            }
+            val sentencesObj = root.optJSONObject(KEY_SENTENCES)
+            if (sentencesObj != null) {
+                val keys = sentencesObj.keys()
+                while (keys.hasNext()) {
+                    val hash = keys.next()
+                    val arr = sentencesObj.optJSONArray(hash) ?: continue
+                    val list = mutableListOf<CachedQuoteAttribution>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        list +=
+                            CachedQuoteAttribution(
+                                quoteIndex = obj.optInt(KEY_QUOTE_INDEX, i),
+                                speakerName = obj.optString(KEY_NAME, ""),
+                                gender =
+                                    runCatching { DialogueGender.valueOf(obj.optString(KEY_GENDER)) }
+                                        .getOrDefault(DialogueGender.UNKNOWN),
+                                slot =
+                                    runCatching { TtsVoiceSlot.valueOf(obj.optString(KEY_SLOT)) }
+                                        .getOrDefault(TtsVoiceSlot.NARRATOR),
+                                tone =
+                                    runCatching { DialogueTone.valueOf(obj.optString(KEY_TONE)) }
+                                        .getOrDefault(DialogueTone.NEUTRAL),
+                            )
+                    }
+                    if (list.isNotEmpty()) {
+                        cache.sentences[hash] = list
+                    }
+                }
+            }
+        }
+        return cache
+    }
+
+    private fun persistLocked(
+        bookId: BookId,
+        cache: BookCache,
+    ) {
+        runCatching {
+            if (!cacheDir.exists()) cacheDir.mkdirs()
+            val root = JSONObject()
+            val castArr = JSONArray()
+            for (entry in cache.cast.values) {
+                castArr.put(
+                    JSONObject()
+                        .put(KEY_NAME, entry.canonicalName)
+                        .put(KEY_GENDER, entry.gender.name)
+                        .put(KEY_SLOT, entry.slot.name),
+                )
+            }
+            root.put(KEY_CAST, castArr)
+
+            val sentencesObj = JSONObject()
+            for ((hash, list) in cache.sentences) {
+                val arr = JSONArray()
+                for (q in list) {
+                    arr.put(
+                        JSONObject()
+                            .put(KEY_QUOTE_INDEX, q.quoteIndex)
+                            .put(KEY_NAME, q.speakerName)
+                            .put(KEY_GENDER, q.gender.name)
+                            .put(KEY_SLOT, q.slot.name)
+                            .put(KEY_TONE, q.tone.name),
+                    )
+                }
+                sentencesObj.put(hash, arr)
+            }
+            root.put(KEY_SENTENCES, sentencesObj)
+
+            val target = fileForBook(bookId)
+            val tmp = File(cacheDir, "${target.name}.tmp")
+            tmp.writeText(root.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    private fun fileForBook(bookId: BookId): File {
+        val safeName = DialogueSegmenter.sentenceHash(bookId.value)
+        return File(cacheDir, "book_$safeName.json")
+    }
+
+    companion object {
+        private const val CACHE_DIR_NAME = "tts_dialogue_cache"
+        private const val KEY_CAST = "cast"
+        private const val KEY_SENTENCES = "sentences"
+        private const val KEY_NAME = "name"
+        private const val KEY_GENDER = "gender"
+        private const val KEY_SLOT = "slot"
+        private const val KEY_QUOTE_INDEX = "qi"
+        private const val KEY_TONE = "tone"
+    }
+}

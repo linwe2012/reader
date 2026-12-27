@@ -9,12 +9,14 @@ import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.ImportResult
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -44,6 +46,88 @@ class LibraryViewModelSettingsTest {
     fun tearDown() {
         Dispatchers.resetMain()
     }
+
+    @Test
+    fun emptyOrFailedDeviceScanDoesNotCoverSelectedFolders() {
+        assertFalse(ImportResult().hasSuccessfulScanResults())
+        assertFalse(ImportResult(importedCount = 1, errors = listOf("Failed")).hasSuccessfulScanResults())
+        assertTrue(ImportResult(importedCount = 1).hasSuccessfulScanResults())
+        assertTrue(ImportResult(updatedCount = 1).hasSuccessfulScanResults())
+        assertTrue(ImportResult(skippedCount = 1).hasSuccessfulScanResults())
+    }
+
+    @Test
+    fun scanReportsPartialFailureAndDoesNotStartDuplicateWhileCancelling() =
+        runTest(dispatcher) {
+            var calls = 0
+            val importer =
+                object : BookImporter {
+                    override suspend fun importDocumentUri(uriString: String) = ImportResult()
+
+                    override suspend fun importFolderUri(treeUriString: String): ImportResult {
+                        calls += 1
+                        if (calls == 1) return ImportResult(importedCount = 2, errors = listOf("Unreadable"))
+                        awaitCancellation()
+                    }
+
+                    override suspend fun refreshBookMetadata(bookId: BookId) = false
+                }
+            val vm = LibraryViewModel(NoopBookRepository, NoopCollectionRepository, importer)
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+            val folder = FolderScanConfig(treeUri = "content://test/folder", displayName = "Test")
+            vm.onRescanFolder(folder)
+            advanceUntilIdle()
+            assertEquals(
+                ScanOutcome.PARTIAL,
+                vm.uiState.value.scanFeedback
+                    ?.outcome,
+            )
+            assertEquals(
+                2,
+                vm.uiState.value.scanFeedback
+                    ?.result
+                    ?.importedCount,
+            )
+            vm.onRescanFolder(folder)
+            vm.onRescanFolder(folder)
+            advanceUntilIdle()
+            assertEquals(2, calls)
+            vm.onCancelScan()
+            advanceUntilIdle()
+            assertEquals(
+                ScanOutcome.CANCELLED,
+                vm.uiState.value.scanFeedback
+                    ?.outcome,
+            )
+            assertFalse(vm.uiState.value.isImporting)
+            collectJob.cancel()
+        }
+
+    @Test
+    fun scanReportsThrownFailure() =
+        runTest(dispatcher) {
+            val importer =
+                object : BookImporter {
+                    override suspend fun importDocumentUri(uriString: String) = ImportResult()
+
+                    override suspend fun importFolderUri(treeUriString: String): ImportResult = error("Unavailable")
+
+                    override suspend fun refreshBookMetadata(bookId: BookId) = false
+                }
+            val vm = LibraryViewModel(NoopBookRepository, NoopCollectionRepository, importer)
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+            vm.onRescanFolder(FolderScanConfig(treeUri = "content://test/folder", displayName = "Test"))
+            advanceUntilIdle()
+            assertEquals(
+                ScanOutcome.FAILED,
+                vm.uiState.value.scanFeedback
+                    ?.outcome,
+            )
+            assertFalse(vm.uiState.value.isImporting)
+            collectJob.cancel()
+        }
 
     @Test
     fun togglingToolboxOffAppliesTransformOnceAndPersists() =
@@ -99,6 +183,48 @@ class LibraryViewModelSettingsTest {
             restartCollectJob.cancel()
         }
 
+    @Test
+    fun selectedCollectionPersistsAcrossRestartAndFallsBackWhenMissing() =
+        runTest(dispatcher) {
+            val collections = MutableStateFlow(listOf(BookCollection("col-1", "Sci-Fi")))
+            val collectionRepo = FakeCollectionRepository(collections)
+            val settingsRepo = FakeReaderSettingsRepository(ReaderSettings())
+            val vm =
+                LibraryViewModel(
+                    bookRepository = NoopBookRepository,
+                    collectionRepository = collectionRepo,
+                    bookImporter = NoopBookImporter,
+                    settingsRepository = settingsRepo,
+                )
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            vm.onCollectionSelected("col-1")
+            advanceUntilIdle()
+            assertEquals("col-1", vm.uiState.value.query.selectedCollectionId)
+            assertEquals("col-1", settingsRepo.state.value.lastLibraryCollectionId)
+            collectJob.cancel()
+
+            // Restarting with the collection still present restores it automatically.
+            val restartedVm =
+                LibraryViewModel(
+                    bookRepository = NoopBookRepository,
+                    collectionRepository = collectionRepo,
+                    bookImporter = NoopBookImporter,
+                    settingsRepository = settingsRepo,
+                )
+            val restartJob = launch { restartedVm.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals("col-1", restartedVm.uiState.value.query.selectedCollectionId)
+
+            // Deleting the collection falls back to All (null) and clears persisted selection.
+            collections.value = emptyList()
+            advanceUntilIdle()
+            assertEquals(null, restartedVm.uiState.value.query.selectedCollectionId)
+            assertEquals(null, settingsRepo.state.value.lastLibraryCollectionId)
+            restartJob.cancel()
+        }
+
     private class FakeReaderSettingsRepository(
         initial: ReaderSettings,
     ) : ReaderSettingsRepository {
@@ -148,6 +274,31 @@ class LibraryViewModelSettingsTest {
         ) = Unit
 
         override suspend fun removeFromLibrary(bookId: BookId) = Unit
+    }
+
+    private class FakeCollectionRepository(
+        private val collectionsFlow: MutableStateFlow<List<BookCollection>>,
+    ) : CollectionRepository {
+        override fun observeCollections(): Flow<List<BookCollection>> = collectionsFlow
+
+        override suspend fun createCollection(name: String): BookCollection = BookCollection("id", name)
+
+        override suspend fun renameCollection(
+            collectionId: String,
+            newName: String,
+        ) = Unit
+
+        override suspend fun deleteCollection(collectionId: String) = Unit
+
+        override suspend fun setBookCollections(
+            bookId: BookId,
+            collectionIds: Set<String>,
+        ) = Unit
+
+        override suspend fun toggleBookInCollection(
+            bookId: BookId,
+            collectionId: String,
+        ) = Unit
     }
 
     private object NoopCollectionRepository : CollectionRepository {

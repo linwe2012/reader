@@ -17,6 +17,7 @@ import com.linleon.reader.core.database.repository.DataStoreReaderSettingsReposi
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ReaderThemePreset
+import com.linleon.reader.model.TtsPlayerGlassStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -93,9 +94,14 @@ class RoomAppDataBackupManagerTest {
                     scrollBackgroundTextureWithText = true,
                     readerOverlayBlurEnabled = true,
                     ttsOverlayBlurEnabled = true,
+                    ttsPlayerGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
                     ttsPlayerDimLevel = 0.45f,
                     ttsPlayerTransparency = 0.35f,
                     ttsPlayerBlurRadiusDp = 32f,
+                    ttsPlayerDepth = 0.30f,
+                    ttsPlayerShadow = 0.70f,
+                    lastLibraryCollectionId = "col-favorites",
+                    readingStatsIdleTimeoutMinutes = 2,
                 )
             }
             sourceDb.collectionDao().upsertCollection(CollectionEntity("col-1", "Favorites", 100L))
@@ -229,9 +235,14 @@ class RoomAppDataBackupManagerTest {
             assertTrue(restoredSettings.scrollBackgroundTextureWithText)
             assertTrue(restoredSettings.readerOverlayBlurEnabled)
             assertTrue(restoredSettings.ttsOverlayBlurEnabled)
+            assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, restoredSettings.ttsPlayerGlassStyle)
             assertEquals(0.45f, restoredSettings.ttsPlayerDimLevel, 0.001f)
             assertEquals(0.35f, restoredSettings.ttsPlayerTransparency, 0.001f)
             assertEquals(32f, restoredSettings.ttsPlayerBlurRadiusDp, 0.001f)
+            assertEquals(0.30f, restoredSettings.ttsPlayerDepth, 0.001f)
+            assertEquals(0.70f, restoredSettings.ttsPlayerShadow, 0.001f)
+            assertEquals("col-favorites", restoredSettings.lastLibraryCollectionId)
+            assertEquals(2, restoredSettings.readingStatsIdleTimeoutMinutes)
 
             val remappedBook = targetDb.bookDao().getBookById("book-new")
             assertNotNull(remappedBook)

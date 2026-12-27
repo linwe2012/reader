@@ -120,6 +120,9 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit = {},
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
+    cacheSnapshotBytes: Long = 0L,
+    cacheConvertedEpubBytes: Long = 0L,
+    onClearCache: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
@@ -256,6 +259,14 @@ fun SettingsScreen(
                             ),
                         selectedIndex = modes.indexOf(settings.appThemeMode).coerceAtLeast(0),
                         onSelect = { idx -> onUpdateSettings { it.copy(appThemeMode = modes[idx]) } },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.theme_tab_oled_black),
+                        subtitle = stringResource(UiR.string.theme_tab_oled_black_sub),
+                        checked = settings.oledPureBlack,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(oledPureBlack = enabled) } },
                         chrome = chrome,
                     )
                     QuietHairlineDivider(chrome)
@@ -460,6 +471,64 @@ fun SettingsScreen(
                         chrome = chrome,
                         onClick = onOpenToolbox,
                     )
+                }
+            }
+
+            // 3b. Cache & Performance
+            item(key = "cache_perf_label") {
+                SettingsSectionLabel(stringResource(UiR.string.settings_section_cache_performance), chrome)
+            }
+            item(key = "cache_perf_card") {
+                QuietGroupCard(chrome = chrome) {
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.settings_epub_bg_preload_title),
+                        subtitle = stringResource(UiR.string.settings_epub_bg_preload_sub),
+                        checked = settings.epubBackgroundPreloadEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(epubBackgroundPreloadEnabled = enabled) }
+                        },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.settings_epub_snapshot_title),
+                        subtitle = stringResource(UiR.string.settings_epub_snapshot_sub),
+                        checked = settings.epubLastPageSnapshotEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(epubLastPageSnapshotEnabled = enabled) }
+                        },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = stringResource(UiR.string.settings_cache_storage_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.ink,
+                            )
+                            Text(
+                                text =
+                                    stringResource(
+                                        UiR.string.settings_cache_storage_sub,
+                                        formatCacheBytes(cacheSnapshotBytes),
+                                        formatCacheBytes(cacheConvertedEpubBytes),
+                                    ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                        }
+                        QuietChoicePill(
+                            label = stringResource(UiR.string.settings_cache_clear_action),
+                            selected = false,
+                            chrome = chrome,
+                            onClick = onClearCache,
+                        )
+                    }
                 }
             }
 
@@ -695,3 +764,10 @@ internal fun SettingsSectionLabel(
         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
     )
 }
+
+private fun formatCacheBytes(bytes: Long): String =
+    when {
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024L -> "${"%.1f".format(bytes / 1024.0)} KB"
+        else -> "${"%.1f".format(bytes / (1024.0 * 1024.0))} MB"
+    }

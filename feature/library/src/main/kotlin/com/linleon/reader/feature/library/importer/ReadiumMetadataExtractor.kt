@@ -3,7 +3,11 @@ package com.linleon.reader.feature.library.importer
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.ComicArchiveExtractor
@@ -30,7 +34,7 @@ data class ExtractedBookMetadata(
     val coverPath: String?,
 )
 
-/** Extracts EPUB/PDF/CBZ metadata and caches cover bitmaps off the main thread. */
+/** Extracts EPUB/PDF/CBZ/Kindle metadata and caches downsampled JPEG cover bitmaps off the main thread. */
 class ReadiumMetadataExtractor(
     private val context: Context,
 ) {
@@ -53,103 +57,144 @@ class ReadiumMetadataExtractor(
         uri: Uri,
         fallbackTitle: String,
         format: BookFormat,
+        localFilePath: String? = null,
     ): ExtractedBookMetadata =
         withContext(Dispatchers.IO) {
             if (format.isPlainOrMarkdown) {
-                if (format == BookFormat.TXT) {
-                    // Always use the clean Unicode filename for TXT books so body encoding quirks
-                    // never corrupt the library title. Users can opt in to title suggestion inside the reader.
-                    return@withContext ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
-                }
-                val decoded =
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { stream ->
-                            val buf = ByteArray(TEXT_SAMPLE_BYTES)
-                            val read = stream.read(buf)
-                            if (read > 0) {
-                                TextEncodingDetector.decode(buf.copyOf(read))
-                            } else {
-                                null
-                            }
-                        }
-                    }.getOrNull()
-                if (decoded == null || decoded.isBinary) {
-                    return@withContext ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
-                }
-                val suggested =
-                    TextBookAnalyzer.suggestTitle(
-                        rawText = decoded.text,
-                        format = format,
-                        fallbackFileName = fallbackTitle,
-                        suggestTitleEnabled = true,
-                    )
-                val safeTitle =
-                    if (TextEncodingDetector.looksGarbled(suggested)) fallbackTitle else suggested
-                return@withContext ExtractedBookMetadata(title = safeTitle, author = "", coverPath = null)
+                return@withContext extractPlainOrMarkdown(uri, fallbackTitle, format, localFilePath)
             }
             if (format.isKindleFormat) {
-                return@withContext extractKindleMetadata(bookId, uri, fallbackTitle)
+                return@withContext extractKindleMetadata(bookId, uri, fallbackTitle, localFilePath)
             }
             if (format.isComic) {
-                return@withContext extractCbzMetadata(bookId, uri, fallbackTitle)
+                return@withContext extractCbzMetadata(bookId, uri, fallbackTitle, localFilePath)
             }
-            val absoluteUrl =
-                uri.toUrl() as? org.readium.r2.shared.util.AbsoluteUrl
-                    ?: return@withContext ExtractedBookMetadata(fallbackTitle, "", null)
-
-            val asset =
-                when (val result = assetRetriever.retrieve(absoluteUrl)) {
-                    is Try.Success -> result.value
-                    is Try.Failure -> return@withContext ExtractedBookMetadata(fallbackTitle, "", null)
-                }
-
-            val publication =
-                try {
-                    when (val openResult = publicationOpener.open(asset, allowUserInteraction = false)) {
-                        is Try.Success -> openResult.value
-                        is Try.Failure -> {
-                            asset.close()
-                            return@withContext ExtractedBookMetadata(fallbackTitle, "", null)
-                        }
-                    }
-                } catch (_: Exception) {
-                    asset.close()
-                    return@withContext ExtractedBookMetadata(fallbackTitle, "", null)
-                }
-
-            try {
-                val title = publication.metadata.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
-                val author =
-                    publication.metadata.authors
-                        .mapNotNull { it.name.takeIf(String::isNotBlank) }
-                        .joinToString(", ")
-                val coverPath =
-                    runCatching {
-                        val bitmap = publication.cover() ?: return@runCatching null
-                        saveCoverBitmap(bookId, bitmap)
-                    }.getOrNull()
-                ExtractedBookMetadata(
-                    title = title,
-                    author = author,
-                    coverPath = coverPath,
-                )
-            } finally {
-                publication.close()
-                asset.close()
+            if (format == BookFormat.EPUB) {
+                val fastEpub = tryFastEpubExtraction(bookId, uri, fallbackTitle, localFilePath)
+                if (fastEpub != null) return@withContext fastEpub
             }
+            if (format == BookFormat.PDF) {
+                return@withContext extractFastPdfMetadata(bookId, uri, fallbackTitle, localFilePath)
+            }
+            extractViaReadium(bookId, uri, fallbackTitle)
         }
+
+    private fun extractPlainOrMarkdown(
+        uri: Uri,
+        fallbackTitle: String,
+        format: BookFormat,
+        localFilePath: String?,
+    ): ExtractedBookMetadata {
+        if (format == BookFormat.TXT) {
+            // Always use the clean Unicode filename for TXT books so body encoding quirks
+            // never corrupt the library title. Users can opt in to title suggestion inside the reader.
+            return ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
+        }
+        val decoded =
+            runCatching {
+                val directFile = resolveReadableFile(uri, localFilePath)
+                val stream = directFile?.inputStream() ?: context.contentResolver.openInputStream(uri)
+                stream?.use { inp ->
+                    val buf = ByteArray(TEXT_SAMPLE_BYTES)
+                    val read = inp.read(buf)
+                    if (read > 0) TextEncodingDetector.decode(buf.copyOf(read)) else null
+                }
+            }.getOrNull()
+        if (decoded == null || decoded.isBinary) {
+            return ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
+        }
+        val suggested =
+            TextBookAnalyzer.suggestTitle(
+                rawText = decoded.text,
+                format = format,
+                fallbackFileName = fallbackTitle,
+                suggestTitleEnabled = true,
+            )
+        val safeTitle = if (TextEncodingDetector.looksGarbled(suggested)) fallbackTitle else suggested
+        return ExtractedBookMetadata(title = safeTitle, author = "", coverPath = null)
+    }
+
+    private fun tryFastEpubExtraction(
+        bookId: BookId,
+        uri: Uri,
+        fallbackTitle: String,
+        localFilePath: String?,
+    ): ExtractedBookMetadata? {
+        val directFile = resolveReadableFile(uri, localFilePath) ?: return null
+        val parsed = FastEpubMetadataParser.parse(directFile) ?: return null
+        val safeTitle =
+            parsed.title
+                ?.takeIf { it.isNotBlank() && !TextEncodingDetector.looksGarbled(it) }
+                ?: fallbackTitle
+        val coverPath =
+            parsed.coverBytes?.let { bytes ->
+                saveDecodedOrRawCover(bookId, bytes, parsed.coverMimeType)
+            }
+        return ExtractedBookMetadata(
+            title = safeTitle,
+            author = parsed.author,
+            coverPath = coverPath,
+        )
+    }
+
+    private suspend fun extractViaReadium(
+        bookId: BookId,
+        uri: Uri,
+        fallbackTitle: String,
+    ): ExtractedBookMetadata {
+        val absoluteUrl =
+            uri.toUrl() as? org.readium.r2.shared.util.AbsoluteUrl
+                ?: return ExtractedBookMetadata(fallbackTitle, "", null)
+
+        val asset =
+            when (val result = assetRetriever.retrieve(absoluteUrl)) {
+                is Try.Success -> result.value
+                is Try.Failure -> return ExtractedBookMetadata(fallbackTitle, "", null)
+            }
+
+        val publication =
+            try {
+                when (val openResult = publicationOpener.open(asset, allowUserInteraction = false)) {
+                    is Try.Success -> openResult.value
+                    is Try.Failure -> {
+                        asset.close()
+                        return ExtractedBookMetadata(fallbackTitle, "", null)
+                    }
+                }
+            } catch (_: Exception) {
+                asset.close()
+                return ExtractedBookMetadata(fallbackTitle, "", null)
+            }
+
+        return try {
+            val title = publication.metadata.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
+            val author =
+                publication.metadata.authors
+                    .mapNotNull { it.name.takeIf(String::isNotBlank) }
+                    .joinToString(", ")
+            val coverPath =
+                runCatching {
+                    val bitmap = publication.cover() ?: return@runCatching null
+                    saveCoverBitmap(bookId, bitmap)
+                }.getOrNull()
+            ExtractedBookMetadata(
+                title = title,
+                author = author,
+                coverPath = coverPath,
+            )
+        } finally {
+            publication.close()
+            asset.close()
+        }
+    }
 
     private fun extractKindleMetadata(
         bookId: BookId,
         uri: Uri,
         fallbackTitle: String,
+        localFilePath: String?,
     ): ExtractedBookMetadata {
-        val directFile =
-            uri
-                .takeIf { it.scheme == "file" }
-                ?.path
-                ?.let(::File)
-                ?.takeIf(File::isFile)
+        val directFile = resolveReadableFile(uri, localFilePath)
         val tempFile =
             if (directFile != null) {
                 null
@@ -167,7 +212,7 @@ class ReadiumMetadataExtractor(
                     ?: fallbackTitle
             val coverPath =
                 metadata.coverBytes?.let { bytes ->
-                    saveCoverBytes(bookId, bytes, metadata.coverMimeType)
+                    saveDecodedOrRawCover(bookId, bytes, metadata.coverMimeType)
                 }
             ExtractedBookMetadata(
                 title = safeTitle,
@@ -183,13 +228,9 @@ class ReadiumMetadataExtractor(
         bookId: BookId,
         uri: Uri,
         fallbackTitle: String,
+        localFilePath: String?,
     ): ExtractedBookMetadata {
-        val localFile =
-            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
-                File(requireNotNull(uri.path)).takeIf { it.isFile && it.canRead() }
-            } else {
-                null
-            }
+        val localFile = resolveReadableFile(uri, localFilePath)
         var tempFile: File? = null
         val archiveFile =
             localFile ?: run {
@@ -235,6 +276,60 @@ class ReadiumMetadataExtractor(
         }
     }
 
+    private fun extractFastPdfMetadata(
+        bookId: BookId,
+        uri: Uri,
+        fallbackTitle: String,
+        localFilePath: String?,
+    ): ExtractedBookMetadata {
+        val coverPath =
+            runCatching {
+                val directFile = resolveReadableFile(uri, localFilePath)
+                val pfd =
+                    if (directFile != null) {
+                        ParcelFileDescriptor.open(directFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                    } else {
+                        context.contentResolver.openFileDescriptor(uri, "r")
+                    } ?: return@runCatching null
+                pfd.use { descriptor ->
+                    PdfRenderer(descriptor).use { renderer ->
+                        if (renderer.pageCount <= 0) return@use null
+                        renderer.openPage(0).use { page ->
+                            val pageW = page.width.coerceAtLeast(1)
+                            val pageH = page.height.coerceAtLeast(1)
+                            val scale = PDF_THUMB_MAX_DIM_PX.toFloat() / maxOf(pageW, pageH).toFloat()
+                            val targetW = (pageW * scale).toInt().coerceAtLeast(1)
+                            val targetH = (pageH * scale).toInt().coerceAtLeast(1)
+                            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                            try {
+                                Canvas(bitmap).drawColor(Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                saveCoverBitmap(bookId, bitmap)
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
+                }
+            }.getOrNull()
+        return ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = coverPath)
+    }
+
+    private fun resolveReadableFile(
+        uri: Uri,
+        localFilePath: String?,
+    ): File? {
+        if (!localFilePath.isNullOrBlank()) {
+            val candidate = File(localFilePath)
+            if (candidate.isFile && candidate.canRead()) return candidate
+        }
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            val candidate = File(requireNotNull(uri.path))
+            if (candidate.isFile && candidate.canRead()) return candidate
+        }
+        return null
+    }
+
     private fun copyUriToTempFile(uri: Uri): File? =
         runCatching {
             val tempDir = File(context.cacheDir, MOBI_TEMP_DIR_NAME).apply { mkdirs() }
@@ -249,6 +344,22 @@ class ReadiumMetadataExtractor(
             }
             tempFile
         }.getOrNull()
+
+    private fun saveDecodedOrRawCover(
+        bookId: BookId,
+        bytes: ByteArray,
+        mimeType: String?,
+    ): String {
+        val bitmap = decodeSampledCover(bytes)
+        if (bitmap != null) {
+            return try {
+                saveCoverBitmap(bookId, bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        return saveCoverBytes(bookId, bytes, mimeType)
+    }
 
     private fun saveCoverBytes(
         bookId: BookId,
@@ -284,19 +395,36 @@ class ReadiumMetadataExtractor(
         bookId: BookId,
         bitmap: Bitmap,
     ): String {
+        val scaled = scaleBitmapIfNeeded(bitmap)
         val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
-        val file = File(coversDir, "${bookId.value}.png")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, COVER_QUALITY, out)
+        val file = File(coversDir, "${bookId.value}.jpg")
+        try {
+            FileOutputStream(file).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, out)
+            }
+        } finally {
+            if (scaled !== bitmap) {
+                scaled.recycle()
+            }
         }
         return file.absolutePath
+    }
+
+    private fun scaleBitmapIfNeeded(bitmap: Bitmap): Bitmap {
+        val maxDim = maxOf(bitmap.width, bitmap.height)
+        if (maxDim <= COVER_MAX_DIM_PX || maxDim <= 0) return bitmap
+        val ratio = COVER_MAX_DIM_PX.toFloat() / maxDim.toFloat()
+        val targetW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
     }
 
     companion object {
         private const val COVERS_DIR_NAME = "covers"
         private const val MOBI_TEMP_DIR_NAME = "mobi_meta"
-        private const val COVER_QUALITY = 90
-        private const val COVER_MAX_DIM_PX = 800
+        private const val COVER_JPEG_QUALITY = 82
+        private const val COVER_MAX_DIM_PX = 480
+        private const val PDF_THUMB_MAX_DIM_PX = 360
         private const val CBZ_TEMP_PREFIX = "cbz_cover_"
         private const val CBZ_TEMP_SUFFIX = ".cbz"
         private const val TEXT_SAMPLE_BYTES = 8 * 1024

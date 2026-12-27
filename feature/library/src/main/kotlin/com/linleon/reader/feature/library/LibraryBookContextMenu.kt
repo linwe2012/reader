@@ -111,6 +111,11 @@ internal enum class CollectionMembership {
 internal fun enterMultiSelectWith(bookId: String): LibrarySelectionState =
     LibrarySelectionState(isActive = true, selectedIds = setOf(bookId))
 
+internal fun resolveSelectedLibraryBooks(
+    state: LibraryUiState,
+    selectedIds: Set<String>,
+): List<Book> = state.allBooks.filter { it.id.value in selectedIds }
+
 internal fun toggleBookSelection(
     state: LibrarySelectionState,
     bookId: String,
@@ -337,8 +342,8 @@ internal fun LibraryBookContextMenuOverlay(
                             }.graphicsLayer {
                                 val p = progress.value.coerceIn(0f, 1f)
                                 if (isListMorph) {
-                                    val src = previewOrigin!!
-                                    val dst = previewTarget!!
+                                    val src = previewOrigin
+                                    val dst = previewTarget
                                     val srcCenter = src.center
                                     val dstCenter = dst.center
                                     val sx = (src.width / dst.width.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)

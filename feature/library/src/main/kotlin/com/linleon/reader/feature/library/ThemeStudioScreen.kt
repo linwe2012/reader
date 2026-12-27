@@ -154,13 +154,15 @@ fun ThemeStudioScreen(
     val scope = rememberCoroutineScope()
     var activeAppIcon by remember(context) { mutableStateOf(currentAppIconVariant(context)) }
 
+    val studioContainerColor = if (resolved.isDark && settings.oledPureBlack) Color.Black else chrome.surface
+
     Scaffold(
         modifier = modifier,
-        containerColor = chrome.surface,
+        containerColor = studioContainerColor,
         topBar = {
             ReaderTopBar(
                 title = stringResource(UiR.string.settings_theme_customization),
-                containerColor = chrome.surface,
+                containerColor = studioContainerColor,
                 titleContentColor = chrome.ink,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -613,6 +615,16 @@ private fun PresetsStudioTab(
                 )
             }
         }
+    }
+
+    QuietGroupCard(chrome = chrome) {
+        QuietSwitchRow(
+            title = stringResource(UiR.string.theme_tab_oled_black),
+            subtitle = stringResource(UiR.string.theme_tab_oled_black_sub),
+            checked = settings.oledPureBlack,
+            onCheckedChange = { enabled -> onUpdateSettings { it.copy(oledPureBlack = enabled) } },
+            chrome = chrome,
+        )
     }
 
     QuietGroupCard(chrome = chrome) {

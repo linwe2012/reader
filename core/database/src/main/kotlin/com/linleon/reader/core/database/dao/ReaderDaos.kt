@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 import com.linleon.reader.core.database.entity.BookCollectionCrossRef
 import com.linleon.reader.core.database.entity.BookEntity
 import com.linleon.reader.core.database.entity.BookHeadingConfigEntity
@@ -25,14 +26,33 @@ interface BookDao {
     @Query("SELECT * FROM books")
     suspend fun getAllBooks(): List<BookEntity>
 
+    @Query(
+        """
+        SELECT id, source_type AS sourceType, source_uri AS sourceUri,
+            local_file_path AS localFilePath, format, title, author, cover_path AS coverPath,
+            file_size_bytes AS fileSizeBytes, added_at AS addedAtEpochMs, access_revoked AS accessRevoked
+        FROM books
+        """,
+    )
+    suspend fun getScanLookupBooks(): List<ScanLookupBookRow>
+
     @Query("SELECT * FROM books WHERE id = :bookId LIMIT 1")
     fun observeBook(bookId: String): Flow<BookEntity?>
 
     @Query("SELECT * FROM books WHERE id = :bookId LIMIT 1")
     suspend fun getBookById(bookId: String): BookEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM books WHERE id IN (:bookIds)")
+    suspend fun getBooksByIds(bookIds: List<String>): List<BookEntity>
+
+    @Transaction
+    suspend fun <T> inBookTransaction(action: suspend () -> T): T = action()
+
+    @Upsert
     suspend fun upsertBook(book: BookEntity)
+
+    @Upsert
+    suspend fun upsertBooks(books: List<BookEntity>)
 
     @Query(
         """
@@ -92,6 +112,21 @@ interface BookDao {
     suspend fun deleteBookById(bookId: String)
 }
 
+/** Projection for scan matching. No collection joins or UI ordering are needed. */
+data class ScanLookupBookRow(
+    val id: String,
+    val sourceType: String,
+    val sourceUri: String,
+    val localFilePath: String?,
+    val format: String,
+    val title: String,
+    val author: String,
+    val coverPath: String?,
+    val fileSizeBytes: Long,
+    val addedAtEpochMs: Long,
+    val accessRevoked: Boolean,
+)
+
 @Dao
 interface CollectionDao {
     @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC")
@@ -109,7 +144,7 @@ interface CollectionDao {
     @Query("SELECT collection_id FROM book_collection_cross_ref WHERE book_id = :bookId")
     suspend fun getCollectionIdsForBook(bookId: String): List<String>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCollection(collection: CollectionEntity)
 
     @Query("UPDATE collections SET name = :newName WHERE id = :collectionId")
@@ -221,6 +256,24 @@ interface FolderScanConfigDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertConfig(config: FolderScanConfigEntity)
+
+    @Query(
+        """
+        UPDATE folder_scan_configs SET last_scanned_at = :scannedAtEpochMs
+        WHERE tree_uri = :treeUri AND is_enabled = 1
+            AND (last_scanned_at IS NULL OR last_scanned_at < :scannedAtEpochMs)
+        """,
+    )
+    suspend fun markScanned(
+        treeUri: String,
+        scannedAtEpochMs: Long,
+    )
+
+    @Query("UPDATE folder_scan_configs SET is_enabled = :enabled WHERE tree_uri = :treeUri")
+    suspend fun setEnabled(
+        treeUri: String,
+        enabled: Boolean,
+    )
 
     @Query("DELETE FROM folder_scan_configs WHERE tree_uri = :treeUri")
     suspend fun deleteConfig(treeUri: String)

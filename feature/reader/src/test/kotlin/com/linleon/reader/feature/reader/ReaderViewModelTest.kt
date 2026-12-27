@@ -22,6 +22,8 @@ import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ReadingProgressRepository
+import com.linleon.reader.model.ReadingStatsRepository
+import com.linleon.reader.model.ReadingTimeOfDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +32,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -207,5 +210,171 @@ class ReaderViewModelTest {
             vm.toggleBookmarkAtCurrentPosition()
             advanceUntilIdle()
             assertTrue(bookmarksFlow.value.isEmpty())
+        }
+
+    @Test
+    fun respectsConfiguredIdleTimeoutForReadingStats() =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val bookId = BookId("reader-vm-idle-test")
+            val settingsFlow = MutableStateFlow(ReaderSettings(readingStatsIdleTimeoutMinutes = 2))
+            val recordedSeconds = mutableListOf<Long>()
+
+            val bookRepo =
+                object : BookRepository {
+                    private val book =
+                        Book(
+                            id = bookId,
+                            sourceType = BookSourceType.LOCAL_SAF,
+                            sourceUri = "content://books/test.epub",
+                            format = BookFormat.EPUB,
+                            title = "Test Book",
+                        )
+
+                    override fun observeBooks(query: LibraryQuery): Flow<List<Book>> = MutableStateFlow(listOf(book))
+
+                    override fun observeBook(bookId: BookId): Flow<Book?> = MutableStateFlow(book)
+
+                    override suspend fun getBook(bookId: BookId): Book? = book
+
+                    override suspend fun upsertBookPreservingOverrides(book: Book): Boolean = false
+
+                    override suspend fun updateMetadataOverride(
+                        bookId: BookId,
+                        override: BookMetadataOverride,
+                    ) = Unit
+
+                    override suspend fun markOpened(
+                        bookId: BookId,
+                        openedAtEpochMs: Long,
+                    ) = Unit
+
+                    override suspend fun updateDownloadState(
+                        bookId: BookId,
+                        state: DownloadState,
+                        progress: Float,
+                        localFilePath: String?,
+                        fileSizeBytes: Long?,
+                        checksumSha256: String?,
+                    ) = Unit
+
+                    override suspend fun markAccessRevoked(
+                        bookId: BookId,
+                        revoked: Boolean,
+                    ) = Unit
+
+                    override suspend fun removeFromLibrary(bookId: BookId) = Unit
+                }
+
+            val collectionRepo =
+                object : CollectionRepository {
+                    override fun observeCollections(): Flow<List<BookCollection>> = MutableStateFlow(emptyList())
+
+                    override suspend fun createCollection(name: String): BookCollection = BookCollection("1", name)
+
+                    override suspend fun renameCollection(
+                        collectionId: String,
+                        newName: String,
+                    ) = Unit
+
+                    override suspend fun deleteCollection(collectionId: String) = Unit
+
+                    override suspend fun setBookCollections(
+                        bookId: BookId,
+                        collectionIds: Set<String>,
+                    ) = Unit
+
+                    override suspend fun toggleBookInCollection(
+                        bookId: BookId,
+                        collectionId: String,
+                    ) = Unit
+                }
+
+            val bookmarkRepo =
+                object : BookmarkRepository {
+                    override fun observeBookmarks(bookId: BookId): Flow<List<Bookmark>> = MutableStateFlow(emptyList())
+
+                    override suspend fun addBookmark(bookmark: Bookmark) = Unit
+
+                    override suspend fun deleteBookmark(bookmarkId: String) = Unit
+                }
+
+            val progressRepo =
+                object : ReadingProgressRepository {
+                    override fun observeProgress(bookId: BookId): Flow<ReadingProgress?> = MutableStateFlow(null)
+
+                    override suspend fun getProgress(bookId: BookId): ReadingProgress? = null
+
+                    override suspend fun saveProgress(progress: ReadingProgress) = Unit
+                }
+
+            val settingsRepo =
+                object : ReaderSettingsRepository {
+                    override val settings: Flow<ReaderSettings> = settingsFlow
+
+                    override suspend fun update(transform: (ReaderSettings) -> ReaderSettings) {
+                        settingsFlow.value = transform(settingsFlow.value)
+                    }
+
+                    override suspend fun registerCustomFont(font: CustomFont) = Unit
+
+                    override suspend fun removeCustomFont(fontId: String) = Unit
+                }
+
+            val statsRepo =
+                object : ReadingStatsRepository {
+                    override suspend fun recordDelta(
+                        dateEpochDay: Long,
+                        bookId: BookId,
+                        deltaSeconds: Long,
+                        deltaChars: Long,
+                        deltaLines: Long,
+                        deltaChapters: Int,
+                        deltaPages: Int,
+                        timeOfDay: ReadingTimeOfDay,
+                        updatedAtEpochMs: Long,
+                    ) {
+                        recordedSeconds += deltaSeconds
+                    }
+                }
+
+            val vm =
+                ReaderViewModel(
+                    bookId = bookId,
+                    bookRepository = bookRepo,
+                    collectionRepository = collectionRepo,
+                    bookmarkRepository = bookmarkRepo,
+                    progressRepository = progressRepo,
+                    settingsRepository = settingsRepo,
+                    publicationSession = ReadiumPublicationSession(context),
+                    customFontImporter = CustomFontImporter(context),
+                    readingStatsRepository = statsRepo,
+                )
+            runCurrent()
+
+            vm.setForegroundActive(true)
+            runCurrent()
+
+            val t0 = System.currentTimeMillis() + 600_000L
+            vm.onReaderActivity(nowEpochMs = t0)
+            // Active within the 2-minute idle threshold: should record 90 seconds.
+            vm.flushReadingTimeNow(nowEpochMs = t0 + 90_000L)
+            runCurrent()
+            assertEquals(listOf(90L), recordedSeconds)
+
+            // Idle beyond the 2-minute threshold without activity: should pause and not record.
+            vm.flushReadingTimeNow(nowEpochMs = t0 + 215_000L)
+            runCurrent()
+            assertEquals(listOf(90L), recordedSeconds)
+
+            // Resuming activity resets the tick anchor and records subsequent active reading.
+            val t1 = t0 + 225_000L
+            vm.onReaderActivity(nowEpochMs = t1)
+            vm.flushReadingTimeNow(nowEpochMs = t1 + 45_000L)
+            runCurrent()
+            assertEquals(listOf(90L, 45L), recordedSeconds)
+
+            vm.setForegroundActive(false)
+            runCurrent()
         }
 }

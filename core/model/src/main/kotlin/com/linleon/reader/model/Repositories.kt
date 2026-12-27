@@ -2,6 +2,7 @@ package com.linleon.reader.model
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 
 /** Library persistence contract for books and user metadata overrides. */
 interface BookRepository {
@@ -11,7 +12,27 @@ interface BookRepository {
 
     suspend fun getBook(bookId: BookId): Book?
 
+    /** One snapshot for scan matching, without collection joins or UI sorting. */
+    suspend fun getScanLookupBooks(): List<ScanLookupBook> = observeBooks().first().map(ScanLookupBook::fromBook)
+
+    /** Production repositories must compare and write atomically. This default supports in-memory fakes. */
+    suspend fun upsertScannedBooks(changes: List<ScanBookChange>): Pair<Int, Int> {
+        if (changes.isEmpty()) return 0 to 0
+        val current = getScanLookupBooks().associateBy { it.id }
+        val accepted = changes.filter { current[it.book.id] == it.expected }
+        return upsertBooksPreservingOverrides(accepted.map { it.book })
+    }
+
     suspend fun upsertBookPreservingOverrides(book: Book): Boolean
+
+    suspend fun upsertBooksPreservingOverrides(books: List<Book>): Pair<Int, Int> {
+        var imported = 0
+        var updated = 0
+        for (book in books) {
+            if (upsertBookPreservingOverrides(book)) imported += 1 else updated += 1
+        }
+        return imported to updated
+    }
 
     suspend fun updateMetadataOverride(
         bookId: BookId,
@@ -102,6 +123,11 @@ interface BookImporter {
     suspend fun previewFolderScan(config: FolderScanConfig): FolderScanPreview = FolderScanPreview(emptyList())
 
     suspend fun importFolderWithConfig(config: FolderScanConfig): ImportResult = importFolderUri(config.treeUri)
+
+    suspend fun importFolderWithConfig(
+        config: FolderScanConfig,
+        onProgress: (ScanProgress) -> Unit,
+    ): ImportResult = importFolderWithConfig(config)
 
     suspend fun refreshBookMetadata(bookId: BookId): Boolean
 }
@@ -196,6 +222,10 @@ interface TtsController {
     fun setMultilingualMode(enabled: Boolean) = Unit
 
     fun setStripQuotesAndSymbols(enabled: Boolean) = Unit
+
+    fun setDialogueConfig(config: TtsDialogueConfig) = Unit
+
+    fun clearBookDialogueCache(bookId: BookId? = null) = Unit
 
     fun refreshVoices() = Unit
 

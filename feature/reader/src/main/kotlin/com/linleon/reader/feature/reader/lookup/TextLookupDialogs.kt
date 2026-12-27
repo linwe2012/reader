@@ -1,5 +1,7 @@
 package com.linleon.reader.feature.reader.lookup
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,11 +25,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +60,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
@@ -70,6 +79,9 @@ import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryHit
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
 import com.linleon.reader.model.CustomDictionaryRegistry
 import com.linleon.reader.model.DictionaryMatch
+import com.linleon.reader.model.LocalAiAvailability
+import com.linleon.reader.model.LocalAiTranslationResult
+import kotlinx.coroutines.launch
 import java.util.Locale
 import com.linleon.reader.core.ui.R as UiR
 
@@ -77,12 +89,13 @@ import com.linleon.reader.core.ui.R as UiR
 enum class LookupTargetLanguage(
     val code: String,
     val label: String,
+    val englishName: String,
 ) {
-    ENGLISH("en", "English"),
-    CHINESE("zh", "中文"),
-    SPANISH("es", "Español"),
-    JAPANESE("ja", "日本語"),
-    FRENCH("fr", "Français"),
+    ENGLISH("en", "English", "English"),
+    CHINESE("zh", "中文", "Simplified Chinese"),
+    SPANISH("es", "Español", "Spanish"),
+    JAPANESE("ja", "日本語", "Japanese"),
+    FRENCH("fr", "Français", "French"),
 }
 
 internal fun resolveInterfaceLookupLanguage(locale: Locale?): LookupTargetLanguage =
@@ -96,16 +109,26 @@ internal fun resolveInterfaceLookupLanguage(locale: Locale?): LookupTargetLangua
 
 /**
  * Quiet Reader dictionary & translation dialog.
- * Never sends unselected text and requires explicit consent before opening any online translator.
+ * Supports on-device Local AI translation, offline dictionaries, and explicit-consent online fallback.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextLookupDialog(
     initialText: String,
     onDismiss: () -> Unit,
+    aiAvailability: LocalAiAvailability? = null,
+    onTranslateWithLocalAi: (
+        suspend (
+            text: String,
+            targetLanguageName: String,
+            targetLanguageCode: String,
+        ) -> LocalAiTranslationResult
+    )? = null,
+    onOpenLocalAiSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
+    val scope = rememberCoroutineScope()
     val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
     val externalState by ExternalDictionaryStore.state.collectAsStateWithLifecycle()
     LaunchedEffect(context) {
@@ -119,6 +142,7 @@ fun TextLookupDialog(
     val noTranslatorAppMsg = stringResource(UiR.string.lookup_no_translator_app)
     val openedOnlineMsg = stringResource(UiR.string.lookup_opened_online_translation)
     val noBrowserMsg = stringResource(UiR.string.lookup_no_browser)
+    val copiedTranslationMsg = stringResource(UiR.string.lookup_local_ai_copied)
 
     val chrome =
         QuietReaderPalettes.deriveChrome(
@@ -139,6 +163,8 @@ fun TextLookupDialog(
     val targetLanguage = selectedLanguage ?: interfaceLanguage
     var onlineConsent by remember(trimmedQuery) { mutableStateOf(false) }
     var resultMessage by remember(trimmedQuery) { mutableStateOf<String?>(null) }
+    var isAiTranslating by remember(trimmedQuery, targetLanguage) { mutableStateOf(false) }
+    var aiTranslationResult by remember(trimmedQuery, targetLanguage) { mutableStateOf<LocalAiTranslationResult?>(null) }
 
     var externalHits by remember(trimmedQuery) { mutableStateOf<List<ExternalDictionaryHit>>(emptyList()) }
     var isExternalSearching by remember(trimmedQuery) { mutableStateOf(false) }
@@ -352,6 +378,62 @@ fun TextLookupDialog(
                         }
                     }
 
+                    // On-device Local AI translation button & inline result card
+                    if (onTranslateWithLocalAi != null) {
+                        val aiReady = aiAvailability?.isAvailable == true
+                        LookupActionTile(
+                            label =
+                                if (isAiTranslating) {
+                                    stringResource(UiR.string.lookup_translating_local_ai)
+                                } else {
+                                    stringResource(UiR.string.lookup_translate_local_ai, targetLanguage.label)
+                                },
+                            icon = Lucide.Sparkles,
+                            enabled = trimmedQuery.isNotEmpty() && !isAiTranslating,
+                            bgColor = if (aiReady) chrome.accentSoft else chrome.groupBg,
+                            fgColor = if (aiReady) chrome.accent else chrome.ink,
+                            onClick = {
+                                val textToTranslate = trimmedQuery
+                                val lang = targetLanguage
+                                isAiTranslating = true
+                                aiTranslationResult = null
+                                resultMessage = null
+                                scope.launch {
+                                    val result =
+                                        onTranslateWithLocalAi(
+                                            textToTranslate,
+                                            lang.englishName,
+                                            lang.code,
+                                        )
+                                    isAiTranslating = false
+                                    aiTranslationResult = result
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (isAiTranslating) {
+                            LinearProgressIndicator(
+                                color = chrome.accent,
+                                trackColor = chrome.groupBg,
+                                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                            )
+                        }
+
+                        aiTranslationResult?.let { aiRes ->
+                            LocalAiTranslationResultCard(
+                                result = aiRes,
+                                chrome = chrome,
+                                onCopy = { translated ->
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("translation", translated))
+                                    resultMessage = copiedTranslationMsg
+                                },
+                                onOpenLocalAiSettings = onOpenLocalAiSettings,
+                            )
+                        }
+                    }
+
                     // Clean tonal action buttons
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -496,6 +578,116 @@ fun TextLookupDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                             modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalAiTranslationResultCard(
+    result: LocalAiTranslationResult,
+    chrome: QuietChromeTokens,
+    onCopy: (String) -> Unit,
+    onOpenLocalAiSettings: (() -> Unit)?,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (result.success) chrome.groupBg else MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+        border =
+            if (result.success) {
+                BorderStroke(1.dp, chrome.borderSubtle)
+            } else {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.30f))
+            },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Lucide.Sparkles,
+                    contentDescription = null,
+                    tint = if (result.success) chrome.accent else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = stringResource(UiR.string.lookup_local_ai_result_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (result.success) chrome.ink else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (result.backendUsed.isNotBlank()) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .background(chrome.card)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = result.backendUsed,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (result.success && result.translatedText.isNotBlank()) {
+                    IconButton(
+                        onClick = { onCopy(result.translatedText) },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Copy,
+                            contentDescription = stringResource(UiR.string.lookup_local_ai_copy),
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+            }
+
+            if (result.success) {
+                SelectionContainer {
+                    Text(
+                        text = result.translatedText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = chrome.ink,
+                    )
+                }
+            } else {
+                Text(
+                    text = result.errorMessage?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.lookup_local_ai_not_ready),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.ink,
+                )
+                if (result.needsSetup && onOpenLocalAiSettings != null) {
+                    TextButton(
+                        onClick = onOpenLocalAiSettings,
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Settings,
+                            contentDescription = null,
+                            tint = chrome.accent,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(UiR.string.lookup_local_ai_open_settings),
+                            color = chrome.accent,
                         )
                     }
                 }

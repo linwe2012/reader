@@ -4,8 +4,15 @@ import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
 import com.linleon.reader.feature.tts.engine.SpeechSynthesisEngine
 import com.linleon.reader.feature.tts.service.TtsServiceRegistry
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.CachedQuoteAttribution
+import com.linleon.reader.model.DialogueBatchItem
+import com.linleon.reader.model.DialogueBatchQuote
+import com.linleon.reader.model.DialogueTone
+import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TtsController
+import com.linleon.reader.model.TtsDialogueConfig
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsSentence
@@ -21,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Coordinates read-aloud playback, sentence-to-locator sync, sleep timer, and MediaSession service linkage. */
 class ReaderTtsController(
@@ -31,6 +39,8 @@ class ReaderTtsController(
     private val sleepTickMs: Long = MINUTE_MS,
     private val onServiceStateChanged: (active: Boolean) -> Unit = {},
     private val onAudioFocusRequest: (request: Boolean) -> Unit = {},
+    private val dialogueAdvisor: LocalLlmAdvisor? = null,
+    private val dialogueStore: BookDialogueStore? = null,
 ) : TtsController {
     private val _state =
         MutableStateFlow(
@@ -45,6 +55,9 @@ class ReaderTtsController(
     private var sentences: List<TtsSentence> = emptyList()
     private var sleepTimerJob: Job? = null
     private var rateRestartJob: Job? = null
+    private var dialoguePrefetchJob: Job? = null
+    private var dialogueConfig: TtsDialogueConfig = TtsDialogueConfig()
+    private val inFlightDialogueHashes = mutableSetOf<String>()
     private var pausedByAudioFocus = false
     private var isPreviewing = false
     private var playbackGeneration = 0L
@@ -123,6 +136,9 @@ class ReaderTtsController(
         playbackGeneration++
         rateRestartJob?.cancel()
         rateRestartJob = null
+        dialoguePrefetchJob?.cancel()
+        dialoguePrefetchJob = null
+        inFlightDialogueHashes.clear()
         isPreviewing = false
         sleepTimerJob?.cancel()
         sleepTimerJob = null
@@ -137,6 +153,7 @@ class ReaderTtsController(
                 currentSentence = null,
                 sentenceIndex = 0,
                 totalSentences = 0,
+                activeSpeakerLabel = null,
                 sleepTimerRemainingMinutes = null,
                 errorMessage = null,
             )
@@ -274,6 +291,32 @@ class ReaderTtsController(
         _state.update { it.copy(stripQuotesAndSymbols = enabled) }
     }
 
+    override fun setDialogueConfig(config: TtsDialogueConfig) {
+        val previous = dialogueConfig
+        dialogueConfig = config
+        if (!config.enabled) {
+            dialoguePrefetchJob?.cancel()
+            dialoguePrefetchJob = null
+            inFlightDialogueHashes.clear()
+            _state.update { it.copy(activeSpeakerLabel = null) }
+        } else if ((!previous.enabled || previous.backend != config.backend || previous.modelId != config.modelId) &&
+            sentences.isNotEmpty() &&
+            (_state.value.playbackState == TtsPlaybackState.PLAYING || _state.value.playbackState == TtsPlaybackState.BUFFERING)
+        ) {
+            scheduleDialoguePrefetch(_state.value.sentenceIndex)
+        }
+    }
+
+    override fun clearBookDialogueCache(bookId: BookId?) {
+        val store = dialogueStore ?: return
+        inFlightDialogueHashes.clear()
+        if (bookId != null) {
+            store.clearBook(bookId)
+        } else {
+            store.clearAll()
+        }
+    }
+
     override fun refreshVoices() {
         val initError = activeEngine().lastInitError()
         _state.update {
@@ -301,11 +344,7 @@ class ReaderTtsController(
         activeEngine().stop()
         val current = _state.value
         val spokenText =
-            if (current.stripQuotesAndSymbols) {
-                TtsTextSanitizer.sanitizeForSpeech(text).ifBlank { text }
-            } else {
-                text
-            }
+            prepareTextForSpeech(text, current.stripQuotesAndSymbols).ifBlank { text }
         val sampleSentence =
             TtsSentence(
                 index = PREVIEW_UTTERANCE_INDEX,
@@ -463,12 +502,31 @@ class ReaderTtsController(
             }
         isPreviewing = false
         val current = _state.value
-        val spokenText =
-            if (current.stripQuotesAndSymbols) {
-                TtsTextSanitizer.sanitizeForSpeech(sentence.text)
-            } else {
-                sentence.text
+        val config = dialogueConfig
+        if (config.enabled) {
+            scheduleDialoguePrefetch(index)
+        }
+        val bookId = current.bookId
+        if (config.enabled && startCharOffset == 0 && bookId != null && dialogueStore != null) {
+            val segments = DialogueSegmenter.splitIntoSegments(sentence.text)
+            if (segments.any { it.isQuote }) {
+                val hash = DialogueSegmenter.sentenceHash(sentence.text)
+                val cached = dialogueStore.getCachedAttributions(bookId, hash)
+                if (!cached.isNullOrEmpty()) {
+                    val gen = ++playbackGeneration
+                    speakDialogueSegment(
+                        sentenceIndex = index,
+                        sentence = sentence,
+                        segments = segments,
+                        segmentIdx = 0,
+                        attributions = cached,
+                        gen = gen,
+                    )
+                    return
+                }
             }
+        }
+        val spokenText = prepareTextForSpeech(sentence.text, current.stripQuotesAndSymbols)
         if (spokenText.isBlank()) {
             val next = index + 1
             if (next < sentences.size) {
@@ -498,6 +556,7 @@ class ReaderTtsController(
                 playbackState = initialState,
                 sentenceIndex = index,
                 currentSentence = sentence,
+                activeSpeakerLabel = null,
                 errorMessage = null,
             )
         }
@@ -547,6 +606,182 @@ class ReaderTtsController(
         )
     }
 
+    private fun speakDialogueSegment(
+        sentenceIndex: Int,
+        sentence: TtsSentence,
+        segments: List<DialogueSegment>,
+        segmentIdx: Int,
+        attributions: List<CachedQuoteAttribution>,
+        gen: Long,
+    ) {
+        if (gen != playbackGeneration) return
+        val segment = segments.getOrNull(segmentIdx)
+        if (segment == null) {
+            val next = sentenceIndex + 1
+            if (next < sentences.size) speakIndex(next) else stop()
+            return
+        }
+        val current = _state.value
+        val config = dialogueConfig
+        val spokenText = prepareTextForSpeech(segment.text, current.stripQuotesAndSymbols)
+        if (spokenText.isBlank()) {
+            speakDialogueSegment(sentenceIndex, sentence, segments, segmentIdx + 1, attributions, gen)
+            return
+        }
+        val attr = if (segment.isQuote) attributions.firstOrNull { it.quoteIndex == segment.quoteIndex } else null
+        val resolvedVoiceId =
+            if (attr != null) {
+                val slotVoice = config.voiceIdFor(attr.slot)
+                val available = current.availableVoices
+                if (slotVoice != null && (available.isEmpty() || available.any { it.id == slotVoice })) {
+                    slotVoice
+                } else {
+                    current.selectedVoiceId
+                }
+            } else {
+                current.selectedVoiceId
+            }
+        val (effectiveRate, effectivePitch) =
+            DialogueSegmenter.applyTone(
+                baseRate = current.speechRate,
+                basePitch = current.pitch,
+                tone = attr?.tone ?: DialogueTone.NEUTRAL,
+                toneModulationEnabled = config.toneModulationEnabled && attr != null,
+            )
+        val speakerLabel = attr?.speakerName?.takeIf { it.isNotBlank() }
+        val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
+        _state.update {
+            it.copy(
+                playbackState = initialState,
+                sentenceIndex = sentenceIndex,
+                currentSentence = sentence,
+                activeSpeakerLabel = speakerLabel,
+                errorMessage = null,
+            )
+        }
+        activeEngine().speak(
+            sentence = sentence.copy(text = spokenText, startOffset = 0),
+            voiceId = resolvedVoiceId,
+            languageTag = current.selectedLanguageTag,
+            multilingualMode = current.multilingualMode,
+            rate = effectiveRate,
+            pitch = effectivePitch,
+            onStarted = {
+                scope.launch {
+                    if (gen != playbackGeneration) return@launch
+                    _state.update {
+                        if (it.playbackState == TtsPlaybackState.BUFFERING) {
+                            it.copy(playbackState = TtsPlaybackState.PLAYING)
+                        } else {
+                            it
+                        }
+                    }
+                }
+            },
+            onFinished = {
+                scope.launch {
+                    if (gen != playbackGeneration) return@launch
+                    if (_state.value.playbackState == TtsPlaybackState.PLAYING) {
+                        if (segmentIdx + 1 < segments.size) {
+                            speakDialogueSegment(sentenceIndex, sentence, segments, segmentIdx + 1, attributions, gen)
+                        } else {
+                            val next = sentenceIndex + 1
+                            if (next < sentences.size) {
+                                speakIndex(next)
+                            } else {
+                                stop()
+                            }
+                        }
+                    }
+                }
+            },
+            onError = { message ->
+                scope.launch {
+                    if (gen != playbackGeneration) return@launch
+                    _state.update {
+                        it.copy(
+                            playbackState = TtsPlaybackState.ERROR,
+                            errorMessage = message,
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    private fun scheduleDialoguePrefetch(fromIndex: Int) {
+        val advisor = dialogueAdvisor ?: return
+        val store = dialogueStore ?: return
+        val config = dialogueConfig
+        if (!config.enabled || config.backend == LocalAiBackend.OFF) return
+        val bookId = _state.value.bookId ?: return
+        if (dialoguePrefetchJob?.isActive == true) return
+
+        val endIndex = minOf(sentences.lastIndex, fromIndex + DIALOGUE_LOOKAHEAD_WINDOW - 1)
+        if (fromIndex > endIndex) return
+
+        val contextStart = maxOf(0, fromIndex - DIALOGUE_CONTEXT_PREFIX)
+        val itemsToAnalyze = mutableListOf<DialogueBatchItem>()
+        val targetHashes = mutableListOf<String>()
+        var quoteCounter = 1
+
+        for (i in contextStart..endIndex) {
+            val text = sentences[i].text
+            val segments = DialogueSegmenter.splitIntoSegments(text)
+            val hash = DialogueSegmenter.sentenceHash(text)
+            val isTarget = i >= fromIndex
+            val quoteSegments = segments.filter { it.isQuote }
+            val needsAnalysis =
+                isTarget &&
+                    quoteSegments.isNotEmpty() &&
+                    store.getCachedAttributions(bookId, hash) == null &&
+                    hash !in inFlightDialogueHashes
+            if (needsAnalysis) {
+                val quotes =
+                    quoteSegments.map { seg ->
+                        DialogueBatchQuote(
+                            quoteId = "Q${quoteCounter++}",
+                            quoteIndex = seg.quoteIndex,
+                            text = seg.text,
+                        )
+                    }
+                itemsToAnalyze += DialogueBatchItem(sentenceHash = hash, text = text, quotes = quotes)
+                targetHashes += hash
+            } else if ((i in contextStart..endIndex && itemsToAnalyze.isNotEmpty()) || i < fromIndex) {
+                itemsToAnalyze += DialogueBatchItem(sentenceHash = hash, text = text, quotes = emptyList())
+            }
+        }
+        if (targetHashes.isEmpty()) return
+
+        inFlightDialogueHashes.addAll(targetHashes)
+        val knownCast = store.knownCast(bookId)
+        dialoguePrefetchJob =
+            scope.launch {
+                try {
+                    val result =
+                        withContext(Dispatchers.IO) {
+                            advisor.analyzeDialogueBatch(
+                                items = itemsToAnalyze,
+                                knownCast = knownCast,
+                                backendOverride = config.backend,
+                                modelIdOverride = config.modelId,
+                            )
+                        }
+                    if (result.success && result.attributions.isNotEmpty()) {
+                        withContext(Dispatchers.IO) {
+                            store.recordBatchResults(
+                                bookId = bookId,
+                                items = itemsToAnalyze.filter { it.quotes.isNotEmpty() },
+                                attributions = result.attributions,
+                            )
+                        }
+                    }
+                } finally {
+                    inFlightDialogueHashes.removeAll(targetHashes.toSet())
+                }
+            }
+    }
+
     private fun snapToWordBoundary(
         text: String,
         offset: Int,
@@ -561,6 +796,16 @@ class ReaderTtsController(
         return i
     }
 
+    private fun prepareTextForSpeech(
+        text: String,
+        stripQuotesAndSymbols: Boolean,
+    ): String =
+        if (stripQuotesAndSymbols) {
+            TtsTextSanitizer.sanitizeForSpeech(text)
+        } else {
+            TtsTextSanitizer.normalizePunctuationForSpeech(text)
+        }
+
     private fun normalizeForMatch(text: String): String = text.trim().replace(WHITESPACE_REGEX, " ")
 
     companion object {
@@ -568,6 +813,8 @@ class ReaderTtsController(
         private const val PREVIEW_UTTERANCE_INDEX = -1
         private const val RATE_CHANGE_EPSILON = 0.005f
         private const val RATE_RESTART_DEBOUNCE_MS = 120L
+        private const val DIALOGUE_LOOKAHEAD_WINDOW = 12
+        private const val DIALOGUE_CONTEXT_PREFIX = 2
         private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }

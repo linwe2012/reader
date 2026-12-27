@@ -565,6 +565,16 @@ fun LibrarySettingsScreen(
                         }
                     }
                 }
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.theme_tab_oled_black),
+                    subtitle = stringResource(UiR.string.theme_tab_oled_black_sub),
+                    checked = settings.oledPureBlack,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(oledPureBlack = enabled) }
+                    },
+                    chrome = chrome,
+                )
             }
 
             SettingsSectionLabel(stringResource(UiR.string.library_settings_home_nav_section), chrome)

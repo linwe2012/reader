@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.library
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -16,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -34,13 +36,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -60,13 +64,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -81,10 +90,14 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -116,12 +129,12 @@ import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
-import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -140,9 +153,20 @@ import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 /** Visibility and icon state for the Library top-right overflow menu. */
@@ -241,6 +265,27 @@ fun LibraryScreen(
     var showCollectionsPickerDialog by remember { mutableStateOf(false) }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var selectionState by remember { mutableStateOf(LibrarySelectionState()) }
+    val selectedBooks =
+        if (selectionState.isActive) {
+            remember(state.allBooks, selectionState.selectedIds) {
+                resolveSelectedLibraryBooks(state, selectionState.selectedIds)
+            }
+        } else {
+            emptyList()
+        }
+    val currentSelection =
+        if (selectionState.isActive) {
+            remember(selectionState, selectedBooks) {
+                selectionState.copy(selectedIds = selectedBooks.mapTo(mutableSetOf()) { it.id.value })
+            }
+        } else {
+            selectionState
+        }
+    LaunchedEffect(selectionState, currentSelection, state.isLoading) {
+        if (!state.isLoading && selectionState != currentSelection) {
+            selectionState = currentSelection
+        }
+    }
     var contextMenuAnchor by remember { mutableStateOf<BookContextMenuAnchor?>(null) }
     val contextMenuProgress = remember { Animatable(0f) }
     var collectionSheetBookIds by remember { mutableStateOf<List<String>?>(null) }
@@ -257,8 +302,9 @@ fun LibraryScreen(
         selectionState = LibrarySelectionState()
     }
 
-    LaunchedEffect(state.statusMessage) {
-        val message = state.statusMessage ?: return@LaunchedEffect
+    val scanMessage = scanFeedbackText(state.scanFeedback)
+    LaunchedEffect(state.statusMessage, scanMessage) {
+        val message = scanMessage ?: state.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         callbacks.onDismissStatus()
     }
@@ -295,10 +341,6 @@ fun LibraryScreen(
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         selectionState = toggleBookSelection(selectionState, book.id.value)
     }
-
-    val visibleBookIds = remember(state.books) { state.books.map { it.id.value } }
-    val allVisibleSelected =
-        visibleBookIds.isNotEmpty() && visibleBookIds.all { it in selectionState.selectedIds }
 
     Box(
         modifier =
@@ -511,24 +553,18 @@ fun LibraryScreen(
             bottomBar = {
                 if (selectionState.isActive) {
                     LibraryMultiSelectActionBar(
-                        selection = selectionState,
+                        selection = currentSelection,
                         onAddToCollection = {
-                            collectionSheetBookIds = selectionState.selectedIds.toList()
+                            collectionSheetBookIds = currentSelection.selectedIds.toList()
                         },
                         onOpenDetails = {
-                            val singleId =
-                                selectionState.selectedIds.firstOrNull()
-                                    ?: return@LibraryMultiSelectActionBar
-                            val book =
-                                state.books.firstOrNull { it.id.value == singleId }
-                                    ?: return@LibraryMultiSelectActionBar
+                            val book = selectedBooks.singleOrNull() ?: return@LibraryMultiSelectActionBar
                             selectionState = LibrarySelectionState()
                             callbacks.onOpenBookDetail(book)
                         },
                         onRemove = {
-                            val targets = state.books.filter { it.id.value in selectionState.selectedIds }
-                            if (targets.isNotEmpty()) {
-                                deleteConfirmBooks = targets
+                            if (selectedBooks.isNotEmpty()) {
+                                deleteConfirmBooks = selectedBooks
                             }
                         },
                     )
@@ -566,51 +602,142 @@ fun LibraryScreen(
                                 .padding(horizontal = spacing.md, vertical = spacing.xs),
                     )
                 }
+                val collectionPageIds =
+                    remember(state.collections) {
+                        listOf<String?>(null) + state.collections.map { it.id }
+                    }
+                val selectedPageIndex =
+                    remember(collectionPageIds, state.query.selectedCollectionId) {
+                        collectionPageIds.indexOf(state.query.selectedCollectionId).coerceAtLeast(0)
+                    }
+                val pagerState =
+                    rememberPagerState(
+                        initialPage = selectedPageIndex,
+                        pageCount = { collectionPageIds.size },
+                    )
+                val latestSelectedId by rememberUpdatedState(state.query.selectedCollectionId)
+                val latestCollectionPageIds by rememberUpdatedState(collectionPageIds)
+                val latestOnCollectionSelected by rememberUpdatedState(callbacks.onCollectionSelected)
+                var hasSyncedInitialPage by remember { mutableStateOf(false) }
+
+                LaunchedEffect(selectedPageIndex, collectionPageIds.size) {
+                    if (pagerState.currentPage != selectedPageIndex) {
+                        if (!hasSyncedInitialPage || transitionHooks.activeBookId != null) {
+                            pagerState.scrollToPage(selectedPageIndex)
+                        } else {
+                            pagerState.animateScrollToPage(selectedPageIndex)
+                        }
+                    }
+                    if (collectionPageIds.size > 1 || !state.isLoading) {
+                        hasSyncedInitialPage = true
+                    }
+                }
+
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
+                        .collect { (inProgress, page) ->
+                            if (!inProgress && hasSyncedInitialPage) {
+                                val targetId = latestCollectionPageIds.getOrNull(page)
+                                if (targetId != latestSelectedId) {
+                                    latestOnCollectionSelected(targetId)
+                                }
+                            }
+                        }
+                }
+
                 CollectionChipsBar(
                     collections = state.collections,
                     selectedId = state.query.selectedCollectionId,
+                    pagerPositionProvider = {
+                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    },
+                    targetPageProvider = { pagerState.targetPage },
                     onSelect = callbacks.onCollectionSelected,
                     onCreateClick = { showCreateCollectionDialog = true },
                 )
                 if (selectionState.isActive) {
                     LibraryMultiSelectTopBar(
-                        selectedCount = selectionState.count,
-                        allVisibleSelected = allVisibleSelected,
+                        selectedCount = currentSelection.count,
+                        allVisibleSelected =
+                            state.books.isNotEmpty() && state.books.all { it.id.value in currentSelection.selectedIds },
                         onExit = { selectionState = LibrarySelectionState() },
                         onToggleSelectAll = {
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            selectionState = toggleSelectAll(selectionState, visibleBookIds)
+                            selectionState = toggleSelectAll(currentSelection, state.books.map { it.id.value })
                         },
                     )
                 }
-                LibraryContentBody(
-                    state = state,
-                    transitionHooks = transitionHooks,
-                    selectionMode = selectionState.isActive,
-                    selectedIds = selectionState.selectedIds,
-                    contextHiddenBookId = contextMenuAnchor?.book?.id?.value,
-                    onRegisterLaunchAnchor = onRegisterLaunchAnchor,
-                    onBookClick = { book ->
-                        if (selectionState.isActive) {
-                            toggleSelection(book)
-                        } else if (book.isLocallyReadable) {
-                            callbacks.onOpenBook(book)
-                        } else if (book.isRemote) {
-                            callbacks.onDownloadBook(book)
-                        } else {
-                            callbacks.onRefreshBook(book.id)
+                when {
+                    state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
+                    state.errorMessage != null && state.books.isEmpty() ->
+                        ErrorStateView(
+                            message = state.errorMessage,
+                            retryLabel = stringResource(UiR.string.action_dismiss),
+                            onRetry = callbacks.onDismissStatus,
+                        )
+                    else -> {
+                        val swipeEnabled =
+                            collectionPageIds.size > 1 &&
+                                !selectionState.isActive &&
+                                contextMenuAnchor == null &&
+                                transitionHooks.activeBookId == null
+                        HorizontalPager(
+                            state = pagerState,
+                            userScrollEnabled = swipeEnabled,
+                            beyondViewportPageCount = 0,
+                            key = { idx -> collectionPageIds.getOrNull(idx) ?: ALL_COLLECTION_PAGE_KEY },
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        ) { pageIndex ->
+                            val pageCollectionId = collectionPageIds.getOrNull(pageIndex)
+                            val pageBooks =
+                                remember(state.allBooks, state.books, pageCollectionId) {
+                                    booksForCollectionPage(
+                                        allBooks = state.allBooks,
+                                        fallbackBooks = state.books,
+                                        collectionId = pageCollectionId,
+                                    )
+                                }
+                            val isActivePage = pageIndex == pagerState.currentPage
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LibraryContentBody(
+                                    state = state,
+                                    books = pageBooks,
+                                    pageCollectionId = pageCollectionId,
+                                    isActivePage = isActivePage,
+                                    transitionHooks =
+                                        if (isActivePage) transitionHooks else LibraryTransitionHooks(),
+                                    selectionMode = selectionState.isActive,
+                                    selectedIds = selectionState.selectedIds,
+                                    contextHiddenBookId =
+                                        if (isActivePage) contextMenuAnchor?.book?.id?.value else null,
+                                    onRegisterLaunchAnchor = { anchor ->
+                                        if (isActivePage) onRegisterLaunchAnchor(anchor)
+                                    },
+                                    onBookClick = { book ->
+                                        if (selectionState.isActive) {
+                                            toggleSelection(book)
+                                        } else if (book.isLocallyReadable) {
+                                            callbacks.onOpenBook(book)
+                                        } else if (book.isRemote) {
+                                            callbacks.onDownloadBook(book)
+                                        } else {
+                                            callbacks.onRefreshBook(book.id)
+                                        }
+                                    },
+                                    onBookLongPressWithBounds = { book, mode, coverBounds, rowBounds, cornerRadiusDp ->
+                                        if (selectionState.isActive) {
+                                            toggleSelection(book)
+                                        } else {
+                                            openContextMenu(book, mode, coverBounds, rowBounds, cornerRadiusDp)
+                                        }
+                                    },
+                                    onImportClick = callbacks.onPickFile,
+                                    onRetry = callbacks.onDismissStatus,
+                                )
+                            }
                         }
-                    },
-                    onBookLongPressWithBounds = { book, mode, coverBounds, rowBounds, cornerRadiusDp ->
-                        if (selectionState.isActive) {
-                            toggleSelection(book)
-                        } else {
-                            openContextMenu(book, mode, coverBounds, rowBounds, cornerRadiusDp)
-                        }
-                    },
-                    onImportClick = callbacks.onPickFile,
-                    onRetry = callbacks.onDismissStatus,
-                )
+                    }
+                }
             }
         }
 
@@ -636,9 +763,9 @@ fun LibraryScreen(
     val activeCollectionIds = collectionSheetBookIds
     if (activeCollectionIds != null) {
         val targetBooks =
-            remember(activeCollectionIds, state.books) {
+            remember(activeCollectionIds, state.allBooks) {
                 val idSet = activeCollectionIds.toSet()
-                state.books.filter { it.id.value in idSet }
+                resolveSelectedLibraryBooks(state, idSet)
             }
         if (targetBooks.isNotEmpty()) {
             LibraryCollectionBottomSheet(
@@ -660,7 +787,12 @@ fun LibraryScreen(
         }
     }
 
-    val pendingDeleteBooks = deleteConfirmBooks
+    val pendingDeleteBooks =
+        deleteConfirmBooks?.let { requested ->
+            remember(requested, state.allBooks) {
+                resolveSelectedLibraryBooks(state, requested.mapTo(mutableSetOf()) { it.id.value })
+            }
+        }
     if (pendingDeleteBooks != null && pendingDeleteBooks.isNotEmpty()) {
         LibraryDeleteConfirmSheet(
             targetBooks = pendingDeleteBooks,
@@ -673,6 +805,8 @@ fun LibraryScreen(
             },
             onDismiss = { deleteConfirmBooks = null },
         )
+    } else if (pendingDeleteBooks != null && !state.isLoading) {
+        LaunchedEffect(pendingDeleteBooks) { deleteConfirmBooks = null }
     }
 
     if (showCollectionsPickerDialog) {
@@ -756,10 +890,27 @@ fun LibraryScreen(
     }
 }
 
+private const val ALL_COLLECTION_PAGE_KEY = "__all__"
+
+internal fun booksForCollectionPage(
+    allBooks: List<Book>,
+    fallbackBooks: List<Book>,
+    collectionId: String?,
+): List<Book> {
+    val source = if (allBooks.isNotEmpty() || fallbackBooks.isEmpty()) allBooks else fallbackBooks
+    return if (collectionId == null) {
+        source
+    } else {
+        source.filter { collectionId in it.collectionIds }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryContentBody(
     state: LibraryUiState,
+    books: List<Book>,
+    pageCollectionId: String?,
     transitionHooks: LibraryTransitionHooks,
     selectionMode: Boolean,
     selectedIds: Set<String>,
@@ -769,6 +920,7 @@ private fun LibraryContentBody(
     onBookLongPressWithBounds: (Book, LibraryViewMode, Rect, Rect?, Float) -> Unit,
     onImportClick: () -> Unit,
     onRetry: () -> Unit,
+    isActivePage: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     // The reader's persisted last-opened timestamp can arrive after the lift starts.
@@ -780,24 +932,25 @@ private fun LibraryContentBody(
                 state.query.sortOrder == LibrarySortOrder.LAST_OPENED
         }
     val presentedBooks =
-        remember(state.books, liftingBookId) {
-            val index = state.books.indexOfFirst { it.id.value == liftingBookId }
+        remember(books, liftingBookId) {
+            if (liftingBookId == null) return@remember books
+            val index = books.indexOfFirst { it.id.value == liftingBookId }
             if (index <= 0) {
-                state.books
+                books
             } else {
-                listOf(state.books[index]) + state.books.filterIndexed { i, _ -> i != index }
+                listOf(books[index]) + books.filterIndexed { i, _ -> i != index }
             }
         }
     when {
         state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
-        state.errorMessage != null && state.books.isEmpty() ->
+        state.errorMessage != null && books.isEmpty() ->
             ErrorStateView(
                 message = state.errorMessage,
                 retryLabel = stringResource(UiR.string.action_dismiss),
                 onRetry = onRetry,
             )
-        state.books.isEmpty() -> {
-            val isFiltered = state.query.searchText.isNotBlank() || state.query.selectedCollectionId != null
+        books.isEmpty() -> {
+            val isFiltered = state.query.searchText.isNotBlank() || pageCollectionId != null
             EmptyStateView(
                 title =
                     if (isFiltered) {
@@ -821,6 +974,19 @@ private fun LibraryContentBody(
                 }
             val gridGap = if (fixedCols >= 3) spacing.xs else spacing.sm
             val gridState = rememberLazyGridState()
+            val gridCoverMaxDimPx =
+                if (fixedCols >= 3 && visuals.showTitle) COMPACT_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
+            PrefetchLibraryCovers(
+                books = presentedBooks,
+                maxDimPx = gridCoverMaxDimPx,
+                enabled = isActivePage,
+                firstVisibleIndexProvider = { gridState.firstVisibleItemIndex },
+                lastVisibleIndexProvider = {
+                    gridState.layoutInfo.visibleItemsInfo
+                        .lastOrNull()
+                        ?.index ?: gridState.firstVisibleItemIndex
+                },
+            )
             LaunchedEffect(liftingBookId) {
                 if (liftingBookId != null && gridState.firstVisibleItemIndex == 0) {
                     gridState.requestScrollToItem(0, gridState.firstVisibleItemScrollOffset)
@@ -833,7 +999,7 @@ private fun LibraryContentBody(
                 horizontalArrangement = Arrangement.spacedBy(gridGap),
                 verticalArrangement = Arrangement.spacedBy(gridGap),
             ) {
-                items(presentedBooks, key = { it.id.value }) { book ->
+                items(presentedBooks, key = { it.id.value }, contentType = { it.format }) { book ->
                     val isTargetBook = transitionHooks.activeBookId == book.id.value
                     BookGridCard(
                         book = book,
@@ -859,6 +1025,7 @@ private fun LibraryContentBody(
                         },
                         selectionMode = selectionMode,
                         selected = book.id.value in selectedIds,
+                        trackCoverBounds = isTargetBook,
                         onCoverBoundsChanged = { coords ->
                             onRegisterLaunchAnchor(
                                 BookLaunchAnchor(
@@ -918,6 +1085,17 @@ private fun LibraryContentBody(
             val visuals = resolveLibraryCardVisuals(state.readerSettings, isList = true)
             val thumbRadiusDp = (visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).toFloat()
             val listState = rememberLazyListState()
+            PrefetchLibraryCovers(
+                books = presentedBooks,
+                maxDimPx = COMPACT_COVER_MAX_DIM_PX,
+                enabled = isActivePage,
+                firstVisibleIndexProvider = { listState.firstVisibleItemIndex },
+                lastVisibleIndexProvider = {
+                    listState.layoutInfo.visibleItemsInfo
+                        .lastOrNull()
+                        ?.index ?: listState.firstVisibleItemIndex
+                },
+            )
             LaunchedEffect(liftingBookId) {
                 if (liftingBookId != null && listState.firstVisibleItemIndex == 0) {
                     listState.requestScrollToItem(0, listState.firstVisibleItemScrollOffset)
@@ -928,7 +1106,7 @@ private fun LibraryContentBody(
                 contentPadding = PaddingValues(spacing.md),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                items(presentedBooks, key = { it.id.value }) { book ->
+                items(presentedBooks, key = { it.id.value }, contentType = { it.format }) { book ->
                     val isTargetBook = transitionHooks.activeBookId == book.id.value
                     val isTargetListBook = isTargetBook && transitionHooks.activeMode == LibraryViewMode.LIST
                     BookListRow(
@@ -958,6 +1136,7 @@ private fun LibraryContentBody(
                             } else {
                                 { 0f }
                             },
+                        trackCoverBounds = isTargetBook,
                         onCoverBoundsChanged = { coords ->
                             onRegisterLaunchAnchor(
                                 BookLaunchAnchor(
@@ -990,78 +1169,195 @@ private fun LibraryContentBody(
     }
 }
 
+internal fun interpolateSlidingPillBounds(
+    pagerPosition: Float,
+    chipLeftsPx: List<Int>,
+    chipWidthsPx: List<Int>,
+): Pair<Float, Float>? {
+    val count = minOf(chipLeftsPx.size, chipWidthsPx.size)
+    if (count <= 0) return null
+    val lastIndex = count - 1
+    val clamped = pagerPosition.coerceIn(0f, lastIndex.toFloat())
+    val lower = floor(clamped).toInt().coerceIn(0, lastIndex)
+    val upper = ceil(clamped).toInt().coerceIn(0, lastIndex)
+    val lowerWidth = chipWidthsPx[lower]
+    val upperWidth = chipWidthsPx[upper]
+    if (lowerWidth <= 0 || upperWidth <= 0) return null
+    val fraction = (clamped - lower).coerceIn(0f, 1f)
+    val left = chipLeftsPx[lower] + (chipLeftsPx[upper] - chipLeftsPx[lower]) * fraction
+    val width = lowerWidth + (upperWidth - lowerWidth) * fraction
+    return left to width
+}
+
+internal fun chipActiveFraction(
+    pagerPosition: Float,
+    chipIndex: Int,
+): Float = (1f - abs(pagerPosition - chipIndex)).coerceIn(0f, 1f)
+
 @Composable
 private fun CollectionChipsBar(
     collections: List<BookCollection>,
     selectedId: String?,
+    pagerPositionProvider: () -> Float,
+    targetPageProvider: () -> Int,
     onSelect: (String?) -> Unit,
     onCreateClick: () -> Unit,
 ) {
     val spacing = LocalReaderSpacing.current
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    val density = LocalDensity.current
+    val tokens = rememberMaterialQuietChrome()
+    val scrollState = rememberScrollState()
+    val chipCount = 1 + collections.size
+    val chipLeftsPx = remember(chipCount) { mutableStateListOf<Int>().apply { repeat(chipCount) { add(0) } } }
+    val chipWidthsPx = remember(chipCount) { mutableStateListOf<Int>().apply { repeat(chipCount) { add(0) } } }
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    val horizontalPadPx = with(density) { spacing.md.roundToPx() }
+    val activePillColor = tokens.accentSoft
+
+    LaunchedEffect(scrollState, chipCount) {
+        snapshotFlow {
+            val pos = pagerPositionProvider()
+            val target = targetPageProvider().coerceIn(0, (chipCount - 1).coerceAtLeast(0))
+            val edgeIdx =
+                when {
+                    pos - target > 0.08f -> (target + 1).coerceAtMost(chipCount - 1)
+                    target - pos > 0.08f -> (target - 1).coerceAtLeast(0)
+                    else -> target
+                }
+            Triple(target, edgeIdx, viewportWidthPx)
+        }.collect { (target, edgeIdx, viewport) ->
+            if (viewport <= 0) return@collect
+            val focusIdx = if (edgeIdx != target) edgeIdx else target
+            val left = chipLeftsPx.getOrElse(focusIdx) { 0 }
+            val width = chipWidthsPx.getOrElse(focusIdx) { 0 }
+            if (width <= 0) return@collect
+            val itemStart = left + horizontalPadPx
+            val itemEnd = itemStart + width
+            val visibleStart = scrollState.value + horizontalPadPx
+            val visibleEnd = scrollState.value + viewport - horizontalPadPx
+            val desiredScroll =
+                when {
+                    itemStart < visibleStart -> (itemStart - horizontalPadPx).coerceAtLeast(0)
+                    itemEnd > visibleEnd -> (itemEnd - viewport + horizontalPadPx).coerceAtLeast(0)
+                    else -> null
+                }
+            if (desiredScroll != null && desiredScroll != scrollState.value) {
+                scrollState.animateScrollTo(desiredScroll)
+            }
+        }
+    }
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .onSizeChanged { viewportWidthPx = it.width }
+                .horizontalScroll(scrollState)
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
     ) {
-        item(key = "all") {
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.95f else 1f,
-                animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
-                label = "chipScaleAll",
-            )
-            QuietChoicePill(
+        Row(
+            modifier =
+                Modifier.drawBehind {
+                    val bounds =
+                        interpolateSlidingPillBounds(
+                            pagerPosition = pagerPositionProvider(),
+                            chipLeftsPx = chipLeftsPx,
+                            chipWidthsPx = chipWidthsPx,
+                        ) ?: return@drawBehind
+                    val (leftPx, widthPx) = bounds
+                    val radius = size.height / 2f
+                    drawRoundRect(
+                        color = activePillColor,
+                        topLeft = Offset(leftPx, 0f),
+                        size = Size(widthPx, size.height),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                },
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SlidingCollectionChip(
                 label = stringResource(UiR.string.library_all),
-                selected = selectedId == null,
+                activeFraction = chipActiveFraction(pagerPositionProvider(), 0),
+                activeColor = tokens.accent,
+                inactiveColor = tokens.inkMuted,
                 onClick = { onSelect(null) },
-                interactionSource = interaction,
                 modifier =
-                    Modifier.graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
+                    Modifier.onPlaced { coords ->
+                        if (chipLeftsPx.isNotEmpty()) {
+                            chipLeftsPx[0] = coords.positionInParent().x.roundToInt()
+                            chipWidthsPx[0] = coords.size.width
+                        }
                     },
             )
-        }
-        items(collections, key = { it.id }) { collection ->
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.95f else 1f,
-                animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
-                label = "chipScaleCol",
-            )
-            QuietChoicePill(
-                label = "${collection.name} (${collection.bookCount})",
-                selected = selectedId == collection.id,
-                onClick = { onSelect(if (selectedId == collection.id) null else collection.id) },
-                interactionSource = interaction,
-                modifier =
-                    Modifier.graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    },
-            )
-        }
-        item(key = "add_collection") {
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.95f else 1f,
-                animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
-                label = "chipScaleAdd",
-            )
-            QuietChoicePill(
+            collections.forEachIndexed { idx, collection ->
+                val chipIndex = idx + 1
+                SlidingCollectionChip(
+                    label = "${collection.name} (${collection.bookCount})",
+                    activeFraction = chipActiveFraction(pagerPositionProvider(), chipIndex),
+                    activeColor = tokens.accent,
+                    inactiveColor = tokens.inkMuted,
+                    onClick = { onSelect(if (selectedId == collection.id) null else collection.id) },
+                    modifier =
+                        Modifier.onPlaced { coords ->
+                            if (chipIndex < chipLeftsPx.size) {
+                                chipLeftsPx[chipIndex] = coords.positionInParent().x.roundToInt()
+                                chipWidthsPx[chipIndex] = coords.size.width
+                            }
+                        },
+                )
+            }
+            SlidingCollectionChip(
                 label = stringResource(UiR.string.library_add_collection),
-                selected = false,
+                activeFraction = 0f,
+                activeColor = tokens.accent,
+                inactiveColor = tokens.inkMuted,
                 onClick = onCreateClick,
-                interactionSource = interaction,
-                modifier =
-                    Modifier.graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    },
             )
         }
+    }
+}
+
+@Composable
+private fun SlidingCollectionChip(
+    label: String,
+    activeFraction: Float,
+    activeColor: Color,
+    inactiveColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = CardPressEasing),
+        label = "collectionChipScale",
+    )
+    val shape = RoundedCornerShape(999.dp)
+    val textColor = lerp(inactiveColor, activeColor, activeFraction.coerceIn(0f, 1f))
+    Box(
+        modifier =
+            modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(shape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                ).padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (activeFraction >= 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1136,6 +1432,7 @@ internal fun BookGridCard(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     hideCoverProvider: () -> Boolean = { false },
+    trackCoverBounds: Boolean = false,
     onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
     onLongClickWithBounds: ((Rect) -> Unit)? = null,
 ) {
@@ -1150,7 +1447,7 @@ internal fun BookGridCard(
     val cardShape = if (visuals.frameless) RectangleShape else RoundedCornerShape(cardRadius)
     val cardInteraction = remember { MutableInteractionSource() }
     val isCardPressed by cardInteraction.collectIsPressedAsState()
-    var latestCoverBounds by remember { mutableStateOf(Rect.Zero) }
+    val coverCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val cardScale by animateFloatAsState(
         targetValue =
             when {
@@ -1178,10 +1475,14 @@ internal fun BookGridCard(
                 .combinedClickable(
                     interactionSource = cardInteraction,
                     indication = null,
-                    onClick = onClick,
+                    onClick = {
+                        coverCoordsRef[0]?.takeIf { it.isAttached }?.let(onCoverBoundsChanged)
+                        onClick()
+                    },
                     onLongClick = {
                         if (onLongClickWithBounds != null) {
-                            onLongClickWithBounds(latestCoverBounds)
+                            val bounds = coverCoordsRef[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+                            onLongClickWithBounds(bounds)
                         } else {
                             onLongClick()
                         }
@@ -1213,9 +1514,9 @@ internal fun BookGridCard(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .onGloballyPositioned { coords ->
-                                latestCoverBounds = coords.boundsInRoot()
-                                if (!isCardPressed) onCoverBoundsChanged(coords)
+                            .onPlaced { coords ->
+                                coverCoordsRef[0] = coords
+                                if (trackCoverBounds && !isCardPressed) onCoverBoundsChanged(coords)
                             }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                             .clip(RoundedCornerShape(coverRadius))
                             .then(
@@ -1306,6 +1607,7 @@ internal fun BookListRow(
     hideCoverProvider: () -> Boolean = { false },
     hideRowProvider: () -> Boolean = { false },
     titleExitProgressProvider: () -> Float = { 0f },
+    trackCoverBounds: Boolean = false,
     onCoverBoundsChanged: (LayoutCoordinates) -> Unit = {},
     onLongClickWithBounds: ((Rect, Rect) -> Unit)? = null,
 ) {
@@ -1326,8 +1628,8 @@ internal fun BookListRow(
     val thumbWidth = (74f * visuals.coverAspectRatio).coerceIn(44f, 64f).dp
     val rowInteraction = remember { MutableInteractionSource() }
     val isRowPressed by rowInteraction.collectIsPressedAsState()
-    var latestCoverBounds by remember { mutableStateOf(Rect.Zero) }
-    var latestRowBounds by remember { mutableStateOf(Rect.Zero) }
+    val coverCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val rowCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val rowScale by animateFloatAsState(
         targetValue =
             when {
@@ -1355,16 +1657,21 @@ internal fun BookListRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { coords ->
-                    latestRowBounds = coords.boundsInRoot()
+                .onPlaced { coords ->
+                    rowCoordsRef[0] = coords
                 }.clip(rowShape)
                 .combinedClickable(
                     interactionSource = rowInteraction,
                     indication = null,
-                    onClick = onClick,
+                    onClick = {
+                        coverCoordsRef[0]?.takeIf { it.isAttached }?.let(onCoverBoundsChanged)
+                        onClick()
+                    },
                     onLongClick = {
                         if (onLongClickWithBounds != null) {
-                            onLongClickWithBounds(latestCoverBounds, latestRowBounds)
+                            val coverBounds = coverCoordsRef[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+                            val rowBounds = rowCoordsRef[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+                            onLongClickWithBounds(coverBounds, rowBounds)
                         } else {
                             onLongClick()
                         }
@@ -1391,9 +1698,9 @@ internal fun BookListRow(
                 modifier =
                     Modifier
                         .size(width = thumbWidth, height = thumbHeight)
-                        .onGloballyPositioned { coords ->
-                            latestCoverBounds = coords.boundsInRoot()
-                            if (!isRowPressed) onCoverBoundsChanged(coords)
+                        .onPlaced { coords ->
+                            coverCoordsRef[0] = coords
+                            if (trackCoverBounds && !isRowPressed) onCoverBoundsChanged(coords)
                         }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
                         .clip(RoundedCornerShape(thumbRadius)),
             )
@@ -1474,16 +1781,216 @@ private fun ReadProgressBadge(progress: Double) {
     )
 }
 
-private object CoverBitmapCache {
-    private val cache = android.util.LruCache<String, ImageBitmap>(48)
+private const val COMPACT_COVER_MAX_DIM_PX = 240
+private const val GRID_COVER_MAX_DIM_PX = 360
+private const val COVER_CACHE_MIN_KB = 48 * 1024
+private const val COVER_CACHE_MAX_KB = 128 * 1024
+private const val COVER_PREFETCH_AHEAD = 36
+private const val COVER_PREFETCH_BEHIND = 8
+private const val COVER_PREFETCH_INITIAL = 48
+private const val COVER_DECODE_CONCURRENCY = 4
+private const val COVER_WARMUP_MAX_COUNT = 500
+private const val COVER_WARMUP_FILL_FRACTION = 0.85f
+private const val COVER_WARMUP_CONCURRENCY = 2
+private const val COVER_WARMUP_DELAY_MS = 150L
 
-    fun get(path: String): ImageBitmap? = cache.get(path)
+internal fun computeCoverCacheBudgetKb(maxHeapBytes: Long): Int {
+    val heapKb = (maxHeapBytes / 1024L).coerceAtLeast(0L)
+    return (heapKb / 5L).toInt().coerceIn(COVER_CACHE_MIN_KB, COVER_CACHE_MAX_KB)
+}
+
+internal fun computeTargetCoverSize(
+    srcWidth: Int,
+    srcHeight: Int,
+    maxDimPx: Int,
+): Pair<Int, Int> {
+    if (srcWidth <= 0 || srcHeight <= 0 || maxDimPx <= 0) return srcWidth to srcHeight
+    val longest = maxOf(srcWidth, srcHeight)
+    if (longest <= maxDimPx) return srcWidth to srcHeight
+    val scale = maxDimPx.toFloat() / longest.toFloat()
+    val targetW = (srcWidth * scale).roundToInt().coerceAtLeast(1)
+    val targetH = (srcHeight * scale).roundToInt().coerceAtLeast(1)
+    return targetW to targetH
+}
+
+internal fun computeCoverPrefetchIndices(
+    totalCount: Int,
+    firstVisible: Int,
+    lastVisible: Int,
+    scrollingForward: Boolean,
+    aheadCount: Int = COVER_PREFETCH_AHEAD,
+    behindCount: Int = COVER_PREFETCH_BEHIND,
+): List<Int> {
+    if (totalCount <= 0) return emptyList()
+    val clampedFirst = firstVisible.coerceIn(0, totalCount - 1)
+    val clampedLast = lastVisible.coerceIn(clampedFirst, totalCount - 1)
+    val result = ArrayList<Int>(aheadCount + behindCount)
+    if (scrollingForward) {
+        val forwardEnd = (clampedLast + aheadCount).coerceAtMost(totalCount - 1)
+        for (i in (clampedLast + 1)..forwardEnd) result.add(i)
+        val backwardStart = (clampedFirst - behindCount).coerceAtLeast(0)
+        for (i in (clampedFirst - 1) downTo backwardStart) result.add(i)
+    } else {
+        val backwardStart = (clampedFirst - aheadCount).coerceAtLeast(0)
+        for (i in (clampedFirst - 1) downTo backwardStart) result.add(i)
+        val forwardEnd = (clampedLast + behindCount).coerceAtMost(totalCount - 1)
+        for (i in (clampedLast + 1)..forwardEnd) result.add(i)
+    }
+    return result
+}
+
+private object CoverBitmapCache {
+    private val cacheBudgetKb = computeCoverCacheBudgetKb(Runtime.getRuntime().maxMemory())
+    private val decodeSemaphore = Semaphore(COVER_DECODE_CONCURRENCY)
+
+    private val cache =
+        object : android.util.LruCache<String, ImageBitmap>(cacheBudgetKb) {
+            override fun sizeOf(
+                key: String,
+                value: ImageBitmap,
+            ): Int = ((value.width.toLong() * value.height.toLong() * 2L) / 1024L).toInt().coerceAtLeast(1)
+        }
+
+    fun isWarmupFull(): Boolean = cache.size() >= (cacheBudgetKb * COVER_WARMUP_FILL_FRACTION).toInt()
+
+    fun get(
+        path: String,
+        maxDimPx: Int,
+    ): ImageBitmap? = cache.get("$path@$maxDimPx")
 
     fun put(
         path: String,
+        maxDimPx: Int,
         bitmap: ImageBitmap,
     ) {
-        cache.put(path, bitmap)
+        cache.put("$path@$maxDimPx", bitmap)
+    }
+
+    suspend fun getOrDecode(
+        path: String,
+        maxDimPx: Int,
+    ): ImageBitmap? {
+        get(path, maxDimPx)?.let { return it }
+        return decodeSemaphore.withPermit {
+            get(path, maxDimPx)?.let { return@withPermit it }
+            val decoded =
+                withContext(Dispatchers.IO) {
+                    runCatching { decodeSampled(path, maxDimPx) }.getOrNull()
+                }
+            if (decoded != null) {
+                put(path, maxDimPx, decoded)
+            }
+            decoded
+        }
+    }
+
+    fun decodeSampled(
+        path: String,
+        maxDimPx: Int,
+    ): ImageBitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= maxDimPx || bounds.outHeight / (sampleSize * 2) >= maxDimPx) {
+            sampleSize *= 2
+        }
+        val opts =
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+        val decoded = BitmapFactory.decodeFile(path, opts) ?: return null
+        val (targetW, targetH) = computeTargetCoverSize(decoded.width, decoded.height, maxDimPx)
+        if (targetW >= decoded.width && targetH >= decoded.height) {
+            return decoded.asImageBitmap()
+        }
+        val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+        if (scaled !== decoded) {
+            decoded.recycle()
+        }
+        return scaled.asImageBitmap()
+    }
+}
+
+@Composable
+private fun PrefetchLibraryCovers(
+    books: List<Book>,
+    maxDimPx: Int,
+    enabled: Boolean,
+    firstVisibleIndexProvider: () -> Int,
+    lastVisibleIndexProvider: () -> Int,
+) {
+    LaunchedEffect(books, maxDimPx, enabled) {
+        if (!enabled || books.isEmpty()) return@LaunchedEffect
+        var previousFirst = firstVisibleIndexProvider()
+        var warmedInitial = false
+        snapshotFlow { firstVisibleIndexProvider() to lastVisibleIndexProvider() }
+            .distinctUntilChanged()
+            .collectLatest { (firstVisible, lastVisible) ->
+                val scrollingForward = firstVisible >= previousFirst
+                previousFirst = firstVisible
+                val candidateIndices =
+                    if (!warmedInitial) {
+                        warmedInitial = true
+                        val initialEnd = (COVER_PREFETCH_INITIAL - 1).coerceAtMost(books.lastIndex)
+                        (0..initialEnd).toList()
+                    } else {
+                        computeCoverPrefetchIndices(
+                            totalCount = books.size,
+                            firstVisible = firstVisible,
+                            lastVisible = lastVisible,
+                            scrollingForward = scrollingForward,
+                        )
+                    }
+                val missingPaths =
+                    candidateIndices.mapNotNull { idx ->
+                        val path = books.getOrNull(idx)?.effectiveCoverPath ?: return@mapNotNull null
+                        if (CoverBitmapCache.get(path, maxDimPx) != null) null else path
+                    }
+                if (missingPaths.isEmpty()) return@collectLatest
+                val nextIndex = AtomicInteger(0)
+                val workerCount = minOf(COVER_DECODE_CONCURRENCY, missingPaths.size)
+                coroutineScope {
+                    repeat(workerCount) {
+                        launch(Dispatchers.IO) {
+                            while (true) {
+                                val idx = nextIndex.getAndIncrement()
+                                if (idx >= missingPaths.size) break
+                                CoverBitmapCache.getOrDecode(missingPaths[idx], maxDimPx)
+                            }
+                        }
+                    }
+                }
+            }
+    }
+    LaunchedEffect(books, maxDimPx, enabled) {
+        if (!enabled || books.isEmpty()) return@LaunchedEffect
+        delay(COVER_WARMUP_DELAY_MS)
+        val warmupPaths =
+            books
+                .asSequence()
+                .mapNotNull { it.effectiveCoverPath }
+                .distinct()
+                .take(COVER_WARMUP_MAX_COUNT)
+                .toList()
+        if (warmupPaths.isEmpty()) return@LaunchedEffect
+        val nextIndex = AtomicInteger(0)
+        val workerCount = minOf(COVER_WARMUP_CONCURRENCY, warmupPaths.size)
+        coroutineScope {
+            repeat(workerCount) {
+                launch(Dispatchers.IO) {
+                    while (!CoverBitmapCache.isWarmupFull()) {
+                        val idx = nextIndex.getAndIncrement()
+                        if (idx >= warmupPaths.size) break
+                        val path = warmupPaths[idx]
+                        if (CoverBitmapCache.get(path, maxDimPx) == null) {
+                            CoverBitmapCache.getOrDecode(path, maxDimPx)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1499,29 +2006,37 @@ fun BookCoverThumbnail(
     coverStyle: BookCoverStyle = BookCoverStyle(),
 ) {
     val coverPath = book.effectiveCoverPath
+    val maxDimPx = if (compact) COMPACT_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
     // Fast in-memory LRU hit avoids main-thread BitmapFactory stalls when returning to Library.
-    var bitmap by remember(coverPath) {
-        mutableStateOf(coverPath?.let(CoverBitmapCache::get))
+    var bitmap by remember(coverPath, maxDimPx) {
+        mutableStateOf(coverPath?.let { CoverBitmapCache.get(it, maxDimPx) })
     }
-    LaunchedEffect(coverPath) {
+    var decodeFailed by remember(coverPath, maxDimPx) { mutableStateOf(false) }
+    LaunchedEffect(coverPath, maxDimPx) {
         if (coverPath != null && bitmap == null) {
-            val decoded =
-                withContext(Dispatchers.IO) {
-                    runCatching { BitmapFactory.decodeFile(coverPath)?.asImageBitmap() }.getOrNull()
-                }
+            val decoded = CoverBitmapCache.getOrDecode(coverPath, maxDimPx)
             if (decoded != null) {
-                CoverBitmapCache.put(coverPath, decoded)
                 bitmap = decoded
+            } else {
+                decodeFailed = true
             }
         }
     }
     val loadedBitmap = bitmap
     val sheet = book.format == BookFormat.PDF
     val forceGenerated = coverStyle.renderMode == BookCoverRenderMode.GENERATED
+    val isPendingCover = !forceGenerated && coverPath != null && loadedBitmap == null && !decodeFailed
     val showArtwork = !forceGenerated && (loadedBitmap != null || sheet)
     val paint = MaterialTheme.colorScheme
     Box(modifier = modifier.clip(RoundedCornerShape(cornerRadius))) {
-        if (showArtwork) {
+        if (isPendingCover) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(if (sheet) paint.surface else paint.surfaceContainerHigh),
+            )
+        } else if (showArtwork) {
             // Keep all four page margins and any original jacket lettering. No foil over artwork.
             Box(
                 modifier =

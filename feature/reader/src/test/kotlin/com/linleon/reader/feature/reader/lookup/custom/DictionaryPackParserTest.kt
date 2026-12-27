@@ -241,4 +241,62 @@ class DictionaryPackParserTest {
         assertEquals(pack.packId, gzPack.packId)
         assertEquals(pack.entries.size, gzPack.entries.size)
     }
+
+    @Test
+    fun loadsAndValidatesBundledChessXiangqiPokerAndBridgePacks() =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val expectedPacks =
+                mapOf(
+                    "chess_dictionary" to "builtin-chess",
+                    "xiangqi_dictionary" to "builtin-xiangqi",
+                    "poker_dictionary" to "builtin-poker",
+                    "bridge_dictionary" to "builtin-bridge",
+                )
+            val assetList = context.assets.list("dictionaries").orEmpty()
+            for ((prefix, expectedPackId) in expectedPacks) {
+                val assetFile =
+                    requireNotNull(assetList.firstOrNull { it.startsWith("$prefix.") }) {
+                        "Missing bundled $prefix asset in ${assetList.toList()}"
+                    }
+                val pack =
+                    context.assets
+                        .open("dictionaries/$assetFile")
+                        .use(DictionaryPackParser::parseStream)
+                assertEquals(expectedPackId, pack.packId)
+                assertTrue("$expectedPackId should have >= 25 entries", pack.entries.size >= 25)
+                var animatedCount = 0
+                for (entry in pack.entries) {
+                    assertTrue("${entry.id} must have aliases", entry.aliases.isNotEmpty())
+                    val visual = entry.visual
+                    if (visual is DictionaryVisual.SvgFrames) {
+                        animatedCount++
+                        assertTrue("${entry.id} must have >= 1 frame", visual.frames.isNotEmpty())
+                        for (frame in visual.frames) {
+                            val doc = parseSvgDocument(frame.svg, visual.width.toFloat(), visual.height.toFloat())
+                            assertTrue("${entry.id} SVG should parse non-empty nodes", doc.nodes.isNotEmpty())
+                        }
+                    }
+                }
+                assertTrue("$expectedPackId should include animated SVG diagrams", animatedCount >= 15)
+            }
+
+            CustomDictionaryStore.preload(context)
+            assertEquals("xiangqi_ma_hou_pao", CustomDictionaryStore.lookup("马后炮")?.entry?.id)
+            assertEquals("xiangqi_dang_tou_pao", CustomDictionaryStore.lookup("当头炮")?.entry?.id)
+            assertEquals("chess_en_passant", CustomDictionaryStore.lookup("en passant")?.entry?.id)
+            assertEquals("chess_fianchetto", CustomDictionaryStore.lookup("fianchetto")?.entry?.id)
+            assertEquals("chess_zugzwang", CustomDictionaryStore.lookup("zugzwang")?.entry?.id)
+            assertEquals("poker_river", CustomDictionaryStore.lookup("河牌")?.entry?.id)
+            assertEquals("poker_river", CustomDictionaryStore.lookup("river")?.entry?.id)
+            assertEquals("poker_preflop", CustomDictionaryStore.lookup("翻前")?.entry?.id)
+            assertEquals("poker_preflop", CustomDictionaryStore.lookup("pre-flop")?.entry?.id)
+            assertEquals("poker_three_bet", CustomDictionaryStore.lookup("3-bet")?.entry?.id)
+            assertEquals("poker_slow_play", CustomDictionaryStore.lookup("慢打")?.entry?.id)
+            assertEquals("poker_slow_play", CustomDictionaryStore.lookup("slow play")?.entry?.id)
+            assertEquals("poker_implied_odds", CustomDictionaryStore.lookup("implied odds")?.entry?.id)
+            assertNotNull(CustomDictionaryStore.lookup("squeeze"))
+            assertEquals("bridge_squeeze", CustomDictionaryStore.lookup("挤牌")?.entry?.id)
+            assertEquals("bridge_finesse", CustomDictionaryStore.lookup("finesse")?.entry?.id)
+        }
 }

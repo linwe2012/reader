@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -49,6 +52,20 @@ data class ActiveLayoutDrag(
     val fraction: Float,
     val defaultFraction: Float,
     val bipolarOriginFraction: Float? = null,
+)
+
+/** Measured inter-line or inter-paragraph whitespace band in reader-root-relative pixels. */
+data class LiveGuideBand(
+    val topY: Float,
+    val bottomY: Float,
+    val leftX: Float,
+    val rightX: Float,
+)
+
+/** Live measured whitespace bands from the active Compose text reader for Drag-to-Ghost guides. */
+data class ReaderLiveGuideGeometry(
+    val lineGaps: List<LiveGuideBand> = emptyList(),
+    val paragraphGaps: List<LiveGuideBand> = emptyList(),
 )
 
 /**
@@ -226,6 +243,7 @@ internal fun ReaderLayoutLiveGuides(
     activeDrag: ActiveLayoutDrag,
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
+    liveGeometry: ReaderLiveGuideGeometry? = null,
     modifier: Modifier = Modifier,
 ) {
     val guideFill = chrome.accent.copy(alpha = if (chrome.isDark) 0.16f else 0.13f)
@@ -233,11 +251,19 @@ internal fun ReaderLayoutLiveGuides(
     val guideStroke = chrome.accent.copy(alpha = 0.72f)
     val guideStrokeSoft = chrome.accent.copy(alpha = 0.46f)
     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+    val density = LocalDensity.current
+    val statusAndCutoutTopPx =
+        WindowInsets.statusBarsIgnoringVisibility
+            .union(WindowInsets.displayCutout)
+            .getTop(density)
+            .toFloat() + with(density) { 2.dp.toPx() }
     val topSafeModifier =
         if (settings.fullScreenMode) {
-            Modifier
+            Modifier.windowInsetsPadding(WindowInsets.displayCutout)
         } else {
-            Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+            Modifier.windowInsetsPadding(
+                WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout),
+            )
         }
     val bottomSafeModifier =
         if (settings.fullScreenMode) {
@@ -335,114 +361,230 @@ internal fun ReaderLayoutLiveGuides(
             }
 
             LayoutDragMetric.LINE_HEIGHT -> {
-                // Sample the top 3 inter-line gaps inside the active reading area
-                Canvas(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .then(topSafeModifier)
-                            .padding(
-                                horizontal = settings.sanitizedHorizontalMarginDp.dp,
-                                vertical = settings.sanitizedVerticalMarginDp.dp,
-                            ),
-                ) {
-                    val fontSizePx = (LIVE_GUIDE_BASE_FONT_SP * settings.sanitizedFontSizeScale).sp.toPx()
-                    val lineHeightPx = fontSizePx * settings.sanitizedLineHeight
-                    val glyphHeightPx = fontSizePx * 0.78f
-                    val strokePx = 1.25.dp.toPx()
-                    val caliperX = (size.width - 14.dp.toPx()).coerceAtLeast(size.width * 0.82f)
+                val measuredLineGaps = liveGeometry?.lineGaps.orEmpty()
+                if (measuredLineGaps.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 1.25.dp.toPx()
+                        val minGapPx = 1.5.dp.toPx()
+                        val visibleBands =
+                            measuredLineGaps
+                                .filter { band ->
+                                    band.topY >= statusAndCutoutTopPx &&
+                                        band.bottomY <= size.height * 0.78f &&
+                                        band.rightX > band.leftX
+                                }.take(4)
+                        visibleBands.forEachIndexed { idx, band ->
+                            val rawGap = (band.bottomY - band.topY).coerceAtLeast(0f)
+                            val gapHeight = rawGap.coerceAtLeast(minGapPx)
+                            val drawTop =
+                                if (rawGap < gapHeight) {
+                                    (band.topY + band.bottomY) * 0.5f - gapHeight * 0.5f
+                                } else {
+                                    band.topY
+                                }
+                            val bandWidth = band.rightX - band.leftX
+                            val isPrimary = idx == 0
+                            val bandFill = if (isPrimary) guideFill else guideFillSoft
+                            val bandStroke = if (isPrimary) guideStroke else guideStrokeSoft
 
-                    for (lineIdx in 0 until 3) {
-                        val gapTop = lineIdx * lineHeightPx + (lineHeightPx + glyphHeightPx) / 2f
-                        val gapBottom = (lineIdx + 1) * lineHeightPx + (lineHeightPx - glyphHeightPx) / 2f
-                        if (gapBottom > size.height * 0.65f) break
-                        val gapHeight = (gapBottom - gapTop).coerceAtLeast(1.5.dp.toPx())
-                        val isPrimary = lineIdx == 0
-                        val bandFill = if (isPrimary) guideFill else guideFillSoft
-                        val bandStroke = if (isPrimary) guideStroke else guideStrokeSoft
-
-                        drawRect(
-                            color = bandFill,
-                            topLeft = Offset(0f, gapTop),
-                            size = Size(size.width, gapHeight),
-                        )
-                        drawLine(
-                            color = bandStroke,
-                            start = Offset(0f, gapTop),
-                            end = Offset(size.width, gapTop),
-                            strokeWidth = strokePx,
-                            pathEffect = dashEffect,
-                        )
-                        drawLine(
-                            color = bandStroke,
-                            start = Offset(0f, gapTop + gapHeight),
-                            end = Offset(size.width, gapTop + gapHeight),
-                            strokeWidth = strokePx,
-                            pathEffect = dashEffect,
-                        )
-                        if (isPrimary) {
-                            drawVerticalCaliper(
-                                x = caliperX,
-                                topY = gapTop,
-                                bottomY = gapTop + gapHeight,
-                                color = guideStroke,
+                            drawRect(
+                                color = bandFill,
+                                topLeft = Offset(band.leftX, drawTop),
+                                size = Size(bandWidth, gapHeight),
                             )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(band.leftX, drawTop),
+                                end = Offset(band.rightX, drawTop),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(band.leftX, drawTop + gapHeight),
+                                end = Offset(band.rightX, drawTop + gapHeight),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            if (isPrimary) {
+                                val caliperX =
+                                    (band.rightX - 14.dp.toPx()).coerceAtLeast(band.leftX + bandWidth * 0.82f)
+                                drawVerticalCaliper(
+                                    x = caliperX,
+                                    topY = drawTop,
+                                    bottomY = drawTop + gapHeight,
+                                    color = guideStroke,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Synthetic fallback for non-Compose renderers (e.g., EPUB WebView)
+                    Canvas(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(topSafeModifier)
+                                .padding(
+                                    horizontal = settings.sanitizedHorizontalMarginDp.dp,
+                                    vertical = settings.sanitizedVerticalMarginDp.dp,
+                                ),
+                    ) {
+                        val fontSizePx = (LIVE_GUIDE_BASE_FONT_SP * settings.sanitizedFontSizeScale).sp.toPx()
+                        val lineHeightPx = fontSizePx * settings.sanitizedLineHeight
+                        val glyphHeightPx = fontSizePx * 0.78f
+                        val strokePx = 1.25.dp.toPx()
+                        val caliperX = (size.width - 14.dp.toPx()).coerceAtLeast(size.width * 0.82f)
+
+                        for (lineIdx in 0 until 3) {
+                            val gapTop = lineIdx * lineHeightPx + (lineHeightPx + glyphHeightPx) / 2f
+                            val gapBottom = (lineIdx + 1) * lineHeightPx + (lineHeightPx - glyphHeightPx) / 2f
+                            if (gapBottom > size.height * 0.65f) break
+                            val gapHeight = (gapBottom - gapTop).coerceAtLeast(1.5.dp.toPx())
+                            val isPrimary = lineIdx == 0
+                            val bandFill = if (isPrimary) guideFill else guideFillSoft
+                            val bandStroke = if (isPrimary) guideStroke else guideStrokeSoft
+
+                            drawRect(
+                                color = bandFill,
+                                topLeft = Offset(0f, gapTop),
+                                size = Size(size.width, gapHeight),
+                            )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(0f, gapTop),
+                                end = Offset(size.width, gapTop),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(0f, gapTop + gapHeight),
+                                end = Offset(size.width, gapTop + gapHeight),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            if (isPrimary) {
+                                drawVerticalCaliper(
+                                    x = caliperX,
+                                    topY = gapTop,
+                                    bottomY = gapTop + gapHeight,
+                                    color = guideStroke,
+                                )
+                            }
                         }
                     }
                 }
             }
 
             LayoutDragMetric.PARAGRAPH_SPACING -> {
-                // Highlight two sample paragraph-gap bands near the top of the reading area
-                Canvas(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .then(topSafeModifier)
-                            .padding(
-                                horizontal = settings.sanitizedHorizontalMarginDp.dp,
-                                vertical = settings.sanitizedVerticalMarginDp.dp,
-                            ),
-                ) {
-                    val fontSizePx = (LIVE_GUIDE_BASE_FONT_SP * settings.sanitizedFontSizeScale).sp.toPx()
-                    val lineHeightPx = fontSizePx * settings.sanitizedLineHeight
-                    val paragraphGapPx = (settings.sanitizedParagraphSpacingEm * 12f).coerceIn(2f, 24f).dp.toPx()
-                    val strokePx = 1.35.dp.toPx()
-                    val caliperX = size.width * 0.5f
+                val measuredParagraphGaps = liveGeometry?.paragraphGaps.orEmpty()
+                if (measuredParagraphGaps.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 1.35.dp.toPx()
+                        val minGapPx = 1.5.dp.toPx()
+                        val visibleBands =
+                            measuredParagraphGaps
+                                .filter { band ->
+                                    band.topY >= statusAndCutoutTopPx &&
+                                        band.bottomY <= size.height * 0.78f &&
+                                        band.rightX > band.leftX
+                                }.take(3)
+                        visibleBands.forEachIndexed { idx, band ->
+                            val rawGap = (band.bottomY - band.topY).coerceAtLeast(0f)
+                            val gapHeight = rawGap.coerceAtLeast(minGapPx)
+                            val drawTop =
+                                if (rawGap < gapHeight) {
+                                    (band.topY + band.bottomY) * 0.5f - gapHeight * 0.5f
+                                } else {
+                                    band.topY
+                                }
+                            val bandWidth = band.rightX - band.leftX
+                            val isPrimary = idx == 0
+                            val bandFill = if (isPrimary) guideFill else guideFillSoft
+                            val bandStroke = if (isPrimary) guideStroke else guideStrokeSoft
 
-                    val sampleOffsets = listOf(lineHeightPx * 2f, lineHeightPx * 4f + paragraphGapPx)
-                    sampleOffsets.forEachIndexed { idx, gapTop ->
-                        if (gapTop + paragraphGapPx > size.height * 0.65f) return@forEachIndexed
-                        val isPrimary = idx == 0
-                        val bandFill = if (isPrimary) guideFill else guideFillSoft
-                        val bandStroke = if (isPrimary) guideStroke else guideStrokeSoft
-
-                        drawRect(
-                            color = bandFill,
-                            topLeft = Offset(0f, gapTop),
-                            size = Size(size.width, paragraphGapPx),
-                        )
-                        drawLine(
-                            color = bandStroke,
-                            start = Offset(0f, gapTop),
-                            end = Offset(size.width, gapTop),
-                            strokeWidth = strokePx,
-                            pathEffect = dashEffect,
-                        )
-                        drawLine(
-                            color = bandStroke,
-                            start = Offset(0f, gapTop + paragraphGapPx),
-                            end = Offset(size.width, gapTop + paragraphGapPx),
-                            strokeWidth = strokePx,
-                            pathEffect = dashEffect,
-                        )
-                        if (isPrimary) {
-                            drawVerticalCaliper(
-                                x = caliperX,
-                                topY = gapTop,
-                                bottomY = gapTop + paragraphGapPx,
-                                color = guideStroke,
+                            drawRect(
+                                color = bandFill,
+                                topLeft = Offset(band.leftX, drawTop),
+                                size = Size(bandWidth, gapHeight),
                             )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(band.leftX, drawTop),
+                                end = Offset(band.rightX, drawTop),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(band.leftX, drawTop + gapHeight),
+                                end = Offset(band.rightX, drawTop + gapHeight),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            if (isPrimary) {
+                                drawVerticalCaliper(
+                                    x = (band.leftX + band.rightX) * 0.5f,
+                                    topY = drawTop,
+                                    bottomY = drawTop + gapHeight,
+                                    color = guideStroke,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Synthetic fallback for non-Compose renderers (e.g., EPUB WebView)
+                    Canvas(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(topSafeModifier)
+                                .padding(
+                                    horizontal = settings.sanitizedHorizontalMarginDp.dp,
+                                    vertical = settings.sanitizedVerticalMarginDp.dp,
+                                ),
+                    ) {
+                        val fontSizePx = (LIVE_GUIDE_BASE_FONT_SP * settings.sanitizedFontSizeScale).sp.toPx()
+                        val lineHeightPx = fontSizePx * settings.sanitizedLineHeight
+                        val paragraphGapPx = (settings.sanitizedParagraphSpacingEm * 12f).coerceIn(2f, 24f).dp.toPx()
+                        val strokePx = 1.35.dp.toPx()
+                        val caliperX = size.width * 0.5f
+
+                        val sampleOffsets = listOf(lineHeightPx * 2f, lineHeightPx * 4f + paragraphGapPx)
+                        sampleOffsets.forEachIndexed { idx, gapTop ->
+                            if (gapTop + paragraphGapPx > size.height * 0.65f) return@forEachIndexed
+                            val isPrimary = idx == 0
+                            val bandFill = if (isPrimary) guideFill else guideFillSoft
+                            val bandStroke = if (isPrimary) guideStroke else guideStrokeSoft
+
+                            drawRect(
+                                color = bandFill,
+                                topLeft = Offset(0f, gapTop),
+                                size = Size(size.width, paragraphGapPx),
+                            )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(0f, gapTop),
+                                end = Offset(size.width, gapTop),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            drawLine(
+                                color = bandStroke,
+                                start = Offset(0f, gapTop + paragraphGapPx),
+                                end = Offset(size.width, gapTop + paragraphGapPx),
+                                strokeWidth = strokePx,
+                                pathEffect = dashEffect,
+                            )
+                            if (isPrimary) {
+                                drawVerticalCaliper(
+                                    x = caliperX,
+                                    topY = gapTop,
+                                    bottomY = gapTop + paragraphGapPx,
+                                    color = guideStroke,
+                                )
+                            }
                         }
                     }
                 }

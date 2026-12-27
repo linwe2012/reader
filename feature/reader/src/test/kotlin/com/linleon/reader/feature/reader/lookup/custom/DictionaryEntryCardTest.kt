@@ -37,4 +37,23 @@ class DictionaryEntryCardTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("1 / 3").assertExists()
     }
+
+    @Test
+    fun rendersSvgFramesCardAndStepsThroughFrames() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        runBlocking { CustomDictionaryStore.preload(context) }
+        val match = requireNotNull(CustomDictionaryStore.lookup("马后炮"))
+
+        composeRule.setContent {
+            ReaderTheme(darkTheme = false) {
+                DictionaryEntryCard(match = match, languageTag = "en", autoPlay = false)
+            }
+        }
+
+        composeRule.onNodeWithText("Horse-Behind-Cannon Mate · 马后炮").assertExists()
+        composeRule.onNodeWithText("1 / 2").assertExists()
+        composeRule.onNodeWithContentDescription("Next step").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2 / 2").assertExists()
+    }
 }

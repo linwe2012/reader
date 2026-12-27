@@ -3,15 +3,14 @@ package com.linleon.reader.feature.library
 import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -40,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -101,8 +98,10 @@ fun LocalAiSettingsScreen(
             accent = MaterialTheme.colorScheme.primary,
         )
     val backends = listOf(LocalAiBackend.AUTO, LocalAiBackend.AICORE, LocalAiBackend.LITERT_LM, LocalAiBackend.OFF)
-    val showSystemAiError = selectedBackend == LocalAiBackend.AICORE && availability.isSystemRestricted
-    var showSystemAiWarningDialog by remember { mutableStateOf(false) }
+    val showSystemAiError =
+        selectedBackend == LocalAiBackend.AICORE &&
+            !availability.isChecking &&
+            !availability.isSystemAiSupported
     var showEngineInfo by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -172,37 +171,41 @@ fun LocalAiSettingsScreen(
                     items = backends.map { it.localizedLabel() },
                     selectedIndex = backends.indexOf(selectedBackend).coerceAtLeast(0),
                     onSelect = { idx ->
-                        val picked = backends[idx]
-                        if (picked == LocalAiBackend.AICORE && availability.isSystemRestricted) {
-                            showSystemAiWarningDialog = true
-                        } else {
-                            onSelectBackend(picked)
-                        }
+                        onSelectBackend(backends[idx])
                     },
                     chrome = chrome,
                 )
                 if (showSystemAiError) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
                                 Lucide.CircleAlert,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp).padding(top = 1.dp),
+                                modifier = Modifier.size(18.dp).padding(top = 1.dp),
                             )
-                            Text(
-                                text = stringResource(UiR.string.ai_system_unavailable_warn, availability.aicoreStatus),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.ink,
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(UiR.string.ai_system_not_supported_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.ai_system_unavailable_warn, availability.aicoreStatus),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.ink,
+                                )
+                            }
                         }
                     }
                 }
@@ -303,48 +306,6 @@ fun LocalAiSettingsScreen(
             )
             Spacer(Modifier.height(spacing.lg))
         }
-    }
-
-    if (showSystemAiWarningDialog) {
-        AlertDialog(
-            onDismissRequest = { showSystemAiWarningDialog = false },
-            containerColor = chrome.surface,
-            icon = {
-                Icon(
-                    Lucide.CircleAlert,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            },
-            title = { Text(stringResource(UiR.string.ai_unusable_dialog_title), color = chrome.ink) },
-            text = {
-                Text(
-                    text = stringResource(UiR.string.ai_unusable_dialog_body, availability.aicoreStatus),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = chrome.inkMuted,
-                )
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showSystemAiWarningDialog = false
-                        onSelectBackend(LocalAiBackend.AICORE)
-                    },
-                ) {
-                    Text(stringResource(UiR.string.ai_select_anyway), color = chrome.inkMuted)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSystemAiWarningDialog = false
-                        onSelectBackend(LocalAiBackend.AUTO)
-                    },
-                ) {
-                    Text(stringResource(UiR.string.ai_use_auto), color = chrome.accent)
-                }
-            },
-        )
     }
 }
 

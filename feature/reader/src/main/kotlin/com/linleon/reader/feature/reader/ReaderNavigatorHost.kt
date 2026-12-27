@@ -1,9 +1,11 @@
 package com.linleon.reader.feature.reader
 
 import android.util.Base64
+import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -108,6 +110,8 @@ class ReaderNavigatorController {
                 ?: return
         navigator?.go(link, animated = animated)
     }
+
+    fun findActiveWebView(): WebView? = (navigator as? Fragment)?.view?.let(::findActiveWebView)
 }
 
 @OptIn(ExperimentalReadiumApi::class)
@@ -136,15 +140,20 @@ fun ReaderNavigatorHost(
     onSelectionLookup: ((String) -> Unit)? = null,
     onAddReadiumAnnotation: ((AnnotationKind, LocatorData, String) -> Unit)? = null,
     onOpenNoteForReadiumSelection: ((LocatorData, String) -> Unit)? = null,
+    bookId: String = "",
+    warmPool: WarmEpubFragmentPool? = null,
+    onFirstVisualPaint: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
     val scope = rememberCoroutineScope()
     val containerSize = LocalWindowInfo.current.containerSize
     val isLandscape = containerSize.width > containerSize.height
-    val containerId = remember { View.generateViewId() }
-    val fragmentTag = remember(openedPublication) { "reader_nav_$containerId" }
+    var hostFrame by remember { mutableStateOf<FrameLayout?>(null) }
     var activeHref by remember(openedPublication) { mutableStateOf<String?>(null) }
+    val firstPaintNotified = remember(openedPublication) { mutableStateOf(false) }
+    val latestBackgroundPreloadEnabled by rememberUpdatedState(settings.epubBackgroundPreloadEnabled)
+    val latestOnFirstVisualPaint by rememberUpdatedState(onFirstVisualPaint)
     val latestAnimateTurns by rememberUpdatedState(settings.animatePageTurns)
     val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
     val latestDensity by rememberUpdatedState(LocalDensity.current)
@@ -173,6 +182,7 @@ fun ReaderNavigatorHost(
         remember(settings, isLandscape, isSystemDark) {
             ReaderStyleMapper.toEpubPreferences(settings, isLandscape = isLandscape, systemIsDark = isSystemDark)
         }
+    val lastSubmittedPreferences = remember(openedPublication) { mutableStateOf<org.readium.r2.navigator.epub.EpubPreferences?>(null) }
 
     Box(
         modifier =
@@ -211,26 +221,47 @@ fun ReaderNavigatorHost(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    FragmentContainerView(ctx).apply { id = containerId }
+                    FrameLayout(ctx).also { hostFrame = it }
+                },
+                update = { frame ->
+                    if (hostFrame !== frame) hostFrame = frame
                 },
             )
 
-            DisposableEffect(openedPublication, activity) {
+            DisposableEffect(openedPublication, activity, hostFrame) {
+                val frame = hostFrame ?: return@DisposableEffect onDispose {}
                 val initialReadiumLocator = initialLocator?.toJson()?.let(ReadiumPublicationSession::fromLocatorJson)
+                var ownedWarmEntry: WarmEpubFragmentPool.WarmEntry? = null
+                val activeTag: String
                 val fragment: Fragment =
                     if (format == BookFormat.PDF) {
+                        val container = FragmentContainerView(activity).apply { id = View.generateViewId() }
+                        frame.removeAllViews()
+                        frame.addView(
+                            container,
+                            ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            ),
+                        )
+                        activeTag = "reader_nav_${container.id}"
                         val pdfFactory =
                             PdfNavigatorFactory(
                                 publication = openedPublication.publication,
                                 pdfEngineProvider = PdfiumEngineProvider(),
                             )
-                        pdfFactory
-                            .createFragmentFactory(
-                                initialLocator = initialReadiumLocator,
-                            ).instantiate(
-                                activity.classLoader,
-                                PdfNavigatorFragment::class.java.name,
-                            )
+                        val pdfFragment =
+                            pdfFactory
+                                .createFragmentFactory(
+                                    initialLocator = initialReadiumLocator,
+                                ).instantiate(
+                                    activity.classLoader,
+                                    PdfNavigatorFragment::class.java.name,
+                                )
+                        activity.supportFragmentManager.commitNow(allowStateLoss = true) {
+                            replace(container.id, pdfFragment, activeTag)
+                        }
+                        pdfFragment
                     } else {
                         val hasSelectionCallbacks =
                             latestOnSelectionLookup != null ||
@@ -260,25 +291,93 @@ fun ReaderNavigatorHost(
                             } else {
                                 null
                             }
-                        val epubConfig =
-                            EpubNavigatorFragment.Configuration(
-                                selectionActionModeCallback = selectionCallback,
+                        val adopted =
+                            warmPool
+                                ?.takeIf { bookId.isNotBlank() }
+                                ?.acquire(activity, bookId, openedPublication)
+                        if (adopted != null) {
+                            (adopted.containerView.parent as? ViewGroup)?.removeView(adopted.containerView)
+                            frame.removeAllViews()
+                            frame.addView(
+                                adopted.containerView,
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                ),
                             )
-                        val epubFactory = EpubNavigatorFactory(openedPublication.publication)
-                        epubFactory
-                            .createFragmentFactory(
-                                initialLocator = initialReadiumLocator,
-                                initialPreferences = epubPreferences,
-                                configuration = epubConfig,
-                            ).instantiate(
-                                activity.classLoader,
-                                EpubNavigatorFragment::class.java.name,
+                            warmPool.selectionCallbackDelegate.delegate = selectionCallback
+                            lastSubmittedPreferences.value = adopted.lastSubmittedPreferences
+                            ownedWarmEntry = adopted
+                            activeTag = adopted.fragmentTag
+                            val currentLoc = adopted.fragment.currentLocator.value
+                            val needsJump =
+                                initialReadiumLocator != null &&
+                                    (
+                                        currentLoc.href != initialReadiumLocator.href ||
+                                            kotlin.math.abs(
+                                                (currentLoc.locations.progression ?: 0.0) -
+                                                    (initialReadiumLocator.locations.progression ?: 0.0),
+                                            ) > 0.005
+                                    )
+                            if (needsJump && initialReadiumLocator != null) {
+                                adopted.fragment.go(initialReadiumLocator, animated = false)
+                            } else {
+                                firstPaintNotified.value = true
+                                latestOnFirstVisualPaint?.invoke()
+                            }
+                            adopted.fragment
+                        } else {
+                            val container = FragmentContainerView(activity).apply { id = View.generateViewId() }
+                            frame.removeAllViews()
+                            frame.addView(
+                                container,
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                ),
                             )
+                            activeTag = "reader_nav_${container.id}"
+                            val effectiveSelectionCallback =
+                                if (warmPool != null) {
+                                    warmPool.selectionCallbackDelegate.delegate = selectionCallback
+                                    warmPool.selectionCallbackDelegate
+                                } else {
+                                    selectionCallback
+                                }
+                            val epubConfig =
+                                EpubNavigatorFragment.Configuration(
+                                    selectionActionModeCallback = effectiveSelectionCallback,
+                                )
+                            val epubFactory = EpubNavigatorFactory(openedPublication.publication)
+                            lastSubmittedPreferences.value = epubPreferences
+                            val epubFragment =
+                                epubFactory
+                                    .createFragmentFactory(
+                                        initialLocator = initialReadiumLocator,
+                                        initialPreferences = epubPreferences,
+                                        configuration = epubConfig,
+                                    ).instantiate(
+                                        activity.classLoader,
+                                        EpubNavigatorFragment::class.java.name,
+                                    ) as EpubNavigatorFragment
+                            activity.supportFragmentManager.commitNow(allowStateLoss = true) {
+                                replace(container.id, epubFragment, activeTag)
+                            }
+                            if (warmPool != null && bookId.isNotBlank()) {
+                                ownedWarmEntry =
+                                    WarmEpubFragmentPool.WarmEntry(
+                                        bookId = bookId,
+                                        openedPublication = openedPublication,
+                                        containerView = container,
+                                        fragment = epubFragment,
+                                        fragmentTag = activeTag,
+                                        lastSubmittedPreferences = epubPreferences,
+                                    )
+                            }
+                            epubFragment
+                        }
                     }
 
-                activity.supportFragmentManager.commitNow(allowStateLoss = true) {
-                    replace(containerId, fragment, fragmentTag)
-                }
                 controller.navigator = fragment as? Navigator
 
                 // Register native Readium InputListener so horizontal swipes, scrolling, and pinch-zoom
@@ -407,13 +506,74 @@ fun ReaderNavigatorHost(
                 onDispose {
                     (fragment as? VisualNavigator)?.removeInputListener(tapListener)
                     controller.navigator = null
-                    activity.supportFragmentManager.findFragmentByTag(fragmentTag)?.let { existing ->
+                    val entryToPark = ownedWarmEntry
+                    if (entryToPark != null && warmPool != null && latestBackgroundPreloadEnabled) {
+                        entryToPark.lastSubmittedPreferences = lastSubmittedPreferences.value
+                        warmPool.selectionCallbackDelegate.delegate = null
+                        val parked = warmPool.park(activity, entryToPark)
+                        if (!parked) {
+                            activity.supportFragmentManager.findFragmentByTag(activeTag)?.let { existing ->
+                                runCatching {
+                                    activity.supportFragmentManager.commitNow(allowStateLoss = true) {
+                                        remove(existing)
+                                    }
+                                }
+                            }
+                            frame.removeAllViews()
+                        }
+                    } else {
+                        if (warmPool != null) {
+                            warmPool.selectionCallbackDelegate.delegate = null
+                        }
+                        activity.supportFragmentManager.findFragmentByTag(activeTag)?.let { existing ->
+                            runCatching {
+                                activity.supportFragmentManager.commitNow(allowStateLoss = true) {
+                                    remove(existing)
+                                }
+                            }
+                        }
+                        frame.removeAllViews()
+                    }
+                }
+            }
+
+            LaunchedEffect(openedPublication, activeHref, controller.navigator) {
+                if (firstPaintNotified.value) return@LaunchedEffect
+                if (format == BookFormat.PDF) {
+                    firstPaintNotified.value = true
+                    latestOnFirstVisualPaint?.invoke()
+                    return@LaunchedEffect
+                }
+                val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
+                if (activeHref == null) return@LaunchedEffect
+                val rootView = epubNav.view
+                val webView = rootView?.let(::findActiveWebView)
+                if (webView != null) {
+                    webView.post {
                         runCatching {
-                            activity.supportFragmentManager.commitNow(allowStateLoss = true) {
-                                remove(existing)
+                            webView.postVisualStateCallback(
+                                1L,
+                                object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        if (!firstPaintNotified.value) {
+                                            firstPaintNotified.value = true
+                                            latestOnFirstVisualPaint?.invoke()
+                                        }
+                                    }
+                                },
+                            )
+                        }.onFailure {
+                            if (!firstPaintNotified.value) {
+                                firstPaintNotified.value = true
+                                latestOnFirstVisualPaint?.invoke()
                             }
                         }
                     }
+                }
+                delay(900L)
+                if (!firstPaintNotified.value) {
+                    firstPaintNotified.value = true
+                    latestOnFirstVisualPaint?.invoke()
                 }
             }
 
@@ -428,6 +588,9 @@ fun ReaderNavigatorHost(
 
             LaunchedEffect(epubPreferences, controller.navigator) {
                 val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
+                // Skip redundant submitPreferences right after createFragmentFactory already applied initialPreferences.
+                if (epubPreferences == lastSubmittedPreferences.value) return@LaunchedEffect
+                lastSubmittedPreferences.value = epubPreferences
                 epubNav.submitPreferences(epubPreferences)
             }
 
@@ -451,6 +614,7 @@ fun ReaderNavigatorHost(
                 }
             LaunchedEffect(effectiveSettings, isLandscape, isSystemDark, activeHref, controller.navigator) {
                 val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
+                if (activeHref == null) return@LaunchedEffect
                 val css =
                     withContext(Dispatchers.IO) {
                         ReaderStyleMapper.generateScopedCss(
@@ -566,6 +730,12 @@ fun ReaderNavigatorHost(
     }
 }
 
+private val customFontDataUriCache = LruCache<String, String>(8)
+
+fun clearCustomFontUriCache() {
+    customFontDataUriCache.evictAll()
+}
+
 private fun encodeCustomFontAsDataUri(font: CustomFont): String? =
     runCatching {
         val file =
@@ -575,6 +745,8 @@ private fun encodeCustomFontAsDataUri(font: CustomFont): String? =
                 File(font.filePath)
             }
         if (!file.exists() || !file.isFile) return null
+        val cacheKey = "${file.absolutePath}|${file.lastModified()}|${file.length()}"
+        customFontDataUriCache.get(cacheKey)?.let { return it }
         val bytes = file.readBytes()
         val mime =
             when (font.format.lowercase()) {
@@ -583,7 +755,9 @@ private fun encodeCustomFontAsDataUri(font: CustomFont): String? =
                 else -> "font/ttf"
             }
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        "data:$mime;base64,$b64"
+        val uri = "data:$mime;base64,$b64"
+        customFontDataUriCache.put(cacheKey, uri)
+        uri
     }.getOrNull()
 
 private fun injectScriptIntoWebViews(

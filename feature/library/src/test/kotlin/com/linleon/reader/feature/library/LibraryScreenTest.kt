@@ -6,6 +6,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import com.linleon.reader.core.ui.theme.ReaderTheme
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
@@ -13,6 +18,9 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.LibraryQuery
+import com.linleon.reader.model.ReaderSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,5 +102,162 @@ class LibraryScreenTest {
             )
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Disk read failure").assertIsDisplayed()
+    }
+
+    @Test
+    fun swipingHorizontallySwitchesBetweenCollections() {
+        val sciFiBook =
+            Book(
+                id = BookId("b1"),
+                sourceType = BookSourceType.LOCAL_SAF,
+                sourceUri = "content://books/1.epub",
+                format = BookFormat.EPUB,
+                title = "Dune",
+                author = "Frank Herbert",
+                collectionIds = setOf("c1"),
+            )
+        val historyBook =
+            Book(
+                id = BookId("b2"),
+                sourceType = BookSourceType.LOCAL_SAF,
+                sourceUri = "content://books/2.epub",
+                format = BookFormat.EPUB,
+                title = "Sapiens",
+                author = "Yuval Noah Harari",
+                collectionIds = setOf("c2"),
+            )
+        val all = listOf(sciFiBook, historyBook)
+        val collections =
+            listOf(
+                BookCollection("c1", "Sci-Fi", bookCount = 1),
+                BookCollection("c2", "History", bookCount = 1),
+            )
+        var selectedId by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            ReaderTheme {
+                val filtered = booksForCollectionPage(allBooks = all, fallbackBooks = all, collectionId = selectedId)
+                LibraryScreen(
+                    state =
+                        LibraryUiState(
+                            isLoading = false,
+                            books = filtered,
+                            allBooks = all,
+                            collections = collections,
+                            query = LibraryQuery(selectedCollectionId = selectedId),
+                        ),
+                    callbacks = noopCallbacks.copy(onCollectionSelected = { selectedId = it }),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(null, selectedId)
+
+        // Swipe left from All -> Sci-Fi (c1)
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals("c1", selectedId)
+
+        // Swipe left from Sci-Fi (c1) -> History (c2)
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals("c2", selectedId)
+
+        // Swipe right from History (c2) -> Sci-Fi (c1)
+        composeRule.onRoot().performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals("c1", selectedId)
+    }
+
+    @Test
+    fun oledToggleUpdatesSettingsInSettingsScreen() {
+        var settings by mutableStateOf(ReaderSettings(oledPureBlack = false))
+        composeRule.setContent {
+            ReaderTheme(darkTheme = true, oledBlack = settings.oledPureBlack) {
+                SettingsScreen(
+                    selectedLanguageTag = "",
+                    bookCount = 0,
+                    folderCount = 0,
+                    updateState = UpdateCheckUiState(),
+                    onBack = {},
+                    onOpenFileScan = {},
+                    onSelectLanguage = {},
+                    onToggleAutoCheckUpdates = {},
+                    onCheckForUpdates = {},
+                    onOpenUpdateUrl = {},
+                    settings = settings,
+                    onUpdateSettings = { transform -> settings = transform(settings) },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("OLED Black").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue(settings.oledPureBlack)
+    }
+
+    @Test
+    fun slidingPillBoundsInterpolateSmoothlyAcrossVariableWidthChips() {
+        val lefts = listOf(0, 72, 180)
+        val widths = listOf(60, 96, 120)
+
+        val atZero = interpolateSlidingPillBounds(0f, lefts, widths)
+        assertEquals(0f, atZero!!.first, 0.01f)
+        assertEquals(60f, atZero.second, 0.01f)
+
+        val halfway = interpolateSlidingPillBounds(0.5f, lefts, widths)
+        assertEquals(36f, halfway!!.first, 0.01f)
+        assertEquals(78f, halfway.second, 0.01f)
+
+        val quarterNext = interpolateSlidingPillBounds(1.25f, lefts, widths)
+        assertEquals(99f, quarterNext!!.first, 0.01f)
+        assertEquals(102f, quarterNext.second, 0.01f)
+
+        val clampedHigh = interpolateSlidingPillBounds(3.5f, lefts, widths)
+        assertEquals(180f, clampedHigh!!.first, 0.01f)
+        assertEquals(120f, clampedHigh.second, 0.01f)
+
+        assertEquals(1f, chipActiveFraction(1f, 1), 0.001f)
+        assertEquals(0.75f, chipActiveFraction(1.25f, 1), 0.001f)
+        assertEquals(0.25f, chipActiveFraction(1.25f, 2), 0.001f)
+        assertEquals(0f, chipActiveFraction(1.25f, 0), 0.001f)
+    }
+
+    @Test
+    fun coverTargetSizeDownscalesExactlyToMaxDimension() {
+        assertEquals(270 to 360, computeTargetCoverSize(srcWidth = 600, srcHeight = 800, maxDimPx = 360))
+        assertEquals(360 to 270, computeTargetCoverSize(srcWidth = 800, srcHeight = 600, maxDimPx = 360))
+        assertEquals(200 to 300, computeTargetCoverSize(srcWidth = 200, srcHeight = 300, maxDimPx = 360))
+    }
+
+    @Test
+    fun coverCacheBudgetClampsWithinSafeHeapBounds() {
+        assertEquals(48 * 1024, computeCoverCacheBudgetKb(128L * 1024L * 1024L))
+        assertEquals((512 * 1024) / 5, computeCoverCacheBudgetKb(512L * 1024L * 1024L))
+        assertEquals(128 * 1024, computeCoverCacheBudgetKb(2048L * 1024L * 1024L))
+    }
+
+    @Test
+    fun coverPrefetchOrdersNearestAheadFirstInScrollDirection() {
+        val forward =
+            computeCoverPrefetchIndices(
+                totalCount = 100,
+                firstVisible = 20,
+                lastVisible = 25,
+                scrollingForward = true,
+                aheadCount = 4,
+                behindCount = 2,
+            )
+        assertEquals(listOf(26, 27, 28, 29, 19, 18), forward)
+
+        val backward =
+            computeCoverPrefetchIndices(
+                totalCount = 100,
+                firstVisible = 20,
+                lastVisible = 25,
+                scrollingForward = false,
+                aheadCount = 4,
+                behindCount = 2,
+            )
+        assertEquals(listOf(19, 18, 17, 16, 26, 27), backward)
     }
 }

@@ -18,21 +18,28 @@ import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.FolderScanConfig
 import com.linleon.reader.model.FolderScanPreview
 import com.linleon.reader.model.FolderScanRepository
+import com.linleon.reader.model.ImportResult
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReadingProgressRepository
+import com.linleon.reader.model.ScanProgress
 import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.VersionComparator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -41,7 +48,9 @@ import kotlinx.coroutines.launch
 data class LibraryUiState(
     val isLoading: Boolean = true,
     val isImporting: Boolean = false,
+    val scanProgress: ScanProgress? = null,
     val books: List<Book> = emptyList(),
+    val allBooks: List<Book> = emptyList(),
     val bookProgressMap: Map<String, Double> = emptyMap(),
     val bookmarkCounts: Map<String, Int> = emptyMap(),
     val collections: List<BookCollection> = emptyList(),
@@ -57,7 +66,18 @@ data class LibraryUiState(
     val viewMode: LibraryViewMode = LibraryViewMode.GRID,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
+    val scanFeedback: ScanFeedback? = null,
 )
+
+data class ScanFeedback(
+    val outcome: ScanOutcome,
+    val result: ImportResult = ImportResult(),
+)
+
+enum class ScanOutcome { COMPLETE, PARTIAL, FAILED, CANCELLED }
+
+internal fun ImportResult.hasSuccessfulScanResults(): Boolean =
+    errors.isEmpty() && (importedCount > 0 || updatedCount > 0 || skippedCount > 0)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
@@ -76,6 +96,9 @@ class LibraryViewModel(
     private val queryFlow = MutableStateFlow(LibraryQuery())
     private val viewModeFlow = MutableStateFlow(LibraryViewMode.GRID)
     private val isImportingFlow = MutableStateFlow(false)
+    private val scanProgressFlow = MutableStateFlow<ScanProgress?>(null)
+    private var activeScanJob: Job? = null
+    private val scanFeedbackFlow = MutableStateFlow<ScanFeedback?>(null)
     private val errorFlow = MutableStateFlow<String?>(null)
     private val statusFlow = MutableStateFlow<String?>(null)
     private val folderDialogState = MutableStateFlow(FolderDialogState())
@@ -92,10 +115,14 @@ class LibraryViewModel(
     private var startupUpdateCheckDone = false
     private var startupScanDone = false
     private var startupGarbledRepairDone = false
+    private var startupCollectionRestored = false
+    private var latestCollections: List<BookCollection>? = null
     private val settingsFlow = MutableStateFlow(ReaderSettings())
 
-    private val booksFlow =
+    private val allBooksFlow =
         queryFlow
+            .map { it.copy(selectedCollectionId = null) }
+            .distinctUntilChanged()
             .flatMapLatest { query ->
                 bookRepository.observeBooks(query)
             }.catch { error ->
@@ -128,10 +155,22 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            booksFlow.collect { books ->
+            allBooksFlow.collect { books ->
                 if (!startupGarbledRepairDone && books.isNotEmpty()) {
                     startupGarbledRepairDone = true
                     repairGarbledTitles(books)
+                }
+            }
+        }
+        viewModelScope.launch {
+            collectionsFlow.collect { collections ->
+                latestCollections = collections
+                if (startupCollectionRestored) {
+                    val selectedId = queryFlow.value.selectedCollectionId
+                    if (selectedId != null && collections.none { it.id == selectedId }) {
+                        queryFlow.update { it.copy(selectedCollectionId = null) }
+                        settingsRepository?.update { it.copy(lastLibraryCollectionId = null) }
+                    }
                 }
             }
         }
@@ -139,6 +178,18 @@ class LibraryViewModel(
             viewModelScope.launch {
                 repo.settings.collect { settings ->
                     settingsFlow.value = settings
+                    if (!startupCollectionRestored) {
+                        startupCollectionRestored = true
+                        val savedId = settings.lastLibraryCollectionId?.takeIf { it.isNotBlank() }
+                        if (savedId != null && queryFlow.value.selectedCollectionId == null) {
+                            val knownCollections = latestCollections
+                            if (knownCollections != null && knownCollections.none { it.id == savedId }) {
+                                repo.update { it.copy(lastLibraryCollectionId = null) }
+                            } else {
+                                queryFlow.update { it.copy(selectedCollectionId = savedId) }
+                            }
+                        }
+                    }
                     appSettingsState.update { current ->
                         current.copy(
                             languageTag = settings.appLanguageTag,
@@ -160,10 +211,25 @@ class LibraryViewModel(
 
     val uiState: StateFlow<LibraryUiState> =
         combine(
-            combine(booksFlow, collectionsFlow, queryFlow, viewModeFlow) { books, cols, q, mode ->
-                LibraryCoreSlice(books, cols, q, mode)
+            combine(allBooksFlow, collectionsFlow, queryFlow, viewModeFlow) { allBooks, cols, q, mode ->
+                val selectedId = q.selectedCollectionId
+                val filteredBooks =
+                    if (selectedId == null) {
+                        allBooks
+                    } else {
+                        allBooks.filter { selectedId in it.collectionIds }
+                    }
+                LibraryCoreSlice(filteredBooks, allBooks, cols, q, mode)
             },
-            combine(isImportingFlow, errorFlow, statusFlow, ::Triple),
+            combine(
+                isImportingFlow,
+                scanProgressFlow,
+                errorFlow,
+                statusFlow,
+                scanFeedbackFlow,
+            ) { importing, scanProg, err, status, feedback ->
+                LibraryScanFlagsSlice(importing, scanProg, err, status, feedback)
+            },
             combine(folderConfigsFlow, progressMapFlow, bookmarkCountsFlow, ::Triple),
             folderDialogState,
             combine(appSettingsState, settingsFlow, ::Pair),
@@ -172,8 +238,10 @@ class LibraryViewModel(
             val (appUi, settings) = appAndSettings
             LibraryUiState(
                 isLoading = false,
-                isImporting = flags.first,
+                isImporting = flags.isImporting,
+                scanProgress = flags.scanProgress,
                 books = core.books,
+                allBooks = core.allBooks,
                 bookProgressMap = progressList.associate { it.bookId.value to it.progression },
                 bookmarkCounts = bmCounts.entries.associate { (k, v) -> k.value to v },
                 collections = core.collections,
@@ -187,8 +255,9 @@ class LibraryViewModel(
                 updateState = appUi.updateState,
                 query = core.query,
                 viewMode = core.viewMode,
-                errorMessage = flags.second,
-                statusMessage = flags.third,
+                errorMessage = flags.errorMessage,
+                statusMessage = flags.statusMessage,
+                scanFeedback = flags.scanFeedback,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -213,7 +282,14 @@ class LibraryViewModel(
     }
 
     fun onCollectionSelected(collectionId: String?) {
-        queryFlow.value = queryFlow.value.copy(selectedCollectionId = collectionId)
+        val normalized = collectionId?.takeIf { it.isNotBlank() }
+        startupCollectionRestored = true
+        queryFlow.update { it.copy(selectedCollectionId = normalized) }
+        settingsRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.update { it.copy(lastLibraryCollectionId = normalized) }
+            }
+        }
     }
 
     fun onToggleViewMode() {
@@ -226,27 +302,11 @@ class LibraryViewModel(
     }
 
     fun onImportDocument(uriString: String) {
-        viewModelScope.launch {
-            isImportingFlow.value = true
-            errorFlow.value = null
-            runCatching { bookImporter.importDocumentUri(uriString) }
-                .onSuccess { result ->
-                    statusFlow.value =
-                        when {
-                            result.importedCount > 0 -> "Imported ${result.importedCount} book"
-                            result.updatedCount > 0 -> "Updated existing book metadata"
-                            result.errors.isNotEmpty() -> result.errors.first()
-                            else -> "No supported books found"
-                        }
-                }.onFailure { error ->
-                    errorFlow.value = error.message ?: "Failed to import book"
-                }
-            isImportingFlow.value = false
-        }
+        startScan { bookImporter.importDocumentUri(uriString) }
     }
 
     fun onImportFolder(treeUriString: String) {
-        viewModelScope.launch {
+        startScan {
             val saved = folderScanRepository?.getConfig(treeUriString)
             val resolvedName =
                 (bookImporter as? SafBookImporter)?.resolveTreeDisplayName(treeUriString)
@@ -267,8 +327,8 @@ class LibraryViewModel(
                     excludedPaths = currentSettings.scanExcludedPaths,
                     excludedPatterns = currentSettings.scanExcludedPatterns,
                 )
-            folderScanRepository?.saveConfig(config)
-            onRescanFolder(config)
+            if (saved == null) folderScanRepository?.saveConfig(config)
+            scanFolder(config)
         }
     }
 
@@ -288,97 +348,131 @@ class LibraryViewModel(
         }
     }
 
-    fun onRescanFolder(config: FolderScanConfig) {
-        viewModelScope.launch {
-            isImportingFlow.value = true
-            errorFlow.value = null
-            val currentSettings = settingsFlow.value
-            val effective =
-                config.copy(
-                    enabledFormats = currentSettings.scanEnabledFormats,
-                    discoverTxt = currentSettings.scanDiscoverTxt,
-                    minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
-                    includeHiddenFiles = currentSettings.scanIncludeHidden,
-                    includeHiddenFolders = currentSettings.scanIncludeHidden,
-                    excludedPaths = currentSettings.scanExcludedPaths,
-                    excludedPatterns = currentSettings.scanExcludedPatterns,
-                    lastScannedAtEpochMs = System.currentTimeMillis(),
-                )
-            folderScanRepository?.saveConfig(effective)
-            runCatching { bookImporter.importFolderWithConfig(effective) }
-                .onSuccess { result ->
-                    statusFlow.value =
-                        "Scan done: +${result.importedCount} new, ${result.updatedCount} updated, ${result.skippedCount} unchanged"
-                }.onFailure { error ->
-                    errorFlow.value = error.message ?: "Failed to scan folder"
+    fun onCancelScan() {
+        activeScanJob?.cancel()
+    }
+
+    private fun startScan(
+        reportResult: Boolean = true,
+        block: suspend () -> ImportResult,
+    ) {
+        if (activeScanJob != null || isImportingFlow.value) return
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                isImportingFlow.value = true
+                scanProgressFlow.value = ScanProgress()
+                errorFlow.value = null
+                statusFlow.value = null
+                scanFeedbackFlow.value = null
+                try {
+                    val result = block()
+                    if (reportResult) {
+                        val outcome =
+                            when {
+                                result.errors.isEmpty() -> ScanOutcome.COMPLETE
+                                result.importedCount + result.updatedCount + result.skippedCount > 0 -> ScanOutcome.PARTIAL
+                                else -> ScanOutcome.FAILED
+                            }
+                        scanFeedbackFlow.value = ScanFeedback(outcome, result)
+                    }
+                } catch (cancelled: CancellationException) {
+                    scanFeedbackFlow.value = ScanFeedback(ScanOutcome.CANCELLED)
+                    throw cancelled
+                } catch (error: Exception) {
+                    scanFeedbackFlow.value = ScanFeedback(ScanOutcome.FAILED)
+                } finally {
+                    scanProgressFlow.value = null
+                    isImportingFlow.value = false
+                    activeScanJob = null
                 }
-            isImportingFlow.value = false
+            }
+        activeScanJob = job
+        job.start()
+    }
+
+    private fun effectiveScanConfig(config: FolderScanConfig): FolderScanConfig {
+        val settings = settingsFlow.value
+        return config.copy(
+            enabledFormats = settings.scanEnabledFormats,
+            discoverTxt = settings.scanDiscoverTxt,
+            minTxtSizeBytes = settings.scanMinTxtSizeBytes,
+            includeHiddenFiles = settings.scanIncludeHidden,
+            includeHiddenFolders = settings.scanIncludeHidden,
+            excludedPaths = settings.scanExcludedPaths,
+            excludedPatterns = settings.scanExcludedPatterns,
+        )
+    }
+
+    private suspend fun scanFolder(config: FolderScanConfig): ImportResult {
+        val effective = effectiveScanConfig(config)
+        val result =
+            bookImporter.importFolderWithConfig(effective) { progress ->
+                scanProgressFlow.value = progress
+            }
+        if (result.errors.isEmpty()) {
+            folderScanRepository?.markScanned(config.treeUri, System.currentTimeMillis())
         }
+        return result
+    }
+
+    fun onRescanFolder(config: FolderScanConfig) {
+        startScan { scanFolder(config) }
     }
 
     fun onStartDeltaScan() {
-        viewModelScope.launch {
-            if (isImportingFlow.value) return@launch
-            isImportingFlow.value = true
-            errorFlow.value = null
-            val currentSettings = settingsFlow.value
-            val baseConfig =
-                FolderScanConfig(
-                    treeUri = "mediastore://external",
-                    displayName = "Device",
-                    enabledFormats = currentSettings.scanEnabledFormats,
-                    discoverTxt = currentSettings.scanDiscoverTxt,
-                    minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
-                    includeHiddenFiles = currentSettings.scanIncludeHidden,
-                    includeHiddenFolders = currentSettings.scanIncludeHidden,
-                    excludedPaths = currentSettings.scanExcludedPaths,
-                    excludedPatterns = currentSettings.scanExcludedPatterns,
-                )
-            var totalImported = 0
-            var totalUpdated = 0
-            var totalSkipped = 0
+        startScan {
+            val settings = settingsFlow.value
+            val baseConfig = effectiveScanConfig(FolderScanConfig(treeUri = "mediastore://external", displayName = "Device"))
+            var result = ImportResult()
 
-            val safImporter = bookImporter as? SafBookImporter
-            if (
-                safImporter != null &&
-                SafBookImporter.hasAllFilesAccess() &&
-                (currentSettings.scanEverywhereOnDevice || currentSettings.scanInDownloads)
-            ) {
-                val res =
-                    safImporter.scanMediaStore(
-                        downloadsOnly = !currentSettings.scanEverywhereOnDevice,
-                        config = baseConfig,
-                    )
-                totalImported += res.importedCount
-                totalUpdated += res.updatedCount
-                totalSkipped += res.skippedCount
-            }
-
-            if (currentSettings.scanInSelectedFolders) {
-                val savedFolders = uiState.value.folderScanConfigs.filter { it.isEnabled }
-                for (folder in savedFolders) {
-                    val effective =
-                        folder.copy(
-                            enabledFormats = currentSettings.scanEnabledFormats,
-                            discoverTxt = currentSettings.scanDiscoverTxt,
-                            minTxtSizeBytes = currentSettings.scanMinTxtSizeBytes,
-                            includeHiddenFiles = currentSettings.scanIncludeHidden,
-                            includeHiddenFolders = currentSettings.scanIncludeHidden,
-                            excludedPaths = currentSettings.scanExcludedPaths,
-                            excludedPatterns = currentSettings.scanExcludedPatterns,
-                            lastScannedAtEpochMs = System.currentTimeMillis(),
-                        )
-                    folderScanRepository?.saveConfig(effective)
-                    runCatching { bookImporter.importFolderWithConfig(effective) }.onSuccess { res ->
-                        totalImported += res.importedCount
-                        totalUpdated += res.updatedCount
-                        totalSkipped += res.skippedCount
+            suspend fun scanSource(source: suspend () -> ImportResult): Boolean {
+                val next =
+                    try {
+                        source()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        ImportResult(errors = listOf("Scan failed"))
                     }
-                }
+                result =
+                    ImportResult(
+                        importedCount = result.importedCount + next.importedCount,
+                        updatedCount = result.updatedCount + next.updatedCount,
+                        skippedCount = result.skippedCount + next.skippedCount,
+                        errors = result.errors + next.errors,
+                    )
+                return next.hasSuccessfulScanResults()
             }
-            statusFlow.value =
-                "Scan complete: +$totalImported new, $totalUpdated updated, $totalSkipped unchanged"
-            isImportingFlow.value = false
+            val safImporter = bookImporter as? SafBookImporter
+            var fullDeviceCovered = false
+            if (safImporter != null && SafBookImporter.hasAllFilesAccess() &&
+                (settings.scanEverywhereOnDevice || settings.scanInDownloads)
+            ) {
+                val deviceSucceeded =
+                    scanSource {
+                        safImporter.scanMediaStore(
+                            downloadsOnly = !settings.scanEverywhereOnDevice,
+                            config = baseConfig,
+                            onProgress = { progress -> scanProgressFlow.value = progress },
+                        )
+                    }
+                fullDeviceCovered = deviceSucceeded && settings.scanEverywhereOnDevice
+            } else if (settings.scanEverywhereOnDevice || settings.scanInDownloads) {
+                result = result.copy(errors = listOf("Device access unavailable"))
+            }
+            if (settings.scanInSelectedFolders) {
+                val folders =
+                    uiState.value.folderScanConfigs.filter { folder ->
+                        folder.isEnabled &&
+                            !(
+                                fullDeviceCovered &&
+                                    com.linleon.reader.feature.library.importer.MediaStoreQueryBuilder
+                                        .resolvePrimaryRelativePath(folder.treeUri) != null
+                            )
+                    }
+                for (folder in folders) scanSource { scanFolder(folder) }
+            }
+            result
         }
     }
 
@@ -387,11 +481,7 @@ class LibraryViewModel(
         enabled: Boolean,
     ) {
         viewModelScope.launch {
-            val current =
-                folderScanRepository?.getConfig(treeUri)
-                    ?: uiState.value.folderScanConfigs.firstOrNull { it.treeUri == treeUri }
-                    ?: return@launch
-            folderScanRepository?.saveConfig(current.copy(isEnabled = enabled))
+            folderScanRepository?.setEnabled(treeUri, enabled)
         }
     }
 
@@ -414,38 +504,28 @@ class LibraryViewModel(
     }
 
     fun onSelectFolderConfig(config: FolderScanConfig) {
+        if (activeScanJob != null || isImportingFlow.value) return
         folderDialogState.value = folderDialogState.value.copy(activeConfig = config)
         onPreviewFolderScan(config)
     }
 
     fun onPreviewFolderScan(config: FolderScanConfig) {
-        viewModelScope.launch {
-            isImportingFlow.value = true
-            runCatching { bookImporter.previewFolderScan(config) }
-                .onSuccess { preview ->
-                    folderDialogState.update { it.copy(activeConfig = config, preview = preview) }
-                }.onFailure { error ->
-                    errorFlow.value = error.message ?: "Unable to preview folder"
-                }
-            isImportingFlow.value = false
+        startScan(reportResult = false) {
+            val preview = bookImporter.previewFolderScan(config)
+            folderDialogState.update { it.copy(activeConfig = config, preview = preview) }
+            ImportResult()
         }
     }
 
     fun onSaveAndScanFolder(config: FolderScanConfig) {
-        viewModelScope.launch {
-            isImportingFlow.value = true
-            errorFlow.value = null
-            val stamped = config.copy(lastScannedAtEpochMs = System.currentTimeMillis())
-            folderScanRepository?.saveConfig(stamped)
-            runCatching { bookImporter.importFolderWithConfig(stamped) }
-                .onSuccess { result ->
-                    folderDialogState.value = FolderDialogState()
-                    statusFlow.value =
-                        "Imported ${result.importedCount}, updated ${result.updatedCount}, skipped ${result.skippedCount}"
-                }.onFailure { error ->
-                    errorFlow.value = error.message ?: "Failed to scan folder"
-                }
-            isImportingFlow.value = false
+        startScan {
+            folderScanRepository?.saveConfig(config)
+            val result = bookImporter.importFolderWithConfig(config) { progress -> scanProgressFlow.value = progress }
+            if (result.errors.isEmpty()) {
+                folderScanRepository?.markScanned(config.treeUri, System.currentTimeMillis())
+            }
+            if (result.errors.isEmpty()) folderDialogState.value = FolderDialogState()
+            result
         }
     }
 
@@ -635,13 +715,23 @@ class LibraryViewModel(
     fun onDismissStatus() {
         statusFlow.value = null
         errorFlow.value = null
+        scanFeedbackFlow.value = null
     }
 
     private data class LibraryCoreSlice(
         val books: List<Book>,
+        val allBooks: List<Book>,
         val collections: List<BookCollection>,
         val query: LibraryQuery,
         val viewMode: LibraryViewMode,
+    )
+
+    private data class LibraryScanFlagsSlice(
+        val isImporting: Boolean,
+        val scanProgress: ScanProgress?,
+        val errorMessage: String?,
+        val statusMessage: String?,
+        val scanFeedback: ScanFeedback?,
     )
 
     private data class FolderDialogState(

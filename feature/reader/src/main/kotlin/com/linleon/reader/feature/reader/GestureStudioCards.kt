@@ -267,14 +267,17 @@ internal fun GesturePickerDialog(
                             PickerOptionRow(vol.localizedLabel(), vol == config.volumeKeyAction, chrome) { onSelectVolume(vol) }
                         }
                     }
-                    else -> {
+                    is GesturePickerTarget.GridCell,
+                    GesturePickerTarget.DoubleTapCenter,
+                    GesturePickerTarget.TwoFingerTap,
+                    GesturePickerTarget.TwoFingerDoubleTap,
+                    -> {
                         val current =
                             when (target) {
                                 is GesturePickerTarget.GridCell -> config.tapGrid[target.cell]
                                 GesturePickerTarget.DoubleTapCenter -> config.doubleTapCenter
                                 GesturePickerTarget.TwoFingerTap -> config.twoFingerTap
                                 GesturePickerTarget.TwoFingerDoubleTap -> config.twoFingerDoubleTap
-                                else -> null
                             }
                         for (category in ReaderActionCategory.entries) {
                             val items =

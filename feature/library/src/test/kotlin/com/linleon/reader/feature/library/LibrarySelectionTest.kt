@@ -62,6 +62,24 @@ class LibrarySelectionTest {
     }
 
     @Test
+    fun selectedBooksResolveAcrossCollectionsAndIgnoreRemovedIds() {
+        val hidden = book("hidden", setOf("c1"))
+        val visible = book("visible", setOf("c2"))
+        val unselected = book("other", setOf("c2"))
+        val state =
+            LibraryUiState(
+                isLoading = false,
+                books = listOf(visible, unselected),
+                allBooks = listOf(hidden, visible, unselected),
+            )
+        val selectedIds = setOf("hidden", "visible", "removed")
+
+        assertEquals(listOf(hidden, visible), resolveSelectedLibraryBooks(state, selectedIds))
+        assertEquals(listOf(hidden), resolveSelectedLibraryBooks(state, setOf("hidden", "removed")))
+        assertTrue(resolveSelectedLibraryBooks(state, setOf("removed")).isEmpty())
+    }
+
+    @Test
     fun collectionMembershipReportsNonePartialAndAll() {
         val b1 = book("b1", setOf("c1"))
         val b2 = book("b2", setOf("c1", "c2"))

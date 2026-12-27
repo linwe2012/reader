@@ -425,14 +425,35 @@ object ReaderThemeResolver {
     }
 }
 
+private val OledDarkColorScheme: ColorScheme =
+    DarkColorScheme.copy(
+        background = Color(0xFF000000),
+        surface = Color(0xFF000000),
+        surfaceVariant = Color(0xFF141414),
+        surfaceContainerLowest = Color(0xFF000000),
+        surfaceContainerLow = Color(0xFF0A0A0A),
+        surfaceContainer = Color(0xFF111111),
+        surfaceContainerHigh = Color(0xFF181818),
+        surfaceContainerHighest = Color(0xFF222222),
+        outline = Color(0xFF525252),
+        outlineVariant = Color(0xFF242424),
+        inverseSurface = Color(0xFF181818),
+    )
+
 @Composable
 fun ReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    oledBlack: Boolean = false,
     accentColorHex: String? = null,
     extraDimAlpha: Float = 0f,
     content: @Composable () -> Unit,
 ) {
-    val baseColorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val baseColorScheme =
+        when {
+            darkTheme && oledBlack -> OledDarkColorScheme
+            darkTheme -> DarkColorScheme
+            else -> LightColorScheme
+        }
     val colorScheme =
         if (accentColorHex != null && ReaderSettings.isValidHexColor(accentColorHex)) {
             applyAccentColor(baseColorScheme, accentColorHex, darkTheme)

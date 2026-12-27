@@ -28,6 +28,7 @@ import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -471,6 +472,7 @@ class RoomAppDataBackupManager(
                 s.verticalGestureConfig?.let(ReaderGestureCodec::encode) ?: JSONObject.NULL,
             ).put("animatePageTurns", s.animatePageTurns)
             .put("pageTurnStyle", s.pageTurnStyle.name)
+            .put("pageTurnSoundEnabled", s.pageTurnSoundEnabled)
             .put("animateBookOpenTransition", s.animateBookOpenTransition)
             .put("bookAnimationSpeed", s.bookAnimationSpeed.name)
             .put("bookAnimationSpeedMultiplier", s.sanitizedBookAnimationSpeedMultiplier.toDouble())
@@ -480,6 +482,8 @@ class RoomAppDataBackupManager(
             .put("hideReaderNavigationBar", s.hideReaderNavigationBar)
             .put("openLastBookOnLaunch", s.openLastBookOnLaunch)
             .put("keepScreenOnWhileReading", s.keepScreenOnWhileReading)
+            .put("epubBackgroundPreloadEnabled", s.epubBackgroundPreloadEnabled)
+            .put("epubLastPageSnapshotEnabled", s.epubLastPageSnapshotEnabled)
             .put("showLibraryBottomBar", s.showLibraryBottomBar)
             .put("libraryTitleOnly", s.libraryTitleOnly)
             .put("showLibraryReadProgress", s.showLibraryReadProgress)
@@ -498,14 +502,17 @@ class RoomAppDataBackupManager(
             .put("librarySpineShowFormat", s.librarySpineShowFormat)
             .put("librarySpineShowProgress", s.librarySpineShowProgress)
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
+            .put("lastLibraryCollectionId", s.lastLibraryCollectionId ?: JSONObject.NULL)
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
             .put("showFloatingLightingControl", s.showFloatingLightingControl)
             .put("readerOverlayBlurEnabled", s.readerOverlayBlurEnabled)
-            .put("ttsOverlayBlurEnabled", s.ttsOverlayBlurEnabled)
+            .put("ttsOverlayBlurEnabled", s.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID)
+            .put("ttsPlayerGlassStyle", s.ttsPlayerGlassStyle.name)
             .put("ttsPlayerDimLevel", s.sanitizedTtsPlayerDimLevel.toDouble())
             .put("ttsPlayerTransparency", s.sanitizedTtsPlayerTransparency.toDouble())
             .put("ttsPlayerBlurRadiusDp", s.sanitizedTtsPlayerBlurRadiusDp.toDouble())
             .put("ttsPlayerDepth", s.sanitizedTtsPlayerDepth.toDouble())
+            .put("ttsPlayerShadow", s.sanitizedTtsPlayerShadow.toDouble())
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
             .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
@@ -534,6 +541,7 @@ class RoomAppDataBackupManager(
             .put("accentColorHex", s.accentColorHex ?: JSONObject.NULL)
             .put("autoCheckUpdates", s.autoCheckUpdates)
             .put("trackReadingStats", s.trackReadingStats)
+            .put("readingStatsIdleTimeoutMinutes", s.sanitizedReadingStatsIdleTimeoutMinutes)
             .put("scanAutostart", s.scanAutostart)
             .put("scanEverywhereOnDevice", s.scanEverywhereOnDevice)
             .put("scanInDownloads", s.scanInDownloads)
@@ -549,8 +557,16 @@ class RoomAppDataBackupManager(
     private fun decodeSettings(
         o: JSONObject,
         base: ReaderSettings,
-    ): ReaderSettings =
-        base.copy(
+    ): ReaderSettings {
+        val resolvedTtsGlassStyle =
+            if (o.has("ttsPlayerGlassStyle") && !o.isNull("ttsPlayerGlassStyle")) {
+                o.optEnum("ttsPlayerGlassStyle", base.ttsPlayerGlassStyle)
+            } else if (o.has("ttsOverlayBlurEnabled") && !o.isNull("ttsOverlayBlurEnabled")) {
+                if (o.optBoolean("ttsOverlayBlurEnabled", true)) TtsPlayerGlassStyle.FROSTED else TtsPlayerGlassStyle.SOLID
+            } else {
+                base.ttsPlayerGlassStyle
+            }
+        return base.copy(
             themePreset = o.optEnum("themePreset", base.themePreset),
             followSystemTheme = o.optBoolean("followSystemTheme", base.followSystemTheme),
             readerThemeMode =
@@ -635,6 +651,7 @@ class RoomAppDataBackupManager(
                 o.optStringOrNull("verticalGestureConfig")?.let(ReaderGestureCodec::decode),
             animatePageTurns = o.optBoolean("animatePageTurns", base.animatePageTurns),
             pageTurnStyle = o.optEnum("pageTurnStyle", base.pageTurnStyle),
+            pageTurnSoundEnabled = o.optBoolean("pageTurnSoundEnabled", base.pageTurnSoundEnabled),
             animateBookOpenTransition = o.optBoolean("animateBookOpenTransition", base.animateBookOpenTransition),
             bookAnimationSpeed = o.optEnum("bookAnimationSpeed", base.bookAnimationSpeed),
             bookAnimationSpeedMultiplier =
@@ -651,6 +668,10 @@ class RoomAppDataBackupManager(
             hideReaderNavigationBar = o.optBoolean("hideReaderNavigationBar", base.hideReaderNavigationBar),
             openLastBookOnLaunch = o.optBoolean("openLastBookOnLaunch", base.openLastBookOnLaunch),
             keepScreenOnWhileReading = o.optBoolean("keepScreenOnWhileReading", base.keepScreenOnWhileReading),
+            epubBackgroundPreloadEnabled =
+                o.optBoolean("epubBackgroundPreloadEnabled", base.epubBackgroundPreloadEnabled),
+            epubLastPageSnapshotEnabled =
+                o.optBoolean("epubLastPageSnapshotEnabled", base.epubLastPageSnapshotEnabled),
             showLibraryBottomBar = o.optBoolean("showLibraryBottomBar", base.showLibraryBottomBar),
             libraryTitleOnly = o.optBoolean("libraryTitleOnly", base.libraryTitleOnly),
             showLibraryReadProgress = o.optBoolean("showLibraryReadProgress", base.showLibraryReadProgress),
@@ -682,13 +703,14 @@ class RoomAppDataBackupManager(
             librarySpineShowProgress = o.optBoolean("librarySpineShowProgress", base.librarySpineShowProgress),
             libraryBarItems =
                 o.optStringList("libraryBarItems")?.filter { it != "scan" }?.toSet() ?: base.libraryBarItems,
+            lastLibraryCollectionId = o.optStringOrNull("lastLibraryCollectionId")?.takeIf { it.isNotBlank() },
             showReaderBottomTabBar = o.optBoolean("showReaderBottomTabBar", base.showReaderBottomTabBar),
             showFloatingLightingControl =
                 o.optBoolean("showFloatingLightingControl", base.showFloatingLightingControl),
             readerOverlayBlurEnabled =
                 o.optBoolean("readerOverlayBlurEnabled", base.readerOverlayBlurEnabled),
-            ttsOverlayBlurEnabled =
-                o.optBoolean("ttsOverlayBlurEnabled", base.ttsOverlayBlurEnabled),
+            ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
+            ttsPlayerGlassStyle = resolvedTtsGlassStyle,
             ttsPlayerDimLevel =
                 o
                     .optFloat("ttsPlayerDimLevel", base.ttsPlayerDimLevel)
@@ -705,6 +727,10 @@ class RoomAppDataBackupManager(
                 o
                     .optFloat("ttsPlayerDepth", base.ttsPlayerDepth)
                     .coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH),
+            ttsPlayerShadow =
+                o
+                    .optFloat("ttsPlayerShadow", base.ttsPlayerShadow)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_SHADOW, ReaderSettings.MAX_TTS_PLAYER_SHADOW),
             readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
             readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,
@@ -741,6 +767,8 @@ class RoomAppDataBackupManager(
             accentColorHex = o.optStringOrNull("accentColorHex")?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = o.optBoolean("autoCheckUpdates", base.autoCheckUpdates),
             trackReadingStats = o.optBoolean("trackReadingStats", base.trackReadingStats),
+            readingStatsIdleTimeoutMinutes =
+                o.optInt("readingStatsIdleTimeoutMinutes", base.readingStatsIdleTimeoutMinutes),
             scanAutostart = o.optBoolean("scanAutostart", base.scanAutostart),
             scanEverywhereOnDevice = o.optBoolean("scanEverywhereOnDevice", base.scanEverywhereOnDevice),
             scanInDownloads = o.optBoolean("scanInDownloads", base.scanInDownloads),
@@ -758,6 +786,7 @@ class RoomAppDataBackupManager(
             scanExcludedPaths = o.optStringList("scanExcludedPaths")?.toSet() ?: base.scanExcludedPaths,
             scanExcludedPatterns = o.optStringList("scanExcludedPatterns") ?: base.scanExcludedPatterns,
         )
+    }
 
     private fun encodeThemePresets(list: List<CustomThemePreset>): JSONArray =
         JSONArray().apply {

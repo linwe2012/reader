@@ -105,6 +105,7 @@ import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -133,6 +134,7 @@ import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TtsPlayerGlassStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1639,6 +1641,7 @@ private fun LayoutTabContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NavigationTabContent(
     settings: ReaderSettings,
@@ -1663,33 +1666,62 @@ private fun NavigationTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        val turnStyles = listOf(PageTurnStyle.FLIP_3D, PageTurnStyle.SLIDE, PageTurnStyle.NONE)
+        val turnStyleEntries =
+            listOf(
+                PageTurnStyle.PHYSICAL_CURL to stringResource(UiR.string.reader_turn_physical_curl),
+                PageTurnStyle.RIDGE_PUSH to stringResource(UiR.string.reader_turn_ridge_push),
+                PageTurnStyle.BURN_THROUGH to stringResource(UiR.string.reader_turn_burn_through),
+                PageTurnStyle.FLUID_INK_WASH to stringResource(UiR.string.reader_turn_fluid_ink_wash),
+                PageTurnStyle.SLIDE to stringResource(UiR.string.reader_turn_slide),
+                PageTurnStyle.NONE to stringResource(UiR.string.reader_turn_none),
+            )
         val effectiveTurnStyle =
             if (!settings.animatePageTurns) {
                 PageTurnStyle.NONE
             } else {
                 settings.pageTurnStyle
             }
-        QuietSegmentedRow(
-            title = stringResource(UiR.string.reader_page_turn_style),
-            items =
-                listOf(
-                    stringResource(UiR.string.reader_turn_3d_flip),
-                    stringResource(UiR.string.reader_turn_slide),
-                    stringResource(UiR.string.reader_turn_none),
-                ),
-            selectedIndex = turnStyles.indexOf(effectiveTurnStyle).coerceAtLeast(0),
-            onSelect = { idx ->
-                val style = turnStyles[idx]
-                onUpdateSettings {
-                    it.copy(
-                        pageTurnStyle = style,
-                        animatePageTurns = style != PageTurnStyle.NONE,
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(UiR.string.reader_page_turn_style),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                turnStyleEntries.forEach { (style, label) ->
+                    QuietChoicePill(
+                        label = label,
+                        selected = effectiveTurnStyle == style,
+                        onClick = {
+                            onUpdateSettings {
+                                it.copy(
+                                    pageTurnStyle = style,
+                                    animatePageTurns = style != PageTurnStyle.NONE,
+                                )
+                            }
+                        },
+                        chrome = chrome,
                     )
                 }
-            },
-            chrome = chrome,
-        )
+            }
+        }
+        if (effectiveTurnStyle.isProcedural) {
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = stringResource(UiR.string.reader_turn_sound),
+                checked = settings.pageTurnSoundEnabled,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnSoundEnabled = enabled) } },
+                chrome = chrome,
+            )
+        }
         QuietHairlineDivider(chrome)
         QuietSwitchRow(
             title = stringResource(UiR.string.reader_volume_turns),
@@ -1746,11 +1778,30 @@ private fun NavigationTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        QuietSwitchRow(
-            title = stringResource(UiR.string.tts_overlay_blur_title),
-            subtitle = stringResource(UiR.string.tts_overlay_blur_sub),
-            checked = settings.ttsOverlayBlurEnabled,
-            onCheckedChange = { enabled -> onUpdateSettings { it.copy(ttsOverlayBlurEnabled = enabled) } },
+        val glassStyles =
+            listOf(
+                TtsPlayerGlassStyle.SOLID,
+                TtsPlayerGlassStyle.FROSTED,
+                TtsPlayerGlassStyle.LIQUID_GLASS,
+            )
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.tts_player_glass_style),
+            items =
+                listOf(
+                    stringResource(UiR.string.tts_player_style_solid_short),
+                    stringResource(UiR.string.tts_player_style_frosted_short),
+                    stringResource(UiR.string.tts_player_style_liquid_short),
+                ),
+            selectedIndex = glassStyles.indexOf(settings.ttsPlayerGlassStyle).coerceAtLeast(0),
+            onSelect = { idx ->
+                val style = glassStyles[idx]
+                onUpdateSettings {
+                    it.copy(
+                        ttsPlayerGlassStyle = style,
+                        ttsOverlayBlurEnabled = style != TtsPlayerGlassStyle.SOLID,
+                    )
+                }
+            },
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)

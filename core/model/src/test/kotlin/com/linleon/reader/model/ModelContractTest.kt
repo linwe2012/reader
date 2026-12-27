@@ -117,19 +117,26 @@ class ModelContractTest {
         val defaults = ReaderSettings()
         assertFalse(defaults.readerOverlayBlurEnabled)
         assertTrue(defaults.ttsOverlayBlurEnabled)
+        assertEquals(TtsPlayerGlassStyle.FROSTED, defaults.ttsPlayerGlassStyle)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL, defaults.sanitizedTtsPlayerDimLevel, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY, defaults.sanitizedTtsPlayerTransparency, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP, defaults.sanitizedTtsPlayerBlurRadiusDp, 0.001f)
+        assertEquals(0f, defaults.sanitizedTtsPlayerDepth, 0.001f)
+        assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW, defaults.sanitizedTtsPlayerShadow, 0.001f)
 
         val clamped =
             ReaderSettings(
                 ttsPlayerDimLevel = 5f,
                 ttsPlayerTransparency = -1f,
                 ttsPlayerBlurRadiusDp = 99f,
+                ttsPlayerDepth = 2f,
+                ttsPlayerShadow = -2f,
             )
         assertEquals(ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL, clamped.sanitizedTtsPlayerDimLevel, 0.001f)
         assertEquals(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, clamped.sanitizedTtsPlayerTransparency, 0.001f)
         assertEquals(ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP, clamped.sanitizedTtsPlayerBlurRadiusDp, 0.001f)
+        assertEquals(ReaderSettings.MAX_TTS_PLAYER_DEPTH, clamped.sanitizedTtsPlayerDepth, 0.001f)
+        assertEquals(ReaderSettings.MIN_TTS_PLAYER_SHADOW, clamped.sanitizedTtsPlayerShadow, 0.001f)
         assertEquals(
             ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP,
             ReaderSettings(ttsPlayerBlurRadiusDp = -5f).sanitizedTtsPlayerBlurRadiusDp,

@@ -35,6 +35,7 @@ import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.VolumeKeyAction
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +84,14 @@ class DataStoreReaderSettingsRepository(
 
     private fun fromPreferences(prefs: Preferences): ReaderSettings {
         val defaults = ReaderSettings()
+        val resolvedTtsGlassStyle =
+            prefs[KEY_TTS_PLAYER_GLASS_STYLE]
+                ?.let { runCatching { TtsPlayerGlassStyle.valueOf(it) }.getOrNull() }
+                ?: when (prefs[KEY_TTS_OVERLAY_BLUR_ENABLED]) {
+                    false -> TtsPlayerGlassStyle.SOLID
+                    true -> TtsPlayerGlassStyle.FROSTED
+                    null -> defaults.ttsPlayerGlassStyle
+                }
         return ReaderSettings(
             themePreset =
                 prefs[KEY_THEME_PRESET]
@@ -180,6 +189,8 @@ class DataStoreReaderSettingsRepository(
                     } else {
                         defaults.pageTurnStyle
                     },
+            pageTurnSoundEnabled =
+                prefs[KEY_PAGE_TURN_SOUND_ENABLED] ?: defaults.pageTurnSoundEnabled,
             animateBookOpenTransition =
                 prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] ?: defaults.animateBookOpenTransition,
             bookAnimationSpeed =
@@ -199,6 +210,10 @@ class DataStoreReaderSettingsRepository(
             hideReaderNavigationBar = prefs[KEY_HIDE_READER_NAV_BAR] ?: defaults.hideReaderNavigationBar,
             openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
             keepScreenOnWhileReading = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnWhileReading,
+            epubBackgroundPreloadEnabled =
+                prefs[KEY_EPUB_BACKGROUND_PRELOAD_ENABLED] ?: defaults.epubBackgroundPreloadEnabled,
+            epubLastPageSnapshotEnabled =
+                prefs[KEY_EPUB_LAST_PAGE_SNAPSHOT_ENABLED] ?: defaults.epubLastPageSnapshotEnabled,
             showLibraryBottomBar = prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] ?: defaults.showLibraryBottomBar,
             libraryTitleOnly = prefs[KEY_LIBRARY_TITLE_ONLY] ?: defaults.libraryTitleOnly,
             showLibraryReadProgress = prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] ?: defaults.showLibraryReadProgress,
@@ -275,13 +290,14 @@ class DataStoreReaderSettingsRepository(
                     ?.filter { it.isNotEmpty() && it != "scan" }
                     ?.toSet()
                     ?: defaults.libraryBarItems,
+            lastLibraryCollectionId = prefs[KEY_LAST_LIBRARY_COLLECTION_ID]?.takeIf { it.isNotBlank() },
             showReaderBottomTabBar = prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] ?: defaults.showReaderBottomTabBar,
             showFloatingLightingControl =
                 prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] ?: defaults.showFloatingLightingControl,
             readerOverlayBlurEnabled =
                 prefs[KEY_READER_OVERLAY_BLUR_ENABLED] ?: defaults.readerOverlayBlurEnabled,
-            ttsOverlayBlurEnabled =
-                prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] ?: defaults.ttsOverlayBlurEnabled,
+            ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
+            ttsPlayerGlassStyle = resolvedTtsGlassStyle,
             ttsPlayerDimLevel =
                 (prefs[KEY_TTS_PLAYER_DIM_LEVEL] ?: defaults.ttsPlayerDimLevel)
                     .coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL),
@@ -294,6 +310,9 @@ class DataStoreReaderSettingsRepository(
             ttsPlayerDepth =
                 (prefs[KEY_TTS_PLAYER_DEPTH] ?: defaults.ttsPlayerDepth)
                     .coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH),
+            ttsPlayerShadow =
+                (prefs[KEY_TTS_PLAYER_SHADOW] ?: defaults.ttsPlayerShadow)
+                    .coerceIn(ReaderSettings.MIN_TTS_PLAYER_SHADOW, ReaderSettings.MAX_TTS_PLAYER_SHADOW),
             readerBottomBarItems =
                 prefs[KEY_READER_BOTTOM_BAR_ITEMS]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -318,6 +337,17 @@ class DataStoreReaderSettingsRepository(
             ttsPitch =
                 (prefs[KEY_TTS_PITCH] ?: defaults.ttsPitch)
                     .coerceIn(TtsUiState.MIN_PITCH, TtsUiState.MAX_PITCH),
+            ttsAiDialogueEnabled = prefs[KEY_TTS_AI_DIALOGUE_ENABLED] ?: defaults.ttsAiDialogueEnabled,
+            ttsAiToneModulationEnabled = prefs[KEY_TTS_AI_TONE_MODULATION] ?: defaults.ttsAiToneModulationEnabled,
+            ttsAiBackend =
+                prefs[KEY_TTS_AI_BACKEND]
+                    ?.let { runCatching { LocalAiBackend.valueOf(it) }.getOrNull() }
+                    ?: defaults.ttsAiBackend,
+            ttsAiModelId = prefs[KEY_TTS_AI_MODEL_ID]?.takeIf { it.isNotBlank() },
+            ttsVoiceMale1Id = prefs[KEY_TTS_VOICE_MALE_1]?.takeIf { it.isNotBlank() },
+            ttsVoiceMale2Id = prefs[KEY_TTS_VOICE_MALE_2]?.takeIf { it.isNotBlank() },
+            ttsVoiceFemale1Id = prefs[KEY_TTS_VOICE_FEMALE_1]?.takeIf { it.isNotBlank() },
+            ttsVoiceFemale2Id = prefs[KEY_TTS_VOICE_FEMALE_2]?.takeIf { it.isNotBlank() },
             showFooterBar = prefs[KEY_SHOW_FOOTER_BAR] ?: defaults.showFooterBar,
             showFooterChapter = prefs[KEY_SHOW_FOOTER_CHAPTER] ?: defaults.showFooterChapter,
             showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
@@ -357,6 +387,8 @@ class DataStoreReaderSettingsRepository(
             accentColorHex = prefs[KEY_ACCENT_COLOR_HEX]?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
             trackReadingStats = prefs[KEY_TRACK_READING_STATS] ?: defaults.trackReadingStats,
+            readingStatsIdleTimeoutMinutes =
+                prefs[KEY_READING_STATS_IDLE_TIMEOUT_MINUTES] ?: defaults.readingStatsIdleTimeoutMinutes,
             scanAutostart = prefs[KEY_SCAN_AUTOSTART] ?: defaults.scanAutostart,
             scanEverywhereOnDevice = prefs[KEY_SCAN_EVERYWHERE] ?: defaults.scanEverywhereOnDevice,
             scanInDownloads = prefs[KEY_SCAN_DOWNLOADS] ?: defaults.scanInDownloads,
@@ -474,6 +506,7 @@ class DataStoreReaderSettingsRepository(
             settings.verticalGestureConfig?.let(ReaderGestureCodec::encode).orEmpty()
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
         prefs[KEY_PAGE_TURN_STYLE] = settings.pageTurnStyle.name
+        prefs[KEY_PAGE_TURN_SOUND_ENABLED] = settings.pageTurnSoundEnabled
         prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] = settings.animateBookOpenTransition
         prefs[KEY_BOOK_ANIMATION_SPEED] = BookAnimationSpeed.forMultiplier(settings.sanitizedBookAnimationSpeedMultiplier).name
         prefs[KEY_BOOK_ANIMATION_SPEED_MULTIPLIER] = settings.sanitizedBookAnimationSpeedMultiplier
@@ -483,6 +516,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_HIDE_READER_NAV_BAR] = settings.hideReaderNavigationBar
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
+        prefs[KEY_EPUB_BACKGROUND_PRELOAD_ENABLED] = settings.epubBackgroundPreloadEnabled
+        prefs[KEY_EPUB_LAST_PAGE_SNAPSHOT_ENABLED] = settings.epubLastPageSnapshotEnabled
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
         prefs[KEY_LIBRARY_TITLE_ONLY] = settings.libraryTitleOnly
         prefs[KEY_SHOW_LIBRARY_READ_PROGRESS] = settings.showLibraryReadProgress
@@ -501,14 +536,17 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LIBRARY_SPINE_SHOW_FORMAT] = settings.librarySpineShowFormat
         prefs[KEY_LIBRARY_SPINE_SHOW_PROGRESS] = settings.librarySpineShowProgress
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
+        prefs[KEY_LAST_LIBRARY_COLLECTION_ID] = settings.lastLibraryCollectionId.orEmpty()
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
         prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] = settings.showFloatingLightingControl
         prefs[KEY_READER_OVERLAY_BLUR_ENABLED] = settings.readerOverlayBlurEnabled
-        prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsOverlayBlurEnabled
+        prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
+        prefs[KEY_TTS_PLAYER_GLASS_STYLE] = settings.ttsPlayerGlassStyle.name
         prefs[KEY_TTS_PLAYER_DIM_LEVEL] = settings.sanitizedTtsPlayerDimLevel
         prefs[KEY_TTS_PLAYER_TRANSPARENCY] = settings.sanitizedTtsPlayerTransparency
         prefs[KEY_TTS_PLAYER_BLUR_RADIUS_DP] = settings.sanitizedTtsPlayerBlurRadiusDp
         prefs[KEY_TTS_PLAYER_DEPTH] = settings.sanitizedTtsPlayerDepth
+        prefs[KEY_TTS_PLAYER_SHADOW] = settings.sanitizedTtsPlayerShadow
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
@@ -520,6 +558,14 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_TTS_VOICE_ID] = settings.ttsVoiceId.orEmpty()
         prefs[KEY_TTS_SPEECH_RATE] = settings.ttsSpeechRate.coerceIn(TtsUiState.MIN_RATE, TtsUiState.MAX_RATE)
         prefs[KEY_TTS_PITCH] = settings.ttsPitch.coerceIn(TtsUiState.MIN_PITCH, TtsUiState.MAX_PITCH)
+        prefs[KEY_TTS_AI_DIALOGUE_ENABLED] = settings.ttsAiDialogueEnabled
+        prefs[KEY_TTS_AI_TONE_MODULATION] = settings.ttsAiToneModulationEnabled
+        prefs[KEY_TTS_AI_BACKEND] = settings.ttsAiBackend.name
+        prefs[KEY_TTS_AI_MODEL_ID] = settings.ttsAiModelId.orEmpty()
+        prefs[KEY_TTS_VOICE_MALE_1] = settings.ttsVoiceMale1Id.orEmpty()
+        prefs[KEY_TTS_VOICE_MALE_2] = settings.ttsVoiceMale2Id.orEmpty()
+        prefs[KEY_TTS_VOICE_FEMALE_1] = settings.ttsVoiceFemale1Id.orEmpty()
+        prefs[KEY_TTS_VOICE_FEMALE_2] = settings.ttsVoiceFemale2Id.orEmpty()
         prefs[KEY_SHOW_FOOTER_BAR] = settings.showFooterBar
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
@@ -542,6 +588,7 @@ class DataStoreReaderSettingsRepository(
                 .orEmpty()
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
         prefs[KEY_TRACK_READING_STATS] = settings.trackReadingStats
+        prefs[KEY_READING_STATS_IDLE_TIMEOUT_MINUTES] = settings.sanitizedReadingStatsIdleTimeoutMinutes
         prefs[KEY_SCAN_AUTOSTART] = settings.scanAutostart
         prefs[KEY_SCAN_EVERYWHERE] = settings.scanEverywhereOnDevice
         prefs[KEY_SCAN_DOWNLOADS] = settings.scanInDownloads
@@ -609,6 +656,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_VERTICAL_GESTURE_CONFIG = stringPreferencesKey("vertical_gesture_config")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
         private val KEY_PAGE_TURN_STYLE = stringPreferencesKey("page_turn_style")
+        private val KEY_PAGE_TURN_SOUND_ENABLED = booleanPreferencesKey("page_turn_sound_enabled")
         private val KEY_ANIMATE_BOOK_OPEN_TRANSITION = booleanPreferencesKey("animate_book_open_transition")
         private val KEY_BOOK_ANIMATION_SPEED = stringPreferencesKey("book_animation_speed")
         private val KEY_BOOK_ANIMATION_SPEED_MULTIPLIER = floatPreferencesKey("book_animation_speed_multiplier")
@@ -618,6 +666,10 @@ class DataStoreReaderSettingsRepository(
         private val KEY_HIDE_READER_NAV_BAR = booleanPreferencesKey("hide_reader_nav_bar")
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
+        private val KEY_EPUB_BACKGROUND_PRELOAD_ENABLED =
+            booleanPreferencesKey("epub_background_preload_enabled")
+        private val KEY_EPUB_LAST_PAGE_SNAPSHOT_ENABLED =
+            booleanPreferencesKey("epub_last_page_snapshot_enabled")
         private val KEY_SHOW_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("show_library_bottom_bar")
         private val KEY_LIBRARY_TITLE_ONLY = booleanPreferencesKey("library_title_only")
         private val KEY_SHOW_LIBRARY_READ_PROGRESS = booleanPreferencesKey("show_library_read_progress")
@@ -636,15 +688,18 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LIBRARY_SPINE_SHOW_FORMAT = booleanPreferencesKey("library_spine_show_format")
         private val KEY_LIBRARY_SPINE_SHOW_PROGRESS = booleanPreferencesKey("library_spine_show_progress")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
+        private val KEY_LAST_LIBRARY_COLLECTION_ID = stringPreferencesKey("last_library_collection_id")
         private const val UNSET_LIST_ITEMS = "__UNSET__"
         private val KEY_SHOW_READER_BOTTOM_TAB_BAR = booleanPreferencesKey("show_reader_bottom_tab_bar")
         private val KEY_SHOW_FLOATING_LIGHTING_CONTROL = booleanPreferencesKey("show_floating_lighting_control")
         private val KEY_READER_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("reader_overlay_blur_enabled")
         private val KEY_TTS_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("tts_overlay_blur_enabled")
+        private val KEY_TTS_PLAYER_GLASS_STYLE = stringPreferencesKey("tts_player_glass_style")
         private val KEY_TTS_PLAYER_DIM_LEVEL = floatPreferencesKey("tts_player_dim_level")
         private val KEY_TTS_PLAYER_TRANSPARENCY = floatPreferencesKey("tts_player_transparency")
         private val KEY_TTS_PLAYER_BLUR_RADIUS_DP = floatPreferencesKey("tts_player_blur_radius_dp")
         private val KEY_TTS_PLAYER_DEPTH = floatPreferencesKey("tts_player_depth")
+        private val KEY_TTS_PLAYER_SHADOW = floatPreferencesKey("tts_player_shadow")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
@@ -656,6 +711,14 @@ class DataStoreReaderSettingsRepository(
         private val KEY_TTS_VOICE_ID = stringPreferencesKey("tts_voice_id")
         private val KEY_TTS_SPEECH_RATE = floatPreferencesKey("tts_speech_rate")
         private val KEY_TTS_PITCH = floatPreferencesKey("tts_pitch")
+        private val KEY_TTS_AI_DIALOGUE_ENABLED = booleanPreferencesKey("tts_ai_dialogue_enabled")
+        private val KEY_TTS_AI_TONE_MODULATION = booleanPreferencesKey("tts_ai_tone_modulation")
+        private val KEY_TTS_AI_BACKEND = stringPreferencesKey("tts_ai_backend")
+        private val KEY_TTS_AI_MODEL_ID = stringPreferencesKey("tts_ai_model_id")
+        private val KEY_TTS_VOICE_MALE_1 = stringPreferencesKey("tts_voice_male_1")
+        private val KEY_TTS_VOICE_MALE_2 = stringPreferencesKey("tts_voice_male_2")
+        private val KEY_TTS_VOICE_FEMALE_1 = stringPreferencesKey("tts_voice_female_1")
+        private val KEY_TTS_VOICE_FEMALE_2 = stringPreferencesKey("tts_voice_female_2")
         private val KEY_SHOW_FOOTER_BAR = booleanPreferencesKey("show_footer_bar")
         private val KEY_SHOW_FOOTER_CHAPTER = booleanPreferencesKey("show_footer_chapter")
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
@@ -674,6 +737,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         private val KEY_TRACK_READING_STATS = booleanPreferencesKey("track_reading_stats")
+        private val KEY_READING_STATS_IDLE_TIMEOUT_MINUTES =
+            intPreferencesKey("reading_stats_idle_timeout_minutes")
         private val KEY_SCAN_AUTOSTART = booleanPreferencesKey("scan_autostart")
         private val KEY_SCAN_EVERYWHERE = booleanPreferencesKey("scan_everywhere")
         private val KEY_SCAN_DOWNLOADS = booleanPreferencesKey("scan_downloads")

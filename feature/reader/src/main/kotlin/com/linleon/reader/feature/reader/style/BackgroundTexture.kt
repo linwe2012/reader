@@ -6,6 +6,9 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.util.Base64
 import androidx.compose.runtime.Composable
@@ -36,10 +39,201 @@ import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
+
+/** Paper albedo tile and Sobel tangent-space normal map shared by procedural page-turn renderers. */
+data class PaperMaterialMaps(
+    val textureBitmap: Bitmap?,
+    val normalBitmap: Bitmap?,
+    val tileRepeat: Boolean,
+    val textureAlpha: Float,
+    val normalStrength: Float,
+)
+
+/** Draws the active reader paper background (solid base + procedural/custom texture + vignette) onto [canvas]. */
+fun drawReaderPaperBackground(
+    canvas: Canvas,
+    width: Float,
+    height: Float,
+    baseColorArgb: Int,
+    texture: BackgroundTexture,
+    intensity: Float,
+    isDark: Boolean,
+    customTexturePath: String? = null,
+    customTextureTileRepeat: Boolean = true,
+) {
+    canvas.drawColor(baseColorArgb)
+    if (texture == BackgroundTexture.NONE || width <= 0f || height <= 0f) return
+
+    val clampedIntensity = intensity.coerceIn(0.1f, 1.0f)
+    val alpha = clampedIntensity.pow(TEXTURE_ALPHA_CURVE)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    paint.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+
+    if (texture == BackgroundTexture.CUSTOM) {
+        val customBmp = customTexturePath?.let(::loadCachedCustomBitmap) ?: return
+        if (customTextureTileRepeat) {
+            paint.shader = BitmapShader(customBmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            canvas.drawRect(0f, 0f, width, height, paint)
+        } else {
+            val scale = max(width / customBmp.width.toFloat(), height / customBmp.height.toFloat())
+            val dstW = customBmp.width * scale
+            val dstH = customBmp.height * scale
+            val left = (width - dstW) * 0.5f
+            val top = (height - dstH) * 0.5f
+            val src = Rect(0, 0, customBmp.width, customBmp.height)
+            val dst = RectF(left, top, left + dstW, top + dstH)
+            canvas.drawBitmap(customBmp, src, dst, paint)
+        }
+        return
+    }
+
+    val tile = cachedTextureTile(texture, isDark)
+    paint.shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    canvas.drawRect(0f, 0f, width, height, paint)
+
+    if (texture == BackgroundTexture.PARCHMENT_VIGNETTE) {
+        val edgeAlpha = ((if (isDark) 0.22f else 0.14f) * clampedIntensity * 255f).roundToInt().coerceIn(0, 255)
+        val edgeRgb = if (isDark) 0x130E09 else 0x7B4B24
+        val edgeColor = (edgeAlpha shl 24) or edgeRgb
+        val vignettePaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader =
+                    RadialGradient(
+                        width * 0.5f,
+                        height * 0.5f,
+                        max(width, height) * 0.8f,
+                        0x00000000,
+                        edgeColor,
+                        Shader.TileMode.CLAMP,
+                    )
+            }
+        canvas.drawRect(0f, 0f, width, height, vignettePaint)
+    }
+}
+
+/** Resolves and caches the paper texture tile and derived tangent-space normal map for page-turn shading. */
+fun resolvePaperMaterialMaps(
+    texture: BackgroundTexture,
+    intensity: Float,
+    isDark: Boolean,
+    customTexturePath: String? = null,
+    customTextureTileRepeat: Boolean = true,
+): PaperMaterialMaps {
+    if (texture == BackgroundTexture.NONE) {
+        return PaperMaterialMaps(
+            textureBitmap = null,
+            normalBitmap = null,
+            tileRepeat = true,
+            textureAlpha = 0f,
+            normalStrength = 0f,
+        )
+    }
+    val clampedIntensity = intensity.coerceIn(0.1f, 1.0f)
+    val textureAlpha = clampedIntensity.pow(TEXTURE_ALPHA_CURVE)
+    val normalStrength = baseNormalStrengthFor(texture) * clampedIntensity
+
+    if (texture == BackgroundTexture.CUSTOM) {
+        val path = customTexturePath
+        val customBmp = path?.let(::loadCachedCustomBitmap)
+        val normalBmp =
+            if (customBmp != null) {
+                cachedNormalMap(
+                    key = "custom:$path",
+                    source = customBmp,
+                    isProceduralTile = false,
+                    sobelScale = CUSTOM_SOBEL_STRENGTH,
+                )
+            } else {
+                null
+            }
+        return PaperMaterialMaps(
+            textureBitmap = customBmp,
+            normalBitmap = normalBmp,
+            tileRepeat = customTextureTileRepeat,
+            textureAlpha = textureAlpha,
+            normalStrength = normalStrength,
+        )
+    }
+
+    val tile = cachedTextureTile(texture, isDark)
+    val normalBmp =
+        cachedNormalMap(
+            key = "${texture.name}:$isDark",
+            source = tile,
+            isProceduralTile = true,
+            sobelScale = PROCEDURAL_SOBEL_STRENGTH,
+        )
+    return PaperMaterialMaps(
+        textureBitmap = tile,
+        normalBitmap = normalBmp,
+        tileRepeat = true,
+        textureAlpha = textureAlpha,
+        normalStrength = normalStrength,
+    )
+}
+
+private fun baseNormalStrengthFor(texture: BackgroundTexture): Float =
+    when (texture) {
+        BackgroundTexture.NONE -> 0f
+        BackgroundTexture.PAPER_GRAIN -> 1.35f
+        BackgroundTexture.LINEN -> 1.65f
+        BackgroundTexture.NEWSPRINT -> 1.45f
+        BackgroundTexture.PARCHMENT_VIGNETTE -> 1.20f
+        BackgroundTexture.RULED -> 0.40f
+        BackgroundTexture.DOT_GRID -> 0.40f
+        BackgroundTexture.CUSTOM -> 1.15f
+    }
+
+/**
+ * Pure periodic 3x3 Sobel normal-map encoder over a normalized heightfield [heights].
+ * Encodes tangent-space unit normal `(nx, ny, nz)` into `ARGB_8888` `(R, G, B)` in `[0, 255]`.
+ */
+internal fun computeSobelNormalPixels(
+    heights: FloatArray,
+    width: Int,
+    height: Int,
+    strength: Float,
+): IntArray {
+    val out = IntArray(width * height)
+    if (width <= 0 || height <= 0) return out
+    for (y in 0 until height) {
+        val ym = (y - 1 + height) % height
+        val yp = (y + 1) % height
+        val rowM = ym * width
+        val row0 = y * width
+        val rowP = yp * width
+        for (x in 0 until width) {
+            val xm = (x - 1 + width) % width
+            val xp = (x + 1) % width
+            val tl = heights[rowM + xm]
+            val t = heights[rowM + x]
+            val tr = heights[rowM + xp]
+            val l = heights[row0 + xm]
+            val r = heights[row0 + xp]
+            val bl = heights[rowP + xm]
+            val b = heights[rowP + x]
+            val br = heights[rowP + xp]
+
+            val gx = (-tl + tr - 2f * l + 2f * r - bl + br)
+            val gy = (-tl - 2f * t - tr + bl + 2f * b + br)
+            val nx = -gx * strength
+            val ny = -gy * strength
+            val nz = 1f
+            val invLen = 1f / sqrt(nx * nx + ny * ny + nz * nz)
+            val rByte = ((nx * invLen * 0.5f + 0.5f) * 255f).roundToInt().coerceIn(0, 255)
+            val gByte = ((ny * invLen * 0.5f + 0.5f) * 255f).roundToInt().coerceIn(0, 255)
+            val bByte = ((nz * invLen * 0.5f + 0.5f) * 255f).roundToInt().coerceIn(0, 255)
+            out[row0 + x] = (0xFF shl 24) or (rByte shl 16) or (gByte shl 8) or bByte
+        }
+    }
+    return out
+}
 
 /** Cached procedural paper and fabric textures shared by native text pages and EPUB CSS. */
 fun Modifier.readerBackgroundTexture(
@@ -168,15 +362,31 @@ private data class CachedCustomBrush(
 )
 
 private val customImageCache = LinkedHashMap<String, ImageBitmap>(8, 0.75f, true)
+private val customBitmapCache = LinkedHashMap<String, Bitmap>(8, 0.75f, true)
 private val customBrushCache = LinkedHashMap<String, CachedCustomBrush>(8, 0.75f, true)
+private val normalMapCache = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+
+private fun loadCachedCustomBitmap(path: String): Bitmap? {
+    synchronized(customBitmapCache) {
+        customBitmapCache[path]?.let { return it }
+    }
+    val file = File(path)
+    if (!file.exists()) return null
+    val bmp = runCatching { BitmapFactory.decodeFile(path) }.getOrNull() ?: return null
+    synchronized(customBitmapCache) {
+        customBitmapCache[path] = bmp
+        if (customBitmapCache.size > 6) {
+            customBitmapCache.remove(customBitmapCache.keys.first())
+        }
+    }
+    return bmp
+}
 
 private fun loadCachedCustomImage(path: String): ImageBitmap? {
     synchronized(customImageCache) {
         customImageCache[path]?.let { return it }
     }
-    val file = File(path)
-    if (!file.exists()) return null
-    val bmp = runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() ?: return null
+    val bmp = loadCachedCustomBitmap(path)?.asImageBitmap() ?: return null
     synchronized(customImageCache) {
         customImageCache[path] = bmp
         if (customImageCache.size > 6) {
@@ -184,6 +394,65 @@ private fun loadCachedCustomImage(path: String): ImageBitmap? {
         }
     }
     return bmp
+}
+
+private fun cachedNormalMap(
+    key: String,
+    source: Bitmap,
+    isProceduralTile: Boolean,
+    sobelScale: Float,
+): Bitmap {
+    synchronized(normalMapCache) {
+        normalMapCache[key]?.let { return it }
+    }
+    val generated = createNormalMapFromBitmap(source, isProceduralTile, sobelScale)
+    synchronized(normalMapCache) {
+        normalMapCache[key] = generated
+        if (normalMapCache.size > NORMAL_MAP_CACHE_SIZE) {
+            normalMapCache.remove(normalMapCache.keys.first())
+        }
+    }
+    return generated
+}
+
+private fun createNormalMapFromBitmap(
+    source: Bitmap,
+    isProceduralTile: Boolean,
+    sobelScale: Float,
+): Bitmap {
+    val maxDim = max(source.width, source.height)
+    val sampled =
+        if (maxDim > MAX_NORMAL_MAP_SIZE) {
+            val scale = MAX_NORMAL_MAP_SIZE.toFloat() / maxDim.toFloat()
+            val w = (source.width * scale).roundToInt().coerceAtLeast(1)
+            val h = (source.height * scale).roundToInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(source, w, h, true)
+        } else {
+            source
+        }
+    val w = sampled.width
+    val h = sampled.height
+    val argb = IntArray(w * h)
+    sampled.getPixels(argb, 0, w, 0, 0, w, h)
+    if (sampled !== source) sampled.recycle()
+
+    val heights = FloatArray(w * h)
+    for (i in argb.indices) {
+        val px = argb[i]
+        val r = (px ushr 16) and 0xFF
+        val g = (px ushr 8) and 0xFF
+        val b = px and 0xFF
+        val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+        heights[i] =
+            if (isProceduralTile) {
+                val a = ((px ushr 24) and 0xFF) / 255f
+                (lum - 0.5f) * 2f * a
+            } else {
+                lum - 0.5f
+            }
+    }
+    val normalPixels = computeSobelNormalPixels(heights, w, h, sobelScale)
+    return Bitmap.createBitmap(normalPixels, w, h, Bitmap.Config.ARGB_8888)
 }
 
 private fun loadCachedCustomBrush(path: String): CachedCustomBrush? {
@@ -247,14 +516,23 @@ fun rememberTextureBrush(
     return state.value
 }
 
+private val nativeTextureTiles = ConcurrentHashMap<String, Bitmap>()
 private val nativeTextureBrushes = ConcurrentHashMap<String, ShaderBrush>()
+
+private fun cachedTextureTile(
+    texture: BackgroundTexture,
+    isDark: Boolean,
+): Bitmap =
+    nativeTextureTiles.computeIfAbsent("${texture.name}:$isDark") {
+        createTextureTile(texture, 1f, isDark)
+    }
 
 private fun cachedTextureBrush(
     texture: BackgroundTexture,
     isDark: Boolean,
 ): ShaderBrush =
     nativeTextureBrushes.computeIfAbsent("${texture.name}:$isDark") {
-        ShaderBrush(BitmapShader(createTextureTile(texture, 1f, isDark), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT))
+        ShaderBrush(BitmapShader(cachedTextureTile(texture, isDark), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT))
     }
 
 /** PNG data URI for Readium's WebView pages; bounded cache avoids re-encoding on navigation. */
@@ -281,6 +559,17 @@ internal fun textureDataUri(
 }
 
 private val textureUriCache = LinkedHashMap<String, String>(TEXTURE_URI_CACHE_SIZE, .75f, true)
+
+/** Clears all in-memory procedural and custom background texture caches. */
+fun clearTextureCaches() {
+    synchronized(textureUriCache) { textureUriCache.clear() }
+    synchronized(customImageCache) { customImageCache.clear() }
+    synchronized(customBitmapCache) { customBitmapCache.clear() }
+    synchronized(customBrushCache) { customBrushCache.clear() }
+    synchronized(normalMapCache) { normalMapCache.clear() }
+    nativeTextureTiles.clear()
+    nativeTextureBrushes.clear()
+}
 
 private data class TextureTone(
     val shadow: Int,
@@ -641,5 +930,9 @@ private const val COARSE_FINE_GRID = 256
 private const val MAX_GRAIN_ALPHA = 96
 private const val MAX_MARK_ALPHA = 84
 private const val TEXTURE_URI_CACHE_SIZE = 16
+private const val NORMAL_MAP_CACHE_SIZE = 16
+private const val MAX_NORMAL_MAP_SIZE = 512
+private const val PROCEDURAL_SOBEL_STRENGTH = 2.4f
+private const val CUSTOM_SOBEL_STRENGTH = 1.6f
 private const val TEXTURE_STRENGTH_STEPS = 10f
 private const val TEXTURE_ALPHA_CURVE = 0.7f

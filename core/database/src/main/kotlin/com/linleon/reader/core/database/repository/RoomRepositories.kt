@@ -29,6 +29,8 @@ import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.ReadingStatsDaily
 import com.linleon.reader.model.ReadingStatsRepository
 import com.linleon.reader.model.ReadingTimeOfDay
+import com.linleon.reader.model.ScanBookChange
+import com.linleon.reader.model.ScanLookupBook
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -75,33 +77,148 @@ class RoomBookRepository(
         return entity.toDomain(collectionIds)
     }
 
-    override suspend fun upsertBookPreservingOverrides(book: Book): Boolean {
-        val existing = bookDao.getBookById(book.id.value)
-        val merged =
-            if (existing != null) {
-                book.toEntity().copy(
-                    titleOverride = existing.titleOverride ?: book.titleOverride,
-                    authorOverride = existing.authorOverride ?: book.authorOverride,
-                    coverOverridePath = existing.coverOverridePath ?: book.coverOverridePath,
-                    addedAtEpochMs = existing.addedAtEpochMs,
-                    lastOpenedAtEpochMs = existing.lastOpenedAtEpochMs ?: book.lastOpenedAtEpochMs,
-                    totalReadingTimeSeconds = maxOf(existing.totalReadingTimeSeconds, book.totalReadingTimeSeconds),
-                    localFilePath = book.localFilePath ?: existing.localFilePath,
-                    downloadState =
-                        if (existing.downloadState == DownloadState.LOCAL.name) {
-                            existing.downloadState
-                        } else {
-                            book.downloadState.name
-                        },
-                )
-            } else {
-                book.toEntity()
-            }
-        bookDao.upsertBook(merged)
-        if (book.collectionIds.isNotEmpty() && existing == null) {
-            collectionDao.replaceCollectionsForBook(book.id.value, book.collectionIds)
+    override suspend fun getScanLookupBooks(): List<ScanLookupBook> =
+        bookDao.getScanLookupBooks().map { row ->
+            ScanLookupBook(
+                id = BookId(row.id),
+                sourceType = BookSourceType.valueOf(row.sourceType),
+                sourceUri = row.sourceUri,
+                localFilePath = row.localFilePath,
+                format = BookFormat.valueOf(row.format),
+                title = row.title,
+                author = row.author,
+                coverPath = row.coverPath,
+                fileSizeBytes = row.fileSizeBytes,
+                addedAtEpochMs = row.addedAtEpochMs,
+                accessRevoked = row.accessRevoked,
+            )
         }
-        return existing == null
+
+    override suspend fun upsertBookPreservingOverrides(book: Book): Boolean = upsertBooksPreservingOverrides(listOf(book)).first == 1
+
+    override suspend fun upsertBooksPreservingOverrides(books: List<Book>): Pair<Int, Int> {
+        if (books.isEmpty()) return 0 to 0
+        val uniqueBooks = books.associateBy { it.id.value }.values
+        // Read and merge within the same transaction as the write. A scan may
+        // overlap an edit, a bookmark, or a reading-time update.
+        return bookDao.inBookTransaction {
+            val existingById = HashMap<String, BookEntity>(uniqueBooks.size)
+            for (ids in uniqueBooks.map { it.id.value }.chunked(BOOK_ID_QUERY_CHUNK)) {
+                bookDao.getBooksByIds(ids).associateByTo(existingById) { it.id }
+            }
+            var imported = 0
+            var updated = 0
+            val mergedEntities = ArrayList<BookEntity>(uniqueBooks.size)
+            val newWithCollections = mutableListOf<Book>()
+            for (book in uniqueBooks) {
+                val existing = existingById[book.id.value]
+                if (existing == null) {
+                    imported += 1
+                    if (book.collectionIds.isNotEmpty()) {
+                        newWithCollections += book
+                    }
+                } else {
+                    updated += 1
+                }
+                mergedEntities += mergeBookEntity(existing, book)
+            }
+            bookDao.upsertBooks(mergedEntities)
+            for (book in newWithCollections) {
+                collectionDao.replaceCollectionsForBook(book.id.value, book.collectionIds)
+            }
+            imported to updated
+        }
+    }
+
+    override suspend fun upsertScannedBooks(changes: List<ScanBookChange>): Pair<Int, Int> {
+        if (changes.isEmpty()) return 0 to 0
+        val unique = changes.associateBy { it.book.id }.values
+        return bookDao.inBookTransaction {
+            val existingById = HashMap<String, BookEntity>(unique.size)
+            for (ids in unique.map { it.book.id.value }.chunked(BOOK_ID_QUERY_CHUNK)) {
+                bookDao.getBooksByIds(ids).associateByTo(existingById) { it.id }
+            }
+            var imported = 0
+            var updated = 0
+            val writes = ArrayList<BookEntity>(unique.size)
+            for ((book, expected) in unique) {
+                val existing = existingById[book.id.value]
+                // A removed row must stay removed. A concurrent import or a
+                // changed file/metadata snapshot must not be overwritten.
+                if (existing?.toScanLookupBook() != expected) continue
+                if (existing == null) {
+                    writes += book.toEntity()
+                    imported++
+                } else {
+                    // Only scan-owned fields change. Keep the current user
+                    // overrides, source metadata, timestamps and download state.
+                    writes +=
+                        existing.copy(
+                            localFilePath = book.localFilePath ?: existing.localFilePath,
+                            format = book.format.name,
+                            title = book.title,
+                            author = book.author,
+                            coverPath = book.coverPath ?: existing.coverPath,
+                            fileSizeBytes = book.fileSizeBytes.takeIf { it > 0 } ?: existing.fileSizeBytes,
+                            accessRevoked = book.accessRevoked,
+                        )
+                    updated++
+                }
+            }
+            if (writes.isNotEmpty()) bookDao.upsertBooks(writes)
+            imported to updated
+        }
+    }
+
+    private fun mergeBookEntity(
+        existing: BookEntity?,
+        book: Book,
+    ): BookEntity =
+        if (existing != null) {
+            book.toEntity().copy(
+                // User overrides are changed through updateMetadataOverride.
+                // In particular, a cleared override must not be restored by an
+                // older scan snapshot.
+                titleOverride = existing.titleOverride,
+                authorOverride = existing.authorOverride,
+                coverOverridePath = existing.coverOverridePath,
+                coverPath = book.coverPath ?: existing.coverPath,
+                addedAtEpochMs = existing.addedAtEpochMs,
+                lastOpenedAtEpochMs = laterTimestamp(existing.lastOpenedAtEpochMs, book.lastOpenedAtEpochMs),
+                totalReadingTimeSeconds = maxOf(existing.totalReadingTimeSeconds, book.totalReadingTimeSeconds),
+                localFilePath = book.localFilePath ?: existing.localFilePath,
+                checksumSha256 = book.checksumSha256 ?: existing.checksumSha256,
+                fileSizeBytes = book.fileSizeBytes.takeIf { it > 0 } ?: existing.fileSizeBytes,
+                downloadProgress =
+                    if (existing.downloadState == DownloadState.LOCAL.name) {
+                        existing.downloadProgress
+                    } else {
+                        book.downloadProgress
+                    },
+                downloadState =
+                    if (existing.downloadState == DownloadState.LOCAL.name) {
+                        existing.downloadState
+                    } else {
+                        book.downloadState.name
+                    },
+            )
+        } else {
+            book.toEntity()
+        }
+
+    private fun laterTimestamp(
+        first: Long?,
+        second: Long?,
+    ): Long? =
+        when {
+            first == null -> second
+            second == null -> first
+            else -> maxOf(first, second)
+        }
+
+    private companion object {
+        // Leave room below the 999 bind-parameter limit on older SQLite builds.
+        const val BOOK_ID_QUERY_CHUNK = 900
     }
 
     override suspend fun updateMetadataOverride(
@@ -194,6 +311,21 @@ class RoomBookRepository(
                     .thenBy { it.effectiveTitle.lowercase() }
         }
 }
+
+private fun BookEntity.toScanLookupBook(): ScanLookupBook =
+    ScanLookupBook(
+        id = BookId(id),
+        sourceType = BookSourceType.valueOf(sourceType),
+        sourceUri = sourceUri,
+        localFilePath = localFilePath,
+        format = BookFormat.valueOf(format),
+        title = title,
+        author = author,
+        coverPath = coverPath,
+        fileSizeBytes = fileSizeBytes,
+        addedAtEpochMs = addedAtEpochMs,
+        accessRevoked = accessRevoked,
+    )
 
 class RoomCollectionRepository(
     private val collectionDao: CollectionDao,

@@ -300,14 +300,16 @@ object OpdsParser {
         }
     }
 
-    private fun linkRels(link: JSONObject): List<String> =
-        when (val raw = link.opt("rel")) {
+    private fun linkRels(link: JSONObject): List<String> {
+        val raw = link.opt("rel") ?: return emptyList()
+        return when (raw) {
             is String -> raw.lowercase().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
             is JSONArray ->
                 (0 until raw.length())
                     .mapNotNull { raw.optString(it).takeIf(String::isNotBlank)?.lowercase() }
             else -> emptyList()
         }
+    }
 
     private fun extractOpds2Author(meta: JSONObject): String {
         val raw = meta.opt("author") ?: return ""

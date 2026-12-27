@@ -61,10 +61,50 @@ class ReadiumPublicationSession(
                 ),
         )
     }
+    private val publicationCacheLock = Any()
+    private val publicationCache =
+        object : LinkedHashMap<String, OpenedPublication>(MAX_CACHED_PUBLICATIONS + 1, 0.75f, true) {}
+
+    /** Pre-initializes Readium parser/retriever singletons off the main thread during app idle. */
+    fun warmUp() {
+        runCatching { publicationOpener }
+    }
+
+    /** Evicts and closes all cached publications from memory. */
+    fun clearPublicationCache() {
+        val toClose =
+            synchronized(publicationCacheLock) {
+                val values = publicationCache.values.toList()
+                publicationCache.clear()
+                values
+            }
+        toClose.forEach { runCatching { it.close() } }
+    }
+
+    /** Returns disk size in bytes of converted Kindle EPUBs in cacheDir. */
+    fun convertedEpubsCacheBytes(): Long {
+        val dir = File(context.cacheDir, CONVERTED_EPUBS_DIR_NAME)
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter(File::isFile).sumOf(File::length)
+    }
+
+    /** Deletes converted Kindle EPUBs from cacheDir and clears open publication handles. */
+    fun clearConvertedEpubsCache() {
+        clearPublicationCache()
+        val dir = File(context.cacheDir, CONVERTED_EPUBS_DIR_NAME)
+        if (dir.exists()) {
+            dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        }
+    }
 
     suspend fun openBook(book: Book): Result<OpenedPublication> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val cacheKey = publicationCacheKey(book)
+                synchronized(publicationCacheLock) {
+                    publicationCache[cacheKey]
+                }?.let { return@runCatching it }
+
                 val targetUrl =
                     if (book.format.isKindleFormat) {
                         resolveOrConvertKindleBook(book).toUrl()
@@ -93,14 +133,42 @@ class ReadiumPublicationSession(
                         publication.metadata.presentation.layout
                             ?.name
                             .equals("FIXED", ignoreCase = true)
-                OpenedPublication(
-                    publication = publication,
-                    asset = asset,
-                    isFixedLayout = isFixed,
-                    tocItems = flattenToc(publication.tableOfContents),
-                )
+                val openedPub =
+                    OpenedPublication(
+                        publication = publication,
+                        asset = asset,
+                        isFixedLayout = isFixed,
+                        tocItems = flattenToc(publication.tableOfContents),
+                    )
+                var evicted: OpenedPublication? = null
+                var existing: OpenedPublication? = null
+                synchronized(publicationCacheLock) {
+                    existing = publicationCache[cacheKey]
+                    if (existing == null) {
+                        publicationCache[cacheKey] = openedPub
+                        if (publicationCache.size > MAX_CACHED_PUBLICATIONS) {
+                            val oldestKey = publicationCache.keys.firstOrNull()
+                            if (oldestKey != null && oldestKey != cacheKey) {
+                                evicted = publicationCache.remove(oldestKey)
+                            }
+                        }
+                    }
+                }
+                if (existing != null) {
+                    runCatching { openedPub.close() }
+                    return@runCatching existing!!
+                }
+                evicted?.let { runCatching { it.close() } }
+                openedPub
             }
         }
+
+    private fun publicationCacheKey(book: Book): String {
+        val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
+        val file = localPath?.let(::File)?.takeIf(File::exists)
+        val stamp = file?.let { "${it.lastModified()}:${it.length()}" } ?: book.sourceUri
+        return "${book.id.value}|${book.format.name}|$stamp"
+    }
 
     @OptIn(ExperimentalReadiumApi::class)
     suspend fun extractTtsSentences(
@@ -257,6 +325,7 @@ class ReadiumPublicationSession(
 
     companion object {
         private const val CONVERTED_EPUBS_DIR_NAME = "converted_epubs"
+        private const val MAX_CACHED_PUBLICATIONS = 3
         private const val MAX_TTS_SENTENCES = 2_000
         private const val MAX_SEARCH_RESULTS = 200
         private const val MAX_SENTENCE_CHARS = 300

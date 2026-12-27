@@ -13,7 +13,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,20 +27,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -397,15 +395,23 @@ internal fun ClothboundGeneratedCover(
     compact: Boolean,
     material: BookCoverMaterial = BookCoverMaterial.BOOK_CLOTH,
 ) {
-    val context = LocalContext.current
     val isDarkBg = bgColor.luminance() < 0.45f
     val density = LocalDensity.current
-    var ready by remember { mutableStateOf(CoverMaterialCache.isReady) }
-    LaunchedEffect(context) {
-        CoverMaterialCache.ensureReady(context)
-        ready = true
+    val alreadyReady = CoverMaterialCache.isReady
+    var ready by remember { mutableStateOf(alreadyReady) }
+    if (!ready) {
+        val context = LocalContext.current
+        LaunchedEffect(context) {
+            CoverMaterialCache.ensureReady(context)
+            ready = true
+        }
     }
-    val materialOpacity by animateFloatAsState(if (ready) 1f else 0f, tween(140), label = "Cover material")
+    val materialOpacity =
+        if (alreadyReady) {
+            1f
+        } else {
+            animateFloatAsState(if (ready) 1f else 0f, tween(140), label = "Cover material").value
+        }
     val scrim = MaterialTheme.colorScheme.scrim
     val surface = MaterialTheme.colorScheme.surface
     val bindingShadow = lerp(bgColor, scrim, if (isDarkBg) 0.42f else 0.26f)
@@ -421,124 +427,116 @@ internal fun ClothboundGeneratedCover(
         remember(materialShader) {
             materialShader?.let { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = it } }
         }
-    BoxWithConstraints(
+    val shoulderDp = if (compact) 4.dp else 8.dp
+    val titleSize = if (compact) 10.sp else 15.sp
+    val labelSize = if (compact) 7.5.sp else 10.sp
+    val insetInk = lerp(bgColor, Color.Black, 0.48f).copy(alpha = 0.62f)
+    val titleShadow =
+        remember(insetInk, density.density) {
+            Shadow(
+                color = insetInk,
+                offset = Offset(0f, -0.75f * density.density),
+                blurRadius = 0.5f * density.density,
+            )
+        }
+    Box(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(bgColor),
+                .background(bgColor)
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val shoulderPx = minOf(shoulderDp.toPx(), w * 0.08f)
+                    val isMini = compact && w < 72.dp.toPx()
+                    val bevel = 1.dp.toPx()
+                    val grooveW = (if (isMini) 0.55.dp else 0.8.dp).toPx()
+                    val ridgeShadowStart = shoulderPx + grooveW * 1.65f
+                    val ridgeShadowW = (if (isMini) 1.5.dp else 3.dp).toPx()
+                    val sheenBrush =
+                        Brush.linearGradient(
+                            0f to topBevelHighlight.copy(alpha = if (isDarkBg) 0.18f else 0.22f),
+                            0.48f to Color.Transparent,
+                            1f to bottomBevelShadow.copy(alpha = if (isDarkBg) 0.28f else 0.16f),
+                            start = Offset.Zero,
+                            end = Offset(w, h),
+                        )
+                    val shoulderBrush =
+                        Brush.horizontalGradient(
+                            0f to bindingShadow.copy(alpha = 0.40f),
+                            0.32f to grooveLight.copy(alpha = 0.24f),
+                            0.74f to Color.Transparent,
+                            1f to bindingShadow.copy(alpha = 0.20f),
+                            startX = 0f,
+                            endX = shoulderPx,
+                        )
+                    val ridgeShadowBrush =
+                        Brush.horizontalGradient(
+                            colors =
+                                listOf(
+                                    grooveDark.copy(alpha = if (isDarkBg) 0.12f else 0.08f),
+                                    Color.Transparent,
+                                ),
+                            startX = ridgeShadowStart,
+                            endX = ridgeShadowStart + ridgeShadowW,
+                        )
+                    val topBevelColor = topBevelHighlight.copy(alpha = 0.36f)
+                    val bottomBevelColor = bottomBevelShadow.copy(alpha = 0.38f)
+                    val rightBevelColor = bottomBevelShadow.copy(alpha = 0.30f)
+                    val grooveDarkColor = grooveDark.copy(alpha = 0.52f)
+                    val grooveLightColor = grooveLight.copy(alpha = if (isDarkBg) 0.28f else 0.36f)
+                    onDrawBehind {
+                        drawRect(brush = sheenBrush)
+                        if (materialPaint != null) {
+                            drawIntoCanvas { canvas ->
+                                materialPaint.alpha = (255 * materialOpacity).toInt()
+                                canvas.nativeCanvas.drawRect(0f, 0f, w, h, materialPaint)
+                            }
+                        }
+                        drawLine(
+                            color = topBevelColor,
+                            start = Offset(0f, bevel * 0.5f),
+                            end = Offset(w, bevel * 0.5f),
+                            strokeWidth = bevel,
+                        )
+                        drawLine(
+                            color = bottomBevelColor,
+                            start = Offset(0f, h - bevel * 0.5f),
+                            end = Offset(w, h - bevel * 0.5f),
+                            strokeWidth = bevel,
+                        )
+                        drawLine(
+                            color = rightBevelColor,
+                            start = Offset(w - bevel * 0.5f, 0f),
+                            end = Offset(w - bevel * 0.5f, h),
+                            strokeWidth = bevel,
+                        )
+                        drawRect(
+                            brush = shoulderBrush,
+                            topLeft = Offset.Zero,
+                            size = Size(shoulderPx, h),
+                        )
+                        drawRect(
+                            color = grooveDarkColor,
+                            topLeft = Offset(shoulderPx, 0f),
+                            size = Size(grooveW, h),
+                        )
+                        drawRect(
+                            color = grooveLightColor,
+                            topLeft = Offset(shoulderPx + grooveW, 0f),
+                            size = Size(grooveW * 0.65f, h),
+                        )
+                        drawRect(
+                            brush = ridgeShadowBrush,
+                            topLeft = Offset(ridgeShadowStart, 0f),
+                            size = Size(ridgeShadowW, h),
+                        )
+                    }
+                },
     ) {
-        val coverWidthDp = maxWidth.value.coerceAtLeast(36f)
-        val spineFraction = if (compact) 0.14f else 0.105f
-        val spineWidthDp = (coverWidthDp * spineFraction).coerceIn(if (compact) 5f else 10f, 34f).dp
-        val shoulderDp = minOf(spineWidthDp, (coverWidthDp * 0.05f).dp)
-        val isMini = compact && coverWidthDp < MONOGRAM_BLEND_START_DP
-        val shoulderPx = with(density) { shoulderDp.toPx() }
-
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            drawRect(
-                brush =
-                    Brush.linearGradient(
-                        0f to topBevelHighlight.copy(alpha = if (isDarkBg) 0.18f else 0.22f),
-                        0.48f to Color.Transparent,
-                        1f to bottomBevelShadow.copy(alpha = if (isDarkBg) 0.28f else 0.16f),
-                        start = Offset.Zero,
-                        end = Offset(w, h),
-                    ),
-            )
-            drawIntoCanvas { canvas ->
-                if (materialPaint != null) {
-                    materialPaint.alpha = (255 * materialOpacity).toInt()
-                    canvas.nativeCanvas.drawRect(0f, 0f, w, h, materialPaint)
-                }
-            }
-
-            // Pressed board bevel hairlines.
-            val bevel = 1.dp.toPx()
-            drawLine(
-                color = topBevelHighlight.copy(alpha = 0.36f),
-                start = Offset(0f, bevel * 0.5f),
-                end = Offset(w, bevel * 0.5f),
-                strokeWidth = bevel,
-            )
-            drawLine(
-                color = bottomBevelShadow.copy(alpha = 0.38f),
-                start = Offset(0f, h - bevel * 0.5f),
-                end = Offset(w, h - bevel * 0.5f),
-                strokeWidth = bevel,
-            )
-            drawLine(
-                color = bottomBevelShadow.copy(alpha = 0.30f),
-                start = Offset(w - bevel * 0.5f, 0f),
-                end = Offset(w - bevel * 0.5f, h),
-                strokeWidth = bevel,
-            )
-
-            // A shallow shoulder on the continuous cloth surface. The front
-            // board is flat beyond this narrow turn-in.
-            drawRect(
-                brush =
-                    Brush.horizontalGradient(
-                        0f to bindingShadow.copy(alpha = 0.40f),
-                        0.32f to grooveLight.copy(alpha = 0.24f),
-                        0.74f to Color.Transparent,
-                        1f to bindingShadow.copy(alpha = 0.20f),
-                        startX = 0f,
-                        endX = shoulderPx,
-                    ),
-                topLeft = Offset.Zero,
-                size = Size(shoulderPx, h),
-            )
-
-            // A fine hinge with a gently lit edge.
-            val grooveW = (if (isMini) 0.55.dp else 0.8.dp).toPx()
-            drawRect(
-                color = grooveDark.copy(alpha = 0.52f),
-                topLeft = Offset(shoulderPx, 0f),
-                size = Size(grooveW, h),
-            )
-            drawRect(
-                color = grooveLight.copy(alpha = if (isDarkBg) 0.28f else 0.36f),
-                topLeft = Offset(shoulderPx + grooveW, 0f),
-                size = Size(grooveW * 0.65f, h),
-            )
-            val ridgeShadowStart = shoulderPx + grooveW * 1.65f
-            val ridgeShadowW = (if (isMini) 1.5.dp else 3.dp).toPx()
-            drawRect(
-                brush =
-                    Brush.horizontalGradient(
-                        colors =
-                            listOf(
-                                grooveDark.copy(alpha = if (isDarkBg) 0.12f else 0.08f),
-                                Color.Transparent,
-                            ),
-                        startX = ridgeShadowStart,
-                        endX = ridgeShadowStart + ridgeShadowW,
-                    ),
-                topLeft = Offset(ridgeShadowStart, 0f),
-                size = Size(ridgeShadowW, h),
-            )
-        }
-
         val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
         val padStart = shoulderDp + if (compact) 3.dp else 8.dp
         val padSide = if (compact) 4.dp else 12.dp
-        val longestWord =
-            book.effectiveTitle
-                .trim()
-                .split(WHITESPACE_REGEX)
-                .maxOfOrNull { it.length } ?: 1
-        val availableWidth = (coverWidthDp - padStart.value - padSide.value).coerceAtLeast(1f)
-        val preferredTitleSize = (coverWidthDp * 0.105f).coerceIn(8f, 20f)
-        val titleSize =
-            if (compact) {
-                minOf(preferredTitleSize, availableWidth / (longestWord.coerceAtLeast(1) * 0.68f)).coerceAtLeast(6f)
-            } else {
-                preferredTitleSize
-            }
-        val labelSize = (coverWidthDp * 0.065f).coerceIn(7f, 12f)
         Column(
             modifier =
                 Modifier
@@ -558,7 +556,7 @@ internal fun ClothboundGeneratedCover(
                     TextStyle(
                         fontFamily = FontFamily.SansSerif,
                         fontWeight = FontWeight.Medium,
-                        fontSize = labelSize.sp,
+                        fontSize = labelSize,
                     ),
                 maxLines = 1,
             )
@@ -566,32 +564,16 @@ internal fun ClothboundGeneratedCover(
                 modifier = if (compact) Modifier.weight(1f).fillMaxWidth().padding(vertical = 3.dp) else Modifier,
                 contentAlignment = Alignment.CenterStart,
             ) {
-                // Paint the same measured glyphs behind the ink, leaving a narrow
-                // dark upper lip and light lower lip like a pressed impression.
-                var titleLayout by remember(book.effectiveTitle, titleSize, compact) {
-                    mutableStateOf<TextLayoutResult?>(null)
-                }
-                val insetInk = lerp(bgColor, Color.Black, 0.48f).copy(alpha = 0.68f)
-                val bevelInk = lerp(fgColor, Color.White, 0.30f).copy(alpha = 0.30f)
                 Text(
                     text = book.effectiveTitle,
                     color = fgColor,
-                    modifier =
-                        Modifier.drawWithContent {
-                            titleLayout?.let { layout ->
-                                val bevel = minOf(0.8.dp.toPx(), titleSize.sp.toPx() * 0.055f)
-                                drawText(layout, color = insetInk, topLeft = Offset(0f, -bevel))
-                                drawText(layout, color = bevelInk, topLeft = Offset(0f, bevel * 0.42f))
-                            }
-                            drawContent()
-                        },
-                    onTextLayout = { titleLayout = it },
                     style =
                         TextStyle(
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = titleSize.sp,
-                            lineHeight = (titleSize * 1.18f).sp,
+                            fontSize = titleSize,
+                            lineHeight = titleSize * 1.18f,
+                            shadow = titleShadow,
                         ),
                     maxLines = if (compact) 3 else 4,
                     overflow = TextOverflow.Ellipsis,
@@ -601,7 +583,7 @@ internal fun ClothboundGeneratedCover(
                 Text(
                     text = book.effectiveAuthor,
                     color = fgColor.copy(alpha = 0.82f),
-                    style = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = labelSize.sp),
+                    style = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = labelSize),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -609,6 +591,3 @@ internal fun ClothboundGeneratedCover(
         }
     }
 }
-
-private const val MONOGRAM_BLEND_START_DP = 72f
-private val WHITESPACE_REGEX = Regex("\\s+")

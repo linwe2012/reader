@@ -176,6 +176,17 @@ data class LocalAiAvailability(
     val aicoreStatus: String = "Unavailable",
     val installedModelCount: Int = 0,
     val isSystemRestricted: Boolean = false,
+    val isSystemAiSupported: Boolean = false,
+    val isChecking: Boolean = false,
+)
+
+/** Result of translating selected text using an on-device AI model. */
+data class LocalAiTranslationResult(
+    val success: Boolean,
+    val translatedText: String = "",
+    val backendUsed: String = "",
+    val errorMessage: String? = null,
+    val needsSetup: Boolean = false,
 )
 
 /** Result of asking a local AI model to infer a chapter heading regex from a book sample. */
@@ -334,6 +345,28 @@ interface LocalLlmAdvisor {
         sampleText: String,
         existingHeadings: List<DetectedHeading>,
     ): LlmSuggestionResult
+
+    suspend fun translateText(
+        text: String,
+        targetLanguageName: String,
+        targetLanguageCode: String,
+    ): LocalAiTranslationResult =
+        LocalAiTranslationResult(
+            success = false,
+            errorMessage = "No local AI model installed.",
+            needsSetup = true,
+        )
+
+    suspend fun analyzeDialogueBatch(
+        items: List<DialogueBatchItem>,
+        knownCast: Map<String, DialogueGender>,
+        backendOverride: LocalAiBackend = LocalAiBackend.AUTO,
+        modelIdOverride: String? = null,
+    ): DialogueBatchResult =
+        DialogueBatchResult(
+            success = false,
+            errorMessage = "No local AI model installed.",
+        )
 }
 
 /** Persistence contract for per-book heading detection rules and undo history. */

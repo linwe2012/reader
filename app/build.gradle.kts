@@ -14,8 +14,8 @@ android {
         applicationId = "com.linleon.reader"
         minSdk = 26
         targetSdk = 37
-        versionCode = 100
-        versionName = "0.2.98"
+        versionCode = 101
+        versionName = "0.2.99"
     }
 
     buildTypes {
@@ -104,6 +104,7 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.hilt.android)
     implementation(libs.okhttp)
+    implementation(libs.litertlm.android)
     ksp(libs.hilt.compiler)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

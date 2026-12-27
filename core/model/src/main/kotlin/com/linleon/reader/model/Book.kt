@@ -143,6 +143,60 @@ data class Book(
                 sourceType == BookSourceType.REMOTE_WEBDAV
 }
 
+/** Minimal immutable snapshot used for scan identity and unchanged-file checks. */
+data class ScanLookupBook(
+    val id: BookId,
+    val sourceType: BookSourceType,
+    val sourceUri: String,
+    val localFilePath: String?,
+    val format: BookFormat,
+    val title: String,
+    val author: String,
+    val coverPath: String?,
+    val fileSizeBytes: Long,
+    val addedAtEpochMs: Long,
+    val accessRevoked: Boolean,
+) {
+    /** Used only for scan upserts; the repository preserves current user data. */
+    fun toBook(): Book =
+        Book(
+            id = id,
+            sourceType = sourceType,
+            sourceUri = sourceUri,
+            localFilePath = localFilePath,
+            format = format,
+            title = title,
+            author = author,
+            coverPath = coverPath,
+            fileSizeBytes = fileSizeBytes,
+            addedAtEpochMs = addedAtEpochMs,
+            accessRevoked = accessRevoked,
+        )
+
+    companion object {
+        fun fromBook(book: Book): ScanLookupBook =
+            ScanLookupBook(
+                id = book.id,
+                sourceType = book.sourceType,
+                sourceUri = book.sourceUri,
+                localFilePath = book.localFilePath,
+                format = book.format,
+                title = book.title,
+                author = book.author,
+                coverPath = book.coverPath,
+                fileSizeBytes = book.fileSizeBytes,
+                addedAtEpochMs = book.addedAtEpochMs,
+                accessRevoked = book.accessRevoked,
+            )
+    }
+}
+
+/** A scan may write only if the row still matches the snapshot it examined. */
+data class ScanBookChange(
+    val book: Book,
+    val expected: ScanLookupBook?,
+)
+
 /** Deterministic identity helpers for deduplicating imports across restarts. */
 object BookIdentity {
     private const val HEX_MASK = 0xff

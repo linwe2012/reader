@@ -1,5 +1,6 @@
 package com.linleon.reader
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -68,6 +69,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -95,18 +97,24 @@ import com.linleon.reader.feature.library.NotesScreen
 import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
+import com.linleon.reader.feature.reader.EpubPageSnapshotCache
 import com.linleon.reader.feature.reader.GestureStudioScreen
+import com.linleon.reader.feature.reader.PageSnapshotSignature
 import com.linleon.reader.feature.reader.ReaderLayoutStudioScreen
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
 import com.linleon.reader.feature.reader.ReaderViewModel
+import com.linleon.reader.feature.reader.WarmEpubFragmentPool
+import com.linleon.reader.feature.reader.clearCustomFontUriCache
 import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionarySettingsScreen
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.feature.reader.style.ReaderStyleMapper
+import com.linleon.reader.feature.reader.style.clearTextureCaches
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.feature.sources.SourcesScreen
 import com.linleon.reader.feature.sources.SourcesScreenCallbacks
@@ -118,6 +126,7 @@ import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookDownloadManager
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookRepository
@@ -136,16 +145,20 @@ import com.linleon.reader.model.RemoteCatalogRepository
 import com.linleon.reader.model.SourceProfileRepository
 import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TtsController
+import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.VolumeKeyAction
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
 import com.linleon.reader.core.ui.R as UiR
+
+private var epubEngineWarmedUp: Boolean = false
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -213,10 +226,65 @@ class MainActivity : AppCompatActivity() {
     private var volumeKeyAction: VolumeKeyAction = VolumeKeyAction.PAGE_TURN
     private var invertVolumeKeys: Boolean = false
     private var isTtsAudioActive: Boolean = false
+    private val warmEpubPool = WarmEpubFragmentPool()
+    private val pageSnapshotCache by lazy { EpubPageSnapshotCache(applicationContext) }
+    private var coldPreloadScheduled = false
+
+    private fun captureActiveEpubSnapshot() {
+        val vm = activeReaderViewModel ?: return
+        val ui = vm.uiState.value
+        val book = ui.book ?: return
+        if (!ui.settings.epubLastPageSnapshotEnabled) return
+        val isEpub =
+            book.format == BookFormat.EPUB ||
+                book.format == BookFormat.MOBI ||
+                book.format == BookFormat.AZW3
+        if (!isEpub) return
+        val webView = activeNavigatorController?.findActiveWebView() ?: return
+        if (webView.width <= 0 || webView.height <= 0) return
+        val isAppDark =
+            when (ui.settings.appThemeMode) {
+                com.linleon.reader.model.AppThemeMode.SYSTEM ->
+                    (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                        android.content.res.Configuration.UI_MODE_NIGHT_YES
+                com.linleon.reader.model.AppThemeMode.LIGHT -> false
+                com.linleon.reader.model.AppThemeMode.DARK -> true
+            }
+        val palette = ReaderThemeResolver.resolve(ui.settings, systemIsDark = isAppDark)
+        val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val sig =
+            PageSnapshotSignature.from(
+                settings = ui.settings,
+                isDark = palette.isDark,
+                isLandscape = isLandscape,
+                locator = ui.currentLocator,
+            )
+        pageSnapshotCache.captureAndSave(book.id.value, webView, sig)
+    }
+
+    private fun scheduleEpubEngineWarmUp() {
+        if (epubEngineWarmedUp) return
+        android.os.Looper.myQueue().addIdleHandler {
+            if (!epubEngineWarmedUp) {
+                epubEngineWarmedUp = true
+                // Pre-initialize Chromium WebView once on app idle so first EPUB open doesn't stall
+                // ~350-600ms loading native WebView libraries during the book-open animation.
+                runCatching {
+                    android.webkit.WebView(applicationContext).destroy()
+                }
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    publicationSession.warmUp()
+                }
+            }
+            false
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        scheduleEpubEngineWarmUp()
+        window.decorView.post { warmEpubPool.attachToActivity(this) }
         setContent {
             val appSettings by settingsRepository.settings.collectAsStateWithLifecycle(
                 initialValue =
@@ -243,8 +311,26 @@ class MainActivity : AppCompatActivity() {
                 CustomDictionaryStore.setDisabledPackIds(appSettings.disabledDictionaryPackIds)
                 ExternalDictionaryStore.setDisabledIds(appSettings.disabledDictionaryPackIds)
             }
+            LaunchedEffect(
+                appSettings.ttsAiDialogueEnabled,
+                appSettings.ttsAiToneModulationEnabled,
+                appSettings.ttsAiBackend,
+                appSettings.ttsAiModelId,
+                appSettings.ttsVoiceMale1Id,
+                appSettings.ttsVoiceMale2Id,
+                appSettings.ttsVoiceFemale1Id,
+                appSettings.ttsVoiceFemale2Id,
+            ) {
+                ttsController.setDialogueConfig(appSettings.toTtsDialogueConfig())
+            }
+            LaunchedEffect(appSettings.epubBackgroundPreloadEnabled) {
+                if (!appSettings.epubBackgroundPreloadEnabled) {
+                    warmEpubPool.clear(this@MainActivity)
+                }
+            }
             ReaderTheme(
                 darkTheme = isAppDark,
+                oledBlack = appSettings.oledPureBlack,
                 accentColorHex = appSettings.accentColorHex,
                 extraDimAlpha = if (appSettings.extraDimEnabled) appSettings.sanitizedExtraDimLevel else 0f,
             ) {
@@ -288,7 +374,10 @@ class MainActivity : AppCompatActivity() {
                                                     input.bufferedReader(Charsets.UTF_8).readText()
                                                 } ?: error(getString(UiR.string.backup_read_failed))
                                             }
-                                        backupManager.importFromJson(json).toUserMessage()
+                                        val msg = backupManager.importFromJson(json).toUserMessage()
+                                        withContext(Dispatchers.IO) { pageSnapshotCache.clearAll() }
+                                        warmEpubPool.clear(this@MainActivity)
+                                        msg
                                     }.getOrElse { err ->
                                         getString(UiR.string.backup_import_failed, err.message ?: "invalid backup file")
                                     }
@@ -301,6 +390,37 @@ class MainActivity : AppCompatActivity() {
                 }
                 val launchImportBackup: () -> Unit = {
                     importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
+                var cacheSnapshotBytes by remember { mutableStateOf(0L) }
+                var cacheConvertedEpubBytes by remember { mutableStateOf(0L) }
+                val refreshCacheStats: () -> Unit = {
+                    scope.launch(Dispatchers.IO) {
+                        val snap = pageSnapshotCache.diskUsageBytes()
+                        val conv = publicationSession.convertedEpubsCacheBytes()
+                        withContext(Dispatchers.Main) {
+                            cacheSnapshotBytes = snap
+                            cacheConvertedEpubBytes = conv
+                        }
+                    }
+                }
+                val handleClearCache: () -> Unit = {
+                    warmEpubPool.clear(this@MainActivity)
+                    clearCustomFontUriCache()
+                    clearTextureCaches()
+                    scope.launch(Dispatchers.IO) {
+                        pageSnapshotCache.clearAll()
+                        publicationSession.clearPublicationCache()
+                        publicationSession.clearConvertedEpubsCache()
+                        val snap = pageSnapshotCache.diskUsageBytes()
+                        val conv = publicationSession.convertedEpubsCacheBytes()
+                        withContext(Dispatchers.Main) {
+                            cacheSnapshotBytes = snap
+                            cacheConvertedEpubBytes = conv
+                            appSnackbarHostState.showSnackbar(
+                                getString(UiR.string.settings_cache_cleared_feedback),
+                            )
+                        }
+                    }
                 }
                 // Keep active tab above NavHost so opening/closing Settings sub-pages or books returns to the same tab.
                 var activeTab by rememberSaveable { mutableStateOf("library") }
@@ -332,6 +452,11 @@ class MainActivity : AppCompatActivity() {
                 LaunchedEffect(currentRoute, activeTab, bookStageController.phase) {
                     if (bookStageController.phase == BookStagePhase.CLOSING && !isStageOnTop) {
                         bookStageController.finishClosingImmediately(scope)
+                    }
+                }
+                LaunchedEffect(currentRoute, activeTab) {
+                    if (currentRoute == ROUTE_SETTINGS || (currentRoute == ROUTE_LIBRARY && activeTab == "settings")) {
+                        refreshCacheStats()
                     }
                 }
                 val hostView = LocalView.current
@@ -411,6 +536,7 @@ class MainActivity : AppCompatActivity() {
                                     density = stageDensity,
                                 )
                             }
+                        captureActiveEpubSnapshot()
                         bookStageController.close(
                             latestOrigin = latestOrigin,
                             speed = appSettings.bookAnimationSpeed,
@@ -582,6 +708,62 @@ class MainActivity : AppCompatActivity() {
                                             openBookWithStage(lastBook)
                                         }
                                     }
+                                }
+                            }
+
+                            // Cold-launch idle pre-mount of the most recently read local EPUB.
+                            LaunchedEffect(
+                                uiState.isLoading,
+                                uiState.readerSettings.epubBackgroundPreloadEnabled,
+                                uiState.books,
+                                bookStageController.isBookMounted,
+                            ) {
+                                if (
+                                    coldPreloadScheduled ||
+                                    uiState.isLoading ||
+                                    !uiState.readerSettings.epubBackgroundPreloadEnabled ||
+                                    bookStageController.isBookMounted
+                                ) {
+                                    return@LaunchedEffect
+                                }
+                                val lastEpub =
+                                    uiState.books
+                                        .filter {
+                                            it.downloadState == com.linleon.reader.model.DownloadState.LOCAL &&
+                                                (
+                                                    it.format == BookFormat.EPUB ||
+                                                        it.format == BookFormat.MOBI ||
+                                                        it.format == BookFormat.AZW3
+                                                ) &&
+                                                it.lastOpenedAtEpochMs != null
+                                        }.maxByOrNull { it.lastOpenedAtEpochMs ?: 0L }
+                                        ?: return@LaunchedEffect
+                                coldPreloadScheduled = true
+                                delay(700L)
+                                if (bookStageController.isBookMounted || !uiState.readerSettings.epubBackgroundPreloadEnabled) {
+                                    return@LaunchedEffect
+                                }
+                                val opened =
+                                    withContext(Dispatchers.IO) {
+                                        publicationSession.openBook(lastEpub).getOrNull()
+                                    } ?: return@LaunchedEffect
+                                val savedProgress =
+                                    withContext(Dispatchers.IO) {
+                                        progressRepository.getProgress(lastEpub.id)
+                                    }
+                                val isLandscape =
+                                    resources.configuration.orientation ==
+                                        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                                if (!bookStageController.isBookMounted) {
+                                    warmEpubPool.preloadFromSavedState(
+                                        activity = this@MainActivity,
+                                        bookId = lastEpub.id.value,
+                                        openedPublication = opened,
+                                        locatorJson = savedProgress?.locatorJson,
+                                        settings = uiState.readerSettings,
+                                        isLandscape = isLandscape,
+                                        systemIsDark = isAppDark,
+                                    )
                                 }
                             }
 
@@ -843,6 +1025,12 @@ class MainActivity : AppCompatActivity() {
                                                         onToggleTracking = { enabled ->
                                                             libraryViewModel.onUpdateScanSettings { it.copy(trackReadingStats = enabled) }
                                                         },
+                                                        idleTimeoutMinutes = uiState.readerSettings.sanitizedReadingStatsIdleTimeoutMinutes,
+                                                        onSelectIdleTimeoutMinutes = { minutes ->
+                                                            libraryViewModel.onUpdateScanSettings {
+                                                                it.copy(readingStatsIdleTimeoutMinutes = minutes)
+                                                            }
+                                                        },
                                                         onBack = { switchTab("library") },
                                                         onOpenBook = { book ->
                                                             openBookWithStage(book)
@@ -923,6 +1111,9 @@ class MainActivity : AppCompatActivity() {
                                                         },
                                                         onExportBackup = launchExportBackup,
                                                         onImportBackup = launchImportBackup,
+                                                        cacheSnapshotBytes = cacheSnapshotBytes,
+                                                        cacheConvertedEpubBytes = cacheConvertedEpubBytes,
+                                                        onClearCache = handleClearCache,
                                                     )
                                                 }
                                                 else -> {
@@ -1048,6 +1239,9 @@ class MainActivity : AppCompatActivity() {
                                 },
                                 onExportBackup = launchExportBackup,
                                 onImportBackup = launchImportBackup,
+                                cacheSnapshotBytes = cacheSnapshotBytes,
+                                cacheConvertedEpubBytes = cacheConvertedEpubBytes,
+                                onClearCache = handleClearCache,
                             )
                         }
 
@@ -1074,6 +1268,7 @@ class MainActivity : AppCompatActivity() {
                                                 updatedAtEpochMs = System.currentTimeMillis(),
                                             ),
                                         )
+                                        pageSnapshotCache.invalidate(bm.bookId.value)
                                         bookRepository.getBook(bm.bookId)?.let { targetBook ->
                                             navController.popBackStack(ROUTE_LIBRARY, inclusive = false)
                                             openBookWithStage(targetBook)
@@ -1140,6 +1335,7 @@ class MainActivity : AppCompatActivity() {
                                                 updatedAtEpochMs = System.currentTimeMillis(),
                                             ),
                                         )
+                                        pageSnapshotCache.invalidate(bm.bookId.value)
                                         bookRepository.getBook(bm.bookId)?.let { targetBook ->
                                             openBookOnStage(targetBook, ROUTE_SEARCH)
                                         }
@@ -1204,6 +1400,12 @@ class MainActivity : AppCompatActivity() {
                                 onToggleTracking = { enabled ->
                                     scope.launch {
                                         settingsRepository.update { it.copy(trackReadingStats = enabled) }
+                                    }
+                                },
+                                idleTimeoutMinutes = appSettings.sanitizedReadingStatsIdleTimeoutMinutes,
+                                onSelectIdleTimeoutMinutes = { minutes ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(readingStatsIdleTimeoutMinutes = minutes) }
                                     }
                                 },
                                 onBack = { navController.popBackStack() },
@@ -1552,6 +1754,7 @@ class MainActivity : AppCompatActivity() {
                                     LocalAiAvailability(
                                         isAvailable = false,
                                         activeLabel = checkingLabel,
+                                        isChecking = true,
                                     ),
                                 )
                             }
@@ -1624,6 +1827,14 @@ class MainActivity : AppCompatActivity() {
 
                         composable(ROUTE_TTS_SETTINGS) {
                             val ttsState by ttsController.state.collectAsStateWithLifecycle(initialValue = TtsUiState())
+                            val modelStates by localAiModelManager.modelStates.collectAsStateWithLifecycle(initialValue = emptyMap())
+                            val importedModels by localAiModelManager.importedModels.collectAsStateWithLifecycle(initialValue = emptyList())
+                            val installedAiModels =
+                                remember(modelStates, importedModels) {
+                                    (com.linleon.reader.model.LocalAiCatalog.models + importedModels).filter {
+                                        modelStates[it.id]?.isInstalled == true
+                                    }
+                                }
                             val lifecycleOwner = LocalLifecycleOwner.current
                             LaunchedEffect(Unit) {
                                 ttsController.refreshVoices()
@@ -1674,7 +1885,24 @@ class MainActivity : AppCompatActivity() {
                                 ttsOverlayBlurEnabled = appSettings.ttsOverlayBlurEnabled,
                                 onSetTtsOverlayBlurEnabled = { enabled ->
                                     scope.launch {
-                                        settingsRepository.update { it.copy(ttsOverlayBlurEnabled = enabled) }
+                                        settingsRepository.update {
+                                            it.copy(
+                                                ttsOverlayBlurEnabled = enabled,
+                                                ttsPlayerGlassStyle =
+                                                    if (enabled) TtsPlayerGlassStyle.FROSTED else TtsPlayerGlassStyle.SOLID,
+                                            )
+                                        }
+                                    }
+                                },
+                                ttsPlayerGlassStyle = appSettings.ttsPlayerGlassStyle,
+                                onSetTtsPlayerGlassStyle = { style ->
+                                    scope.launch {
+                                        settingsRepository.update {
+                                            it.copy(
+                                                ttsPlayerGlassStyle = style,
+                                                ttsOverlayBlurEnabled = style != TtsPlayerGlassStyle.SOLID,
+                                            )
+                                        }
                                     }
                                 },
                                 ttsPlayerDimLevel = appSettings.sanitizedTtsPlayerDimLevel,
@@ -1701,6 +1929,12 @@ class MainActivity : AppCompatActivity() {
                                         settingsRepository.update { it.copy(ttsPlayerDepth = depth) }
                                     }
                                 },
+                                ttsPlayerShadow = appSettings.sanitizedTtsPlayerShadow,
+                                onSetTtsPlayerShadow = { shadow ->
+                                    scope.launch {
+                                        settingsRepository.update { it.copy(ttsPlayerShadow = shadow) }
+                                    }
+                                },
                                 onSetRate = { rate ->
                                     ttsController.setSpeechRate(rate)
                                     scope.launch {
@@ -1725,6 +1959,27 @@ class MainActivity : AppCompatActivity() {
                                         }
                                     }
                                 },
+                                dialogueConfig = appSettings.toTtsDialogueConfig(),
+                                installedAiModels = installedAiModels,
+                                onUpdateDialogueConfig = { next ->
+                                    ttsController.setDialogueConfig(next)
+                                    scope.launch {
+                                        settingsRepository.update {
+                                            it.copy(
+                                                ttsAiDialogueEnabled = next.enabled,
+                                                ttsAiToneModulationEnabled = next.toneModulationEnabled,
+                                                ttsAiBackend = next.backend,
+                                                ttsAiModelId = next.modelId,
+                                                ttsVoiceMale1Id = next.male1VoiceId,
+                                                ttsVoiceMale2Id = next.male2VoiceId,
+                                                ttsVoiceFemale1Id = next.female1VoiceId,
+                                                ttsVoiceFemale2Id = next.female2VoiceId,
+                                            )
+                                        }
+                                    }
+                                },
+                                onClearDialogueCache = { ttsController.clearBookDialogueCache(null) },
+                                onOpenLocalAiSettings = { navController.navigate(ROUTE_LOCAL_AI_SETTINGS) },
                                 onOpenSystemTtsSettings = {
                                     runCatching {
                                         startActivity(
@@ -1796,13 +2051,16 @@ class MainActivity : AppCompatActivity() {
                                         totalDocuments = uiState.books.size,
                                         totalAuthors = authorCount,
                                         activeScanTasks = if (uiState.isImporting) 1 else 0,
+                                        scanProgress = uiState.scanProgress,
                                         hasAllFilesAccess = allFilesGranted,
                                         statusMessage = uiState.statusMessage ?: uiState.errorMessage,
+                                        scanFeedback = uiState.scanFeedback,
                                     ),
                                 callbacks =
                                     FileScanScreenCallbacks(
                                         onBack = { navController.popBackStack() },
                                         onStartScan = libraryViewModel::onStartDeltaScan,
+                                        onCancelScan = libraryViewModel::onCancelScan,
                                         onAddFolder = { folderPicker.launch(null) },
                                         onRescanFolder = libraryViewModel::onRescanFolder,
                                         onToggleFolderEnabled = libraryViewModel::onToggleFolderEnabled,
@@ -2060,6 +2318,13 @@ class MainActivity : AppCompatActivity() {
             ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.PAUSED ||
             ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.BUFFERING
 
+        DisposableEffect(rawBookId) {
+            warmEpubPool.setActiveBookId(rawBookId)
+            onDispose {
+                warmEpubPool.setActiveBookId(null)
+            }
+        }
+
         val readerLifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(readerLifecycleOwner, readerViewModel) {
             readerViewModel.setForegroundActive(true)
@@ -2242,6 +2507,9 @@ class MainActivity : AppCompatActivity() {
                 isOpeningTransition = isOpeningTransition,
                 isStageSettled = isStageSettled,
                 isForegroundOnTop = isForegroundOnTop,
+                bookId = rawBookId,
+                pageSnapshotCache = pageSnapshotCache,
+                warmEpubPool = warmEpubPool,
                 voiceDrawerContent = { chrome ->
                     TtsDrawerContent(
                         state = ttsState,
@@ -2290,7 +2558,22 @@ class MainActivity : AppCompatActivity() {
                         },
                         ttsOverlayBlurEnabled = state.settings.ttsOverlayBlurEnabled,
                         onSetTtsOverlayBlurEnabled = { enabled ->
-                            readerViewModel.updateSettings { it.copy(ttsOverlayBlurEnabled = enabled) }
+                            readerViewModel.updateSettings {
+                                it.copy(
+                                    ttsOverlayBlurEnabled = enabled,
+                                    ttsPlayerGlassStyle =
+                                        if (enabled) TtsPlayerGlassStyle.FROSTED else TtsPlayerGlassStyle.SOLID,
+                                )
+                            }
+                        },
+                        ttsPlayerGlassStyle = state.settings.ttsPlayerGlassStyle,
+                        onSetTtsPlayerGlassStyle = { style ->
+                            readerViewModel.updateSettings {
+                                it.copy(
+                                    ttsPlayerGlassStyle = style,
+                                    ttsOverlayBlurEnabled = style != TtsPlayerGlassStyle.SOLID,
+                                )
+                            }
                         },
                         ttsPlayerDimLevel = state.settings.sanitizedTtsPlayerDimLevel,
                         onSetTtsPlayerDimLevel = { dim ->
@@ -2307,6 +2590,10 @@ class MainActivity : AppCompatActivity() {
                         ttsPlayerDepth = state.settings.sanitizedTtsPlayerDepth,
                         onSetTtsPlayerDepth = { depth ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerDepth = depth) }
+                        },
+                        ttsPlayerShadow = state.settings.sanitizedTtsPlayerShadow,
+                        onSetTtsPlayerShadow = { shadow ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerShadow = shadow) }
                         },
                         onSetAndroidEngine = { pkg ->
                             ttsController.setAndroidEngine(pkg)
@@ -2333,6 +2620,7 @@ class MainActivity : AppCompatActivity() {
                         },
                         onLocatorChanged = readerViewModel::onLocatorChanged,
                         onVisibleLineRangeChanged = readerViewModel::onVisibleLineRangeChanged,
+                        onVisibleTextPageRangeChanged = readerViewModel::onVisibleTextPageRangeChanged,
                         onAddTextAnnotation = readerViewModel::addTextAnnotation,
                         onAddReadiumAnnotation = readerViewModel::addReadiumAnnotation,
                         onUpdateAnnotation = readerViewModel::updateAnnotation,
@@ -2348,6 +2636,7 @@ class MainActivity : AppCompatActivity() {
                         onRunLocalLlm = readerViewModel::runLocalLlmReview,
                         onRunAiPattern = readerViewModel::runAiPatternDiscovery,
                         onOpenLocalAiSettings = { navController.navigate(ROUTE_LOCAL_AI_SETTINGS) },
+                        onTranslateWithLocalAi = readerViewModel::translateWithLocalAi,
                         onExtendKeepScreenOn = { readerViewModel.extendKeepScreenOn() },
                         onSetKeepScreenOnMinutes = readerViewModel::setKeepScreenOnMinutes,
                         onCancelKeepScreenOn = { silent -> readerViewModel.cancelKeepScreenOn(silent) },
@@ -2421,7 +2710,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 CompositionLocalProvider(
                     LocalQuietGlassEnabled provides
-                        (state.settings.readerOverlayBlurEnabled || state.settings.ttsOverlayBlurEnabled),
+                        (state.settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID),
                 ) {
                     TtsControlsSheet(
                         state = ttsState,
@@ -2472,7 +2761,22 @@ class MainActivity : AppCompatActivity() {
                         },
                         ttsOverlayBlurEnabled = state.settings.ttsOverlayBlurEnabled,
                         onSetTtsOverlayBlurEnabled = { enabled ->
-                            readerViewModel.updateSettings { it.copy(ttsOverlayBlurEnabled = enabled) }
+                            readerViewModel.updateSettings {
+                                it.copy(
+                                    ttsOverlayBlurEnabled = enabled,
+                                    ttsPlayerGlassStyle =
+                                        if (enabled) TtsPlayerGlassStyle.FROSTED else TtsPlayerGlassStyle.SOLID,
+                                )
+                            }
+                        },
+                        ttsPlayerGlassStyle = state.settings.ttsPlayerGlassStyle,
+                        onSetTtsPlayerGlassStyle = { style ->
+                            readerViewModel.updateSettings {
+                                it.copy(
+                                    ttsPlayerGlassStyle = style,
+                                    ttsOverlayBlurEnabled = style != TtsPlayerGlassStyle.SOLID,
+                                )
+                            }
                         },
                         ttsPlayerDimLevel = state.settings.sanitizedTtsPlayerDimLevel,
                         onSetTtsPlayerDimLevel = { dim ->
@@ -2489,6 +2793,10 @@ class MainActivity : AppCompatActivity() {
                         ttsPlayerDepth = state.settings.sanitizedTtsPlayerDepth,
                         onSetTtsPlayerDepth = { depth ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerDepth = depth) }
+                        },
+                        ttsPlayerShadow = state.settings.sanitizedTtsPlayerShadow,
+                        onSetTtsPlayerShadow = { shadow ->
+                            readerViewModel.updateSettings { it.copy(ttsPlayerShadow = shadow) }
                         },
                         onSetAndroidEngine = { pkg ->
                             ttsController.setAndroidEngine(pkg)
@@ -2514,9 +2822,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        captureActiveEpubSnapshot()
         activeReaderViewModel?.setForegroundActive(false)
         activeReaderViewModel?.flushProgressNow()
         super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            warmEpubPool.clear(this)
+            pageSnapshotCache.trimMemory()
+            clearCustomFontUriCache()
+            clearTextureCaches()
+        }
+    }
+
+    override fun onDestroy() {
+        warmEpubPool.detachFromActivity(this)
+        super.onDestroy()
     }
 
     override fun onKeyDown(

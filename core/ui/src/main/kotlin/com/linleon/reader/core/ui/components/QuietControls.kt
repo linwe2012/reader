@@ -184,7 +184,11 @@ fun QuietThinSlider(
             clamped
         }
     }
+    val density = LocalDensity.current
+    val thumbRadiusPx = with(density) { 7.5.dp.toPx() }
+    val resetHitRadiusPx = with(density) { 14.dp.toPx() }
     val fraction = snapFraction((value - valueRange.start) / span)
+    val defaultFrac = defaultValue?.let { ((it - valueRange.start) / span).coerceIn(0f, 1f) }
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentOnFinish by rememberUpdatedState(onValueChangeFinished)
     val currentOnDragStateChange by rememberUpdatedState(onDragStateChange)
@@ -197,25 +201,50 @@ fun QuietThinSlider(
                 .fillMaxWidth()
                 .height(height)
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(valueRange, steps) {
+                .pointerInput(valueRange, steps, defaultValue, thumbRadiusPx, resetHitRadiusPx) {
+                    fun xToFraction(x: Float): Float {
+                        val startX = thumbRadiusPx
+                        val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
+                        return snapFraction((x - startX) / (endX - startX))
+                    }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
-                        currentOnDragStateChange?.invoke(true)
+                        val startX = thumbRadiusPx
+                        val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
+                        val defaultX = defaultFrac?.let { startX + (endX - startX) * it }
+                        val downNearDefault =
+                            defaultValue != null &&
+                                defaultX != null &&
+                                kotlin.math.abs(down.position.x - defaultX) <= resetHitRadiusPx
+                        val touchSlop = viewConfiguration.touchSlop
+                        var dragged = false
                         try {
-                            val initialFrac = snapFraction(down.position.x / widthPx)
-                            currentOnChange(valueRange.start + initialFrac * span)
+                            if (downNearDefault && defaultValue != null) {
+                                currentOnChange(defaultValue)
+                            } else {
+                                val initialFrac = xToFraction(down.position.x)
+                                currentOnChange(valueRange.start + initialFrac * span)
+                            }
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val activeChange = event.changes.firstOrNull { it.pressed } ?: break
                                 activeChange.consume()
-                                val nextFrac = snapFraction(activeChange.position.x / widthPx)
-                                if (intervals == 0 || kotlin.math.abs(nextFrac - currentFraction) > 0.0001f) {
-                                    currentOnChange(valueRange.start + nextFrac * span)
+                                if (!dragged && kotlin.math.abs(activeChange.position.x - down.position.x) > touchSlop) {
+                                    dragged = true
+                                    currentOnDragStateChange?.invoke(true)
+                                }
+                                if (!downNearDefault || dragged) {
+                                    val nextFrac = xToFraction(activeChange.position.x)
+                                    if (intervals == 0 || kotlin.math.abs(nextFrac - currentFraction) > 0.0001f) {
+                                        currentOnChange(valueRange.start + nextFrac * span)
+                                    }
                                 }
                             }
                         } finally {
-                            currentOnDragStateChange?.invoke(false)
+                            if (dragged) {
+                                currentOnDragStateChange?.invoke(false)
+                            }
                             currentOnFinish?.invoke()
                         }
                     }
@@ -256,7 +285,6 @@ fun QuietThinSlider(
                 cornerRadius = trackCorner,
             )
         }
-        val defaultFrac = defaultValue?.let { ((it - valueRange.start) / span).coerceIn(0f, 1f) }
         if (intervals > 0) {
             val dotRadius = 1.4.dp.toPx()
             for (i in 0..intervals) {
@@ -279,9 +307,10 @@ fun QuietThinSlider(
         if (defaultFrac != null) {
             val defaultX = startX + trackWidth * defaultFrac
             val tickWidth = 2.dp.toPx()
-            val tickHeight = 10.dp.toPx()
+            val tickHeight = 12.dp.toPx()
+            val isAtDefault = kotlin.math.abs(fraction - defaultFrac) < 0.015f
             drawRoundRect(
-                color = chrome.inkMuted.copy(alpha = 0.62f),
+                color = chrome.inkMuted.copy(alpha = if (isAtDefault) 0.48f else 0.80f),
                 topLeft = Offset(defaultX - tickWidth / 2f, centerY - tickHeight / 2f),
                 size = Size(tickWidth, tickHeight),
                 cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),

@@ -141,6 +141,8 @@ fun Modifier.quietGlassBackground(
     isDark: Boolean,
     shape: Shape = RectangleShape,
     enabled: Boolean = true,
+    liquidGlass: Boolean = false,
+    backdropDimAlpha: Float = 0f,
     blurRadius: Dp = DEFAULT_GLASS_BLUR_RADIUS,
     lightAlpha: Float = DEFAULT_LIGHT_GLASS_ALPHA,
     darkAlpha: Float = DEFAULT_DARK_GLASS_ALPHA,
@@ -152,14 +154,23 @@ fun Modifier.quietGlassBackground(
     composed {
         val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
         val effectiveShadow = shadowElevation * alphaScale
-        val tintColor =
+        val effectiveDimAlpha = backdropDimAlpha.coerceIn(0f, 0.85f) * alphaScale
+        val rawTintColor =
             quietGlassContainerColor(
                 baseColor = color,
                 isDark = isDark,
                 enabled = enabled,
                 lightAlpha = lightAlpha,
                 darkAlpha = darkAlpha,
-            ).let { it.copy(alpha = it.alpha * alphaScale) }
+            )
+        val tintColor =
+            if (enabled && liquidGlass) {
+                rawTintColor.copy(
+                    alpha = rawTintColor.alpha * (if (isDark) LIQUID_DARK_TINT_FACTOR else LIQUID_LIGHT_TINT_FACTOR) * alphaScale,
+                )
+            } else {
+                rawTintColor.copy(alpha = rawTintColor.alpha * alphaScale)
+            }
         if (!enabled) {
             val scaledBorder = scaleBorderStroke(border, alphaScale)
             return@composed this
@@ -185,9 +196,88 @@ fun Modifier.quietGlassBackground(
                 alpha = (if (isDark) DARK_SHEEN_ALPHA else LIGHT_SHEEN_ALPHA) * clampedSheen * alphaScale,
             )
         val sheenBrush = remember(sheenTop) { Brush.verticalGradient(listOf(sheenTop, Color.Transparent)) }
+
+        // Liquid glass specular caustics (top refraction highlight + subtle bottom bounce rim)
+        val liquidSpecularFactor = (0.55f + clampedSheen * 0.65f).coerceIn(0.45f, 1.55f)
+        val liquidVerticalBrush =
+            if (liquidGlass) {
+                val topHighlight =
+                    Color.White.copy(
+                        alpha = ((if (isDark) 0.24f else 0.56f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.85f),
+                    )
+                val midHighlight =
+                    Color.White.copy(
+                        alpha = ((if (isDark) 0.05f else 0.14f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.35f),
+                    )
+                val bottomBounce =
+                    Color.White.copy(
+                        alpha = ((if (isDark) 0.10f else 0.26f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.45f),
+                    )
+                remember(topHighlight, midHighlight, bottomBounce) {
+                    Brush.verticalGradient(
+                        colorStops =
+                            arrayOf(
+                                0.0f to topHighlight,
+                                0.24f to midHighlight,
+                                0.55f to Color.Transparent,
+                                0.84f to Color.Transparent,
+                                1.0f to bottomBounce,
+                            ),
+                    )
+                }
+            } else {
+                null
+            }
+        val liquidEdgeBrush =
+            if (liquidGlass) {
+                val edgeHighlight =
+                    Color.White.copy(
+                        alpha = ((if (isDark) 0.12f else 0.30f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.45f),
+                    )
+                remember(edgeHighlight) {
+                    Brush.horizontalGradient(
+                        colorStops =
+                            arrayOf(
+                                0.0f to edgeHighlight,
+                                0.12f to Color.Transparent,
+                                0.88f to Color.Transparent,
+                                1.0f to edgeHighlight,
+                            ),
+                    )
+                }
+            } else {
+                null
+            }
+
         val effectiveBorder =
             if (alphaScale <= 0.01f) {
                 null
+            } else if (liquidGlass) {
+                val borderWidth = ((border?.width?.value ?: 1f) + clampedSheen * 0.35f).dp
+                val rimTop =
+                    Color.White.copy(
+                        alpha = ((if (isDark) 0.46f else 0.82f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.95f),
+                    )
+                val rimMid =
+                    Color.White.copy(
+                        alpha = ((if (isDark) 0.14f else 0.32f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.55f),
+                    )
+                val rimBottom =
+                    Color.White.copy(
+                        alpha = ((if (isDark) 0.28f else 0.54f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.72f),
+                    )
+                BorderStroke(
+                    width = borderWidth,
+                    brush =
+                        Brush.verticalGradient(
+                            colorStops =
+                                arrayOf(
+                                    0.0f to rimTop,
+                                    0.45f to rimMid,
+                                    1.0f to rimBottom,
+                                ),
+                        ),
+                )
             } else {
                 border?.let {
                     val baseBorderAlpha = if (isDark) DARK_GLASS_BORDER_ALPHA else LIGHT_GLASS_BORDER_ALPHA
@@ -217,6 +307,7 @@ fun Modifier.quietGlassBackground(
                     val dx = -(myOriginInRoot.x - backdrop.originInRoot.x)
                     val dy = -(myOriginInRoot.y - backdrop.originInRoot.y)
                     blurLayer.alpha = alphaScale
+                    blurLayer.clip = true
                     blurLayer.renderEffect =
                         if (blurRadiusPx > 0.5f) {
                             BlurEffect(
@@ -236,15 +327,23 @@ fun Modifier.quietGlassBackground(
                     }
                     drawLayer(blurLayer)
                 }
+                if (effectiveDimAlpha > 0.001f) {
+                    drawRect(color = Color.Black.copy(alpha = effectiveDimAlpha))
+                }
                 drawRect(color = tintColor)
-                drawRect(brush = sheenBrush)
+                if (liquidGlass) {
+                    liquidVerticalBrush?.let { drawRect(brush = it) }
+                    liquidEdgeBrush?.let { drawRect(brush = it) }
+                } else {
+                    drawRect(brush = sheenBrush)
+                }
             }.then(if (effectiveBorder != null) Modifier.border(effectiveBorder, shape) else Modifier)
     }
 
 /**
  * Drop-in surface for reader overlays, popovers, bars, drawers, and floating controls.
  * Renders a standard opaque [Surface] when [glassEnabled] is false, and a live Gaussian-blurred
- * frosted glass surface when [glassEnabled] is true.
+ * frosted or liquid glass surface when [glassEnabled] is true.
  */
 @Composable
 fun QuietGlassSurface(
@@ -262,6 +361,8 @@ fun QuietGlassSurface(
     sheenStrength: Float = 1f,
     surfaceAlphaMultiplier: Float = 1f,
     glassEnabled: Boolean = LocalQuietGlassEnabled.current,
+    liquidGlass: Boolean = false,
+    backdropDimAlpha: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
@@ -285,6 +386,8 @@ fun QuietGlassSurface(
                     isDark = chrome.isDark,
                     shape = shape,
                     enabled = true,
+                    liquidGlass = liquidGlass,
+                    backdropDimAlpha = backdropDimAlpha,
                     blurRadius = blurRadius,
                     lightAlpha = lightAlpha,
                     darkAlpha = darkAlpha,
@@ -340,6 +443,8 @@ private val DEFAULT_GLASS_BLUR_RADIUS = 22.dp
 private val DEFAULT_DIALOG_BLUR_RADIUS = 26.dp
 private const val DEFAULT_LIGHT_GLASS_ALPHA = 0.72f
 private const val DEFAULT_DARK_GLASS_ALPHA = 0.68f
+private const val LIQUID_LIGHT_TINT_FACTOR = 0.48f
+private const val LIQUID_DARK_TINT_FACTOR = 0.42f
 private const val LIGHT_GLASS_BORDER_ALPHA = 0.58f
 private const val DARK_GLASS_BORDER_ALPHA = 0.18f
 private const val LIGHT_SHEEN_ALPHA = 0.24f

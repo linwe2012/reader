@@ -149,6 +149,13 @@
     <string name="lookup_match_interface_language">跟随界面</string>
     <string name="lookup_online_consent">仅允许将当前选中文本发送至在线翻译</string>
     <string name="lookup_translate_online">在线翻译 (%1$s)</string>
+    <string name="lookup_translate_local_ai">使用本地 AI 翻译（%1$s）</string>
+    <string name="lookup_translating_local_ai">正在使用本地 AI 翻译…</string>
+    <string name="lookup_local_ai_result_title">本地 AI 翻译</string>
+    <string name="lookup_local_ai_not_ready">尚未就绪本地 AI 模型，请前往本地 AI 设置下载或启用。</string>
+    <string name="lookup_local_ai_open_settings">本地 AI 设置</string>
+    <string name="lookup_local_ai_copied">已复制译文</string>
+    <string name="lookup_local_ai_copy">复制译文</string>
     <string name="lookup_define_chooser">选择词典应用…</string>
 
     <!-- Dictionary & translate dialog -->
@@ -422,6 +429,7 @@
     <string name="ai_selected_by_auto">自动选择：%1$s</string>
     <string name="ai_system_unavailable">系统 AI 不可用</string>
     <string name="ai_system_status">系统 AI 状态：%1$s</string>
+    <string name="ai_system_not_supported_title">不支持系统 AI</string>
     <string name="ai_system_unavailable_warn">此设备已禁用或不支持系统 AI（%1$s）。选择它将无法工作，请改用自动或 LiteRT-LM。</string>
     <string name="ai_how_engines_work">引擎工作原理</string>
     <string name="ai_system_ai_desc">Android 在受支持设备上提供的内置 AI 服务（无需在本应用下载模型）。当系统禁用或不支持时不可用。</string>
@@ -432,12 +440,6 @@
     <string name="ai_imported_models_desc">导入设备中存储的 .litertlm 模型文件以离线使用。</string>
     <string name="ai_import_file">导入 .litertlm 文件</string>
     <string name="ai_privacy_footer">模型仅保存在本地设备上，仅在您选择 AI 章节检测时使用。</string>
-    <string name="ai_unusable_dialog_title">此设备无法使用系统 AI</string>
-    <string name="ai_unusable_dialog_body">设备报告：%1$s。
-
-系统 AI (AICore) 已被系统禁用或不受支持，无法用于 AI 章节检测。请改用自动或搭配已下载的 .litertlm 模型使用 LiteRT-LM。</string>
-    <string name="ai_select_anyway">仍然选择</string>
-    <string name="ai_use_auto">使用自动</string>
     <string name="ai_recommended_device">适合您的设备</string>
     <string name="ai_best_on_ram">适合 %1$d GB 及以上内存设备</string>
     <string name="ai_delete_model">删除模型</string>
@@ -525,6 +527,7 @@
     <string name="tts_stops_in_min">%1$d 分钟后停止</string>
     <string name="tts_play_until_paused">持续播放直至手动暂停或章节结束</string>
     <string name="tts_language_and_voice">语言与语音</string>
+    <string name="tts_reading_and_text">朗读与文本</string>
     <string name="tts_multilingual_mode">多语言模式</string>
     <string name="tts_multilingual_mode_sub">按句自动识别中、英、日、韩语</string>
     <string name="tts_preferred_language">首选语言</string>
@@ -677,7 +680,11 @@
     <string name="reader_mode_scroll">连续滚动</string>
     <string name="reader_animate_turns">翻页动画</string>
     <string name="reader_page_turn_style">翻页方式</string>
-    <string name="reader_turn_3d_flip">3D 翻页</string>
+    <string name="reader_turn_physical_curl">仿真卷页</string>
+    <string name="reader_turn_ridge_push">拱起推页</string>
+    <string name="reader_turn_burn_through">余烬燃页</string>
+    <string name="reader_turn_fluid_ink_wash">水墨晕染</string>
+    <string name="reader_turn_sound">翻页音效</string>
     <string name="reader_turn_slide">平移</string>
     <string name="reader_turn_none">无动画</string>
     <string name="reader_volume_turns">音量键翻页</string>
@@ -973,6 +980,12 @@
     <string name="scan_stat_folders">文件夹</string>
     <string name="scan_now_cta">立即扫描</string>
     <string name="scan_scanning_label">正在扫描…</string>
+    <string name="scan_cancel_cta">取消扫描</string>
+    <string name="scan_phase_discovering">正在查找</string>
+    <string name="scan_phase_importing">正在索引</string>
+    <string name="scan_phase_hydrating">正在提取封面</string>
+    <string name="scan_discovered_count">已发现 %1$d 个</string>
+    <string name="scan_progress_counts">新增 %1$d · 更新 %2$d · 未变更 %3$d</string>
     <string name="scan_permission_title">未授予所有文件访问权限</string>
     <string name="scan_permission_body">Reader 需要「所有文件访问」权限才能扫描下载目录或全设备存储。你仍可在下方手动添加自定义文件夹。</string>
     <string name="scan_permission_grant_cta">授予权限</string>
@@ -988,6 +1001,15 @@
     <string name="stats_tracking_toggle_title">记录阅读统计</string>
     <string name="stats_tracking_on_sub">正在记录阅读时长、连续天数、阅读速度与活动</string>
     <string name="stats_tracking_off_sub">已关闭 — 新的阅读记录将不会被统计</string>
+    <string name="stats_idle_timeout_title">空闲暂停时长</string>
+    <string name="stats_idle_timeout_sub">无操作超过 %1$d 分钟后自动暂停计时</string>
+    <string name="stats_idle_minutes_short">%1$d分</string>
+    <string name="stats_info_cd">阅读统计说明</string>
+    <string name="stats_info_title">关于阅读统计</string>
+    <string name="stats_info_how_title">统计方式</string>
+    <string name="stats_info_how_body">仅当书籍在前台打开且您正在主动滚动或翻页时计入阅读时长。若无操作超过 %1$d 分钟，计时将自动暂停，直到您恢复阅读。所有统计数据仅保存在您的设备本地。</string>
+    <string name="stats_info_why_title">为何在空闲时暂停</string>
+    <string name="stats_info_why_body">离开时未关闭阅读页面会导致阅读时长虚高，影响阅读速度、日均时长和连续阅读记录的准确性。您可以随时调整空闲暂停时长或关闭统计。</string>
     <string name="stats_period_7d">近 7 天</string>
     <string name="stats_period_30d">近 30 天</string>
     <string name="stats_period_all">全部</string>
@@ -1058,6 +1080,9 @@
     <string name="tts_player_blur_radius">模糊半径</string>
     <string name="tts_player_depth">立体感</string>
     <string name="tts_player_style_frosted_short">毛玻璃</string>
+    <string name="tts_player_glass_style">玻璃效果</string>
+    <string name="tts_player_style_liquid_short">液态玻璃</string>
+    <string name="tts_player_shadow">投影阴影</string>
     <string name="tts_player_style_solid_short">纯色</string>
     <string name="reader_locate_current_chapter_cd">定位当前章节</string>
     <string name="reader_locate_nearest_bookmark_cd">定位当前章节附近书签</string>
@@ -1090,4 +1115,35 @@
     <string name="sources_public_catalogs">免费公共书库</string>
     <string name="sources_public_catalogs_sub">已验证可访问的开放 OPDS 书库，轻点即可添加浏览</string>
     <string name="sources_open_action">打开</string>
+    <string name="tts_ai_dialogue_section">AI 多角色对话</string>
+    <string name="tts_ai_dialogue_enable">AI 角色分音色</string>
+    <string name="tts_ai_dialogue_enable_sub">使用本地 AI 识别引号内说话人，并为每本书固定角色音色</string>
+    <string name="tts_ai_tone_modulation">情感语调与语速</string>
+    <string name="tts_ai_tone_modulation_sub">根据低语、激动、愤怒或平静等语气微调音高和语速</string>
+    <string name="tts_ai_backend_label">对话 AI 引擎</string>
+    <string name="tts_ai_model_label">对话 AI 模型</string>
+    <string name="tts_ai_model_default">跟随全局本地 AI 模型</string>
+    <string name="tts_ai_no_models_hint">尚未安装 LiteRT-LM 模型，请前往本地 AI 设置下载。</string>
+    <string name="tts_ai_open_local_ai">管理本地 AI 模型</string>
+    <string name="tts_ai_voice_slots_title">角色音色槽位</string>
+    <string name="tts_ai_voice_slot_male_1">男声 1</string>
+    <string name="tts_ai_voice_slot_male_2">男声 2</string>
+    <string name="tts_ai_voice_slot_female_1">女声 1</string>
+    <string name="tts_ai_voice_slot_female_2">女声 2</string>
+    <string name="tts_ai_slot_use_narrator">使用旁白音色</string>
+    <string name="tts_ai_clear_cache">重置已保存的角色音色</string>
+    <string name="tts_ai_clear_cache_sub">清除已缓存的说话人分配，下次朗读时重新分析</string>
+    <string name="tts_ai_cache_cleared">已清除角色音色缓存</string>
+    <string name="scan_partial_feedback">部分项目无法扫描。%1$s</string>
+    <string name="scan_failed_feedback">扫描失败。现有书籍已保留。</string>
+    <string name="scan_cancelled_feedback">扫描已取消。已导入的书籍已保留。</string>
+    <string name="settings_section_cache_performance">缓存与性能</string>
+    <string name="settings_epub_bg_preload_title">后台预加载 EPUB</string>
+    <string name="settings_epub_bg_preload_sub">在后台保留上次打开的 EPUB 阅读引擎，实现秒开</string>
+    <string name="settings_epub_snapshot_title">末页快照预显</string>
+    <string name="settings_epub_snapshot_sub">阅读引擎启动时先显示上次阅读页面的缓存图像</string>
+    <string name="settings_cache_storage_title">缓存数据</string>
+    <string name="settings_cache_storage_sub">页面快照：%1$s • 转换的 EPUB：%2$s</string>
+    <string name="settings_cache_clear_action">清除</string>
+    <string name="settings_cache_cleared_feedback">已清除阅读器缓存</string>
 </resources>

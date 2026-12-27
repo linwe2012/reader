@@ -119,9 +119,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -197,6 +199,7 @@ import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.feature.reader.text.HeadingRulesSheet
 import com.linleon.reader.feature.reader.text.TextBookReaderView
+import com.linleon.reader.feature.reader.text.TextPageRange
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.Book
@@ -206,6 +209,7 @@ import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.HeadingRuleConfig
+import com.linleon.reader.model.LocalAiTranslationResult
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReaderAction
@@ -213,6 +217,8 @@ import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TocItem
+import com.linleon.reader.model.TtsPlayerGlassStyle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
@@ -232,6 +238,7 @@ data class ReaderScreenCallbacks(
     val onCancelDownload: () -> Unit,
     val onLocatorChanged: (LocatorData) -> Unit,
     val onVisibleLineRangeChanged: (Int, Int) -> Unit = { _, _ -> },
+    val onVisibleTextPageRangeChanged: (TextPageRange?) -> Unit = {},
     val onAddTextAnnotation: (AnnotationKind, Int, String, String) -> Unit = { _, _, _, _ -> },
     val onAddReadiumAnnotation: (AnnotationKind, LocatorData, String, String) -> Unit = { _, _, _, _ -> },
     val onUpdateAnnotation: (Bookmark, AnnotationKind, String) -> Unit = { _, _, _ -> },
@@ -247,6 +254,9 @@ data class ReaderScreenCallbacks(
     val onRunLocalLlm: (HeadingRuleConfig) -> Unit = {},
     val onRunAiPattern: (HeadingRuleConfig, (String?) -> Unit) -> Unit = { _, _ -> },
     val onOpenLocalAiSettings: () -> Unit = {},
+    val onTranslateWithLocalAi: (
+        suspend (text: String, targetLanguageName: String, targetLanguageCode: String) -> LocalAiTranslationResult
+    )? = null,
     val onExtendKeepScreenOn: () -> Unit = {},
     val onSetKeepScreenOnMinutes: (Int) -> Unit = {},
     val onCancelKeepScreenOn: (Boolean) -> Unit = {},
@@ -292,6 +302,9 @@ fun ReaderScreen(
     isOpeningTransition: Boolean = false,
     isStageSettled: Boolean = true,
     isForegroundOnTop: Boolean = true,
+    bookId: String? = state.book?.id?.value,
+    pageSnapshotCache: EpubPageSnapshotCache? = null,
+    warmEpubPool: WarmEpubFragmentPool? = null,
     modifier: Modifier = Modifier,
 ) {
     val isSystemDark = LocalReaderIsDark.current
@@ -323,6 +336,12 @@ fun ReaderScreen(
         ttsAutoFollow = true
     }
 
+    fun pauseTtsAutoFollow() {
+        if (isTtsPlayerActive) {
+            ttsAutoFollow = false
+        }
+    }
+
     fun jumpToActiveTtsSentence() {
         val sentenceLocator = activeTtsSentence?.locator ?: return
         ttsAutoFollow = true
@@ -340,7 +359,7 @@ fun ReaderScreen(
         if (!isTtsPlayerActive || !ttsAutoFollow) return@LaunchedEffect
         val sentenceLocator = activeTtsSentence?.locator ?: return@LaunchedEffect
         lastProgrammaticTtsJumpMs = System.currentTimeMillis()
-        if (state.book?.format?.isPlainOrMarkdown == true) {
+        if (state.book.format.isPlainOrMarkdown) {
             val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
             if (line != null) {
                 textNavigatorController.goToLine(line, onlyIfOffscreen = true)
@@ -356,7 +375,7 @@ fun ReaderScreen(
             val sentenceLoc = activeTtsSentence?.locator
             if (sentenceLoc != null) {
                 val movedAway =
-                    if (state.book?.format?.isPlainOrMarkdown == true) {
+                    if (state.book.format.isPlainOrMarkdown) {
                         val curLine = locator.href.removePrefix("line:").toIntOrNull()
                         val ttsLine = sentenceLoc.href.removePrefix("line:").toIntOrNull()
                         curLine != null && ttsLine != null && kotlin.math.abs(curLine - ttsLine) > 6
@@ -399,6 +418,7 @@ fun ReaderScreen(
     var activeLayoutDrag by remember { mutableStateOf<ActiveLayoutDrag?>(null) }
     var lastLayoutDrag by remember { mutableStateOf<ActiveLayoutDrag?>(null) }
     val isGhostingLayout = activeLayoutDrag != null
+    var liveGuideGeometry by remember { mutableStateOf(ReaderLiveGuideGeometry()) }
     val hudGhostAlpha by animateFloatAsState(
         targetValue = if (isGhostingLayout) 0f else 1f,
         animationSpec = tween(durationMillis = if (isGhostingLayout) 180 else 220),
@@ -418,6 +438,78 @@ fun ReaderScreen(
     val isComicBook =
         book?.format?.isComic == true && (state.comicArchivePath != null || state.comicLoadFailed)
     val hasReadableContent = openedPublication != null || isTextBook || isComicBook
+    val windowSize = LocalWindowInfo.current.containerSize
+    val isLandscape = windowSize.width > windowSize.height
+    val effectiveBookId =
+        bookId ?: state.book
+            ?.id
+            ?.value
+            .orEmpty()
+    val isEpubBook =
+        state.book?.format == null ||
+            state.book.format == BookFormat.EPUB ||
+            state.book.format == BookFormat.MOBI ||
+            state.book.format == BookFormat.AZW3
+    val snapshotSignature =
+        remember(state.settings, palette.isDark, isLandscape, state.currentLocator) {
+            PageSnapshotSignature.from(
+                settings = state.settings,
+                isDark = palette.isDark,
+                isLandscape = isLandscape,
+                locator = state.currentLocator,
+            )
+        }
+    var epubFirstPaintReady by remember(effectiveBookId) {
+        mutableStateOf(
+            effectiveBookId.isNotBlank() && warmEpubPool?.hasWarmFragmentFor(effectiveBookId) == true,
+        )
+    }
+    var snapshotBitmap by remember(effectiveBookId) {
+        mutableStateOf(
+            if (
+                state.settings.epubLastPageSnapshotEnabled &&
+                isEpubBook &&
+                !epubFirstPaintReady &&
+                effectiveBookId.isNotBlank()
+            ) {
+                pageSnapshotCache?.getInMemory(effectiveBookId, snapshotSignature)
+            } else {
+                null
+            },
+        )
+    }
+    LaunchedEffect(effectiveBookId, snapshotSignature, state.settings.epubLastPageSnapshotEnabled, isEpubBook) {
+        if (
+            !state.settings.epubLastPageSnapshotEnabled ||
+            !isEpubBook ||
+            epubFirstPaintReady ||
+            effectiveBookId.isBlank() ||
+            pageSnapshotCache == null
+        ) {
+            return@LaunchedEffect
+        }
+        if (snapshotBitmap == null) {
+            snapshotBitmap = pageSnapshotCache.load(effectiveBookId, snapshotSignature)
+        }
+    }
+    LaunchedEffect(effectiveBookId, openedPublication) {
+        if (openedPublication != null && !epubFirstPaintReady) {
+            delay(1200L)
+            epubFirstPaintReady = true
+        }
+    }
+    val showSnapshotOverlay =
+        snapshotBitmap != null &&
+            isEpubBook &&
+            state.settings.epubLastPageSnapshotEnabled &&
+            !isTextBook &&
+            !isComicBook &&
+            (state.isLoading || !epubFirstPaintReady)
+    val snapshotAlpha by animateFloatAsState(
+        targetValue = if (showSnapshotOverlay) 1f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "epub_snapshot_fade",
+    )
     val currentChapterTitle = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: ""
     var comicRtl by rememberSaveable(book?.id?.value) { mutableStateOf(false) }
     val inlineAnnotations =
@@ -478,6 +570,7 @@ fun ReaderScreen(
         }
 
     fun selectTocItem(item: TocItem) {
+        pauseTtsAutoFollow()
         when {
             isComicBook -> {
                 val page = item.href.removePrefix("page:").toIntOrNull() ?: 0
@@ -496,6 +589,7 @@ fun ReaderScreen(
     }
 
     fun jumpToSearchMatch(match: TextSearchMatch) {
+        pauseTtsAutoFollow()
         // Record the pre-search location once before the first jump; subsequent jumps keep it intact.
         searchReturnState =
             searchReturnState.onSearchJump(
@@ -514,6 +608,7 @@ fun ReaderScreen(
 
     fun returnToPreSearchLocation() {
         val anchor = searchReturnState.anchor ?: return
+        pauseTtsAutoFollow()
         if (isTextBook) {
             val line =
                 anchor.locator.href
@@ -537,6 +632,7 @@ fun ReaderScreen(
     }
 
     fun selectBookmarkItem(bookmark: Bookmark) {
+        pauseTtsAutoFollow()
         when {
             isComicBook -> {
                 val decoded = LocatorCodec.decode(bookmark.locatorJson)
@@ -808,7 +904,15 @@ fun ReaderScreen(
         val screenHeight = maxHeight
         val backdropState = rememberQuietGlassBackdropState()
         val readerGlassEnabled = state.settings.readerOverlayBlurEnabled
-        val ttsGlassEnabled = readerGlassEnabled || state.settings.ttsOverlayBlurEnabled
+        val ttsGlassStyle = state.settings.ttsPlayerGlassStyle
+        val ttsGlassEnabled = ttsGlassStyle != TtsPlayerGlassStyle.SOLID
+        val ttsLiquidGlass = ttsGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+        val ttsBackdropDimAlpha =
+            if (ttsGlassEnabled) {
+                state.settings.sanitizedTtsPlayerDimLevel * TTS_PLAYER_BACKDROP_DIM_FACTOR
+            } else {
+                0f
+            }
         val isOledDark =
             palette.isDark &&
                 (
@@ -829,6 +933,7 @@ fun ReaderScreen(
                 .coerceIn(TTS_PLAYER_MIN_SURFACE_ALPHA, 1f)
         val ttsBlurRadius = state.settings.sanitizedTtsPlayerBlurRadiusDp.dp
         val ttsDepth = state.settings.sanitizedTtsPlayerDepth
+        val ttsShadow = state.settings.sanitizedTtsPlayerShadow
         CompositionLocalProvider(
             LocalQuietGlassEnabled provides readerGlassEnabled,
             LocalQuietGlassBackdrop provides backdropState,
@@ -844,14 +949,15 @@ fun ReaderScreen(
                             ),
                 ) {
                     when {
-                        state.isLoading && isOpeningTransition ->
+                        state.isLoading && isOpeningTransition && snapshotBitmap == null ->
                             OpeningPagePaperPlaceholder(
                                 backgroundColor = palette.backgroundColor,
                                 inkColor = palette.textColor,
                                 settings = state.settings,
                                 isDark = palette.isDark,
                             )
-                        state.isLoading -> LoadingStateView(stringResource(UiR.string.reader_opening_publication))
+                        state.isLoading && snapshotBitmap == null ->
+                            LoadingStateView(stringResource(UiR.string.reader_opening_publication))
                         state.book != null && state.book.downloadState != DownloadState.LOCAL -> {
                             RemoteDownloadGateView(
                                 book = state.book,
@@ -918,6 +1024,7 @@ fun ReaderScreen(
                                         (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
                                 annotations = inlineAnnotations,
                                 onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
+                                onVisibleTextPageRangeChanged = callbacks.onVisibleTextPageRangeChanged,
                                 onAddAnnotation = { kind, line, text ->
                                     callbacks.onAddTextAnnotation(kind, line, text, "")
                                 },
@@ -949,6 +1056,8 @@ fun ReaderScreen(
                                         ttsAutoFollow = false
                                     }
                                 },
+                                isLayoutDragging = isGhostingLayout,
+                                onLiveGuideGeometryChanged = { liveGuideGeometry = it },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -994,9 +1103,24 @@ fun ReaderScreen(
                                             initialKind = AnnotationKind.HIGHLIGHT,
                                         )
                                 },
+                                bookId = effectiveBookId,
+                                warmPool = warmEpubPool,
+                                onFirstVisualPaint = { epubFirstPaintReady = true },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
+                    }
+                    val bmp = snapshotBitmap
+                    if (bmp != null && snapshotAlpha > 0.001f) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = snapshotAlpha },
+                        )
                     }
                 }
             }
@@ -1347,6 +1471,7 @@ fun ReaderScreen(
                             }
                         },
                         onSeekProgression = { fraction ->
+                            pauseTtsAutoFollow()
                             when {
                                 isComicBook -> comicNavigatorController.goToProgression(fraction.toDouble())
                                 isTextBook -> textNavigatorController.goToProgression(fraction.toDouble())
@@ -1407,6 +1532,9 @@ fun ReaderScreen(
                         surfaceAlpha = if (isVoiceDrawer) ttsSurfaceAlpha else null,
                         blurRadius = if (isVoiceDrawer) ttsBlurRadius else 22.dp,
                         depth = if (isVoiceDrawer) ttsDepth else null,
+                        shadow = if (isVoiceDrawer) ttsShadow else null,
+                        liquidGlass = isVoiceDrawer && ttsLiquidGlass,
+                        backdropDimAlpha = if (isVoiceDrawer) ttsBackdropDimAlpha else 0f,
                         onTotalDrawerHeightPxChanged = { bottomDrawerHeightPx = it },
                     )
                 }
@@ -1458,6 +1586,8 @@ fun ReaderScreen(
                         transparency = state.settings.sanitizedTtsPlayerTransparency,
                         blurRadius = ttsBlurRadius,
                         depth = ttsDepth,
+                        glassStyle = ttsGlassStyle,
+                        shadow = ttsShadow,
                         chapterLabel = miniChapterLabel,
                         progressLabel = "$miniPercent%",
                         progressionFraction = state.currentProgression.toFloat().coerceIn(0f, 1f),
@@ -1502,6 +1632,10 @@ fun ReaderScreen(
                         blurRadius = if (isVoicePopover) ttsBlurRadius else 22.dp,
                         surfaceAlphaMultiplier = hudGhostAlpha,
                         chromeAlpha = hudGhostAlpha,
+                        liquidGlass = isVoicePopover && ttsLiquidGlass,
+                        backdropDimAlpha = if (isVoicePopover) ttsBackdropDimAlpha else 0f,
+                        shadowElevation = if (isVoicePopover) (ttsShadow * 22f).dp else 18.dp,
+                        sheenStrength = if (isVoicePopover) ttsDepth * 1.4f else 1f,
                         maxHeight = (screenHeight * POPOVER_MAX_HEIGHT_RATIO).coerceAtLeast(320.dp),
                         onDismiss = { activePopover = null },
                         modifier = Modifier.align(Alignment.Center),
@@ -1701,6 +1835,12 @@ fun ReaderScreen(
                 TextLookupDialog(
                     initialText = initial,
                     onDismiss = callbacks.onDismissLookup,
+                    aiAvailability = state.aiAvailability,
+                    onTranslateWithLocalAi = callbacks.onTranslateWithLocalAi,
+                    onOpenLocalAiSettings = {
+                        callbacks.onDismissLookup()
+                        callbacks.onOpenLocalAiSettings()
+                    },
                 )
             }
 
@@ -1752,6 +1892,7 @@ fun ReaderScreen(
                         activeDrag = drag,
                         settings = state.settings,
                         chrome = chrome,
+                        liveGeometry = if (isTextBook) liveGuideGeometry else null,
                     )
                 }
             }
@@ -2312,6 +2453,9 @@ private fun QuietReaderBottomDrawer(
     surfaceAlpha: Float? = null,
     blurRadius: Dp = 22.dp,
     depth: Float? = null,
+    shadow: Float? = null,
+    liquidGlass: Boolean = false,
+    backdropDimAlpha: Float = 0f,
     onTotalDrawerHeightPxChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -2447,8 +2591,10 @@ private fun QuietReaderBottomDrawer(
         blurRadius = blurRadius,
         sheenStrength = if (depth != null) depth * 1.4f else 1f,
         surfaceAlphaMultiplier = bgAlphaScale,
+        liquidGlass = liquidGlass,
+        backdropDimAlpha = backdropDimAlpha,
         tonalElevation = 0.dp,
-        shadowElevation = if (depth != null) (depth * 18f).dp else 14.dp,
+        shadowElevation = if (shadow != null) (shadow * 22f).dp else 14.dp,
     ) {
         Column(
             modifier =
@@ -3813,9 +3959,7 @@ private fun resolveTtsPlayerChrome(
         } else {
             lerp(chrome.surface, Color.Black, clampedDim * TTS_PLAYER_SURFACE_DIM_FACTOR)
         }
-    val dimmedAccent = lerp(chrome.accent, baseSurface, clampedDim * TTS_PLAYER_ACCENT_DIM_FACTOR)
-    val dimmedInk = lerp(chrome.ink, baseSurface, clampedDim * TTS_PLAYER_INK_DIM_FACTOR)
-    val dimmedInkMuted = lerp(chrome.inkMuted, baseSurface, clampedDim * TTS_PLAYER_MUTED_DIM_FACTOR)
+    val useLightInk = !chrome.isDark && baseSurface.luminance() < 0.30f
     val dimmedBorder =
         if (isOledDark) {
             lerp(Color.White.copy(alpha = TTS_PLAYER_OLED_BORDER_ALPHA), Color.Black, clampedDim * TTS_PLAYER_BORDER_DIM_FACTOR)
@@ -3824,9 +3968,8 @@ private fun resolveTtsPlayerChrome(
         }
     return chrome.copy(
         surface = baseSurface,
-        ink = dimmedInk,
-        inkMuted = dimmedInkMuted,
-        accent = dimmedAccent,
+        ink = if (useLightInk) Color(0xFFF3EFE9) else chrome.ink,
+        inkMuted = if (useLightInk) Color(0xFFC8C0B4) else chrome.inkMuted,
         border = dimmedBorder,
     )
 }
@@ -3840,6 +3983,8 @@ private fun ReaderTtsMiniPlayerBar(
     transparency: Float,
     blurRadius: Dp = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP.dp,
     depth: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
+    glassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.FROSTED,
+    shadow: Float = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
     chapterLabel: String,
     progressLabel: String,
     progressionFraction: Float,
@@ -3860,12 +4005,17 @@ private fun ReaderTtsMiniPlayerBar(
         remember(chrome, isOledDark, dimLevel) {
             resolveTtsPlayerChrome(chrome = chrome, isOledDark = isOledDark, dimLevel = dimLevel)
         }
+    val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
+    val isLiquid = glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+    val clampedDim = dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+    val backdropDimAlpha = if (isGlass) clampedDim * TTS_PLAYER_BACKDROP_DIM_FACTOR else 0f
     val surfaceAlpha =
         (1f - transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY))
             .coerceIn(TTS_PLAYER_MIN_SURFACE_ALPHA, 1f)
     val clampedDepth = depth.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH)
-    val cardShadowDp = (clampedDepth * 21f).dp
-    val pillShadowDp = (clampedDepth * 12f).dp
+    val clampedShadow = shadow.coerceIn(ReaderSettings.MIN_TTS_PLAYER_SHADOW, ReaderSettings.MAX_TTS_PLAYER_SHADOW)
+    val cardShadowDp = (clampedShadow * 24f).dp
+    val pillShadowDp = (clampedShadow * 14f).dp
     val sheenStrength = clampedDepth * 1.4f
     val borderStroke =
         if (clampedDepth > 0.01f) {
@@ -3935,6 +4085,8 @@ private fun ReaderTtsMiniPlayerBar(
                         border = borderStroke,
                         shadowElevation = pillShadowDp,
                         sheenStrength = sheenStrength,
+                        liquidGlass = isLiquid,
+                        backdropDimAlpha = backdropDimAlpha,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
@@ -3977,6 +4129,8 @@ private fun ReaderTtsMiniPlayerBar(
                         border = borderStroke,
                         shadowElevation = pillShadowDp,
                         sheenStrength = sheenStrength,
+                        liquidGlass = isLiquid,
+                        backdropDimAlpha = backdropDimAlpha,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
@@ -4026,6 +4180,8 @@ private fun ReaderTtsMiniPlayerBar(
             border = borderStroke,
             shadowElevation = cardShadowDp,
             sheenStrength = sheenStrength,
+            liquidGlass = isLiquid,
+            backdropDimAlpha = backdropDimAlpha,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onOpenControls),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -4224,14 +4380,10 @@ private const val DRAG_SNAP_THRESHOLD_DP = 36f
 private const val BOOKMARK_RIBBON_END_DP = 36f
 private const val EXTRA_DIM_OFF_TAIL_START = 0.86f
 private const val TTS_PLAYER_SURFACE_DIM_FACTOR = 0.65f
-private const val TTS_PLAYER_ACCENT_DIM_FACTOR = 0.55f
-private const val TTS_PLAYER_INK_DIM_FACTOR = 0.42f
-private const val TTS_PLAYER_MUTED_DIM_FACTOR = 0.38f
+private const val TTS_PLAYER_BACKDROP_DIM_FACTOR = 0.78f
 private const val TTS_PLAYER_BORDER_DIM_FACTOR = 0.40f
 private const val TTS_PLAYER_OLED_BORDER_ALPHA = 0.16f
 private const val TTS_PLAYER_MIN_SURFACE_ALPHA = 0.18f
-private const val TTS_PLAYER_CARD_SHADOW_DP = 14
-private const val TTS_PLAYER_PILL_SHADOW_DP = 8
 private const val CHAPTER_ROW_DIVIDER_ALPHA_DARK = 0.06f
 private const val CHAPTER_ROW_DIVIDER_ALPHA_LIGHT = 0.05f
 private const val CHAPTER_HEADER_DIVIDER_ALPHA_DARK = 0.10f

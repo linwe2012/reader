@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,9 +43,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
@@ -52,7 +58,9 @@ import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
@@ -76,9 +84,14 @@ import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.LocalAiModelSpec
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.TtsDialogueConfig
 import com.linleon.reader.model.TtsPlaybackState
+import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
+import com.linleon.reader.model.TtsVoiceSlot
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
@@ -107,6 +120,11 @@ fun TtsSettingsScreen(
     onSetDoubleTapToJumpSentence: (Boolean) -> Unit = {},
     ttsOverlayBlurEnabled: Boolean = true,
     onSetTtsOverlayBlurEnabled: (Boolean) -> Unit = {},
+    ttsPlayerGlassStyle: TtsPlayerGlassStyle =
+        if (ttsOverlayBlurEnabled) TtsPlayerGlassStyle.FROSTED else TtsPlayerGlassStyle.SOLID,
+    onSetTtsPlayerGlassStyle: (TtsPlayerGlassStyle) -> Unit = { style ->
+        onSetTtsOverlayBlurEnabled(style != TtsPlayerGlassStyle.SOLID)
+    },
     ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
     onSetTtsPlayerDimLevel: (Float) -> Unit = {},
     ttsPlayerTransparency: Float = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
@@ -115,7 +133,14 @@ fun TtsSettingsScreen(
     onSetTtsPlayerBlurRadiusDp: (Float) -> Unit = {},
     ttsPlayerDepth: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
     onSetTtsPlayerDepth: (Float) -> Unit = {},
+    ttsPlayerShadow: Float = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
+    onSetTtsPlayerShadow: (Float) -> Unit = {},
     onSetAndroidEngine: (String?) -> Unit = {},
+    dialogueConfig: TtsDialogueConfig = TtsDialogueConfig(),
+    installedAiModels: List<LocalAiModelSpec> = emptyList(),
+    onUpdateDialogueConfig: (TtsDialogueConfig) -> Unit = {},
+    onClearDialogueCache: () -> Unit = {},
+    onOpenLocalAiSettings: () -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     val chrome =
@@ -155,6 +180,8 @@ fun TtsSettingsScreen(
     val isPlaying = state.playbackState == TtsPlaybackState.PLAYING
     val isBuffering = state.playbackState == TtsPlaybackState.BUFFERING
     var showVoicePicker by remember { mutableStateOf(false) }
+    var editingVoiceSlot by remember { mutableStateOf<TtsVoiceSlot?>(null) }
+    var dialogueCacheCleared by remember { mutableStateOf(false) }
 
     if (showVoicePicker) {
         TtsVoicePickerDialog(
@@ -167,6 +194,30 @@ fun TtsSettingsScreen(
             onPreviewVoice = onPreviewVoice,
             onStopPreview = onStopPreview,
             onDismiss = { showVoicePicker = false },
+        )
+    }
+    editingVoiceSlot?.let { slot ->
+        TtsVoicePickerDialog(
+            state = state.copy(selectedVoiceId = dialogueConfig.voiceIdFor(slot)),
+            formattedVoices = formattedVoices,
+            prioritizedLanguages = prioritizedLanguages,
+            chrome = chrome,
+            onSelectLanguage = {},
+            onSelectVoice = { id ->
+                val voiceId = id.ifBlank { null }
+                val updated =
+                    when (slot) {
+                        TtsVoiceSlot.MALE_1 -> dialogueConfig.copy(male1VoiceId = voiceId)
+                        TtsVoiceSlot.MALE_2 -> dialogueConfig.copy(male2VoiceId = voiceId)
+                        TtsVoiceSlot.FEMALE_1 -> dialogueConfig.copy(female1VoiceId = voiceId)
+                        TtsVoiceSlot.FEMALE_2 -> dialogueConfig.copy(female2VoiceId = voiceId)
+                        TtsVoiceSlot.NARRATOR -> dialogueConfig
+                    }
+                onUpdateDialogueConfig(updated)
+            },
+            onPreviewVoice = null,
+            onStopPreview = null,
+            onDismiss = { editingVoiceSlot = null },
         )
     }
 
@@ -202,31 +253,6 @@ fun TtsSettingsScreen(
             // 1. Language, Voice & Quick Preview
             TtsSectionLabel(stringResource(UiR.string.tts_language_and_voice), chrome)
             QuietGroupCard(chrome = chrome) {
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.tts_multilingual_mode),
-                    subtitle = stringResource(UiR.string.tts_multilingual_mode_sub),
-                    checked = state.multilingualMode,
-                    onCheckedChange = onSetMultilingualMode,
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.tts_strip_quotes),
-                    subtitle = stringResource(UiR.string.tts_strip_quotes_sub),
-                    checked = state.stripQuotesAndSymbols,
-                    onCheckedChange = onSetStripQuotesAndSymbols,
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.tts_double_tap_jump),
-                    subtitle = stringResource(UiR.string.tts_double_tap_jump_sub),
-                    checked = doubleTapToJumpSentence,
-                    onCheckedChange = onSetDoubleTapToJumpSentence,
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-
                 if (formattedVoices.isEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -356,11 +382,56 @@ fun TtsSettingsScreen(
                 }
             }
 
-            // 2. Player Style
+            // 2. Reading & Text
+            TtsSectionLabel(stringResource(UiR.string.tts_reading_and_text), chrome)
+            QuietGroupCard(chrome = chrome) {
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.tts_multilingual_mode),
+                    subtitle = stringResource(UiR.string.tts_multilingual_mode_sub),
+                    checked = state.multilingualMode,
+                    onCheckedChange = onSetMultilingualMode,
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.tts_strip_quotes),
+                    subtitle = stringResource(UiR.string.tts_strip_quotes_sub),
+                    checked = state.stripQuotesAndSymbols,
+                    onCheckedChange = onSetStripQuotesAndSymbols,
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.tts_double_tap_jump),
+                    subtitle = stringResource(UiR.string.tts_double_tap_jump_sub),
+                    checked = doubleTapToJumpSentence,
+                    onCheckedChange = onSetDoubleTapToJumpSentence,
+                    chrome = chrome,
+                )
+            }
+
+            // 2. AI Multi-Voice Dialogue
+            TtsSectionLabel(stringResource(UiR.string.tts_ai_dialogue_section), chrome)
+            TtsAiDialogueCard(
+                config = dialogueConfig,
+                installedAiModels = installedAiModels,
+                formattedVoices = formattedVoices,
+                cacheCleared = dialogueCacheCleared,
+                chrome = chrome,
+                onUpdateConfig = onUpdateDialogueConfig,
+                onPickVoiceSlot = { slot -> editingVoiceSlot = slot },
+                onClearCache = {
+                    onClearDialogueCache()
+                    dialogueCacheCleared = true
+                },
+                onOpenLocalAiSettings = onOpenLocalAiSettings,
+            )
+
+            // 3. Player Style
             TtsSectionLabel(stringResource(UiR.string.tts_player_style), chrome)
             TtsPlayerStyleCard(
-                ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
-                onSetTtsOverlayBlurEnabled = onSetTtsOverlayBlurEnabled,
+                glassStyle = ttsPlayerGlassStyle,
+                onSetGlassStyle = onSetTtsPlayerGlassStyle,
                 dimLevel = ttsPlayerDimLevel,
                 onSetDimLevel = onSetTtsPlayerDimLevel,
                 transparency = ttsPlayerTransparency,
@@ -369,6 +440,8 @@ fun TtsSettingsScreen(
                 onSetBlurRadiusDp = onSetTtsPlayerBlurRadiusDp,
                 depth = ttsPlayerDepth,
                 onSetDepth = onSetTtsPlayerDepth,
+                shadow = ttsPlayerShadow,
+                onSetShadow = onSetTtsPlayerShadow,
                 chrome = chrome,
             )
 
@@ -542,6 +615,230 @@ fun TtsSettingsScreen(
 }
 
 @Composable
+private fun TtsAiDialogueCard(
+    config: TtsDialogueConfig,
+    installedAiModels: List<LocalAiModelSpec>,
+    formattedVoices: List<FormattedTtsVoice>,
+    cacheCleared: Boolean,
+    chrome: QuietChromeTokens,
+    onUpdateConfig: (TtsDialogueConfig) -> Unit,
+    onPickVoiceSlot: (TtsVoiceSlot) -> Unit,
+    onClearCache: () -> Unit,
+    onOpenLocalAiSettings: () -> Unit,
+) {
+    val narratorFallback = stringResource(UiR.string.tts_ai_slot_use_narrator)
+    QuietGroupCard(chrome = chrome) {
+        QuietSwitchRow(
+            title = stringResource(UiR.string.tts_ai_dialogue_enable),
+            subtitle = stringResource(UiR.string.tts_ai_dialogue_enable_sub),
+            checked = config.enabled,
+            onCheckedChange = { onUpdateConfig(config.copy(enabled = it)) },
+            chrome = chrome,
+        )
+        AnimatedVisibility(visible = config.enabled) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.tts_ai_tone_modulation),
+                    subtitle = stringResource(UiR.string.tts_ai_tone_modulation_sub),
+                    checked = config.toneModulationEnabled,
+                    onCheckedChange = { onUpdateConfig(config.copy(toneModulationEnabled = it)) },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                Text(
+                    text = stringResource(UiR.string.tts_ai_backend_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                )
+                val backends =
+                    listOf(
+                        LocalAiBackend.AUTO,
+                        LocalAiBackend.AICORE,
+                        LocalAiBackend.LITERT_LM,
+                        LocalAiBackend.OFF,
+                    )
+                val backendLabels =
+                    listOf(
+                        stringResource(UiR.string.ai_backend_auto),
+                        stringResource(UiR.string.ai_backend_aicore),
+                        stringResource(UiR.string.ai_backend_litert),
+                        stringResource(UiR.string.ai_backend_off),
+                    )
+                val selectedBackendIdx = backends.indexOf(config.backend).coerceAtLeast(0)
+                QuietSegmentedControl(
+                    items = backendLabels,
+                    selectedIndex = selectedBackendIdx,
+                    onSelect = { idx -> onUpdateConfig(config.copy(backend = backends[idx])) },
+                    chrome = chrome,
+                )
+
+                if (config.backend == LocalAiBackend.AUTO || config.backend == LocalAiBackend.LITERT_LM) {
+                    QuietHairlineDivider(chrome)
+                    Text(
+                        text = stringResource(UiR.string.tts_ai_model_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.ink,
+                    )
+                    EngineOptionRow(
+                        title = stringResource(UiR.string.label_auto),
+                        subtitle = stringResource(UiR.string.tts_ai_model_default),
+                        selected = config.modelId == null,
+                        chrome = chrome,
+                        onClick = { onUpdateConfig(config.copy(modelId = null)) },
+                    )
+                    for (model in installedAiModels) {
+                        EngineOptionRow(
+                            title = model.displayName,
+                            subtitle = model.recommendedFor,
+                            selected = config.modelId == model.id,
+                            chrome = chrome,
+                            onClick = { onUpdateConfig(config.copy(modelId = model.id)) },
+                        )
+                    }
+                    if (installedAiModels.isEmpty()) {
+                        Text(
+                            text = stringResource(UiR.string.tts_ai_no_models_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .quietPressHighlight(
+                                    chrome = chrome,
+                                    onClick = onOpenLocalAiSettings,
+                                    cornerRadius = 12.dp,
+                                    bleedHorizontal = 6.dp,
+                                    bleedVertical = 4.dp,
+                                ).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TtsQuietIconBadge(Lucide.Settings, chrome)
+                        Text(
+                            text = stringResource(UiR.string.tts_ai_open_local_ai),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            Lucide.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = chrome.inkMuted,
+                        )
+                    }
+                }
+
+                QuietHairlineDivider(chrome)
+                Text(
+                    text = stringResource(UiR.string.tts_ai_voice_slots_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                )
+                val slotRows =
+                    listOf(
+                        TtsVoiceSlot.MALE_1 to stringResource(UiR.string.tts_ai_voice_slot_male_1),
+                        TtsVoiceSlot.MALE_2 to stringResource(UiR.string.tts_ai_voice_slot_male_2),
+                        TtsVoiceSlot.FEMALE_1 to stringResource(UiR.string.tts_ai_voice_slot_female_1),
+                        TtsVoiceSlot.FEMALE_2 to stringResource(UiR.string.tts_ai_voice_slot_female_2),
+                    )
+                for ((slot, label) in slotRows) {
+                    val assignedId = config.voiceIdFor(slot)
+                    val assignedTitle =
+                        assignedId?.let { id ->
+                            formattedVoices.firstOrNull { it.voice.id == id }?.displayTitle ?: id
+                        } ?: narratorFallback
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .quietPressHighlight(
+                                    chrome = chrome,
+                                    onClick = { onPickVoiceSlot(slot) },
+                                    cornerRadius = 12.dp,
+                                    bleedHorizontal = 6.dp,
+                                    bleedVertical = 4.dp,
+                                ).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TtsQuietIconBadge(Lucide.Volume2, chrome)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.ink,
+                            )
+                            Text(
+                                text = assignedTitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (assignedId != null) chrome.accent else chrome.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            Lucide.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = chrome.inkMuted,
+                        )
+                    }
+                }
+
+                QuietHairlineDivider(chrome)
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .quietPressHighlight(
+                                chrome = chrome,
+                                onClick = onClearCache,
+                                cornerRadius = 12.dp,
+                                bleedHorizontal = 6.dp,
+                                bleedVertical = 4.dp,
+                            ).padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TtsQuietIconBadge(Lucide.RefreshCw, chrome)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(UiR.string.tts_ai_clear_cache),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text =
+                                if (cacheCleared) {
+                                    stringResource(UiR.string.tts_ai_cache_cleared)
+                                } else {
+                                    stringResource(UiR.string.tts_ai_clear_cache_sub)
+                                },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (cacheCleared) chrome.accent else chrome.inkMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun EngineOptionRow(
     title: String,
     subtitle: String,
@@ -594,8 +891,8 @@ private fun EngineOptionRow(
 
 @Composable
 private fun TtsPlayerStyleCard(
-    ttsOverlayBlurEnabled: Boolean,
-    onSetTtsOverlayBlurEnabled: (Boolean) -> Unit,
+    glassStyle: TtsPlayerGlassStyle,
+    onSetGlassStyle: (TtsPlayerGlassStyle) -> Unit,
     dimLevel: Float,
     onSetDimLevel: (Float) -> Unit,
     transparency: Float,
@@ -604,8 +901,11 @@ private fun TtsPlayerStyleCard(
     onSetBlurRadiusDp: (Float) -> Unit,
     depth: Float,
     onSetDepth: (Float) -> Unit,
+    shadow: Float,
+    onSetShadow: (Float) -> Unit,
     chrome: QuietChromeTokens,
 ) {
+    val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
     val clampedDim =
         dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
     val clampedTransparency =
@@ -614,186 +914,339 @@ private fun TtsPlayerStyleCard(
         blurRadiusDp.coerceIn(ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP, ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP)
     val clampedDepth =
         depth.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH)
+    val clampedShadow =
+        shadow.coerceIn(ReaderSettings.MIN_TTS_PLAYER_SHADOW, ReaderSettings.MAX_TTS_PLAYER_SHADOW)
     val dimPercent = (clampedDim * PERCENT_SCALE).roundToInt()
     val transparencyPercent = (clampedTransparency * PERCENT_SCALE).roundToInt()
     val depthPercent = (clampedDepth * PERCENT_SCALE).roundToInt()
+    val shadowPercent = (clampedShadow * PERCENT_SCALE).roundToInt()
+    val blurLabel = stringResource(UiR.string.tts_player_blur_radius)
+    val dimLabel = stringResource(UiR.string.tts_player_dimness)
+    val transparencyLabel = stringResource(UiR.string.tts_player_transparency)
+    val depthLabel = stringResource(UiR.string.tts_player_depth)
+    val shadowLabel = stringResource(UiR.string.tts_player_shadow)
+    val compactLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val compactValueStyle = MaterialTheme.typography.labelMedium
+    val labelWidth =
+        rememberTtsMaxTextWidthDp(
+            listOf(blurLabel, dimLabel, transparencyLabel, depthLabel, shadowLabel),
+            compactLabelStyle,
+        )
+    val valueWidth =
+        rememberTtsMaxTextWidthDp(
+            listOf("100%", "${ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP.roundToInt()}dp"),
+            compactValueStyle,
+        )
+    val glassStyles =
+        listOf(
+            TtsPlayerGlassStyle.SOLID,
+            TtsPlayerGlassStyle.FROSTED,
+            TtsPlayerGlassStyle.LIQUID_GLASS,
+        )
+    val glassStyleLabels =
+        listOf(
+            stringResource(UiR.string.tts_player_style_solid_short),
+            stringResource(UiR.string.tts_player_style_frosted_short),
+            stringResource(UiR.string.tts_player_style_liquid_short),
+        )
     QuietGroupCard(chrome = chrome) {
         TtsPlayerStylePreview(
-            ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
+            glassStyle = glassStyle,
             dimLevel = clampedDim,
             transparency = clampedTransparency,
             blurRadiusDp = clampedBlur,
             depth = clampedDepth,
+            shadow = clampedShadow,
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        QuietSwitchRow(
-            title = stringResource(UiR.string.tts_overlay_blur_title),
-            subtitle = stringResource(UiR.string.tts_overlay_blur_sub),
-            checked = ttsOverlayBlurEnabled,
-            onCheckedChange = onSetTtsOverlayBlurEnabled,
-            chrome = chrome,
-        )
-        AnimatedVisibility(visible = ttsOverlayBlurEnabled) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(UiR.string.tts_player_glass_style),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            QuietSegmentedControl(
+                items = glassStyleLabels,
+                selectedIndex = glassStyles.indexOf(glassStyle).coerceAtLeast(0),
+                onSelect = { idx -> onSetGlassStyle(glassStyles[idx]) },
+                chrome = chrome,
+            )
+        }
+        AnimatedVisibility(visible = isGlass) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 QuietHairlineDivider(chrome)
+                TtsCompactStepperSliderRow(
+                    label = blurLabel,
+                    valueText = "${clampedBlur.roundToInt()}dp",
+                    value = clampedBlur,
+                    valueRange =
+                        ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP..ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP,
+                    defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
+                    step = STYLE_BLUR_STEP_DP,
+                    onValueChange = onSetBlurRadiusDp,
+                    chrome = chrome,
+                    labelWidth = labelWidth,
+                    valueWidth = valueWidth,
+                )
+            }
+        }
+        QuietHairlineDivider(chrome)
+        TtsCompactStepperSliderRow(
+            label = dimLabel,
+            valueText = "$dimPercent%",
+            value = clampedDim,
+            valueRange = ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL,
+            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
+            step = STYLE_PERCENT_STEP,
+            onValueChange = onSetDimLevel,
+            chrome = chrome,
+            labelWidth = labelWidth,
+            valueWidth = valueWidth,
+        )
+        QuietHairlineDivider(chrome)
+        TtsCompactStepperSliderRow(
+            label = transparencyLabel,
+            valueText = "$transparencyPercent%",
+            value = clampedTransparency,
+            valueRange = ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY..ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY,
+            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
+            step = STYLE_PERCENT_STEP,
+            onValueChange = onSetTransparency,
+            chrome = chrome,
+            labelWidth = labelWidth,
+            valueWidth = valueWidth,
+        )
+        QuietHairlineDivider(chrome)
+        TtsCompactStepperSliderRow(
+            label = depthLabel,
+            valueText = "$depthPercent%",
+            value = clampedDepth,
+            valueRange = ReaderSettings.MIN_TTS_PLAYER_DEPTH..ReaderSettings.MAX_TTS_PLAYER_DEPTH,
+            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
+            step = STYLE_PERCENT_STEP,
+            onValueChange = onSetDepth,
+            chrome = chrome,
+            labelWidth = labelWidth,
+            valueWidth = valueWidth,
+        )
+        QuietHairlineDivider(chrome)
+        TtsCompactStepperSliderRow(
+            label = shadowLabel,
+            valueText = "$shadowPercent%",
+            value = clampedShadow,
+            valueRange = ReaderSettings.MIN_TTS_PLAYER_SHADOW..ReaderSettings.MAX_TTS_PLAYER_SHADOW,
+            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
+            step = STYLE_PERCENT_STEP,
+            onValueChange = onSetShadow,
+            chrome = chrome,
+            labelWidth = labelWidth,
+            valueWidth = valueWidth,
+        )
+    }
+}
+
+@Composable
+private fun rememberTtsMaxTextWidthDp(
+    texts: List<String>,
+    style: TextStyle,
+): Dp {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(texts, style, density) {
+        val maxPx = texts.maxOfOrNull { textMeasurer.measure(text = it, style = style, maxLines = 1).size.width } ?: 0
+        with(density) { maxPx.toDp() + 2.dp }
+    }
+}
+
+@Composable
+private fun TtsCompactStepperSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    step: Float,
+    onValueChange: (Float) -> Unit,
+    chrome: QuietChromeTokens,
+    labelWidth: Dp,
+    valueWidth: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val canDecrease = value > valueRange.start + STYLE_STEP_EPSILON
+    val canIncrease = value < valueRange.endInclusive - STYLE_STEP_EPSILON
+    val buttonBg = chrome.ink.copy(alpha = if (chrome.isDark) 0.10f else 0.06f)
+    val buttonSize = STYLE_STEPPER_BUTTON_SIZE_DP.dp
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val singleLineOverhead = labelWidth + valueWidth + (buttonSize * 2) + (STYLE_ROW_GAP_DP.dp * 4)
+        val fitsSingleLine = maxWidth - singleLineOverhead >= STYLE_MIN_SLIDER_WIDTH_DP.dp
+        if (fitsSingleLine) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(STYLE_ROW_GAP_DP.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(labelWidth),
+                )
+                TtsCompactStepperButton(
+                    icon = Lucide.Minus,
+                    contentDescription = stringResource(UiR.string.tts_decrease_cd, label),
+                    enabled = canDecrease,
+                    buttonBg = buttonBg,
+                    chrome = chrome,
+                    buttonSize = buttonSize,
+                    onClick = { onValueChange((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                )
+                QuietThinSlider(
+                    value = value,
+                    onValueChange = onValueChange,
+                    chrome = chrome,
+                    valueRange = valueRange,
+                    defaultValue = defaultValue,
+                    height = STYLE_SLIDER_HEIGHT_DP.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                TtsCompactStepperButton(
+                    icon = Lucide.Plus,
+                    contentDescription = stringResource(UiR.string.tts_increase_cd, label),
+                    enabled = canIncrease,
+                    buttonBg = buttonBg,
+                    chrome = chrome,
+                    buttonSize = buttonSize,
+                    onClick = { onValueChange((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                )
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    modifier = Modifier.width(valueWidth),
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(UiR.string.tts_player_blur_radius),
+                        text = label,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = chrome.ink,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (abs(clampedBlur - ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP) > 0.5f) {
-                            TextButton(onClick = { onSetBlurRadiusDp(ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP) }) {
-                                Text(stringResource(UiR.string.action_reset), color = chrome.accent)
-                            }
-                        }
-                        Text(
-                            text = "${clampedBlur.roundToInt()}dp",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = chrome.accent,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    Text(
+                        text = valueText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = chrome.inkMuted,
+                    )
                 }
-                QuietThinSlider(
-                    value = clampedBlur,
-                    onValueChange = onSetBlurRadiusDp,
-                    chrome = chrome,
-                    valueRange =
-                        ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP..ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP,
-                    defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(STYLE_ROW_GAP_DP.dp),
+                ) {
+                    TtsCompactStepperButton(
+                        icon = Lucide.Minus,
+                        contentDescription = stringResource(UiR.string.tts_decrease_cd, label),
+                        enabled = canDecrease,
+                        buttonBg = buttonBg,
+                        chrome = chrome,
+                        buttonSize = buttonSize,
+                        onClick = { onValueChange((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                    )
+                    QuietThinSlider(
+                        value = value,
+                        onValueChange = onValueChange,
+                        chrome = chrome,
+                        valueRange = valueRange,
+                        defaultValue = defaultValue,
+                        height = STYLE_SLIDER_HEIGHT_DP.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TtsCompactStepperButton(
+                        icon = Lucide.Plus,
+                        contentDescription = stringResource(UiR.string.tts_increase_cd, label),
+                        enabled = canIncrease,
+                        buttonBg = buttonBg,
+                        chrome = chrome,
+                        buttonSize = buttonSize,
+                        onClick = { onValueChange((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+                    )
+                }
             }
         }
-        QuietHairlineDivider(chrome)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(UiR.string.tts_player_dimness),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = chrome.ink,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (abs(clampedDim - ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL) > STYLE_RESET_EPSILON) {
-                    TextButton(onClick = { onSetDimLevel(ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL) }) {
-                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
-                    }
-                }
-                Text(
-                    text = "$dimPercent%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = chrome.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        QuietThinSlider(
-            value = clampedDim,
-            onValueChange = onSetDimLevel,
-            chrome = chrome,
-            valueRange = ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL,
-            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
-        )
-        QuietHairlineDivider(chrome)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(UiR.string.tts_player_transparency),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = chrome.ink,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (abs(clampedTransparency - ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY) > STYLE_RESET_EPSILON) {
-                    TextButton(onClick = { onSetTransparency(ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY) }) {
-                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
-                    }
-                }
-                Text(
-                    text = "$transparencyPercent%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = chrome.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        QuietThinSlider(
-            value = clampedTransparency,
-            onValueChange = onSetTransparency,
-            chrome = chrome,
-            valueRange = ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY..ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY,
-            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
-        )
-        QuietHairlineDivider(chrome)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(UiR.string.tts_player_depth),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = chrome.ink,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (abs(clampedDepth - ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH) > STYLE_RESET_EPSILON) {
-                    TextButton(onClick = { onSetDepth(ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH) }) {
-                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
-                    }
-                }
-                Text(
-                    text = "$depthPercent%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = chrome.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        QuietThinSlider(
-            value = clampedDepth,
-            onValueChange = onSetDepth,
-            chrome = chrome,
-            valueRange = ReaderSettings.MIN_TTS_PLAYER_DEPTH..ReaderSettings.MAX_TTS_PLAYER_DEPTH,
-            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
+    }
+}
+
+@Composable
+private fun TtsCompactStepperButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    buttonBg: Color,
+    chrome: QuietChromeTokens,
+    buttonSize: Dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(buttonSize)
+                .clip(RoundedCornerShape(10.dp))
+                .background(buttonBg)
+                .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = chrome.ink.copy(alpha = if (enabled) 1f else STYLE_DISABLED_ICON_ALPHA),
+            modifier = Modifier.size(14.dp),
         )
     }
 }
 
 @Composable
 private fun TtsPlayerStylePreview(
-    ttsOverlayBlurEnabled: Boolean,
+    glassStyle: TtsPlayerGlassStyle,
     dimLevel: Float,
     transparency: Float,
     blurRadiusDp: Float,
     depth: Float,
+    shadow: Float,
     chrome: QuietChromeTokens,
 ) {
     val backdropState = rememberQuietGlassBackdropState()
+    val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
+    val isLiquid = glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val dimmedSurface = lerp(chrome.surface, Color.Black, dimLevel * 0.65f)
+    val backdropDimAlpha = if (isGlass) dimLevel * 0.78f else 0f
+    val useLightInk = !chrome.isDark && dimmedSurface.luminance() < 0.30f
     val playerChrome =
         chrome.copy(
             surface = dimmedSurface,
-            accent = lerp(chrome.accent, dimmedSurface, dimLevel * 0.55f),
-            ink = lerp(chrome.ink, dimmedSurface, dimLevel * 0.42f),
-            inkMuted = lerp(chrome.inkMuted, dimmedSurface, dimLevel * 0.38f),
+            ink = if (useLightInk) Color(0xFFF3EFE9) else chrome.ink,
+            inkMuted = if (useLightInk) Color(0xFFC8C0B4) else chrome.inkMuted,
             border = lerp(chrome.border, dimmedSurface, dimLevel * 0.40f),
         )
     val surfaceAlpha = (1f - transparency).coerceIn(0.18f, 1f)
@@ -804,41 +1257,56 @@ private fun TtsPlayerStylePreview(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .height(112.dp)
+                .height(136.dp)
                 .clip(previewShape)
-                .background(chrome.bg)
                 .border(1.dp, chrome.border, previewShape),
     ) {
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .captureQuietGlassBackdrop(backdropState, enabled = ttsOverlayBlurEnabled)
+                    .captureQuietGlassBackdrop(backdropState, enabled = isGlass)
+                    .background(chrome.bg)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    text = "Chapter IV · The Quiet Lantern", // i18n-ignore
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chrome.ink.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(3.dp)
+                                .height(14.dp)
+                                .clip(CircleShape)
+                                .background(chrome.accent),
+                    )
+                    Text(
+                        text = "Chapter IV · The Quiet Lantern", // i18n-ignore
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text =
                         "Light filtered through the frosted glass pane, softening the ink along the margin " +
-                            "as the page turned slowly in the stillness.", // i18n-ignore
+                            "as the page turned slowly in the stillness. Outside the harbor bells chimed " +
+                            "across the dark water while the lantern cast a warm amber glow over every " +
+                            "line of the open chapter beneath the reader's hand.", // i18n-ignore
                     style = MaterialTheme.typography.bodySmall,
-                    color = chrome.ink.copy(alpha = 0.70f),
-                    maxLines = 4,
+                    color = chrome.ink.copy(alpha = 0.88f),
+                    maxLines = 6,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         CompositionLocalProvider(
             LocalQuietGlassBackdrop provides backdropState,
-            LocalQuietGlassEnabled provides ttsOverlayBlurEnabled,
+            LocalQuietGlassEnabled provides isGlass,
         ) {
             QuietGlassSurface(
                 chrome = playerChrome,
@@ -857,11 +1325,13 @@ private fun TtsPlayerStylePreview(
                         null
                     },
                 tonalElevation = 0.dp,
-                shadowElevation = (depth * 14f).dp,
+                shadowElevation = (shadow * 22f).dp,
                 lightAlpha = surfaceAlpha,
                 darkAlpha = surfaceAlpha,
                 blurRadius = blurRadiusDp.dp,
                 sheenStrength = depth * 1.4f,
+                liquidGlass = isLiquid,
+                backdropDimAlpha = backdropDimAlpha,
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -945,7 +1415,14 @@ private fun TtsPlayerStylePreview(
 }
 
 private const val PERCENT_SCALE = 100f
-private const val STYLE_RESET_EPSILON = 0.01f
+private const val STYLE_BLUR_STEP_DP = 2f
+private const val STYLE_PERCENT_STEP = 0.05f
+private const val STYLE_STEP_EPSILON = 0.0001f
+private const val STYLE_DISABLED_ICON_ALPHA = 0.35f
+private const val STYLE_STEPPER_BUTTON_SIZE_DP = 28
+private const val STYLE_SLIDER_HEIGHT_DP = 30
+private const val STYLE_ROW_GAP_DP = 8
+private const val STYLE_MIN_SLIDER_WIDTH_DP = 96
 
 @Composable
 private fun TtsSectionLabel(

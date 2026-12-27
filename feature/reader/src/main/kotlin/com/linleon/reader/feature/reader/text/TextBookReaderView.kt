@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -102,7 +103,13 @@ import androidx.compose.ui.zIndex
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.AnnotationKind
 import com.linleon.reader.feature.reader.BatteryLevelIcon
+import com.linleon.reader.feature.reader.LiveGuideBand
+import com.linleon.reader.feature.reader.ReaderLiveGuideGeometry
 import com.linleon.reader.feature.reader.TextInlineAnnotation
+import com.linleon.reader.feature.reader.pageturn.PageBitmapRenderConfig
+import com.linleon.reader.feature.reader.pageturn.PageTurnController
+import com.linleon.reader.feature.reader.pageturn.PageTurnDirection
+import com.linleon.reader.feature.reader.pageturn.PageTurnStage
 import com.linleon.reader.feature.reader.rememberBatteryPercent
 import com.linleon.reader.feature.reader.rememberFormattedClock
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
@@ -183,6 +190,21 @@ internal fun textPageContentHeightPx(
 ): Float {
     val lineTolerancePx = if (footerVisible) lineHeightPx.coerceAtLeast(16f) else 0f
     return (contentHeightPx - lineTolerancePx).coerceAtLeast(120f)
+}
+
+/** Inclusive start and exclusive end of the text shown on one paginated page. */
+data class TextPageRange(
+    val startLine: Int,
+    val startOffset: Int,
+    val endLine: Int,
+    val endOffset: Int,
+) {
+    fun contains(
+        line: Int,
+        offset: Int,
+    ): Boolean =
+        (line > startLine || (line == startLine && offset >= startOffset)) &&
+            (line < endLine || (line == endLine && offset < endOffset))
 }
 
 internal data class RenderedPage(
@@ -483,6 +505,7 @@ fun TextBookReaderView(
     bookmarkRibbonActive: Boolean = false,
     annotations: List<TextInlineAnnotation> = emptyList(),
     onVisibleLineRangeChanged: ((Int, Int) -> Unit)? = null,
+    onVisibleTextPageRangeChanged: ((TextPageRange?) -> Unit)? = null,
     onAddAnnotation: ((AnnotationKind, Int, String) -> Unit)? = null,
     onOpenNoteForSelection: ((Int, String) -> Unit)? = null,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
@@ -495,6 +518,8 @@ fun TextBookReaderView(
     onTtsPinchFontScale: ((Float) -> Unit)? = null,
     onUserScrollDuringTts: (() -> Unit)? = null,
     isStageSettled: Boolean = true,
+    isLayoutDragging: Boolean = false,
+    onLiveGuideGeometryChanged: ((ReaderLiveGuideGeometry) -> Unit)? = null,
 ) {
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
     SideEffect {
@@ -553,10 +578,15 @@ fun TextBookReaderView(
     val latestRibbonActive by rememberUpdatedState(bookmarkRibbonActive)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnVisibleRange by rememberUpdatedState(onVisibleLineRangeChanged)
+    val latestOnTextPageRange by rememberUpdatedState(onVisibleTextPageRangeChanged)
+    LaunchedEffect(settings.readingMode) {
+        if (settings.readingMode != ReadingMode.PAGINATED_HORIZONTAL) latestOnTextPageRange?.invoke(null)
+    }
     val latestOnAddAnnotation by rememberUpdatedState(onAddAnnotation)
     val latestOnOpenNote by rememberUpdatedState(onOpenNoteForSelection)
     val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
     var isSelectionToolbarVisible by remember { mutableStateOf(false) }
+    var lastTapOriginNorm by remember { mutableStateOf(Offset(0.78f, 0.52f)) }
     val scrollTextureWithText =
         settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL && settings.scrollBackgroundTextureWithText
     val verticalTextureScrollPx = remember { mutableFloatStateOf(0f) }
@@ -607,10 +637,77 @@ fun TextBookReaderView(
         }
     var readerRootOrigin by remember { mutableStateOf(Offset.Zero) }
     val blockHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
-    LaunchedEffect(isTtsPlayerActive) {
-        if (!isTtsPlayerActive) {
+    val latestOnLiveGuideGeometryChanged by rememberUpdatedState(onLiveGuideGeometryChanged)
+    val trackBlockTargets = isTtsPlayerActive || isLayoutDragging
+    var layoutGeometryVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(trackBlockTargets) {
+        if (!trackBlockTargets) {
             blockHitTargets.clear()
         }
+    }
+    LaunchedEffect(
+        isLayoutDragging,
+        layoutGeometryVersion,
+        readerRootOrigin,
+        baseFontSizeSp,
+        settings.sanitizedLineHeight,
+        settings.sanitizedParagraphSpacingEm,
+    ) {
+        if (!isLayoutDragging) {
+            latestOnLiveGuideGeometryChanged?.invoke(ReaderLiveGuideGeometry())
+            return@LaunchedEffect
+        }
+        val sortedTargets = blockHitTargets.values.sortedBy { it.originInRoot.y }
+        val fallbackFontSizePx = with(density) { baseFontSizeSp.sp.toPx() }
+        val lineGaps = mutableListOf<LiveGuideBand>()
+        for (target in sortedTargets) {
+            val layout = target.layoutResult
+            if (layout.lineCount < 2) continue
+            val relX = target.originInRoot.x - readerRootOrigin.x
+            val relY = target.originInRoot.y - readerRootOrigin.y
+            val rightX = relX + layout.size.width
+            if (rightX <= relX) continue
+            val blockFontSizeUnit = layout.layoutInput.style.fontSize
+            val fontSizePx =
+                if (blockFontSizeUnit.isSp) {
+                    with(density) { blockFontSizeUnit.toPx() }
+                } else {
+                    fallbackFontSizePx
+                }
+            for (i in 0 until layout.lineCount - 1) {
+                val glyphBottom =
+                    (layout.getLineBaseline(i) + fontSizePx * 0.18f).coerceAtMost(layout.getLineBottom(i))
+                val glyphTopNext =
+                    (layout.getLineBaseline(i + 1) - fontSizePx * 0.85f).coerceAtLeast(layout.getLineTop(i + 1))
+                val topY = relY + minOf(glyphBottom, glyphTopNext)
+                val bottomY = relY + maxOf(glyphBottom, glyphTopNext)
+                lineGaps += LiveGuideBand(topY = topY, bottomY = bottomY, leftX = relX, rightX = rightX)
+            }
+        }
+        val paragraphGaps = mutableListOf<LiveGuideBand>()
+        for (i in 0 until sortedTargets.size - 1) {
+            val a = sortedTargets[i]
+            val b = sortedTargets[i + 1]
+            val aRelX = a.originInRoot.x - readerRootOrigin.x
+            val aRelY = a.originInRoot.y - readerRootOrigin.y
+            val bRelX = b.originInRoot.x - readerRootOrigin.x
+            val bRelY = b.originInRoot.y - readerRootOrigin.y
+            val aBottom = aRelY + a.layoutResult.size.height
+            val bTop = bRelY
+            if (bTop - aBottom >= 1f) {
+                val leftX = minOf(aRelX, bRelX)
+                val rightX = maxOf(aRelX + a.layoutResult.size.width, bRelX + b.layoutResult.size.width)
+                if (rightX > leftX) {
+                    paragraphGaps += LiveGuideBand(topY = aBottom, bottomY = bTop, leftX = leftX, rightX = rightX)
+                }
+            }
+        }
+        latestOnLiveGuideGeometryChanged?.invoke(
+            ReaderLiveGuideGeometry(
+                lineGaps = lineGaps,
+                paragraphGaps = paragraphGaps,
+            ),
+        )
     }
 
     val isImmersive = settings.fullScreenMode || focusModeEnabled
@@ -755,6 +852,7 @@ fun TextBookReaderView(
                                         val runNormalTap: () -> Unit = {
                                             val normalizedX = (releasedAtX / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                                             val normalizedY = (releasedAtY / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            lastTapOriginNorm = Offset(normalizedX, normalizedY)
                                             val cell = GestureResolver.resolveCell(normalizedX, normalizedY, cfg)
                                             val action = cfg.tapGrid[cell] ?: ReaderAction.NONE
                                             if (
@@ -1044,6 +1142,8 @@ fun TextBookReaderView(
                         pageLayoutReady = true
                     }
 
+                    var proceduralController by remember { mutableStateOf<PageTurnController?>(null) }
+
                     LaunchedEffect(controller, pages, textWindow, pageLayoutReady) {
                         controller.jumpToLine = { line, charOffset, _ ->
                             if (!pageLayoutReady) {
@@ -1106,19 +1206,23 @@ fun TextBookReaderView(
                                 } else {
                                     settings.pageTurnStyle
                                 }
-                            scope.launch {
-                                when (style) {
-                                    PageTurnStyle.FLIP_3D ->
-                                        pagerState.animateScrollToPage(
-                                            page = target,
-                                            animationSpec =
-                                                tween(
-                                                    durationMillis = settings.bookPageFlipDurationMs,
-                                                    easing = if (delta >= 0) PageTurn3dForwardEasing else PageTurn3dBackwardEasing,
-                                                ),
-                                        )
-                                    PageTurnStyle.SLIDE -> pagerState.animateScrollToPage(target)
-                                    PageTurnStyle.NONE -> pagerState.scrollToPage(target)
+                            if (style.isProcedural) {
+                                val dir = if (delta >= 0) PageTurnDirection.NEXT else PageTurnDirection.PREVIOUS
+                                val started = proceduralController?.startProgrammaticTurn(dir, originNorm = lastTapOriginNorm) == true
+                                if (!started) {
+                                    scope.launch { pagerState.scrollToPage(target) }
+                                }
+                            } else {
+                                scope.launch {
+                                    when (style) {
+                                        PageTurnStyle.SLIDE -> pagerState.animateScrollToPage(target)
+                                        PageTurnStyle.NONE -> pagerState.scrollToPage(target)
+                                        PageTurnStyle.PHYSICAL_CURL,
+                                        PageTurnStyle.RIDGE_PUSH,
+                                        PageTurnStyle.BURN_THROUGH,
+                                        PageTurnStyle.FLUID_INK_WASH,
+                                        -> pagerState.scrollToPage(target)
+                                    }
                                 }
                             }
                         }
@@ -1129,8 +1233,25 @@ fun TextBookReaderView(
                         snapshotFlow { pagerState.settledPage }
                             .distinctUntilChanged()
                             .collect { pageIdx ->
-                                if (!anchorUpdateGate.shouldUpdateAnchor(pageIdx)) return@collect
                                 val page = pages.getOrNull(pageIdx) ?: return@collect
+                                val nextPage = pages.getOrNull(pageIdx + 1)
+                                val pageEnd =
+                                    if (nextPage != null) {
+                                        nextPage.firstLineIndex to nextPage.charOffsetInLine
+                                    } else {
+                                        val lastLine = page.blocks.lastOrNull()?.lineIndex ?: page.firstLineIndex
+                                        val lastLineLength =
+                                            page.blocks
+                                                .asSequence()
+                                                .filter { it.lineIndex == lastLine }
+                                                .sumOf { extractExcerptFull(it).length }
+                                        val initialOffset = if (lastLine == page.firstLineIndex) page.charOffsetInLine else 0
+                                        lastLine to (initialOffset + lastLineLength)
+                                    }
+                                latestOnTextPageRange?.invoke(
+                                    TextPageRange(page.firstLineIndex, page.charOffsetInLine, pageEnd.first, pageEnd.second),
+                                )
+                                if (!anchorUpdateGate.shouldUpdateAnchor(pageIdx)) return@collect
                                 anchorLine = page.firstLineIndex
                                 anchorCharOffset = page.charOffsetInLine
                                 val totalProg =
@@ -1194,57 +1315,26 @@ fun TextBookReaderView(
                                 Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
                             }.getOrDefault(1f) == 0f
                         }
-                    val use3dFlip = settings.animatePageTurns && !reduceMotion && settings.pageTurnStyle == PageTurnStyle.FLIP_3D
+                    val useProceduralTurn =
+                        settings.animatePageTurns &&
+                            !reduceMotion &&
+                            settings.pageTurnStyle.isProcedural &&
+                            !isSelectionToolbarVisible &&
+                            !isLayoutDragging
+                    val use3dFlip = false
                     val pageBacksideColor =
                         remember(palette.isDark) {
                             if (palette.isDark) Color(0xFF171614) else Color(0xFFECE7DC)
                         }
 
-                    HorizontalPager(
-                        state = pagerState,
-                        beyondViewportPageCount = if (adjacentPagesEnabled) 1 else 0,
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .readerBackgroundTexture(
-                                    baseColor = palette.backgroundColor,
-                                    texture = settings.backgroundTexture,
-                                    intensity = settings.sanitizedTextureIntensity,
-                                    isDark = palette.isDark,
-                                    customTexture = settings.activeCustomTexture,
-                                ),
-                    ) { pageIdx ->
-                        if (!pageLayoutReady) return@HorizontalPager
-                        val page = pages.getOrNull(pageIdx) ?: return@HorizontalPager
-                        val offsetProvider: () -> Float = {
-                            if (use3dFlip) {
-                                (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
-                            } else {
-                                0f
-                            }
-                        }
-                        // Keep the actively turning leaf on top across the entire 0° <-> -180° arc (no mid-flip pop).
-                        val isTurningFront by remember(use3dFlip, pageIdx) {
-                            derivedStateOf {
-                                use3dFlip && offsetProvider() > 0f
-                            }
-                        }
-                        val chapterTitle =
-                            remember(page.firstLineIndex, analyzedBook.headings) {
-                                analyzedBook.headings
-                                    .lastOrNull { it.lineIndex <= page.firstLineIndex }
-                                    ?.text
-                                    .orEmpty()
-                            }
-                        val pageProgression =
-                            if (textWindow != null && textWindow.totalLines > 1) {
-                                (page.firstLineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
-                            } else if (pages.size <= 1) {
-                                0.0
-                            } else {
-                                pageIdx.toDouble() / (pages.size - 1)
-                            }
-                        val batteryPercent = rememberBatteryPercent(settings.showFooterBar && settings.showFooterBattery)
+                    if (useProceduralTurn && pageLayoutReady && pages.isNotEmpty()) {
+                        val safeLeftPx = readerInsets.getLeft(density, LayoutDirection.Ltr).toFloat()
+                        val safeTopPx = readerInsets.getTop(density).toFloat()
+                        val safeRightPx = readerInsets.getRight(density, LayoutDirection.Ltr).toFloat()
+                        val safeBottomPx = readerInsets.getBottom(density).toFloat()
+                        val accentArgb = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f).toArgb() }
+                        val codeBgArgb = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f).toArgb() }
+                        val fontSizePx = with(density) { baseFontSizeSp.sp.toPx() }
                         val clockLabel =
                             rememberFormattedClock(
                                 if (settings.showFooterBar) {
@@ -1253,192 +1343,355 @@ fun TextBookReaderView(
                                     com.linleon.reader.model.FooterTimeFormat.OFF
                                 },
                             )
-                        val pageLabel = pagedTextPageLabel(pageIdx, pages.size, textWindow)
-                        val footerRight =
-                            buildFooterMetricText(
-                                showProgress = settings.showFooterProgress,
-                                showPageNumber = settings.showFooterPageNumber,
-                                progression = pageProgression,
-                                pageOrLineLabel = pageLabel,
-                                clockLabel = clockLabel,
-                            )
-                        val accentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
-                        val codeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
-                        Box(
+                        val renderConfig =
+                            remember(
+                                palette,
+                                settings,
+                                selectedCustomFont,
+                                fontSizePx,
+                                gapPx,
+                                horizontalPadPx,
+                                verticalPadPx,
+                                safeLeftPx,
+                                safeTopPx,
+                                safeRightPx,
+                                safeBottomPx,
+                                footerReservePx,
+                                focusModeEnabled,
+                                isTtsPlayerActive,
+                                highlightBgColor,
+                                annotations,
+                            ) {
+                                PageBitmapRenderConfig(
+                                    backgroundArgb = palette.backgroundColor.toArgb(),
+                                    textArgb = palette.textColor.toArgb(),
+                                    accentArgb = accentArgb,
+                                    codeBgArgb = codeBgArgb,
+                                    highlightArgb = highlightBgColor.toArgb(),
+                                    fontFamilyName = settings.fontFamily,
+                                    customFontPath = selectedCustomFont?.filePath,
+                                    fontSizePx = fontSizePx,
+                                    fontWeight = settings.sanitizedFontWeight,
+                                    lineHeightMultiplier = settings.sanitizedLineHeight,
+                                    paragraphGapPx = gapPx,
+                                    letterSpacingEm = settings.sanitizedLetterSpacingEm,
+                                    horizontalMarginPx = horizontalPadPx,
+                                    verticalMarginPx = verticalPadPx,
+                                    safeLeftPx = safeLeftPx,
+                                    safeTopPx = safeTopPx,
+                                    safeRightPx = safeRightPx,
+                                    safeBottomPx = safeBottomPx,
+                                    textAlignment = settings.textAlignment,
+                                    headingBold = settings.headingBold,
+                                    headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                    chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
+                                    chapterTitleBottomMarginLines = settings.sanitizedChapterTitleBottomMarginLines,
+                                    chineseScriptMode = settings.chineseScriptMode,
+                                    showFooterBar = settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive,
+                                    showFooterChapter = settings.showFooterChapter,
+                                    showFooterProgress = settings.showFooterProgress,
+                                    showFooterPageNumber = settings.showFooterPageNumber,
+                                    showFooterSeparator = settings.showFooterSeparator,
+                                    footerHeightPx = footerReservePx,
+                                    annotationsVersion = annotations.hashCode(),
+                                    backgroundTexture = settings.backgroundTexture,
+                                    textureIntensity = settings.sanitizedTextureIntensity,
+                                    isDark = palette.isDark,
+                                    customTexturePath =
+                                        settings.activeCustomTexture?.let { custom ->
+                                            if (palette.isDark) custom.darkFilePath else custom.lightFilePath
+                                        },
+                                    customTextureTileRepeat = settings.activeCustomTexture?.tileRepeat ?: true,
+                                )
+                            }
+                        PageTurnStage(
+                            pages = pages,
+                            currentPage = pagerState.currentPage,
+                            style = settings.pageTurnStyle,
+                            speedMultiplier = 1.0f,
+                            soundEnabled = settings.pageTurnSoundEnabled,
+                            renderConfig = renderConfig,
+                            chapterTitleProvider = { idx ->
+                                val firstLine = pages.getOrNull(idx)?.firstLineIndex ?: 0
+                                analyzedBook.headings
+                                    .lastOrNull { it.lineIndex <= firstLine }
+                                    ?.text
+                                    .orEmpty()
+                            },
+                            footerRightProvider = { idx ->
+                                val page = pages.getOrNull(idx)
+                                val pageProgression =
+                                    if (page != null && textWindow != null && textWindow.totalLines > 1) {
+                                        (page.firstLineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
+                                    } else if (pages.size <= 1) {
+                                        0.0
+                                    } else {
+                                        idx.toDouble() / (pages.size - 1)
+                                    }
+                                buildFooterMetricText(
+                                    showProgress = settings.showFooterProgress,
+                                    showPageNumber = settings.showFooterPageNumber,
+                                    progression = pageProgression,
+                                    pageOrLineLabel = pagedTextPageLabel(idx, pages.size, textWindow),
+                                    clockLabel = clockLabel,
+                                )
+                            },
+                            annotationsByLine = annotationsByLine,
+                            onPageCommitted = { committed ->
+                                scope.launch { pagerState.scrollToPage(committed) }
+                            },
+                            controllerRef = { proceduralController = it },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = if (adjacentPagesEnabled) 1 else 0,
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .zIndex(if (isTurningFront) 1f else 0f)
-                                    .then(
-                                        if (pageIdx == pagerState.currentPage) {
-                                            Modifier
-                                        } else {
-                                            Modifier.clearAndSetSemantics {}
-                                        },
-                                    ).graphicsLayer {
-                                        if (use3dFlip) {
-                                            val pageOffset = offsetProvider()
-                                            clip = false
-                                            cameraDistance = PAGE_TURN_CAMERA_DISTANCE_MULT * density.density
-                                            transformOrigin = TransformOrigin(0f, 0.5f)
-                                            val turn = pageTurnLayerTransform(pageOffset, use3dFlip = true)
-                                            translationX = size.width * turn.translationXFraction
-                                            rotationY = turn.rotationYDegrees
-                                            alpha = turn.alpha
-                                        }
+                                    .readerBackgroundTexture(
+                                        baseColor = palette.backgroundColor,
+                                        texture = settings.backgroundTexture,
+                                        intensity = settings.sanitizedTextureIntensity,
+                                        isDark = palette.isDark,
+                                        customTexture = settings.activeCustomTexture,
+                                    ),
+                        ) { pageIdx ->
+                            if (!pageLayoutReady) return@HorizontalPager
+                            val page = pages.getOrNull(pageIdx) ?: return@HorizontalPager
+                            val offsetProvider: () -> Float = {
+                                if (use3dFlip) {
+                                    (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
+                                } else {
+                                    0f
+                                }
+                            }
+                            // Keep the actively turning leaf on top across the entire 0° <-> -180° arc (no mid-flip pop).
+                            val isTurningFront by remember(use3dFlip, pageIdx) {
+                                derivedStateOf {
+                                    use3dFlip && offsetProvider() > 0f
+                                }
+                            }
+                            val chapterTitle =
+                                remember(page.firstLineIndex, analyzedBook.headings) {
+                                    analyzedBook.headings
+                                        .lastOrNull { it.lineIndex <= page.firstLineIndex }
+                                        ?.text
+                                        .orEmpty()
+                                }
+                            val pageProgression =
+                                if (textWindow != null && textWindow.totalLines > 1) {
+                                    (page.firstLineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
+                                } else if (pages.size <= 1) {
+                                    0.0
+                                } else {
+                                    pageIdx.toDouble() / (pages.size - 1)
+                                }
+                            val batteryPercent = rememberBatteryPercent(settings.showFooterBar && settings.showFooterBattery)
+                            val clockLabel =
+                                rememberFormattedClock(
+                                    if (settings.showFooterBar) {
+                                        settings.footerTimeFormat
+                                    } else {
+                                        com.linleon.reader.model.FooterTimeFormat.OFF
                                     },
-                        ) {
+                                )
+                            val pageLabel = pagedTextPageLabel(pageIdx, pages.size, textWindow)
+                            val footerRight =
+                                buildFooterMetricText(
+                                    showProgress = settings.showFooterProgress,
+                                    showPageNumber = settings.showFooterPageNumber,
+                                    progression = pageProgression,
+                                    pageOrLineLabel = pageLabel,
+                                    clockLabel = clockLabel,
+                                )
+                            val accentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
+                            val codeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
                             Box(
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .readerBackgroundTexture(
-                                            baseColor = palette.backgroundColor,
-                                            texture = settings.backgroundTexture,
-                                            intensity = settings.sanitizedTextureIntensity,
-                                            isDark = palette.isDark,
-                                            customTexture = settings.activeCustomTexture,
-                                        ),
+                                        .zIndex(if (isTurningFront) 1f else 0f)
+                                        .then(
+                                            if (pageIdx == pagerState.currentPage) {
+                                                Modifier
+                                            } else {
+                                                Modifier.clearAndSetSemantics {}
+                                            },
+                                        ).graphicsLayer {
+                                            if (use3dFlip) {
+                                                val pageOffset = offsetProvider()
+                                                clip = false
+                                                cameraDistance = PAGE_TURN_CAMERA_DISTANCE_MULT * density.density
+                                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                                val turn = pageTurnLayerTransform(pageOffset, use3dFlip = true)
+                                                translationX = size.width * turn.translationXFraction
+                                                rotationY = turn.rotationYDegrees
+                                                alpha = turn.alpha
+                                            }
+                                        },
                             ) {
-                                Column(
+                                Box(
                                     modifier =
                                         Modifier
                                             .fillMaxSize()
-                                            .windowInsetsPadding(readerInsets)
-                                            .padding(
-                                                start = settings.sanitizedHorizontalMarginDp.dp,
-                                                end = settings.sanitizedHorizontalMarginDp.dp,
-                                                top = settings.sanitizedVerticalMarginDp.dp,
-                                                bottom = settings.sanitizedVerticalMarginDp.dp,
+                                            .readerBackgroundTexture(
+                                                baseColor = palette.backgroundColor,
+                                                texture = settings.backgroundTexture,
+                                                intensity = settings.sanitizedTextureIntensity,
+                                                isDark = palette.isDark,
+                                                customTexture = settings.activeCustomTexture,
                                             ),
                                 ) {
-                                    ReaderSelectionHost(
-                                        surfaceColor = toolbarChrome.surface,
-                                        inkColor = toolbarChrome.ink,
-                                        borderColor = toolbarChrome.border,
-                                        accentColor = toolbarChrome.accent,
-                                        enabled = !focusModeEnabled,
-                                        onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
-                                        onDefine = { selected -> latestOnSelectionLookup(selected) },
-                                        onHighlight = { selected ->
-                                            val line = resolveLineForSelection(selected, page.blocks)
-                                            latestOnAddAnnotation?.invoke(AnnotationKind.HIGHLIGHT, line, selected)
-                                        },
-                                        onUnderline = { selected ->
-                                            val line = resolveLineForSelection(selected, page.blocks)
-                                            latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
-                                        },
-                                        onNote = { selected ->
-                                            val line = resolveLineForSelection(selected, page.blocks)
-                                            latestOnOpenNote?.invoke(line, selected)
-                                        },
+                                    Column(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                .windowInsetsPadding(readerInsets)
+                                                .padding(
+                                                    start = settings.sanitizedHorizontalMarginDp.dp,
+                                                    end = settings.sanitizedHorizontalMarginDp.dp,
+                                                    top = settings.sanitizedVerticalMarginDp.dp,
+                                                    bottom = settings.sanitizedVerticalMarginDp.dp,
+                                                ),
                                     ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
+                                        ReaderSelectionHost(
+                                            surfaceColor = toolbarChrome.surface,
+                                            inkColor = toolbarChrome.ink,
+                                            borderColor = toolbarChrome.border,
+                                            accentColor = toolbarChrome.accent,
+                                            enabled = !focusModeEnabled,
+                                            onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
+                                            onDefine = { selected -> latestOnSelectionLookup(selected) },
+                                            onHighlight = { selected ->
+                                                val line = resolveLineForSelection(selected, page.blocks)
+                                                latestOnAddAnnotation?.invoke(AnnotationKind.HIGHLIGHT, line, selected)
+                                            },
+                                            onUnderline = { selected ->
+                                                val line = resolveLineForSelection(selected, page.blocks)
+                                                latestOnAddAnnotation?.invoke(AnnotationKind.UNDERLINE, line, selected)
+                                            },
+                                            onNote = { selected ->
+                                                val line = resolveLineForSelection(selected, page.blocks)
+                                                latestOnOpenNote?.invoke(line, selected)
+                                            },
                                         ) {
-                                            val isActivePage = isTtsPlayerActive && pageIdx == pagerState.currentPage
-                                            for (block in page.blocks) {
-                                                SingleBlockView(
-                                                    block = block,
-                                                    format = format,
-                                                    bodyStyle = bodyStyle,
-                                                    textColor = palette.textColor,
-                                                    accentColor = accentColor,
-                                                    codeBg = codeBg,
-                                                    baseFontSizeSp = baseFontSizeSp,
-                                                    headingBold = settings.headingBold,
-                                                    headingSizeScale = settings.sanitizedHeadingSizeScale,
-                                                    chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
-                                                    chapterTitleBottomMarginLines =
-                                                        settings.sanitizedChapterTitleBottomMarginLines,
-                                                    annotations = annotationsByLine[block.lineIndex].orEmpty(),
-                                                    highlightBgColor = highlightBgColor,
-                                                    chineseScriptMode = settings.chineseScriptMode,
-                                                    activeTtsSentence = activeTtsSentence,
-                                                    ttsHighlightBgColor = ttsHighlightBgColor,
-                                                    hitTargetKey = if (isActivePage) "p_${pageIdx}_${block.index}" else "",
-                                                    blockHitTargets = if (isActivePage) blockHitTargets else null,
-                                                )
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
+                                            ) {
+                                                val isActivePage = trackBlockTargets && pageIdx == pagerState.currentPage
+                                                for (block in page.blocks) {
+                                                    SingleBlockView(
+                                                        block = block,
+                                                        format = format,
+                                                        bodyStyle = bodyStyle,
+                                                        textColor = palette.textColor,
+                                                        accentColor = accentColor,
+                                                        codeBg = codeBg,
+                                                        baseFontSizeSp = baseFontSizeSp,
+                                                        headingBold = settings.headingBold,
+                                                        headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                                        chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
+                                                        chapterTitleBottomMarginLines =
+                                                            settings.sanitizedChapterTitleBottomMarginLines,
+                                                        annotations = annotationsByLine[block.lineIndex].orEmpty(),
+                                                        highlightBgColor = highlightBgColor,
+                                                        chineseScriptMode = settings.chineseScriptMode,
+                                                        activeTtsSentence = activeTtsSentence,
+                                                        ttsHighlightBgColor = ttsHighlightBgColor,
+                                                        hitTargetKey = if (isActivePage) "p_${pageIdx}_${block.index}" else "",
+                                                        blockHitTargets = if (isActivePage) blockHitTargets else null,
+                                                        onLayoutMeasured =
+                                                            if (isActivePage &&
+                                                                isLayoutDragging
+                                                            ) {
+                                                                ({ layoutGeometryVersion++ })
+                                                            } else {
+                                                                null
+                                                            },
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    if (settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
-                                        ReaderFooterBar(
-                                            chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
-                                            rightLabel = footerRight,
-                                            batteryPercent = batteryPercent,
-                                            textColor = palette.textColor,
-                                            showProgressBar = settings.showFooterProgressBar,
-                                            showSeparator = settings.showFooterSeparator,
-                                            progression = pageProgression,
-                                        )
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        if (settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
+                                            ReaderFooterBar(
+                                                chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
+                                                rightLabel = footerRight,
+                                                batteryPercent = batteryPercent,
+                                                textColor = palette.textColor,
+                                                showProgressBar = settings.showFooterProgressBar,
+                                                showSeparator = settings.showFooterSeparator,
+                                                progression = pageProgression,
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            // Trailing edge shadow on front face as it lifts forward (transparent 60% -> 0.22 at 100%).
-                            if (use3dFlip) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                val off = offsetProvider()
-                                                alpha = if (off in 0f..0.5f) (off * 2f).coerceIn(0f, 1f) else 0f
-                                            }.background(
-                                                Brush.horizontalGradient(
-                                                    0.60f to Color.Transparent,
-                                                    1.00f to Color.Black.copy(alpha = 0.22f),
-                                                ),
-                                            ),
-                                )
-                                // Counter-mirrored backface toggled via alpha inside graphicsLayer (0 recompositions).
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                val off = offsetProvider()
-                                                scaleX = -1f
-                                                alpha = if (off > 0.5f && off <= 1f) 1f else 0f
-                                            }.background(pageBacksideColor),
-                                ) {
+                                // Trailing edge shadow on front face as it lifts forward (transparent 60% -> 0.22 at 100%).
+                                if (use3dFlip) {
                                     Box(
                                         modifier =
                                             Modifier
-                                                .align(Alignment.CenterEnd)
-                                                .fillMaxHeight()
-                                                .width(26.dp)
-                                                .background(
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    val off = offsetProvider()
+                                                    alpha = if (off in 0f..0.5f) (off * 2f).coerceIn(0f, 1f) else 0f
+                                                }.background(
                                                     Brush.horizontalGradient(
-                                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
+                                                        0.60f to Color.Transparent,
+                                                        1.00f to Color.Black.copy(alpha = 0.22f),
+                                                    ),
+                                                ),
+                                    )
+                                    // Counter-mirrored backface toggled via alpha inside graphicsLayer (0 recompositions).
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    val off = offsetProvider()
+                                                    scaleX = -1f
+                                                    alpha = if (off > 0.5f && off <= 1f) 1f else 0f
+                                                }.background(pageBacksideColor),
+                                    ) {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .align(Alignment.CenterEnd)
+                                                    .fillMaxHeight()
+                                                    .width(26.dp)
+                                                    .background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
+                                                        ),
+                                                    ),
+                                        )
+                                    }
+                                }
+                                // Leading gutter shadow on incoming page (0.20 at 0% -> transparent at 35%).
+                                if (use3dFlip) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    val off = offsetProvider()
+                                                    alpha =
+                                                        if (off < 0f && off >= -1f) {
+                                                            (1f - (1f + off) * 1.45f).coerceIn(0f, 1f)
+                                                        } else {
+                                                            0f
+                                                        }
+                                                }.background(
+                                                    Brush.horizontalGradient(
+                                                        0.00f to Color.Black.copy(alpha = 0.20f),
+                                                        0.35f to Color.Transparent,
                                                     ),
                                                 ),
                                     )
                                 }
-                            }
-                            // Leading gutter shadow on incoming page (0.20 at 0% -> transparent at 35%).
-                            if (use3dFlip) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                val off = offsetProvider()
-                                                alpha =
-                                                    if (off < 0f && off >= -1f) {
-                                                        (1f - (1f + off) * 1.45f).coerceIn(0f, 1f)
-                                                    } else {
-                                                        0f
-                                                    }
-                                            }.background(
-                                                Brush.horizontalGradient(
-                                                    0.00f to Color.Black.copy(alpha = 0.20f),
-                                                    0.35f to Color.Transparent,
-                                                ),
-                                            ),
-                                )
                             }
                         }
                     }
@@ -1738,8 +1991,9 @@ fun TextBookReaderView(
                                         chineseScriptMode = settings.chineseScriptMode,
                                         activeTtsSentence = activeTtsSentence,
                                         ttsHighlightBgColor = ttsHighlightBgColor,
-                                        hitTargetKey = if (isTtsPlayerActive) "v_${windowBaseKey}_${block.index}" else "",
-                                        blockHitTargets = if (isTtsPlayerActive) blockHitTargets else null,
+                                        hitTargetKey = if (trackBlockTargets) "v_${windowBaseKey}_${block.index}" else "",
+                                        blockHitTargets = if (trackBlockTargets) blockHitTargets else null,
+                                        onLayoutMeasured = if (isLayoutDragging) ({ layoutGeometryVersion++ }) else null,
                                     )
                                 }
                             }
@@ -1966,13 +2220,29 @@ private fun SingleBlockView(
     ttsHighlightBgColor: Color = Color(0x443B6EA5),
     hitTargetKey: String = "",
     blockHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
+    onLayoutMeasured: (() -> Unit)? = null,
 ) {
-    var measuredLayout by remember(hitTargetKey) { mutableStateOf<TextLayoutResult?>(null) }
-    var measuredOrigin by remember(hitTargetKey) { mutableStateOf(Offset.Zero) }
+    var measuredLayout by remember(block.index) { mutableStateOf<TextLayoutResult?>(null) }
+    var measuredOrigin by remember(block.index) { mutableStateOf(Offset.Zero) }
+    var measuredPlainText by remember(block.index) { mutableStateOf("") }
+    val latestOnLayoutMeasured by rememberUpdatedState(onLayoutMeasured)
+    LaunchedEffect(hitTargetKey, blockHitTargets, measuredLayout, measuredOrigin, measuredPlainText) {
+        val layout = measuredLayout
+        if (hitTargetKey.isNotEmpty() && blockHitTargets != null && layout != null) {
+            blockHitTargets[hitTargetKey] =
+                BlockTextHitTarget(
+                    lineIndex = block.lineIndex,
+                    text = measuredPlainText,
+                    originInRoot = measuredOrigin,
+                    layoutResult = layout,
+                )
+            latestOnLayoutMeasured?.invoke()
+        }
+    }
     DisposableEffect(hitTargetKey, blockHitTargets) {
         onDispose {
-            if (hitTargetKey.isNotEmpty()) {
-                blockHitTargets?.remove(hitTargetKey)
+            if (hitTargetKey.isNotEmpty() && blockHitTargets?.remove(hitTargetKey) != null) {
+                latestOnLayoutMeasured?.invoke()
             }
         }
     }
@@ -1982,6 +2252,7 @@ private fun SingleBlockView(
         layout: TextLayoutResult? = measuredLayout,
         origin: Offset = measuredOrigin,
     ) {
+        measuredPlainText = plainText
         if (hitTargetKey.isNotEmpty() && blockHitTargets != null && layout != null) {
             blockHitTargets[hitTargetKey] =
                 BlockTextHitTarget(
@@ -1990,6 +2261,7 @@ private fun SingleBlockView(
                     originInRoot = origin,
                     layoutResult = layout,
                 )
+            latestOnLayoutMeasured?.invoke()
         }
     }
     when (block) {

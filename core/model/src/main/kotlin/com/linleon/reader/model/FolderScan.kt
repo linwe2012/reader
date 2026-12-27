@@ -152,5 +152,16 @@ interface FolderScanRepository {
 
     suspend fun saveConfig(config: FolderScanConfig)
 
+    /** Updates an existing enabled rule without recreating or changing its settings. */
+    suspend fun markScanned(
+        treeUri: String,
+        scannedAtEpochMs: Long,
+    )
+
+    suspend fun setEnabled(
+        treeUri: String,
+        enabled: Boolean,
+    )
+
     suspend fun deleteConfig(treeUri: String)
 }
