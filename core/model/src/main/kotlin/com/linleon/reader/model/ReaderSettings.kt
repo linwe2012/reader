@@ -312,7 +312,7 @@ data class ReaderSettings(
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val lastLibraryCollectionId: String? = null,
     val showReaderBottomTabBar: Boolean = true,
-    val showFloatingLightingControl: Boolean = false,
+    val showFloatingLightingControl: Boolean = true,
     val floatingLightingXFraction: Float = DEFAULT_FLOATING_LIGHTING_X_FRACTION,
     val floatingLightingYFraction: Float = DEFAULT_FLOATING_LIGHTING_Y_FRACTION,
     val readerOverlayBlurEnabled: Boolean = false,
