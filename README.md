@@ -52,3 +52,21 @@ Export `JAVA_HOME`, `ANDROID_HOME`, and `PATH` in the same shell before starting
 The cache script runs the CI tasks, cleans generated build outputs and repeats the same task list. It fails unless Gradle reuses the configuration and restores work from the build cache. Use it for build changes and phase handoff. Use individual tasks for routine edits.
 
 [CI](.github/workflows/ci.yml) runs the checks on GitHub. [Build APK](.github/workflows/build-apk.yml) verifies the debug signature and uploads the APK as a workflow artifact. Debug signing uses the build machine's debug keystore. The separate [release workflow](.github/workflows/release.yml) handles release signing and publication.
+
+## Releases and versioning
+
+Increment both `versionCode` and `versionName` in `app/build.gradle.kts` before every release, and never reuse an existing release tag for new commits.
+
+- **Beta releases (default):** Tag as `v<version>-beta` with no trailing `.N` suffix (for example, `v0.2.109-beta`, `v0.2.110-beta`), bumping `versionName` and `versionCode` on each beta release:
+
+  ```sh
+  ./scripts/release.sh --beta -m "Release summary"
+  ```
+
+- **Stable releases:** Tag as `v<version>` (for example, `v0.2.109`):
+
+  ```sh
+  ./scripts/release.sh --official -m "Release summary"
+  ```
+
+[release.yml](.github/workflows/release.yml) signs and publishes the release APKs and AAB whenever a `v*` tag is pushed, marking `*-beta*` tags as pre-releases.

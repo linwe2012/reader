@@ -25,7 +25,7 @@ Options:
   --model <name <email>>   Co-authored-by model attribution for commits
   -m, --message <summary>  Commit / release summary
   --files <path...>        Stage and commit only the listed paths before releasing
-  --beta                   Publish as a beta pre-release tag v<version>-beta.N (default)
+  --beta                   Publish as a beta pre-release tag v<version>-beta (default)
   --official, --stable     Publish as an official stable release tag v<version>
   --local                  Run local verification and build only (no push or GitHub release)
   --adb-install            After release/push, build local R8 arm64-v8a release APK, sign, and install via ADB
@@ -269,37 +269,24 @@ has_all_signing_secrets() {
   return 0
 }
 
-next_beta_tag() {
-  local ver="$1"
-  local prefix="v${ver}-beta."
-  local max_n=0
-  local tag n
-  while IFS= read -r tag; do
-    [[ -z "$tag" ]] && continue
-    n="${tag#"$prefix"}"
-    if [[ "$n" =~ ^[0-9]+$ ]] && (( n > max_n )); then
-      max_n=$n
-    fi
-  done < <(
-    {
-      git tag -l "${prefix}*"
-      git ls-remote --tags origin "refs/tags/${prefix}*" 2>/dev/null \
-        | awk '{print $2}' \
-        | sed 's#^refs/tags/##; s#\^{}$##'
-    } | sort -u
-  )
-  printf '%s%d' "$prefix" "$((max_n + 1))"
-}
-
 RELEASE_TAG=""
 if has_all_signing_secrets; then
   if [[ "$RELEASE_CHANNEL" == "official" ]]; then
     RELEASE_TAG="v${VERSION}"
   else
-    RELEASE_TAG="$(next_beta_tag "$VERSION")"
+    RELEASE_TAG="v${VERSION}-beta"
+  fi
+  if [[ -n "$(git ls-remote --tags origin "refs/tags/${RELEASE_TAG}" 2>/dev/null)" ]]; then
+    echo "Tag ${RELEASE_TAG} already exists on origin. Bump versionName and versionCode in app/build.gradle.kts before cutting a new release." >&2
+    exit 1
   fi
   if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
-    echo "Tag ${RELEASE_TAG} already exists locally; pushing tag to ensure remote is synced."
+    LOCAL_TAG_SHA="$(git rev-list -n 1 "$RELEASE_TAG")"
+    if [[ "$LOCAL_TAG_SHA" != "$HEAD_SHA" ]]; then
+      echo "Tag ${RELEASE_TAG} already exists locally at ${LOCAL_TAG_SHA:0:7}. Bump versionName and versionCode in app/build.gradle.kts before cutting a new release." >&2
+      exit 1
+    fi
+    echo "Tag ${RELEASE_TAG} already exists locally at HEAD; pushing tag to ensure remote is synced."
   else
     git tag -a "$RELEASE_TAG" -m "Reader ${RELEASE_TAG}${SUMMARY:+ - ${SUMMARY}}"
   fi
