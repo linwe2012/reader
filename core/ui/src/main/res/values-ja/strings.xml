@@ -764,6 +764,7 @@
     <string name="gesture_top_edge_guard_sub">上端に細い非反応帯を設け、スワイプでシステムステータスバーを開けるようにします。</string>
     <string name="gesture_section_taps">タップとマルチタッチ</string>
     <string name="gesture_double_tap_center">中央をダブルタップ</string>
+    <string name="gesture_picker_current">現在:</string>
     <string name="gesture_double_tap_delay">中央のシングルタップにわずかな遅延が加わります。</string>
     <string name="gesture_two_finger_tap">2 本指タップ</string>
     <string name="gesture_two_finger_double_tap">2 本指ダブルタップ</string>

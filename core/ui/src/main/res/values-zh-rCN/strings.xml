@@ -770,6 +770,7 @@
     <string name="gesture_top_edge_guard_sub">在顶部保留防误触条带，确保下拉可正常打开系统状态栏。</string>
     <string name="gesture_section_taps">点击与多指手势</string>
     <string name="gesture_double_tap_center">双击屏幕中央</string>
+    <string name="gesture_picker_current">当前：</string>
     <string name="gesture_double_tap_delay">会为单击中央区域增加极短延迟。</string>
     <string name="gesture_two_finger_tap">双指单击</string>
     <string name="gesture_two_finger_double_tap">双指双击</string>

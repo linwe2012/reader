@@ -780,6 +780,7 @@
     <string name="gesture_top_edge_guard_sub">Keeps a thin top strip untouchable so pulling down opens the system status bar.</string>
     <string name="gesture_section_taps">Taps &amp; multi-touch</string>
     <string name="gesture_double_tap_center">Double-tap center</string>
+    <string name="gesture_picker_current">Current:</string>
     <string name="gesture_double_tap_delay">Adds a short delay before single center taps trigger.</string>
     <string name="gesture_two_finger_tap">Two-finger tap</string>
     <string name="gesture_two_finger_double_tap">Two-finger double-tap</string>

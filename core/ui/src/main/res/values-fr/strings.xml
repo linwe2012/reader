@@ -770,6 +770,7 @@
     <string name="gesture_top_edge_guard_sub">Garde une bande supérieure libre pour ouvrir la barre d\'état système.</string>
     <string name="gesture_section_taps">Appuis et multi-touch</string>
     <string name="gesture_double_tap_center">Double appui au centre</string>
+    <string name="gesture_picker_current">Actuel :</string>
     <string name="gesture_double_tap_delay">Ajoute un court délai avant le déclenchement d\'un appui simple au centre.</string>
     <string name="gesture_two_finger_tap">Appui à deux doigts</string>
     <string name="gesture_two_finger_double_tap">Double appui à deux doigts</string>

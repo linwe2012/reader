@@ -770,6 +770,7 @@
     <string name="gesture_top_edge_guard_sub">Mantiene una franja superior libre para que deslizar abra la barra de estado.</string>
     <string name="gesture_section_taps">Toques y multitáctil</string>
     <string name="gesture_double_tap_center">Doble toque en el centro</string>
+    <string name="gesture_picker_current">Actual:</string>
     <string name="gesture_double_tap_delay">Añade una breve demora antes de activar un toque simple central.</string>
     <string name="gesture_two_finger_tap">Toque con dos dedos</string>
     <string name="gesture_two_finger_double_tap">Doble toque con dos dedos</string>
