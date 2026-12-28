@@ -14,6 +14,182 @@ class IndexedTextBookTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun oversizedLineSearchAndWindowAgreeOnFollowingParagraph() {
+        val file = tempFolder.newFile("oversized.txt")
+        val rare = "\uD842\uDFB7"
+        file.writeText("文" + "a".repeat(4 * 1024 * 1024 - 4) + rare + "tail\nfollowing marker")
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId("oversized"), preset = HeadingPreset.OFF)
+            val index = TextBookIndexer.buildIndex(source, file.name, config)
+            val session = IndexedTextBookSession(source, index)
+            val hit = session.searchAll("marker").single()
+            val blocks = session.openWindowForLine(hit.lineIndex).analyzedBook.blocks
+            assertEquals(hit.lineIndex, blocks.last().lineIndex)
+            assertEquals(1, session.searchAll("${rare}tail").size)
+        }
+    }
+
+    @Test
+    fun searchSnippetIncludesWholeCharactersAroundExactMatch() {
+        val file = tempFolder.newFile("snippet.txt")
+        val rare = "\uD842\uDFB7"
+        file.writeText("before${rare}abMarkerxy${rare}after")
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId("snippet"), preset = HeadingPreset.OFF)
+            val index = TextBookIndexer.buildIndex(source, file.name, config)
+            val hit = TextBookIndexer.searchAll(source, index, "marker", snippetRadius = 3).single()
+            assertEquals("…${rare}abMarkerxy$rare…", hit.snippet)
+            assertEquals("Marker", hit.snippet.substring(hit.matchStartInSnippet, hit.matchEndInSnippet))
+        }
+    }
+
+    @Test
+    fun longParagraphKeepsSupplementaryCharactersIntactAcrossBlocks() {
+        val file = tempFolder.newFile("long.txt")
+        val text = "文".repeat(1199) + "\uD842\uDFB7" + "続".repeat(1196) + "  next word"
+        file.writeText(text)
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId("long"), preset = HeadingPreset.OFF)
+            val index = TextBookIndexer.buildIndex(source, file.name, config)
+            val window = IndexedTextBookSession(source, index).openWindowForLine(0)
+            val pieces = window.analyzedBook.blocks.map { (it as TextBlock.Paragraph).text }
+            assertEquals(
+                pieces.runningFold(0) { offset, piece -> offset + piece.length }.dropLast(1),
+                window.analyzedBook.blocks.map { (it as TextBlock.Paragraph).lineOffset },
+            )
+            assertTrue(pieces.size > 1)
+            assertTrue(pieces.all { it.length <= 1200 && Charsets.UTF_8.newEncoder().canEncode(it) })
+            assertEquals(text, pieces.joinToString(""))
+        }
+    }
+
+    @Test
+    fun searchStopsDuringDenseMatchesInOneChunk() {
+        val file = tempFolder.newFile("dense.txt")
+        file.writeText("marker ".repeat(1000))
+        FileSeekableTextSource(file).use { source ->
+            val index = TextBookIndexer.buildIndex(source, file.name, HeadingRuleConfig(BookId("dense")))
+            assertEquals(1, index.chunkCount)
+            val session = IndexedTextBookSession(source, index)
+            var checks = 0
+            val partial = session.searchAll("marker", maxResults = 200) { ++checks >= 10 }
+            assertTrue("Returned ${partial.size} hits", partial.size in 1..9)
+            assertEquals(10, checks)
+            assertEquals(listOf(0, 7, 14), session.searchAll("marker", maxResults = 3).map { it.charOffsetInLine })
+        }
+    }
+
+    @Test
+    fun shortReadsPreserveEncodingPreviewAndSearch() {
+        val file = tempFolder.newFile("short.txt")
+        val content = "Chapter 1\n中文 paragraph\nlast marker"
+        file.writeBytes(content.toByteArray(Charsets.UTF_16))
+        FileSeekableTextSource(file).use { actual ->
+            val source =
+                object : SeekableTextSource by actual {
+                    override fun readAt(
+                        offset: Long,
+                        buffer: ByteArray,
+                        length: Int,
+                    ): Int = actual.readAt(offset, buffer, minOf(length, 1))
+                }
+            val index = TextBookIndexer.buildIndex(source, file.name, HeadingRuleConfig(BookId("short")))
+            assertEquals(2, index.bomOffset)
+            val session = IndexedTextBookSession(source, index)
+            assertEquals(content, session.readSampleText())
+            var checks = 0
+            assertTrue(session.searchAll("marker") { ++checks >= 4 }.isEmpty())
+            assertEquals(4, checks)
+            assertEquals(2, session.searchAll("marker").single().lineIndex)
+            assertEquals(
+                "last marker",
+                (
+                    session
+                        .openWindowForLine(2)
+                        .analyzedBook.blocks
+                        .last() as TextBlock.Paragraph
+                ).text,
+            )
+        }
+    }
+
+    @Test
+    fun reopenReindexesEqualSizeReplacementWithNewTimestamp() {
+        val file = tempFolder.newFile("replacement.txt")
+        val cache = tempFolder.root.resolve("replacement.idx")
+        val config = HeadingRuleConfig(BookId("replacement"), preset = HeadingPreset.ENGLISH_CHAPTER)
+        file.writeText("Chapter 1\nold marker")
+        FileSeekableTextSource(file).use { source ->
+            val first = TextBookIndexer.loadOrBuildIndex(source, cache, file.name, config)
+            assertEquals("Chapter 1", first.headings.single().text)
+            file.writeText("new marker\nChapter 2")
+            assertEquals(source.length, file.length())
+            assertTrue(file.setLastModified(source.lastModifiedEpochMs + 5000))
+        }
+        FileSeekableTextSource(file).use { source ->
+            val index = TextBookIndexer.loadOrBuildIndex(source, cache, file.name, config)
+            assertEquals("Chapter 2", index.headings.single().text)
+            assertEquals(1, index.headings.single().lineIndex)
+            assertEquals(0, IndexedTextBookSession(source, index).searchAll("new marker").single().lineIndex)
+        }
+    }
+
+    @Test
+    fun unknownTimeReopenChecksContentWithoutReadingWholeBook() {
+        val file = tempFolder.newFile("unknown.txt")
+        val cache = tempFolder.root.resolve("unknown.idx")
+        val config = HeadingRuleConfig(BookId("unknown"), preset = HeadingPreset.ENGLISH_CHAPTER)
+        val body = "body paragraph\n".repeat(10000)
+        file.writeText(body + "Chapter 1\nold marker\n" + body)
+        FileSeekableTextSource(file).use { actual ->
+            var bytes = 0
+            val source =
+                object : SeekableTextSource by actual {
+                    override val lastModifiedEpochMs = 0L
+
+                    override fun readAt(
+                        offset: Long,
+                        buffer: ByteArray,
+                        length: Int,
+                    ): Int = actual.readAt(offset, buffer, length).also { bytes += it }
+                }
+
+            fun reopen() = TextBookIndexer.loadOrBuildIndex(source, cache, file.name, config)
+            val first = reopen()
+            assertEquals("Chapter 1", first.headings.single().text)
+            bytes = 0
+            assertEquals(first, reopen())
+            assertTrue(bytes <= 12 * 1024)
+            file.writeText(body + "new\nmarker\nChapter 2\n" + body)
+            assertEquals(source.length, file.length())
+            val updated = reopen()
+            assertEquals("Chapter 2", updated.headings.single().text)
+            assertEquals(10002, updated.headings.single().lineIndex)
+            assertEquals(TextBookIndexer.buildIndex(source, file.name, config), updated)
+            assertEquals(10001, IndexedTextBookSession(source, updated).searchAll("marker").single().lineIndex)
+        }
+    }
+
+    @Test
+    fun prematureEofCannotPoisonReopenedIndex() {
+        val file = tempFolder.newFile("truncated.txt")
+        val cache = tempFolder.root.resolve("retry.idx")
+        val config = HeadingRuleConfig(BookId("retry"), preset = HeadingPreset.ENGLISH_CHAPTER)
+        val content = "Chapter 1\n" + "body\n".repeat(16000) + "Chapter 2\nlast marker"
+        file.writeText(content)
+        FileSeekableTextSource(file).use { source ->
+            file.writeText(content.take(70000))
+            val result = runCatching { TextBookIndexer.loadOrBuildIndex(source, cache, file.name, config) }
+            assertTrue(result.exceptionOrNull() is java.io.EOFException)
+            assertFalse(cache.exists())
+            file.writeText(content)
+            val index = TextBookIndexer.loadOrBuildIndex(source, cache, file.name, config)
+            assertEquals(2, index.headings.size)
+            assertEquals(16002, IndexedTextBookSession(source, index).searchAll("marker").single().lineIndex)
+        }
+    }
+
+    @Test
     fun gb18030MultibyteChunksNeverSplitCharactersAndMatchHeadings() {
         val gb18030 = Charset.forName("GB18030")
         val content =
@@ -174,6 +350,60 @@ class IndexedTextBookTest {
             assertTrue(midWin.startLineIndex in 180..320)
             assertTrue(midWin.startByteOffset > 0L)
             assertTrue(midWin.endByteOffset < index.fileSizeBytes)
+        }
+    }
+
+    @Test
+    fun splitCrLfAtReadBoundaryCountsAsOneSeparator() {
+        val file = tempFolder.newFile("boundary.txt")
+        val prefix = "first\r" + "x".repeat(64 * 1024 - 7)
+        file.writeText("$prefix\r\nfinal marker")
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId("boundary"), preset = HeadingPreset.ENGLISH_CHAPTER)
+            val index = TextBookIndexer.buildIndex(source, file.name, config, targetChunkBytes = 512)
+            assertEquals(3, index.totalLines)
+            val session = IndexedTextBookSession(source, index, windowRadiusChunks = 0)
+            val hit = session.searchAll("marker").single()
+            assertEquals(2, hit.lineIndex)
+            val blocks = session.openWindowForLine(hit.lineIndex).analyzedBook.blocks
+            assertEquals("final marker", (blocks.last() as TextBlock.Paragraph).text)
+        }
+    }
+
+    @Test
+    fun mixedLineEndingsKeepSearchAndReopenedWindowsAligned() {
+        checkSearchLines("mixed", Charsets.UTF_8, listOf("\r", "\r\n", "\n"))
+    }
+
+    @Test
+    fun utf16NewlineLookalikesDoNotSplitSearchWindows() {
+        checkSearchLines("little", Charsets.UTF_16LE, listOf("\n"))
+        checkSearchLines("big", Charsets.UTF_16BE, listOf("\n"))
+    }
+
+    private fun checkSearchLines(
+        name: String,
+        charset: Charset,
+        endings: List<String>,
+    ) {
+        val lines = List(80) { "Paragraph $it \u0A00 marker " + "x".repeat(64) }
+        val text = lines.mapIndexed { i, line -> line + endings[i % endings.size] }.joinToString("")
+        val file = tempFolder.newFile("$name.txt")
+        file.writeText(if (charset == Charsets.UTF_8) text else "\uFEFF$text", charset)
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId(name), preset = HeadingPreset.ENGLISH_CHAPTER)
+            val index = TextBookIndexer.buildIndex(source, file.name, config, targetChunkBytes = 512)
+            assertEquals(lines.size, index.totalLines)
+            assertTrue(index.chunkCount > 1)
+            val session = IndexedTextBookSession(source, index, windowRadiusChunks = 0)
+            val hits = session.searchAll("marker")
+            assertEquals(lines.indices.toList(), hits.map { it.lineIndex })
+            for (hit in hits) {
+                assertEquals("marker", hit.snippet.substring(hit.matchStartInSnippet, hit.matchEndInSnippet))
+                val window = session.openWindowForLine(hit.lineIndex)
+                val block = window.analyzedBook.blocks.single { it.lineIndex == hit.lineIndex } as TextBlock.Paragraph
+                assertEquals(lines[hit.lineIndex], block.text)
+            }
         }
     }
 

@@ -103,8 +103,9 @@ object LocatorCodec {
     private val hrefRegex = Regex("\"href\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
     private val typeRegex = Regex("\"type\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
     private val titleRegex = Regex("\"title\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
-    private val progressionRegex = Regex("\"progression\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)")
-    private val totalProgressionRegex = Regex("\"totalProgression\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)")
+    private const val JSON_NUMBER = """(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"""
+    private val progressionRegex = Regex("\"progression\"\\s*:\\s*$JSON_NUMBER")
+    private val totalProgressionRegex = Regex("\"totalProgression\"\\s*:\\s*$JSON_NUMBER")
     private val positionRegex = Regex("\"position\"\\s*:\\s*(\\d+)")
     private val highlightRegex = Regex("\"highlight\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
     private val beforeRegex = Regex("\"before\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")

@@ -92,16 +92,18 @@ class ReadiumMetadataExtractor(
             // never corrupt the library title. Users can opt in to title suggestion inside the reader.
             return ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
         }
+        // Let the importer distinguish an unreadable document from a readable
+        // one without a heading. Only the latter should publish a fallback title.
+        val directFile = resolveReadableFile(uri, localFilePath)
+        val stream =
+            directFile?.inputStream() ?: context.contentResolver.openInputStream(uri)
+                ?: throw java.io.IOException("Unable to open document")
         val decoded =
-            runCatching {
-                val directFile = resolveReadableFile(uri, localFilePath)
-                val stream = directFile?.inputStream() ?: context.contentResolver.openInputStream(uri)
-                stream?.use { inp ->
-                    val buf = ByteArray(TEXT_SAMPLE_BYTES)
-                    val read = inp.read(buf)
-                    if (read > 0) TextEncodingDetector.decode(buf.copyOf(read)) else null
-                }
-            }.getOrNull()
+            stream.use { inp ->
+                val buf = ByteArray(TEXT_SAMPLE_BYTES)
+                val read = inp.read(buf)
+                if (read > 0) TextEncodingDetector.decode(buf.copyOf(read)) else null
+            }
         if (decoded == null || decoded.isBinary) {
             return ExtractedBookMetadata(title = fallbackTitle, author = "", coverPath = null)
         }

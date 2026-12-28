@@ -3,6 +3,7 @@ package com.linleon.reader.feature.library.importer
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -46,7 +47,9 @@ private data class DiscoveredBookFile(
     val displayName: String,
     val format: BookFormat,
     val sizeBytes: Long,
+    val modifiedAtEpochMs: Long,
     val localFilePath: String?,
+    val modifiedInWholeSeconds: Boolean = false,
 )
 
 private data class PendingHydration(
@@ -67,6 +70,22 @@ class SafBookImporter(
     private val bookRepository: BookRepository,
     private val metadataExtractor: ReadiumMetadataExtractor = ReadiumMetadataExtractor(context),
 ) : BookImporter {
+    private class ScanIndex(
+        val byId: Map<BookId, ScanLookupBook>,
+        val byKey: Map<String, ScanLookupBook>,
+    ) {
+        val hasMediaPaths = byKey.values.any { it.sourceUri.startsWith("content://media/") }
+    }
+
+    // Only the sequential sources of one delta scan may share a snapshot.
+    private class ScanSession {
+        var index: ScanIndex? = null
+    }
+
+    private var session: ScanSession? = null
+
+    internal fun forDeltaScan() = SafBookImporter(context, bookRepository, metadataExtractor).also { it.session = ScanSession() }
+
     override suspend fun importDocumentUri(uriString: String): ImportResult =
         withContext(Dispatchers.IO) {
             val uri = uriString.toUri()
@@ -79,8 +98,13 @@ class SafBookImporter(
                         skippedCount = 1,
                         errors = listOf("Unsupported file format"),
                     )
-            val sizeBytes = resolveFileSize(uri)
-            importSingleUriFull(uri, displayName, format, sizeBytes, localFilePath = null)
+            val (sizeBytes, modified) = resolveFileStats(uri)
+            // TXT metadata uses only the filename. Verify the selected grant before saving it.
+            if (format == BookFormat.TXT) {
+                context.contentResolver.openInputStream(uri)?.use { it.read() }
+                    ?: throw java.io.IOException("Unable to open document")
+            }
+            importSingleUriFull(uri, displayName, format, sizeBytes, modified)
         }
 
     override suspend fun importFolderUri(treeUriString: String): ImportResult =
@@ -95,13 +119,7 @@ class SafBookImporter(
         withContext(Dispatchers.IO) {
             val treeUri = config.treeUri.toUri()
             takePersistableReadPermission(treeUri)
-            val rootDocId =
-                runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
-                    ?: return@withContext FolderScanPreview(
-                        candidates = emptyList(),
-                        providerMayHideDotEntries = true,
-                    )
-
+            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val candidates = mutableListOf<ScanCandidate>()
             walkTreeFast(
                 treeUri = treeUri,
@@ -110,6 +128,7 @@ class SafBookImporter(
                 config = config,
                 out = candidates,
                 onDiscovered = {},
+                onError = { throw java.io.IOException(it) },
             )
             FolderScanPreview(
                 candidates = candidates.sortedBy { it.relativePath.lowercase() },
@@ -144,6 +163,7 @@ class SafBookImporter(
                         sourceName = config.displayName,
                         onProgress = onProgress,
                         requireCompleteQuery = true,
+                        primaryVolumeOnly = true,
                     )
                 if (fastRes.importedCount > 0 || fastRes.updatedCount > 0 || fastRes.skippedCount > 0) {
                     return@withContext fastRes
@@ -198,6 +218,7 @@ class SafBookImporter(
                             displayName = candidate.fileName,
                             format = format,
                             sizeBytes = candidate.sizeBytes,
+                            modifiedAtEpochMs = candidate.modifiedAtEpochMs,
                             localFilePath = null,
                         )
                 }
@@ -223,6 +244,7 @@ class SafBookImporter(
         sourceName: String = if (downloadsOnly) "Downloads" else config.displayName,
         onProgress: (ScanProgress) -> Unit = {},
         requireCompleteQuery: Boolean = false,
+        primaryVolumeOnly: Boolean = false,
     ): ImportResult =
         withContext(Dispatchers.IO) {
             onProgress(
@@ -246,12 +268,20 @@ class SafBookImporter(
                 } else {
                     MediaStore.Files.getContentUri("external")
                 }
+            // Limit discovery to the selected volume but keep the same book URIs as device scans.
+            val queryCollection =
+                if (primaryVolumeOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    collection
+                }
             val projection =
                 arrayOf(
                     MediaStore.Files.FileColumns._ID,
                     MediaStore.Files.FileColumns.DISPLAY_NAME,
                     MediaStore.Files.FileColumns.MIME_TYPE,
                     MediaStore.Files.FileColumns.SIZE,
+                    MediaStore.Files.FileColumns.DATE_MODIFIED,
                     MediaStore.Files.FileColumns.DATA,
                     MediaStore.Files.FileColumns.RELATIVE_PATH,
                 )
@@ -262,7 +292,7 @@ class SafBookImporter(
 
             runCatching {
                 context.contentResolver
-                    .query(collection, projection, querySpec.selection, querySpec.selectionArgs, null)
+                    .query(queryCollection, projection, querySpec.selection, querySpec.selectionArgs, null)
                     ?.use { cursor ->
                         val totalRows = cursor.count
                         onProgress(
@@ -273,22 +303,31 @@ class SafBookImporter(
                                 totalCount = totalRows,
                             ),
                         )
-                        val idIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns._ID)
-                        val nameIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                        val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                        val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
                         val mimeIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
                         val sizeIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                        val modifiedIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
                         val dataIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
                         val relIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
 
+                        var incomplete = false
                         while (cursor.moveToNext()) {
                             currentCoroutineContext().ensureActive()
-                            val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
-                            val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else continue
-                            if (name.isBlank()) continue
+                            val name = cursor.getString(nameIdx).orEmpty()
+                            if (cursor.isNull(idIdx) || name.isBlank()) {
+                                incomplete = true
+                                continue
+                            }
+                            val id = cursor.getLong(idIdx)
                             val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
                             val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
                             val dataPath = if (dataIdx >= 0) cursor.getString(dataIdx) else null
                             val relDir = if (relIdx >= 0) cursor.getString(relIdx).orEmpty().trim('/') else ""
+                            if (!relativePathPrefix.isNullOrBlank() && relDir.isBlank()) {
+                                incomplete = true
+                                continue
+                            }
                             val relPath =
                                 MediaStoreQueryBuilder.relativeBookPath(relDir, name, relativePathPrefix) ?: continue
 
@@ -313,9 +352,12 @@ class SafBookImporter(
                                     displayName = name,
                                     format = format,
                                     sizeBytes = size,
+                                    modifiedAtEpochMs = if (modifiedIdx >= 0) cursor.getLong(modifiedIdx) * 1000L else 0L,
                                     localFilePath = usableLocalPath,
+                                    modifiedInWholeSeconds = true,
                                 )
                         }
+                        if (incomplete) throw java.io.IOException("Incomplete MediaStore listing")
                     } ?: throw java.io.IOException("MediaStore returned no cursor")
             }.onFailure { err ->
                 if (err is CancellationException) throw err
@@ -344,6 +386,7 @@ class SafBookImporter(
                                     displayName = file.name,
                                     format = format,
                                     sizeBytes = file.length(),
+                                    modifiedAtEpochMs = file.lastModified(),
                                     localFilePath = file.absolutePath,
                                 )
                         } else {
@@ -377,28 +420,137 @@ class SafBookImporter(
         if (files.isEmpty()) {
             return ImportResult(skippedCount = initialSkipped)
         }
+        // Write hints once per scan, including pending retries on cancellation.
+        val stamps = scanStamps
+        val changes = stamps.edit()
+        return try {
+            indexFiles(files, sourceName, initialSkipped, onProgress, stamps, changes)
+        } finally {
+            changes.apply()
+        }
+    }
+
+    private suspend fun loadScanIndex(primaryRoot: String): ScanIndex {
         // A failed database read must not be interpreted as an empty library.
         val existingBooks = bookRepository.getScanLookupBooks()
         val existingById = existingBooks.associateBy { it.id }
-        val primaryRoot = Environment.getExternalStorageDirectory().absolutePath
-        // Only exact physical paths may bridge different provider URIs. Ambiguous
-        // paths are deliberately not matched to either existing record.
-        val existingByLocalPath =
+        // Match exact paths or provider-scoped document IDs across tree grants.
+        // Ignore ambiguous keys rather than choosing between existing records.
+        val existingByScanKey =
             ScanFileIdentity.uniquePaths(
                 existingBooks
                     .filter { it.sourceType == BookSourceType.LOCAL_SAF }
                     .flatMap { book ->
                         listOfNotNull(
                             ScanFileIdentity.absolutePath(book.localFilePath),
-                            physicalPath(book.sourceUri.toUri(), primaryRoot),
+                            storedScanKey(book, primaryRoot),
+                            // Restoring access can change the source URI while retaining the original book ID.
+                            book.sourceUri.takeIf { it.startsWith("content://media/") },
                         ).distinct().map { it to book }
                     },
+            )
+        return ScanIndex(existingById, existingByScanKey)
+    }
+
+    // A cached path may have been reused before the next device scan. Check only
+    // overlapping MediaStore rows, in batches, without opening any book content.
+    private suspend fun movedMediaBooks(
+        matches: Sequence<Pair<String, ScanLookupBook>>,
+        listing: List<DiscoveredBookFile> = emptyList(),
+    ): Map<BookId, String> {
+        val collection = MediaStore.Files.getContentUri("external")
+        val prefix = "$collection/"
+        val candidates = mutableMapOf<String, Pair<String, ScanLookupBook>>()
+        for ((path, book) in matches) {
+            if (!book.sourceUri.startsWith(prefix)) continue
+            val row = book.sourceUri.removePrefix(prefix)
+            if (row.toLongOrNull() != null) candidates[row] = path to book
+        }
+        if (candidates.isEmpty()) return emptyMap()
+        val moved = mutableMapOf<BookId, String>()
+        val stalePaths = mutableMapOf<String, ScanLookupBook>()
+        val hints = scanStamps.edit()
+        val projection = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA)
+        for (ids in candidates.keys.chunked(INDEX_BATCH_SIZE)) {
+            currentCoroutineContext().ensureActive()
+            val selection = "_id IN (${ids.joinToString { "?" }})"
+            try {
+                context.contentResolver.query(collection, projection, selection, ids.toTypedArray(), null)?.use { cursor ->
+                    val data = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                    if (data < 0) return@use
+                    while (cursor.moveToNext()) {
+                        val (expected, book) = candidates[cursor.getString(0)] ?: continue
+                        val actual = ScanFileIdentity.absolutePath(cursor.getString(data)) ?: continue
+                        if (actual != expected) {
+                            moved[book.id] = actual
+                            // Retire the stale hint before the replacement is indexed under another grant.
+                            hints.putString("mediaPath:${book.sourceUri}", actual)
+                            if (book.localFilePath != null) stalePaths[book.sourceUri] = book
+                            session?.index = null
+                        }
+                    }
+                }
+            } catch (error: RuntimeException) {
+                if (error is CancellationException) throw error
+                // Losing MediaStore access does not invalidate a SAF grant or prove a move.
+                break
+            }
+        }
+        if (moved.isNotEmpty()) hints.apply()
+        if (stalePaths.isNotEmpty()) {
+            // Rows in this listing get their new path and metadata together in stage 1.
+            for (file in listing) stalePaths.remove(file.uri.toString())
+            for (batch in stalePaths.values.chunked(INDEX_BATCH_SIZE)) {
+                currentCoroutineContext().ensureActive()
+                bookRepository.upsertScannedBooks(
+                    batch.map { book -> ScanBookChange(book.toBook().copy(localFilePath = null), book) },
+                )
+            }
+        }
+        return moved
+    }
+
+    private suspend fun indexFiles(
+        files: List<DiscoveredBookFile>,
+        sourceName: String,
+        initialSkipped: Int,
+        onProgress: (ScanProgress) -> Unit,
+        stamps: SharedPreferences,
+        changes: SharedPreferences.Editor,
+    ): ImportResult {
+        val revisions = mutableMapOf<BookId, Long>()
+        val primaryRoot = Environment.getExternalStorageDirectory().absolutePath
+        val lookup = session?.index ?: loadScanIndex(primaryRoot).also { session?.index = it }
+        val destinations =
+            if (lookup.hasMediaPaths) {
+                val scanContext = currentCoroutineContext()
+                movedMediaBooks(
+                    files.asSequence().mapNotNull { item ->
+                        scanContext.ensureActive()
+                        val path = ScanFileIdentity.absolutePath(item.localFilePath) ?: scanKey(item.uri, primaryRoot)
+                        if (path == null) return@mapNotNull null
+                        val book = lookup.byKey[path] ?: return@mapNotNull null
+                        if (book.sourceUri == item.uri.toString()) return@mapNotNull null
+                        path to book
+                    },
+                    listing = files,
+                )
+            } else {
+                emptyMap()
+            }
+        val moved = destinations.keys
+        // A tree can list both ends of a move before the next device scan.
+        // Its stale direct paths were cleared above, after the snapshot was taken.
+        val movedByPath =
+            ScanFileIdentity.uniquePaths(
+                destinations.map { (id, path) -> path to lookup.byId.getValue(id).copy(localFilePath = null) },
             )
         val seenUris = mutableSetOf<String>()
         val seenPaths = mutableSetOf<String>()
 
         var imported = 0
         var updated = 0
+        var accessFailures = 0
         var skipped = initialSkipped
         val stage1Batch = ArrayList<ScanBookChange>(INDEX_BATCH_SIZE)
         val pendingHydration = mutableListOf<PendingHydration>()
@@ -407,6 +559,7 @@ class SafBookImporter(
 
         suspend fun flushStage1Batch() {
             if (stage1Batch.isEmpty()) return
+            session?.index = null
             val (batchImported, batchUpdated) = bookRepository.upsertScannedBooks(stage1Batch)
             imported += batchImported
             updated += batchUpdated
@@ -420,30 +573,82 @@ class SafBookImporter(
             val canonicalUri = item.uri.toString()
             val canonicalBookId = BookIdentity.generateId(BookSourceType.LOCAL_SAF, canonicalUri)
             val filePath =
-                ScanFileIdentity.absolutePath(item.localFilePath) ?: physicalPath(item.uri, primaryRoot)
+                ScanFileIdentity.absolutePath(item.localFilePath) ?: scanKey(item.uri, primaryRoot)
             if (!seenUris.add(canonicalUri) || (filePath != null && !seenPaths.add(filePath))) {
                 skipped += 1
                 continue
             }
+            val availableId = availableDocumentId(canonicalBookId, canonicalUri, filePath, lookup.byId, moved)
             val matchedExisting =
-                ScanFileIdentity.find(canonicalBookId, filePath, existingById, existingByLocalPath)
+                lookup.byKey[canonicalUri]?.takeIf { it.sourceUri == canonicalUri }
+                    ?: ScanFileIdentity
+                        .find(availableId, filePath, lookup.byId, lookup.byKey)
+                        ?.takeUnless { it.sourceUri != canonicalUri && it.id in moved }
+                    ?: movedByPath[filePath]?.takeUnless { item.uri.authority == MediaStore.AUTHORITY }
+            val id = matchedExisting?.id ?: availableId
+            val previous = stamps.getLong(id.value, 0L)
+            val modified = item.modifiedAtEpochMs
+            // For pre-cache rows, avoid re-reading an entire existing library on upgrade.
+            val changed =
+                when {
+                    previous == PENDING_REFRESH -> true
+                    modified <= 0 -> false
+                    // MediaStore truncates DATE_MODIFIED. Keep the precise SAF stamp on a match.
+                    previous > 0 && item.modifiedInWholeSeconds -> modified / 1000L != previous / 1000L
+                    previous > 0 -> modified != previous
+                    else -> modified > (matchedExisting?.addedAtEpochMs ?: 0L)
+                }
+            val unchanged = !changed && matchedExisting?.format == item.format && isUnchangedExistingBook(matchedExisting, item.sizeBytes)
+            if (unchanged && previous == 0L && modified > 0) changes.putLong(id.value, modified)
+            val oldPath = matchedExisting?.localFilePath
+            val movedDirectFile =
+                oldPath != null && filePath != null && item.uri.authority == MediaStore.AUTHORITY &&
+                    matchedExisting.sourceUri == canonicalUri && ScanFileIdentity.absolutePath(oldPath) != filePath
             val readableLocalPath =
-                if (matchedExisting?.localFilePath != null && isUnchangedExistingBook(matchedExisting, item.sizeBytes)) {
+                if (oldPath != null && unchanged && !movedDirectFile) {
                     null
                 } else {
                     item.localFilePath?.takeIf { File(it).canRead() }
                 }
 
-            if (isUnchangedExistingBook(matchedExisting, item.sizeBytes)) {
-                // If an existing SAF-imported book now has a direct localFilePath, attach it without duplicating.
-                if (matchedExisting != null && matchedExisting.localFilePath == null && readableLocalPath != null) {
-                    stage1Batch += ScanBookChange(matchedExisting.toBook().copy(localFilePath = readableLocalPath), matchedExisting)
+            val resolvedPath = if (movedDirectFile) readableLocalPath else readableLocalPath ?: oldPath
+
+            // Scoped storage may expose DATA for identity without granting raw file access.
+            // Keep it out of the reader's localFilePath and replace it even on a rename-only scan.
+            if (item.uri.authority == MediaStore.AUTHORITY &&
+                (matchedExisting == null || matchedExisting.sourceUri == canonicalUri) &&
+                (oldPath == null || movedDirectFile)
+            ) {
+                val hintKey = "mediaPath:$canonicalUri"
+                val hint = filePath.takeIf { readableLocalPath == null }
+                if (stamps.getString(hintKey, null) != hint) {
+                    changes.putString(hintKey, hint)
+                    session?.index = null
+                }
+            }
+
+            if (unchanged) {
+                if (resolvedPath != oldPath) {
+                    stage1Batch += ScanBookChange(matchedExisting.toBook().copy(localFilePath = resolvedPath), matchedExisting)
                 } else {
                     skipped += 1
                 }
             } else {
-                val targetId = matchedExisting?.id ?: canonicalBookId
-                val targetSourceUri = matchedExisting?.sourceUri ?: canonicalUri
+                // A successful directory listing does not prove the document can be opened.
+                val targetSourceUri =
+                    if (matchedExisting?.accessRevoked == true) {
+                        if (!canOpenDocument(item.uri)) {
+                            accessFailures++
+                            skipped++
+                            continue
+                        }
+                        if (item.uri.authority == MediaStore.AUTHORITY && resolvedPath == null) {
+                            changes.putString("mediaPath:$canonicalUri", filePath)
+                        }
+                        canonicalUri
+                    } else {
+                        matchedExisting?.sourceUri ?: canonicalUri
+                    }
                 val fallbackTitle =
                     item.displayName
                         .substringBeforeLast('.')
@@ -451,10 +656,10 @@ class SafBookImporter(
                         ?: "Untitled Book"
                 val book =
                     Book(
-                        id = targetId,
+                        id = id,
                         sourceType = BookSourceType.LOCAL_SAF,
                         sourceUri = targetSourceUri,
-                        localFilePath = readableLocalPath ?: matchedExisting?.localFilePath,
+                        localFilePath = resolvedPath,
                         format = item.format,
                         title = matchedExisting?.title?.takeIf { !TextEncodingDetector.looksGarbled(it) } ?: fallbackTitle,
                         author = matchedExisting?.author.orEmpty(),
@@ -466,15 +671,11 @@ class SafBookImporter(
                         accessRevoked = false,
                     )
                 stage1Batch += ScanBookChange(book, matchedExisting)
-                val needsHydration =
-                    item.format != BookFormat.TXT &&
-                        (
-                            matchedExisting == null ||
-                                matchedExisting.coverPath == null ||
-                                matchedExisting.fileSizeBytes != item.sizeBytes ||
-                                TextEncodingDetector.looksGarbled(matchedExisting.title)
-                        )
-                if (needsHydration) {
+                if (item.format == BookFormat.TXT) {
+                    if (modified > 0) changes.putLong(id.value, modified)
+                } else {
+                    revisions[id] = modified
+                    changes.putLong(id.value, PENDING_REFRESH)
                     pendingHydration += PendingHydration(book = book, uri = item.uri, fallbackTitle = fallbackTitle)
                 }
             }
@@ -508,6 +709,7 @@ class SafBookImporter(
             if (pendingHydration.isNotEmpty()) {
                 hydratePendingBooks(
                     pending = pendingHydration,
+                    onSaved = { id -> changes.putLong(id.value, revisions.getValue(id)) },
                     sourceName = sourceName,
                     importedCount = imported,
                     updatedCount = updated,
@@ -523,29 +725,59 @@ class SafBookImporter(
             updatedCount = updated,
             skippedCount = skipped,
             errors =
-                if (hydrationFailures > 0) {
-                    listOf("Metadata could not be read for $hydrationFailures books")
-                } else {
-                    emptyList()
+                buildList {
+                    if (accessFailures > 0) add("Access could not be restored for $accessFailures books")
+                    if (hydrationFailures > 0) add("Metadata could not be read for $hydrationFailures books")
                 },
         )
     }
 
-    private fun physicalPath(
+    private fun canOpenDocument(uri: Uri): Boolean =
+        try {
+            context.contentResolver.openInputStream(uri)?.use { it.read() } != null
+        } catch (_: SecurityException) {
+            false
+        } catch (_: java.io.IOException) {
+            false
+        }
+
+    private fun storedScanKey(
+        book: ScanLookupBook,
+        primaryRoot: String,
+    ): String? {
+        val uri = book.sourceUri.toUri()
+        return if (uri.authority == MediaStore.AUTHORITY && book.localFilePath == null) {
+            scanStamps.getString("mediaPath:${book.sourceUri}", null)
+        } else {
+            scanKey(uri, primaryRoot)
+        }
+    }
+
+    private fun scanKey(
         uri: Uri,
         primaryRoot: String,
-    ): String? =
-        when {
+    ): String? {
+        return when {
             uri.scheme == "file" -> ScanFileIdentity.absolutePath(uri.path)
-            uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents" -> {
-                val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
-                ScanFileIdentity.externalDocumentPath(documentId, primaryRoot)
+            uri.scheme == "content" -> {
+                if (!DocumentsContract.isTreeUri(uri) && uri.pathSegments.firstOrNull() != "document") return null
+                val authority = uri.authority ?: return null
+                val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+                val path =
+                    if (authority == "com.android.externalstorage.documents") {
+                        ScanFileIdentity.externalDocumentPath(documentId, primaryRoot)
+                    } else {
+                        null
+                    }
+                path ?: DocumentsContract.buildDocumentUri(authority, documentId).toString()
             }
             else -> null
         }
+    }
 
     private suspend fun hydratePendingBooks(
         pending: List<PendingHydration>,
+        onSaved: (BookId) -> Unit,
         sourceName: String,
         importedCount: Int,
         updatedCount: Int,
@@ -558,6 +790,12 @@ class SafBookImporter(
         val nextTask = AtomicInteger(0)
         val flushLock = Any()
         val pendingWrites = mutableListOf<ScanBookChange>()
+
+        suspend fun saveBatch(batch: List<ScanBookChange>) {
+            val (inserted, updated) = bookRepository.upsertScannedBooks(batch)
+            // A concurrent edit can reject a snapshot. Retry conservatively in that case.
+            if (inserted + updated == batch.size) batch.forEach { onSaved(it.book.id) }
+        }
 
         onProgress(
             ScanProgress(
@@ -616,7 +854,7 @@ class SafBookImporter(
                             }
                         }
                     if (!batchToFlush.isNullOrEmpty()) {
-                        bookRepository.upsertScannedBooks(batchToFlush)
+                        saveBatch(batchToFlush)
                     }
                     val done = completed.incrementAndGet()
                     if (done == totalHydrate || done % HYDRATION_PROGRESS_STEP == 0) {
@@ -640,7 +878,7 @@ class SafBookImporter(
 
         val remaining = synchronized(flushLock) { pendingWrites.toList().also { pendingWrites.clear() } }
         if (remaining.isNotEmpty()) {
-            bookRepository.upsertScannedBooks(remaining)
+            saveBatch(remaining)
         }
         failures.get()
     }
@@ -812,15 +1050,62 @@ class SafBookImporter(
         }
     }
 
+    // A restored MediaStore grant may still own the ID generated from its former SAF path.
+    // Allocate a distinct, repeatable ID when that path is reused by another document.
+    private fun availableDocumentId(
+        directId: BookId,
+        uri: String,
+        path: String?,
+        byId: Map<BookId, ScanLookupBook>,
+        moved: Set<BookId>,
+    ): BookId {
+        var id = directId
+        while (true) {
+            val owner = byId[id] ?: return id
+            if (owner.sourceUri == uri || !owner.sourceUri.startsWith("content://media/")) return id
+            val knownPath =
+                ScanFileIdentity.absolutePath(owner.localFilePath)
+                    ?: scanStamps.getString("mediaPath:${owner.sourceUri}", null)
+            if (id !in moved && (knownPath == null || knownPath == path)) return id
+            id = BookIdentity.generateId(BookSourceType.LOCAL_SAF, uri, sourceProfileId = id.value)
+        }
+    }
+
+    private suspend fun resolveDocument(uri: Uri): Pair<BookId, ScanLookupBook?> {
+        val canonicalUri = uri.toString()
+        val directId = BookIdentity.generateId(BookSourceType.LOCAL_SAF, canonicalUri)
+        val direct = bookRepository.getBook(directId)?.let(ScanLookupBook::fromBook)
+        if (direct != null && (direct.sourceUri == canonicalUri || !direct.sourceUri.startsWith("content://media/"))) {
+            return directId to direct
+        }
+        val primaryRoot = Environment.getExternalStorageDirectory().absolutePath
+        val key = scanKey(uri, primaryRoot) ?: return directId to direct
+        val rows = bookRepository.getScanLookupBooks()
+        val match =
+            rows.singleOrNull { row ->
+                row.sourceType == BookSourceType.LOCAL_SAF &&
+                    (ScanFileIdentity.absolutePath(row.localFilePath) == key || storedScanKey(row, primaryRoot) == key)
+            }
+        val moved = if (match == null) emptySet() else movedMediaBooks(sequenceOf(key to match)).keys
+        if (direct == null) {
+            val existing = match?.takeUnless { it.id in moved }
+            return (existing?.id ?: directId) to existing
+        }
+        val byId = rows.associateBy { it.id }
+        val id = availableDocumentId(directId, canonicalUri, key, byId, moved)
+        val existing = (byId[id] ?: match)?.takeUnless { it.id in moved }
+        return (existing?.id ?: id) to existing
+    }
+
     private suspend fun importSingleUriFull(
         uri: Uri,
         displayName: String,
         format: BookFormat,
         sizeBytes: Long,
-        localFilePath: String?,
+        modified: Long,
     ): ImportResult {
         val canonicalUri = uri.toString()
-        val bookId = BookIdentity.generateId(BookSourceType.LOCAL_SAF, canonicalUri)
+        val (bookId, existing) = resolveDocument(uri)
         val fallbackTitle =
             displayName
                 .substringBeforeLast('.')
@@ -833,14 +1118,14 @@ class SafBookImporter(
                 uri = uri,
                 fallbackTitle = fallbackTitle,
                 format = format,
-                localFilePath = localFilePath,
+                localFilePath = null,
             )
         val book =
             Book(
                 id = bookId,
                 sourceType = BookSourceType.LOCAL_SAF,
                 sourceUri = canonicalUri,
-                localFilePath = localFilePath,
+                localFilePath = existing?.localFilePath,
                 format = format,
                 title = extracted.title,
                 author = extracted.author,
@@ -848,10 +1133,13 @@ class SafBookImporter(
                 downloadState = DownloadState.LOCAL,
                 downloadProgress = 1f,
                 fileSizeBytes = sizeBytes,
-                addedAtEpochMs = System.currentTimeMillis(),
+                addedAtEpochMs = existing?.addedAtEpochMs ?: System.currentTimeMillis(),
                 accessRevoked = false,
             )
         val isNew = bookRepository.upsertBookPreservingOverrides(book)
+        // A picker refresh supersedes any timestamp recorded under the original tree grant.
+        val stamp = modified.takeIf { it > 0 } ?: if (format == BookFormat.TXT) 0L else PENDING_REFRESH
+        scanStamps.edit().putLong(bookId.value, stamp).apply()
         return if (isNew) {
             ImportResult(importedCount = 1)
         } else {
@@ -867,7 +1155,7 @@ class SafBookImporter(
         config: FolderScanConfig,
         out: MutableList<ScanCandidate>,
         onDiscovered: (Int) -> Unit,
-        onError: (String) -> Unit = {},
+        onError: (String) -> Unit,
     ) {
         currentCoroutineContext().ensureActive()
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
@@ -880,17 +1168,22 @@ class SafBookImporter(
             )
         val childDirs = mutableListOf<Pair<String, String>>()
         runCatching {
-            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            queryWithOptionalTimestamp(childrenUri, projection)?.use { cursor ->
+                val idIdx = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
                 val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modifiedIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
 
+                var incomplete = false
                 while (cursor.moveToNext()) {
                     currentCoroutineContext().ensureActive()
-                    val docId = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else continue
-                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else continue
-                    if (docId.isEmpty() || name.isEmpty()) continue
+                    val docId = cursor.getString(idIdx).orEmpty()
+                    val name = cursor.getString(nameIdx).orEmpty()
+                    if (docId.isEmpty() || name.isEmpty()) {
+                        incomplete = true
+                        continue
+                    }
                     val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
                     val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
                     val relPath = if (relativePrefix.isEmpty()) name else "$relativePrefix/$name"
@@ -911,10 +1204,12 @@ class SafBookImporter(
                                 sizeBytes = size,
                             )
                         val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                        out += evaluated.copy(uriString = docUri.toString())
+                        val modified = if (modifiedIdx >= 0) cursor.getLong(modifiedIdx) else 0L
+                        out += evaluated.copy(uriString = docUri.toString(), modifiedAtEpochMs = modified)
                         onDiscovered(out.size)
                     }
                 }
+                if (incomplete) throw java.io.IOException("Incomplete folder listing")
             } ?: throw java.io.IOException("Unable to read a folder")
         }.onFailure { err ->
             if (err is CancellationException) throw err
@@ -995,19 +1290,32 @@ class SafBookImporter(
         return uri.lastPathSegment.orEmpty()
     }
 
-    private fun resolveFileSize(uri: Uri): Long {
-        runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (idx >= 0) return cursor.getLong(idx)
-                }
+    private val scanStamps: SharedPreferences by lazy {
+        context.getSharedPreferences("scan_modification_times", Context.MODE_PRIVATE)
+    }
+
+    private fun queryWithOptionalTimestamp(
+        uri: Uri,
+        columns: Array<String>,
+    ) = try {
+        context.contentResolver.query(uri, columns + DocumentsContract.Document.COLUMN_LAST_MODIFIED, null, null, null)
+    } catch (_: IllegalArgumentException) {
+        context.contentResolver.query(uri, columns, null, null, null)
+    }
+
+    private fun resolveFileStats(uri: Uri): Pair<Long, Long> {
+        val modified = DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        queryWithOptionalTimestamp(uri, arrayOf(OpenableColumns.SIZE))?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                fun value(column: String) = cursor.getColumnIndex(column).takeIf { it >= 0 }?.let(cursor::getLong) ?: 0L
+                return value(OpenableColumns.SIZE) to value(modified)
             }
         }
-        return 0L
+        return 0L to 0L
     }
 
     companion object {
+        private const val PENDING_REFRESH = -1L
         private const val HYDRATION_CONCURRENCY = 4
         private const val HYDRATION_ITEM_TIMEOUT_MS = 3_000L
         private const val HYDRATION_BATCH_SIZE = 15

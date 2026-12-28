@@ -13,6 +13,7 @@ import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.HeadingSource
 import com.linleon.reader.model.IrBlock
 import com.linleon.reader.model.IrFallbackReason
+import com.linleon.reader.model.IrInline
 import com.linleon.reader.model.IrMathFormat
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextBookSearchHit
@@ -196,42 +197,19 @@ class NativeBookIrSession private constructor(
             val chapter = loadChapterSync(chIdx) ?: continue
             val startLine = chapterStartLine(chIdx)
             val endLine = chapterEndLineExclusive(chIdx)
-            val span = (endLine - startLine).coerceAtLeast(1)
-            val chapterTitle = chapter.title.ifBlank { manifest.chapters[chIdx].title }
-            val blockCount = chapter.blocks.size.coerceAtLeast(1)
-            for (bIdx in chapter.blocks.indices) {
-                if (isCancelled() || hits.size >= maxResults) break
-                val text = extractSearchableText(chapter.blocks[bIdx])
-                if (text.isEmpty()) continue
-                var searchFrom = 0
-                while (hits.size < maxResults) {
-                    val idx = text.indexOf(needle, startIndex = searchFrom, ignoreCase = true)
-                    if (idx < 0) break
-                    val lineIdx =
-                        (startLine + ((bIdx.toLong() * span) / blockCount).toInt())
-                            .coerceIn(startLine, (endLine - 1).coerceAtLeast(startLine))
-                    val start = (idx - snippetRadius).coerceAtLeast(0)
-                    val end = (idx + needle.length + snippetRadius).coerceAtMost(text.length)
-                    val prefix = if (start > 0) "…" else ""
-                    val suffix = if (end < text.length) "…" else ""
-                    val rawSlice = text.substring(start, end).replace('\n', ' ')
-                    val leadingTrim = rawSlice.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
-                    val body = rawSlice.trim()
-                    val snippet = prefix + body + suffix
-                    val matchStart = (prefix.length + (idx - start) - leadingTrim).coerceIn(0, snippet.length)
-                    val matchEnd = (matchStart + needle.length).coerceIn(matchStart, snippet.length)
-                    hits +=
-                        TextBookSearchHit(
-                            lineIndex = lineIdx,
-                            snippet = snippet,
-                            chapterTitle = chapterTitle,
-                            progression = (lineIdx.toDouble() / denom).coerceIn(0.0, 1.0),
-                            matchStartInSnippet = matchStart,
-                            matchEndInSnippet = matchEnd,
-                        )
-                    searchFrom = idx + needle.length.coerceAtLeast(1)
-                }
-            }
+            hits +=
+                searchChapter(
+                    manifest,
+                    chapter,
+                    chIdx,
+                    startLine,
+                    endLine,
+                    denom,
+                    needle,
+                    maxResults - hits.size,
+                    snippetRadius,
+                    isCancelled,
+                )
         }
         return hits
     }
@@ -426,16 +404,161 @@ class NativeBookIrSession private constructor(
                 (head.startsWith("<?xml", ignoreCase = true) && head.contains("<svg", ignoreCase = true))
         }
 
-        private fun extractSearchableText(irBlock: IrBlock): String =
-            when (irBlock) {
-                is IrBlock.Heading -> flattenIrInlines(irBlock.inlines).first
-                is IrBlock.Paragraph -> flattenIrInlines(irBlock.inlines).first
-                is IrBlock.BlockQuote -> flattenIrInlines(irBlock.inlines).first
-                is IrBlock.ListItem -> flattenIrInlines(irBlock.inlines).first
-                is IrBlock.CodeBlock -> irBlock.code
-                is IrBlock.Table -> irBlock.rows.joinToString(" ") { it.joinToString(" ") }
-                else -> ""
+        internal fun searchChapter(
+            manifest: BookIrManifest,
+            chapter: BookIrChapter,
+            chIdx: Int,
+            startLine: Int,
+            endLine: Int,
+            denom: Double,
+            needle: String,
+            maxResults: Int,
+            snippetRadius: Int,
+            isCancelled: () -> Boolean,
+        ): List<TextBookSearchHit> {
+            val hits = mutableListOf<TextBookSearchHit>()
+            val span = (endLine - startLine).coerceAtLeast(1)
+            val chapterTitle = chapter.title.ifBlank { manifest.chapters[chIdx].title }
+            // Store local slots until we know the denominator, retaining only one block of text.
+            var slotCount = 0
+            // The window inserts a title before block zero when the chapter has no leading heading.
+            val firstIndex = if (needsChapterHeading(manifest, chapter)) -1 else 0
+            for (index in firstIndex until chapter.blocks.size) {
+                if (isCancelled()) return emptyList()
+                val text =
+                    if (index < 0) {
+                        chapter.title.trim()
+                    } else {
+                        searchSlot(chapter.blocks[index], hits.size >= maxResults, isCancelled)
+                    }
+                if (isCancelled()) return emptyList()
+                if (text == null) continue
+                val slot = slotCount++
+                if (text.isEmpty() || hits.size >= maxResults) continue
+                var searchFrom = 0
+                while (hits.size < maxResults) {
+                    if (isCancelled()) return emptyList()
+                    var idx = searchFrom
+                    val last = text.length - needle.length
+                    while (idx <= last && !text.regionMatches(idx, needle, 0, needle.length, ignoreCase = true)) {
+                        idx++
+                        if (idx % 4096 == 0 && isCancelled()) return emptyList()
+                    }
+                    if (idx > last) break
+                    var start = (idx - snippetRadius).coerceAtLeast(0)
+                    var end = (idx + needle.length + snippetRadius).coerceAtMost(text.length)
+                    if (start > 0 && text[start].isLowSurrogate()) start--
+                    if (end < text.length && text[end].isLowSurrogate()) end++
+                    val prefix = if (start > 0) "…" else ""
+                    val suffix = if (end < text.length) "…" else ""
+                    val rawSlice = text.substring(start, end).replace('\n', ' ')
+                    val leadingTrim = rawSlice.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+                    val body = rawSlice.trim()
+                    val snippet = prefix + body + suffix
+                    val matchStart = (prefix.length + (idx - start) - leadingTrim).coerceIn(0, snippet.length)
+                    val matchEnd = (matchStart + needle.length).coerceIn(matchStart, snippet.length)
+                    hits +=
+                        TextBookSearchHit(
+                            lineIndex = slot,
+                            snippet = snippet,
+                            chapterTitle = chapterTitle,
+                            progression = 0.0,
+                            matchStartInSnippet = matchStart,
+                            matchEndInSnippet = matchEnd,
+                            charOffsetInLine = idx,
+                        )
+                    searchFrom = idx + needle.length.coerceAtLeast(1)
+                }
             }
+            return hits.map { hit ->
+                val line = startLine + (hit.lineIndex.toLong() * span / slotCount).toInt()
+                hit.copy(lineIndex = line, progression = (line.toDouble() / denom).coerceIn(0.0, 1.0))
+            }
+        }
+
+        private fun needsChapterHeading(
+            manifest: BookIrManifest,
+            chapter: BookIrChapter,
+        ): Boolean = manifest.chapters.size > 1 && chapter.title.isNotBlank() && chapter.blocks.firstOrNull() !is IrBlock.Heading
+
+        // Null means omitted from the window. Empty text reserves a visible, unsearchable line.
+        private fun searchSlot(
+            block: IrBlock,
+            countOnly: Boolean,
+            isCancelled: () -> Boolean,
+        ): String? =
+            when (block) {
+                is IrBlock.Heading -> searchText(block.inlines, countOnly, isCancelled)?.trim()
+                is IrBlock.Paragraph -> searchText(block.inlines, countOnly, isCancelled)
+                is IrBlock.BlockQuote -> searchText(block.inlines, countOnly, isCancelled)
+                is IrBlock.ListItem -> searchText(block.inlines, countOnly, isCancelled)
+                is IrBlock.CodeBlock -> block.code.takeIf { it.isNotBlank() }
+                is IrBlock.Table ->
+                    block.rows.takeIf { it.isNotEmpty() }?.let { rows ->
+                        if (countOnly) "" else searchTableText(rows, isCancelled)
+                    }
+                is IrBlock.Image -> if (block.resourcePath.isNotBlank()) "" else null
+                is IrBlock.Svg -> if (block.svgXml.isNotBlank()) "" else null
+                is IrBlock.Math -> if (block.source.isNotBlank()) "" else null
+                IrBlock.ThematicBreak, IrBlock.PageBreak -> ""
+            }
+
+        private fun searchTableText(
+            rows: List<List<String>>,
+            isCancelled: () -> Boolean,
+        ): String? =
+            buildString {
+                var cells = 0
+                rows.forEachIndexed { rowIndex, row ->
+                    if (rowIndex % 256 == 0 && isCancelled()) return null
+                    if (rowIndex > 0) append(' ')
+                    row.forEachIndexed { columnIndex, cell ->
+                        if (cells++ % 256 == 0 && isCancelled()) return null
+                        if (columnIndex > 0) append(' ')
+                        append(cell)
+                    }
+                }
+            }
+
+        private fun searchText(
+            inlines: List<IrInline>,
+            countOnly: Boolean,
+            isCancelled: () -> Boolean,
+        ): String? {
+            // Inline text concatenates without separators. Bound temporary style spans per batch.
+            val batchSize = 256
+            if (!countOnly) {
+                if (inlines.size <= batchSize) return flattenIrInlines(inlines).first.takeIf { it.isNotBlank() }
+                val text = StringBuilder()
+                for (start in inlines.indices step batchSize) {
+                    if (isCancelled()) return null
+                    text.append(flattenIrInlines(inlines.subList(start, minOf(start + batchSize, inlines.size))).first)
+                }
+                return text.toString().takeIf { it.isNotBlank() }
+            }
+            for ((index, inline) in inlines.withIndex()) {
+                if (index % batchSize == 0 && isCancelled()) return null
+                val visible =
+                    when (inline) {
+                        is IrInline.Text -> inline.text.isNotBlank()
+                        is IrInline.Link -> inline.text.isNotBlank()
+                        is IrInline.Ruby -> inline.base.isNotBlank() || inline.annotation.isNotBlank()
+                        is IrInline.InlineImage -> inline.alt.isNotBlank()
+                        is IrInline.Math -> flattenIrInlines(listOf(inline)).first.isNotBlank()
+                        IrInline.LineBreak -> false
+                    }
+                if (visible) return ""
+            }
+            return null
+        }
+
+        private fun paragraphEnd(
+            text: String,
+            start: Int,
+        ): Int {
+            val end = minOf(text.length, start + MAX_PARAGRAPH_CHARS)
+            return if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end - 1 else end
+        }
 
         private fun computeChapterVirtualLayout(manifest: BookIrManifest): Pair<IntArray, Int> {
             val count = manifest.chapters.size
@@ -667,7 +790,7 @@ class NativeBookIrSession private constructor(
                 }
             }
 
-        private fun buildWindowAnalyzedTextBook(
+        internal fun buildWindowAnalyzedTextBook(
             manifest: BookIrManifest,
             indexedChapters: List<Pair<Int, BookIrChapter>>,
             chapterStartLines: IntArray,
@@ -690,8 +813,7 @@ class NativeBookIrSession private constructor(
                 var localSlot = 0
 
                 val chapterTitle = chapter.title.trim()
-                val firstBlockIsHeading = chapter.blocks.firstOrNull() is IrBlock.Heading
-                if (chapterTitle.isNotEmpty() && !firstBlockIsHeading && manifest.chapters.size > 1) {
+                if (needsChapterHeading(manifest, chapter)) {
                     chapterHeadings +=
                         DetectedHeading(
                             lineIndex = localSlot,
@@ -769,7 +891,7 @@ class NativeBookIrSession private constructor(
                                     val baseSlot = localSlot++
                                     var start = 0
                                     while (start < text.length) {
-                                        val end = minOf(text.length, start + MAX_PARAGRAPH_CHARS)
+                                        val end = paragraphEnd(text, start)
                                         chapterBlocks +=
                                             TextBlock.Paragraph(
                                                 index = blockIndex++,
@@ -1046,7 +1168,7 @@ class NativeBookIrSession private constructor(
                                     val baseLine = lineIndex++
                                     var start = 0
                                     while (start < text.length) {
-                                        val end = minOf(text.length, start + MAX_PARAGRAPH_CHARS)
+                                        val end = paragraphEnd(text, start)
                                         rawBlocks +=
                                             TextBlock.Paragraph(
                                                 index = blockIndex++,

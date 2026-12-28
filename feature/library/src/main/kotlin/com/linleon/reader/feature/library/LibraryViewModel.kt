@@ -77,8 +77,13 @@ data class ScanFeedback(
 
 enum class ScanOutcome { COMPLETE, PARTIAL, FAILED, CANCELLED }
 
-internal fun ImportResult.hasSuccessfulScanResults(): Boolean =
-    errors.isEmpty() && (importedCount > 0 || updatedCount > 0 || skippedCount > 0)
+internal fun ImportResult.coversSelectedFolders(config: FolderScanConfig): Boolean =
+    // Device SQL omits system directories and evaluates exclusions from a different root.
+    config.includeHiddenFolders &&
+        config.excludedPaths.isEmpty() &&
+        config.excludedPatterns.isEmpty() &&
+        errors.isEmpty() &&
+        (importedCount > 0 || updatedCount > 0 || skippedCount > 0)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
@@ -354,7 +359,13 @@ class LibraryViewModel(
     }
 
     fun onCancelScan() {
-        activeScanJob?.cancel()
+        val job = activeScanJob ?: return
+        job.cancel()
+        // A scan cancelled before its first dispatch never enters the finally block.
+        if (activeScanJob === job && !isImportingFlow.value) {
+            activeScanJob = null
+            scanFeedbackFlow.value = ScanFeedback(ScanOutcome.CANCELLED)
+        }
     }
 
     private fun startScan(
@@ -408,10 +419,13 @@ class LibraryViewModel(
         )
     }
 
-    private suspend fun scanFolder(config: FolderScanConfig): ImportResult {
+    private suspend fun scanFolder(
+        config: FolderScanConfig,
+        importer: BookImporter = bookImporter,
+    ): ImportResult {
         val effective = effectiveScanConfig(config)
         val result =
-            bookImporter.importFolderWithConfig(effective) { progress ->
+            importer.importFolderWithConfig(effective) { progress ->
                 scanProgressFlow.value = progress
             }
         if (result.errors.isEmpty()) {
@@ -446,9 +460,9 @@ class LibraryViewModel(
                         skippedCount = result.skippedCount + next.skippedCount,
                         errors = result.errors + next.errors,
                     )
-                return next.hasSuccessfulScanResults()
+                return next.coversSelectedFolders(baseConfig)
             }
-            val safImporter = bookImporter as? SafBookImporter
+            val safImporter = (bookImporter as? SafBookImporter)?.forDeltaScan()
             var fullDeviceCovered = false
             if (safImporter != null && SafBookImporter.hasAllFilesAccess() &&
                 (settings.scanEverywhereOnDevice || settings.scanInDownloads)
@@ -475,7 +489,7 @@ class LibraryViewModel(
                                         .resolvePrimaryRelativePath(folder.treeUri) != null
                             )
                     }
-                for (folder in folders) scanSource { scanFolder(folder) }
+                for (folder in folders) scanSource { scanFolder(folder, safImporter ?: bookImporter) }
             }
             result
         }
@@ -510,14 +524,16 @@ class LibraryViewModel(
 
     fun onSelectFolderConfig(config: FolderScanConfig) {
         if (activeScanJob != null || isImportingFlow.value) return
-        folderDialogState.value = folderDialogState.value.copy(activeConfig = config)
         onPreviewFolderScan(config)
     }
 
     fun onPreviewFolderScan(config: FolderScanConfig) {
         startScan(reportResult = false) {
+            folderDialogState.update { it.copy(activeConfig = config, preview = null) }
             val preview = bookImporter.previewFolderScan(config)
-            folderDialogState.update { it.copy(activeConfig = config, preview = preview) }
+            folderDialogState.update { current ->
+                if (current.activeConfig == config) current.copy(preview = preview) else current
+            }
             ImportResult()
         }
     }

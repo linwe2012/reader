@@ -49,7 +49,9 @@ import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.SeekableTextSource
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextBookAnalyzer
+import com.linleon.reader.model.TextBookAnalyzer.isSpeechBoundary
 import com.linleon.reader.model.TextBookIndexer
 import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TextEncodingConverter
@@ -57,10 +59,15 @@ import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.TextStructureRepository
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsController
+import com.linleon.reader.model.TtsSentence
+import com.linleon.reader.model.normalizeSpeechMatch
+import com.linleon.reader.model.speechChapterIndices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,6 +125,14 @@ data class ReaderUiState(
     val renderEngineFallbackDetail: String? = null,
     val statusMessage: String? = null,
 ) {
+    internal fun withSearchQuery(query: String): ReaderUiState =
+        copy(
+            searchQuery = query,
+            searchMatches = emptyList(),
+            isSearching = ReaderTextSearch.isQueryReady(query),
+            searchHasMore = false,
+        )
+
     val isCurrentPositionBookmarked: Boolean
         get() = findPageBookmark() != null
 
@@ -135,9 +150,9 @@ data class ReaderUiState(
         fun hasDifferentKnownTextOffset(locator: LocatorData): Boolean =
             current.href.startsWith("line:") &&
                 locator.href == current.href &&
-                current.position != null &&
-                locator.position != null &&
-                current.position != locator.position
+                // Continuous locators omit zero, just as bookmark navigation assumes.
+                (visibleTextPageRange == null || (current.position != null && locator.position != null)) &&
+                (current.position ?: 0) != (locator.position ?: 0)
 
         val textRange = visibleTextPageRange
         if (current.href.startsWith("line:") && textRange != null) {
@@ -178,11 +193,12 @@ data class ReaderUiState(
                 }
             if (lineHit != null) return lineHit
         }
+        val currentHref = current.hrefWithSection()
         return pageBookmarks.firstOrNull { bm ->
             val decoded = LocatorCodec.decode(bm.locatorJson)
             decoded != null &&
                 !hasDifferentKnownTextOffset(decoded) &&
-                decoded.href == current.href &&
+                decoded.hrefWithSection() == currentHref &&
                 kotlin.math.abs((decoded.progression ?: 0.0) - (current.progression ?: 0.0)) < BOOKMARK_EPSILON
         }
     }
@@ -227,8 +243,16 @@ class ReaderViewModel(
     private val readingStatsRepository: com.linleon.reader.model.ReadingStatsRepository =
         com.linleon.reader.model.ReadingStatsRepository.NoOp,
     private val initialBook: Book? = null,
+    private val initialSettings: ReaderSettings? = null,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(ReaderUiState(book = initialBook, isLoading = true))
+    private val _uiState =
+        MutableStateFlow(
+            ReaderUiState(
+                book = initialBook,
+                settings = initialSettings ?: ReaderSettings(),
+                isLoading = true,
+            ),
+        )
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     private val _openedPublication = MutableStateFlow<OpenedPublication?>(null)
@@ -243,8 +267,7 @@ class ReaderViewModel(
     private var activeNativeIrSession: NativeBookIrSession? = null
     private var pendingLocator: LocatorData? = null
     private var ghostAnchorLine: Int? = null
-    private var ghostAnchorHref: String? = null
-    private var ghostAnchorProgression: Double? = null
+    private var ghostAnchor: LocatorData? = null
     private var openedLocalPath: String? = null
     private var isOpeningLocalPublication: Boolean = false
     private var lastActivityEpochMs: Long = System.currentTimeMillis()
@@ -1305,8 +1328,8 @@ class ReaderViewModel(
                 if (newLine != null && anchorLine != null) {
                     kotlin.math.abs(newLine - anchorLine) >= GHOST_BOOKMARK_SCROLL_LINES
                 } else {
-                    locator.href != ghostAnchorHref ||
-                        kotlin.math.abs((locator.progression ?: 0.0) - (ghostAnchorProgression ?: 0.0)) >= BOOKMARK_MATCH_TOLERANCE
+                    locator.hrefWithSection() != ghostAnchor?.hrefWithSection() ||
+                        kotlin.math.abs((locator.progression ?: 0.0) - (ghostAnchor?.progression ?: 0.0)) >= BOOKMARK_MATCH_TOLERANCE
                 }
             }
         if (shouldClearGhost) {
@@ -1754,8 +1777,7 @@ class ReaderViewModel(
             if (existing != null) {
                 bookmarkRepository.deleteBookmark(existing.id)
                 ghostAnchorLine = parseLineIndex(current.href)
-                ghostAnchorHref = current.href
-                ghostAnchorProgression = current.progression ?: 0.0
+                ghostAnchor = current
                 _uiState.update { it.copy(ghostUnbookmarked = existing) }
             } else {
                 val ghost = _uiState.value.ghostUnbookmarked
@@ -1784,8 +1806,7 @@ class ReaderViewModel(
 
     private fun clearGhostBookmark() {
         ghostAnchorLine = null
-        ghostAnchorHref = null
-        ghostAnchorProgression = null
+        ghostAnchor = null
     }
 
     private fun parseLineIndex(href: String): Int? =
@@ -1837,16 +1858,13 @@ class ReaderViewModel(
                     sourceAnalyzed,
                     book.format,
                     startLineIndex = (currentLine - 30).coerceAtLeast(0),
+                    targetLine = currentLine,
+                    targetOffset =
+                        _uiState.value.currentLocator
+                            ?.takeIf { it.href == "line:$currentLine" }
+                            ?.position ?: 0,
                 )
-            val startIndex =
-                sentences
-                    .indexOfFirst {
-                        (
-                            it.locator.href
-                                .removePrefix("line:")
-                                .toIntOrNull() ?: -1
-                        ) >= currentLine
-                    }.coerceAtLeast(0)
+            val startIndex = speechStartIndex(sentences, currentLine, _uiState.value.currentLocator)
             android.util.Log.i("ReaderTts", "startReadAloud(TXT): line=$currentLine startIdx=$startIndex sentences=${sentences.size}")
             if (sentences.isEmpty()) {
                 controller.loadSentences(bookId, emptyList(), startIndex = 0)
@@ -1869,21 +1887,20 @@ class ReaderViewModel(
                 ?.toJson()
                 ?.let(ReadiumPublicationSession::fromLocatorJson)
         viewModelScope.launch {
-            val sentences =
-                runCatching {
-                    publicationSession
-                        .extractTtsSentences(opened.publication, startLocator = startLocator)
-                        .ifEmpty { publicationSession.extractTtsSentences(opened.publication, startLocator = null) }
-                }.getOrDefault(emptyList())
-            android.util.Log.i("ReaderTts", "startReadAloud(PUB): sentences=${sentences.size}")
-            if (sentences.isEmpty()) {
-                controller.loadSentences(bookId, emptyList(), startIndex = 0)
-                controller.play()
-                _uiState.update { it.copy(statusMessage = "No readable text found for speech") }
-                return@launch
+            controller.loadAndPlay(bookId) {
+                val sentences =
+                    runCatching {
+                        publicationSession
+                            .extractTtsSentences(opened.publication, startLocator = startLocator)
+                            .ifEmpty { publicationSession.extractTtsSentences(opened.publication, startLocator = null) }
+                    }.getOrDefault(emptyList())
+                currentCoroutineContext().ensureActive()
+                android.util.Log.i("ReaderTts", "startReadAloud(PUB): sentences=${sentences.size}")
+                if (sentences.isEmpty()) {
+                    _uiState.update { it.copy(statusMessage = "No readable text found for speech") }
+                }
+                sentences to 0
             }
-            controller.loadSentences(bookId, sentences, startIndex = 0)
-            controller.play()
         }
     }
 
@@ -1901,7 +1918,18 @@ class ReaderViewModel(
         ) {
             return
         }
-        if (controller.jumpToTextMatch(lineIndex, href, sentenceText)) {
+        // Only the full reading order can disambiguate relative paths in a partial queue.
+        val publication = _openedPublication.value?.publication
+        val chapter =
+            if (lineIndex == null && !href.isNullOrBlank() && publication != null) {
+                val order = publication.readingOrder
+                val index = order.speechChapterIndices(href) { it.href.toString() }.firstOrNull() ?: return
+                order[index]
+            } else {
+                null
+            }
+        val targetHref = chapter?.href?.toString() ?: href
+        if (controller.jumpToTextMatch(lineIndex, targetHref, sentenceText)) {
             return
         }
         val analyzed = _uiState.value.analyzedTextBook
@@ -1912,76 +1940,30 @@ class ReaderViewModel(
                     ?.takeIf { lineIndex in it.startLineIndex until it.endLineIndexExclusive }
                     ?.analyzedBook
                     ?: analyzed
-            val sentences =
-                TextBookAnalyzer.toTtsSentences(
-                    sourceAnalyzed,
-                    book.format,
-                    startLineIndex = (lineIndex - 30).coerceAtLeast(0),
-                )
+            val (sentences, matchIdx) = speechQueueForTap(sourceAnalyzed, book.format, lineIndex, sentenceText)
             if (sentences.isEmpty()) return
-            val targetHref = "$LINE_HREF_PREFIX$lineIndex"
-            val needle = sentenceText.trim()
-            val matchIdx =
-                sentences.indices.firstOrNull {
-                    sentences[it].locator.href == targetHref &&
-                        (needle.isEmpty() || sentences[it].text.contains(needle) || needle.contains(sentences[it].text))
-                } ?: sentences.indices.firstOrNull {
-                    (
-                        sentences[it]
-                            .locator.href
-                            .removePrefix(LINE_HREF_PREFIX)
-                            .toIntOrNull() ?: -1
-                    ) >= lineIndex
-                } ?: 0
             controller.loadSentences(bookId, sentences, startIndex = matchIdx)
             controller.play()
             return
         }
-        val opened = _openedPublication.value ?: return
+        publication ?: return
         val targetLocator =
-            href
-                ?.takeIf { it.isNotBlank() }
-                ?.let { rawHref ->
-                    val cleanHref = rawHref.substringBefore('#')
-                    opened.publication.readingOrder
-                        .firstOrNull { link ->
-                            val linkHref = link.href.toString().substringBefore('#')
-                            linkHref == cleanHref || linkHref.endsWith(cleanHref) || cleanHref.endsWith(linkHref)
-                        }?.let { link -> opened.publication.locatorFromLink(link) }
-                } ?: _uiState.value.currentLocator
-                ?.toJson()
-                ?.let(ReadiumPublicationSession::fromLocatorJson)
+            if (chapter != null) {
+                publication.locatorFromLink(chapter) ?: return
+            } else {
+                _uiState.value.currentLocator
+                    ?.toJson()
+                    ?.let(ReadiumPublicationSession::fromLocatorJson)
+            }
         viewModelScope.launch {
-            val sentences =
-                runCatching {
-                    publicationSession.extractTtsSentences(opened.publication, startLocator = targetLocator)
-                }.getOrDefault(emptyList())
-            if (sentences.isEmpty()) return@launch
-            val needle = sentenceText.trim()
-            val cleanHref = href?.substringBefore('#')
-            val sameChapterIndices =
-                if (!cleanHref.isNullOrBlank()) {
-                    sentences.indices.filter {
-                        val sHref = sentences[it].locator.href.substringBefore('#')
-                        sHref == cleanHref || sHref.endsWith(cleanHref) || cleanHref.endsWith(sHref)
-                    }
-                } else {
-                    sentences.indices.toList()
-                }
-            val pool = sameChapterIndices.ifEmpty { sentences.indices.toList() }
-            val matchIdx =
-                if (needle.isEmpty()) {
-                    pool.firstOrNull() ?: 0
-                } else {
-                    pool.firstOrNull {
-                        sentences[it].text.contains(needle, ignoreCase = true) ||
-                            needle.contains(sentences[it].text, ignoreCase = true)
-                    }
-                        ?: pool.firstOrNull()
-                        ?: 0
-                }
-            controller.loadSentences(bookId, sentences, startIndex = matchIdx)
-            controller.play()
+            controller.loadAndPlay(bookId) {
+                val sentences =
+                    runCatching {
+                        publicationSession.extractTtsSentences(publication, startLocator = targetLocator)
+                    }.getOrDefault(emptyList())
+                val index = chapterSpeechIndex(sentences, targetHref, sentenceText) ?: return@loadAndPlay null
+                sentences to index
+            }
         }
     }
 
@@ -2035,23 +2017,8 @@ class ReaderViewModel(
     fun onSearchQueryChanged(query: String) {
         val needle = query.trim()
         searchJob?.cancel()
-        if (!ReaderTextSearch.isQueryReady(needle)) {
-            _uiState.update {
-                it.copy(
-                    searchQuery = query,
-                    searchMatches = emptyList(),
-                    isSearching = false,
-                    searchHasMore = false,
-                )
-            }
-            return
-        }
-        _uiState.update {
-            it.copy(
-                searchQuery = query,
-                isSearching = true,
-            )
-        }
+        _uiState.update { it.withSearchQuery(query) }
+        if (!ReaderTextSearch.isQueryReady(needle)) return
         searchJob =
             viewModelScope.launch {
                 delay(SEARCH_DEBOUNCE_MS)
@@ -2069,16 +2036,7 @@ class ReaderViewModel(
                                         query = needle,
                                         maxResults = limitPlusOne,
                                         isCancelled = { !isActive },
-                                    ).map { hit ->
-                                        TextSearchMatch(
-                                            lineIndex = hit.lineIndex,
-                                            snippet = hit.snippet,
-                                            chapterTitle = hit.chapterTitle,
-                                            progression = hit.progression,
-                                            matchStart = hit.matchStartInSnippet,
-                                            matchEnd = hit.matchEndInSnippet,
-                                        )
-                                    }
+                                    ).map { it.toSearchMatch() }
                             }
                         }
                         irSession != null -> {
@@ -2088,16 +2046,7 @@ class ReaderViewModel(
                                         query = needle,
                                         maxResults = limitPlusOne,
                                         isCancelled = { !isActive },
-                                    ).map { hit ->
-                                        TextSearchMatch(
-                                            lineIndex = hit.lineIndex,
-                                            snippet = hit.snippet,
-                                            chapterTitle = hit.chapterTitle,
-                                            progression = hit.progression,
-                                            matchStart = hit.matchStartInSnippet,
-                                            matchEnd = hit.matchEndInSnippet,
-                                        )
-                                    }
+                                    ).map { it.toSearchMatch() }
                             }
                         }
                         analyzed != null -> {
@@ -2107,6 +2056,7 @@ class ReaderViewModel(
                                     query = needle,
                                     totalLines = _uiState.value.textWindow?.totalLines,
                                     maxResults = limitPlusOne,
+                                    isCancelled = { !isActive },
                                 )
                             }
                         }
@@ -2161,14 +2111,7 @@ class ReaderViewModel(
     fun clearBookSearch() {
         searchJob?.cancel()
         searchJob = null
-        _uiState.update {
-            it.copy(
-                searchQuery = "",
-                searchMatches = emptyList(),
-                isSearching = false,
-                searchHasMore = false,
-            )
-        }
+        _uiState.update { it.withSearchQuery("") }
     }
 
     private fun buildReadiumSearchMatch(
@@ -2382,4 +2325,139 @@ class ReaderViewModel(
         private const val MAX_TEXT_FILE_BYTES = 24 * 1024 * 1024
         private const val INDEX_PREVIEW_SAMPLE_BYTES = 128 * 1024
     }
+}
+
+// Match collapsed display whitespace without changing the source coordinates used by speech.
+private fun String.speechMatchEnd(
+    start: Int,
+    needle: String,
+): Int? {
+    var cursor = start
+    for (char in needle) {
+        if (cursor == length) return null
+        if (char == ' ' && this[cursor].isWhitespace()) {
+            while (cursor < length && this[cursor].isWhitespace()) cursor++
+        } else if (this[cursor] == char) {
+            cursor++
+        } else {
+            return null
+        }
+    }
+    return cursor
+}
+
+private fun List<TextBlock>.tappedSentenceOffset(
+    lineIndex: Int,
+    needle: String,
+): Int? {
+    val first = binarySearch { if (it.lineIndex < lineIndex) -1 else 1 }.inv()
+    val firstWord = needle.substringBefore(' ')
+    var fallback: Int? = null
+    var nextBlockOffset = 0
+    for (index in first until size) {
+        val block = this[index]
+        if (block.lineIndex != lineIndex) break
+        if (block !is TextBlock.Paragraph) continue
+        val text = block.text
+        val blockOffset = block.lineOffset ?: nextBlockOffset
+        nextBlockOffset = blockOffset + text.length
+        var start = text.indexOf(firstWord)
+        while (start >= 0) {
+            var before = start - 1
+            while (before >= 0 && text[before].isWhitespace()) before--
+            val sentenceStart = before < 0 || text.isSpeechBoundary(before)
+            if (sentenceStart || text[before] in "；;") {
+                val end = text.speechMatchEnd(start, needle)
+                if (end != null) {
+                    val offset = blockOffset + start
+                    val sentenceEnd = text.isSpeechBoundary(end - 1) || (end until text.length).all { text[it].isWhitespace() }
+                    if (sentenceStart && sentenceEnd) return offset
+                    if (fallback == null) fallback = offset
+                }
+            }
+            start = text.indexOf(firstWord, start + 1)
+        }
+    }
+    return fallback
+}
+
+internal fun speechQueueForTap(
+    book: AnalyzedTextBook,
+    format: BookFormat,
+    lineIndex: Int,
+    sentenceText: String,
+): Pair<List<TtsSentence>, Int> {
+    val needle = normalizeSpeechMatch(sentenceText)
+    // A single line can span more than one speech queue. Search only its rendered splits.
+    val offset =
+        if ((format == BookFormat.TXT || format == BookFormat.MARKDOWN) && needle.isNotEmpty()) {
+            book.blocks.tappedSentenceOffset(lineIndex, needle)
+        } else {
+            null
+        }
+    val sentences =
+        TextBookAnalyzer.toTtsSentences(
+            book,
+            format,
+            startLineIndex = (lineIndex - 30).coerceAtLeast(0),
+            targetLine = lineIndex,
+            targetOffset = offset ?: 0,
+        )
+    val href = "line:$lineIndex"
+    if (offset != null) {
+        return sentences to speechStartIndex(sentences, lineIndex, LocatorData(href = href, position = offset))
+    }
+    val match =
+        sentences.indexOfFirst { it.locator.href == href && normalizeSpeechMatch(it.text) == needle }.takeIf { it >= 0 }
+            ?: sentences.indices.firstOrNull {
+                val sentence = sentences[it]
+                if (sentence.locator.href != href) return@firstOrNull false
+                val text = normalizeSpeechMatch(sentence.text)
+                text.contains(needle) || needle.contains(text)
+            }
+            ?: if (needle.isEmpty()) speechStartIndex(sentences, lineIndex, null) else return emptyList<TtsSentence>() to 0
+    return sentences to match
+}
+
+internal fun speechStartIndex(
+    sentences: List<TtsSentence>,
+    currentLine: Int,
+    locator: LocatorData?,
+): Int {
+    val href = "line:$currentLine"
+    val offset = locator?.takeIf { it.href == href }?.position ?: 0
+    var lastOnLine = -1
+    for ((index, sentence) in sentences.withIndex()) {
+        val line =
+            sentence.locator.href
+                .removePrefix("line:")
+                .toIntOrNull() ?: continue
+        if (line < currentLine) continue
+        if (line > currentLine) return if (lastOnLine >= 0) lastOnLine else index
+        val start = sentence.locator.position ?: return index
+        if (start + sentence.text.length > offset) return index
+        lastOnLine = index
+    }
+    return lastOnLine.coerceAtLeast(0)
+}
+
+internal fun chapterSpeechIndex(
+    sentences: List<TtsSentence>,
+    targetHref: String?,
+    sentenceText: String,
+): Int? {
+    val needle = normalizeSpeechMatch(sentenceText)
+    val pool =
+        if (!targetHref.isNullOrBlank()) {
+            sentences.speechChapterIndices(targetHref, allowRelative = false) { it.locator.href }
+        } else {
+            sentences.indices.toList()
+        }
+    if (needle.isEmpty()) return pool.firstOrNull()
+    return pool.firstOrNull { normalizeSpeechMatch(sentences[it].text) == needle }
+        ?: pool.firstOrNull { normalizeSpeechMatch(sentences[it].text).equals(needle, ignoreCase = true) }
+        ?: pool.firstOrNull {
+            val text = normalizeSpeechMatch(sentences[it].text)
+            text.isNotEmpty() && (text.contains(needle, ignoreCase = true) || needle.contains(text, ignoreCase = true))
+        }
 }

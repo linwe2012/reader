@@ -75,8 +75,16 @@ import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.pdf.PdfNavigatorFactory
 import org.readium.r2.navigator.pdf.PdfNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Link
 import java.io.File
 import java.net.URI
+
+internal fun findTocLink(
+    links: List<Link>,
+    href: String,
+): Link? =
+    links.firstOrNull { it.href.toString() == href }
+        ?: links.firstNotNullOfOrNull { findTocLink(it.children, href) }
 
 /** Imperative bridge allowing parent controls (volume keys, TOC, bookmarks, scrubber) to drive the navigator. */
 @OptIn(ExperimentalReadiumApi::class)
@@ -106,7 +114,7 @@ class ReaderNavigatorController {
     ) {
         val link =
             publication.publication.readingOrder.firstOrNull { it.href.toString() == href }
-                ?: publication.publication.tableOfContents.firstOrNull { it.href.toString() == href }
+                ?: findTocLink(publication.publication.tableOfContents, href)
                 ?: return
         navigator?.go(link, animated = animated)
     }

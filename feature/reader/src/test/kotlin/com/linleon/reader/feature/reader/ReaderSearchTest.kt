@@ -1,17 +1,110 @@
 package com.linleon.reader.feature.reader
 
+import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.model.AnalyzedTextBook
+import com.linleon.reader.model.BookId
 import com.linleon.reader.model.DetectedHeading
+import com.linleon.reader.model.FileSeekableTextSource
+import com.linleon.reader.model.HeadingPreset
+import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.HeadingSource
+import com.linleon.reader.model.IndexedTextBookSession
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.model.TextBookIndexer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ReaderSearchTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun fallbackSearchStopsWhenQueryIsCancelled() {
+        var reads = 0
+        val blocks =
+            object : AbstractList<TextBlock>() {
+                override val size = 10_000
+
+                override fun get(index: Int): TextBlock {
+                    reads++
+                    val text = if (index == size - 1) "marker" else "body"
+                    return TextBlock.Paragraph(index = index, lineIndex = index, progression = 0.0, text = text)
+                }
+            }
+        val book = AnalyzedTextBook(blocks = blocks, tocItems = emptyList(), headings = emptyList(), suggestedTitle = "Test")
+        val matches = ReaderTextSearch.search(book, "marker", totalLines = blocks.size, isCancelled = { reads >= 100 })
+        assertEquals(100, reads)
+        assertTrue(matches.isEmpty())
+    }
+
+    @Test
+    fun replacingQueryImmediatelyRemovesSelectableHits() {
+        val previous =
+            ReaderUiState(
+                searchQuery = "alpha",
+                searchMatches = listOf(TextSearchMatch(42, "alpha", "Chapter", 0.5)),
+                searchHasMore = true,
+            )
+        val pending = previous.withSearchQuery("beta")
+        assertEquals("beta", pending.searchQuery)
+        assertTrue(pending.isSearching)
+        assertTrue(pending.searchMatches.isEmpty())
+        assertFalse(pending.searchHasMore)
+        for (query in listOf("a", "")) {
+            val cleared = previous.withSearchQuery(query)
+            assertFalse(cleared.isSearching)
+            assertTrue(cleared.searchMatches.isEmpty())
+            assertFalse(cleared.searchHasMore)
+        }
+    }
+
+    @Test
+    fun fallbackSearchPreservesSplitLineOffsetsAndUnicodeContext() {
+        val context = "𠮷" + "文".repeat(35)
+        val second = context + "Marker" + "文".repeat(35) + "𠮷"
+        val book =
+            AnalyzedTextBook(
+                blocks =
+                    listOf(
+                        TextBlock.Paragraph(index = 0, lineIndex = 5, progression = 0.1, text = "  marker"),
+                        TextBlock.Paragraph(index = 1, lineIndex = 5, progression = 0.1, text = second),
+                        TextBlock.Paragraph(index = 2, lineIndex = 6, progression = 0.2, text = " marker"),
+                    ),
+                tocItems = emptyList(),
+                headings = emptyList(),
+                suggestedTitle = "Test",
+            )
+        val matches = ReaderTextSearch.search(book, "marker")
+        assertEquals(listOf(2, 45, 1), matches.map { it.charOffsetInLine })
+        val hit = matches[1]
+        assertEquals(second, hit.snippet)
+        assertEquals("Marker", hit.snippet.substring(hit.matchStart, hit.matchEnd))
+    }
+
+    @Test
+    fun repeatedIndexedMatchesNavigateToDistinctOffsetsInOneLine() {
+        val file = tempFolder.newFile("matches.txt")
+        val line = "  Marker" + "文".repeat(1300) + "𠮷marker"
+        file.writeText("Intro\n$line")
+        val destinations = mutableListOf<Pair<Int, Int>>()
+        val navigator = TextReaderNavigatorController()
+        navigator.jumpToLine = { lineIndex, offset, _ -> destinations += lineIndex to offset }
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId("matches"), preset = HeadingPreset.OFF)
+            val index = TextBookIndexer.buildIndex(source, file.name, config)
+            IndexedTextBookSession(source, index).searchAll("marker").forEach { hit ->
+                navigator.goToSearchMatch(hit.toSearchMatch())
+            }
+        }
+        assertEquals(listOf(1 to 2, 1 to 1310), destinations)
+    }
+
     @Test
     fun isQueryReadyAcceptsSingleCjkCharAndRequiresTwoAsciiChars() {
         assertFalse(ReaderTextSearch.isQueryReady(""))
@@ -56,7 +149,7 @@ class ReaderSearchTest {
 
     @Test
     fun searchReturnStatePreservesOriginalPreSearchLocationAcrossMultipleJumps() {
-        val originLocator = LocatorData(href = "line:42", type = "text/plain", title = "Chapter 2", progression = 0.25)
+        val originLocator = LocatorData(href = "line:42", position = 1473, type = "text/plain", title = "Chapter 2", progression = 0.25)
         val jump1Locator = LocatorData(href = "line:300", type = "text/plain", title = "Chapter 10", progression = 0.60)
         val jump2Locator = LocatorData(href = "line:510", type = "text/plain", title = "Chapter 18", progression = 0.85)
 
@@ -87,6 +180,18 @@ class ReaderSearchTest {
         val afterClose = state.onSearchClosed()
         assertTrue(afterClose.canReturn)
         assertEquals(originLocator, afterClose.anchor?.locator)
+
+        val navigator = TextReaderNavigatorController()
+        var destination: Pair<Int, Int>? = null
+        var progress: Double? = null
+        navigator.jumpToLine = { line, offset, _ -> destination = line to offset }
+        navigator.jumpToProgression = { progress = it }
+        val origin = requireNotNull(afterClose.anchor)
+        navigator.returnToSearchOrigin(origin)
+        assertEquals(42 to 1473, destination)
+        assertNull(progress)
+        navigator.returnToSearchOrigin(origin.copy(locator = originLocator.copy(href = "chapter")))
+        assertEquals(0.25, progress ?: 0.0, 1e-6)
 
         // Returning or dismissing clears the anchor.
         val cleared = afterClose.clear()

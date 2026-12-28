@@ -66,7 +66,21 @@ import com.linleon.reader.model.BookmarkNoteCodec
 import com.linleon.reader.model.BookmarkNoteKind
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.model.TextBookSearchHit
+import org.json.JSONObject
 import com.linleon.reader.core.ui.R as UiR
+
+internal fun LocatorData.hrefWithSection(): String {
+    if ('#' in href) return href
+    return savedSectionFragment()?.let { "$href#$it" } ?: href
+}
+
+private fun LocatorData.savedSectionFragment(): String? {
+    val json = rawJson?.takeIf { "\"fragments\"" in it } ?: return null
+    return runCatching {
+        JSONObject(json).optJSONObject("locations")?.optJSONArray("fragments")?.opt(0) as? String
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+}
 
 /** Distinguishes page bookmarks from inline highlights, underlines, and notes in the bookmarks table. */
 enum class AnnotationKind(
@@ -349,7 +363,19 @@ data class TextSearchMatch(
     val tocHref: String? = null,
     val matchStart: Int = -1,
     val matchEnd: Int = -1,
+    val charOffsetInLine: Int = 0,
 )
+
+internal fun TextBookSearchHit.toSearchMatch(): TextSearchMatch =
+    TextSearchMatch(
+        lineIndex = lineIndex,
+        snippet = snippet,
+        chapterTitle = chapterTitle,
+        progression = progression,
+        matchStart = matchStartInSnippet,
+        matchEnd = matchEndInSnippet,
+        charOffsetInLine = charOffsetInLine,
+    )
 
 /** Reading position captured before the user jumps to a search result. */
 data class SearchReturnAnchor(
@@ -423,21 +449,31 @@ object ReaderTextSearch {
         query: String,
         totalLines: Int? = null,
         maxResults: Int = DEFAULT_MAX_RESULTS,
+        isCancelled: () -> Boolean = { false },
     ): List<TextSearchMatch> {
         val needle = query.trim()
-        if (!isQueryReady(needle) || maxResults <= 0) return emptyList()
+        if (!isQueryReady(needle) || maxResults <= 0 || isCancelled()) return emptyList()
         val matches = mutableListOf<TextSearchMatch>()
         val denom = (totalLines ?: analyzedBook.blocks.lastOrNull()?.lineIndex ?: 1).coerceAtLeast(1)
 
+        var previousLine: Int? = null
+        var nextOffset = 0
         for (block in analyzedBook.blocks) {
+            if (isCancelled()) return emptyList()
             val raw = blockPlainText(block)
+            val blockOffset = if (block.lineIndex == previousLine) nextOffset else 0
+            previousLine = block.lineIndex
+            nextOffset = blockOffset + raw.length
             if (raw.isEmpty()) continue
             var searchFrom = 0
             while (matches.size < maxResults) {
                 val idx = raw.indexOf(needle, startIndex = searchFrom, ignoreCase = true)
+                if (isCancelled()) return emptyList()
                 if (idx < 0) break
-                val start = (idx - SNIPPET_RADIUS).coerceAtLeast(0)
-                val end = (idx + needle.length + SNIPPET_RADIUS).coerceAtMost(raw.length)
+                var start = (idx - SNIPPET_RADIUS).coerceAtLeast(0)
+                var end = (idx + needle.length + SNIPPET_RADIUS).coerceAtMost(raw.length)
+                if (start > 0 && raw[start].isLowSurrogate()) start--
+                if (end < raw.length && raw[end].isLowSurrogate()) end++
                 val prefix = if (start > 0) "…" else ""
                 val suffix = if (end < raw.length) "…" else ""
                 val rawSlice = raw.substring(start, end).replace('\n', ' ')
@@ -458,6 +494,7 @@ object ReaderTextSearch {
                         snippet = snippet,
                         chapterTitle = chapter,
                         progression = prog,
+                        charOffsetInLine = blockOffset + idx,
                         matchStart = matchStart,
                         matchEnd = matchEnd,
                     )

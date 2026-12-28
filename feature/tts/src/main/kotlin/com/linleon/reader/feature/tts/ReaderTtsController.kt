@@ -18,15 +18,20 @@ import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsSentence
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.TtsVoicePack
+import com.linleon.reader.model.normalizeSpeechMatch
+import com.linleon.reader.model.speechChapterIndices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -53,6 +58,7 @@ class ReaderTtsController(
     override val state: StateFlow<TtsUiState> = _state.asStateFlow()
 
     private var sentences: List<TtsSentence> = emptyList()
+    private var pendingLoad: Job? = null
     private var sleepTimerJob: Job? = null
     private var rateRestartJob: Job? = null
     private var dialoguePrefetchJob: Job? = null
@@ -68,6 +74,27 @@ class ReaderTtsController(
 
     private fun activeEngine(): SpeechSynthesisEngine =
         if (_state.value.engineType == TtsEngineType.SHERPA_ONNX) offlineEngine else androidEngine
+
+    override suspend fun loadAndPlay(
+        bookId: BookId,
+        load: suspend () -> Pair<List<TtsSentence>, Int>?,
+    ) {
+        val (queue, index) =
+            coroutineScope {
+                pendingLoad?.cancel()
+                val request = coroutineContext.job
+                pendingLoad = request
+                try {
+                    val result = load()
+                    ensureActive()
+                    result
+                } finally {
+                    if (pendingLoad === request) pendingLoad = null
+                }
+            } ?: return
+        loadSentences(bookId, queue, index)
+        play()
+    }
 
     override fun loadSentences(
         bookId: BookId,
@@ -119,6 +146,7 @@ class ReaderTtsController(
     }
 
     override fun pause() {
+        pendingLoad?.cancel()
         playbackGeneration++
         rateRestartJob?.cancel()
         rateRestartJob = null
@@ -133,6 +161,7 @@ class ReaderTtsController(
     }
 
     override fun stop() {
+        pendingLoad?.cancel()
         playbackGeneration++
         rateRestartJob?.cancel()
         rateRestartJob = null
@@ -161,6 +190,7 @@ class ReaderTtsController(
     }
 
     override fun skipNext() {
+        pendingLoad?.cancel()
         if (sentences.isEmpty()) return
         val next = (_state.value.sentenceIndex + 1).coerceAtMost(sentences.lastIndex)
         val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
@@ -170,6 +200,7 @@ class ReaderTtsController(
     }
 
     override fun skipPrevious() {
+        pendingLoad?.cancel()
         if (sentences.isEmpty()) return
         val prev = (_state.value.sentenceIndex - 1).coerceAtLeast(0)
         val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
@@ -179,6 +210,7 @@ class ReaderTtsController(
     }
 
     override fun jumpToSentence(index: Int) {
+        pendingLoad?.cancel()
         if (sentences.isEmpty()) return
         val clamped = index.coerceIn(0, sentences.lastIndex)
         activeEngine().stop()
@@ -195,7 +227,7 @@ class ReaderTtsController(
         sentenceText: String,
     ): Boolean {
         if (sentences.isEmpty()) return false
-        val query = normalizeForMatch(sentenceText)
+        val query = normalizeSpeechMatch(sentenceText)
         val candidateIndices =
             when {
                 lineIndex != null -> {
@@ -203,11 +235,7 @@ class ReaderTtsController(
                     sentences.indices.filter { sentences[it].locator.href == targetHref }
                 }
                 !href.isNullOrBlank() -> {
-                    val cleanHref = href.substringBefore('#')
-                    sentences.indices.filter {
-                        val sHref = sentences[it].locator.href.substringBefore('#')
-                        sHref == cleanHref || sHref.endsWith(cleanHref) || cleanHref.endsWith(sHref)
-                    }
+                    sentences.speechChapterIndices(href, allowRelative = false) { it.locator.href }
                 }
                 else -> sentences.indices.toList()
             }
@@ -221,10 +249,13 @@ class ReaderTtsController(
         val matchedIdx =
             if (query.isEmpty()) {
                 candidateIndices.firstOrNull()
+            } else if (hasExplicitAnchor) {
+                // A partial queue can omit the exact sentence even within a matching chapter or line.
+                pool.firstOrNull { normalizeSpeechMatch(sentences[it].text) == query }
             } else {
-                pool.firstOrNull { normalizeForMatch(sentences[it].text) == query }
+                pool.firstOrNull { normalizeSpeechMatch(sentences[it].text) == query }
                     ?: pool.firstOrNull {
-                        val norm = normalizeForMatch(sentences[it].text)
+                        val norm = normalizeSpeechMatch(sentences[it].text)
                         norm.contains(query) || query.contains(norm)
                     }
                     ?: candidateIndices.firstOrNull()
@@ -806,8 +837,6 @@ class ReaderTtsController(
             TtsTextSanitizer.normalizePunctuationForSpeech(text)
         }
 
-    private fun normalizeForMatch(text: String): String = text.trim().replace(WHITESPACE_REGEX, " ")
-
     companion object {
         private const val MINUTE_MS = 60_000L
         private const val PREVIEW_UTTERANCE_INDEX = -1
@@ -815,6 +844,5 @@ class ReaderTtsController(
         private const val RATE_RESTART_DEBOUNCE_MS = 120L
         private const val DIALOGUE_LOOKAHEAD_WINDOW = 12
         private const val DIALOGUE_CONTEXT_PREFIX = 2
-        private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }

@@ -27,6 +27,7 @@ data class ScanCandidate(
     val format: BookFormat?,
     val included: Boolean,
     val skipReason: String? = null,
+    val modifiedAtEpochMs: Long = 0L,
 )
 
 /** Preview summary returned before applying or updating a folder import. */

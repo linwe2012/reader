@@ -145,6 +145,7 @@ import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.model.TextBookAnalyzer.isSpeechBoundary
 import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.Dispatchers
@@ -3621,22 +3622,24 @@ private fun hitTestSentenceAtRootPoint(
     return null
 }
 
-private fun extractSentenceAtOffset(
+internal fun extractSentenceAtOffset(
     text: String,
     offset: Int,
 ): String {
     if (text.isBlank()) return ""
     val clamped = offset.coerceIn(0, text.lastIndex)
-    val boundaries = setOf('.', '!', '?', '。', '！', '？', '；', ';', '\n')
+
+    fun isBoundary(index: Int) = text.isSpeechBoundary(index) || text[index] in "；;\n"
+
     var start = clamped
-    while (start > 0 && text[start - 1] !in boundaries) {
+    while (start > 0 && !isBoundary(start - 1)) {
         start--
     }
     var end = clamped
-    while (end < text.length && text[end] !in boundaries) {
+    while (end < text.length && !isBoundary(end)) {
         end++
     }
-    if (end < text.length && text[end] in boundaries) {
+    if (end < text.length) {
         end++
     }
     return text.substring(start, end).trim()

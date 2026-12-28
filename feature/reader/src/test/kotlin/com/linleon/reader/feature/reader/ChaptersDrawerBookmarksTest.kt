@@ -47,6 +47,47 @@ class ChaptersDrawerBookmarksTest {
     }
 
     @Test
+    fun chapterOrderUsesOffsetsForTiedLineProgression() {
+        val later =
+            bookmark("later", 42, 0.4, 1000L).copy(
+                locatorJson = LocatorData(href = "line:42", position = 1200, progression = 0.4).toJson(),
+            )
+        val start = bookmark("start", 42, 0.4, 2000L)
+
+        assertEquals(listOf(start, later), sortBookmarks(listOf(later, start), toc, BookmarkSortOrder.CHAPTER))
+    }
+
+    @Test
+    fun nearestBookmarkUsesCurrentOffsetWhenProgressIsTied() {
+        val current = LocatorData(href = "line:42", position = 1200, progression = 0.4)
+        val start = bookmark("start", 42, 0.4, 2000L)
+        val later = bookmark("later", 42, 0.4, 1000L).copy(locatorJson = current.toJson())
+        val sorted = listOf(start, later)
+
+        assertEquals(1, findNearestBookmarkIndex(sorted, toc, 0, 0.4, current))
+        assertEquals(1, findNearestBookmarkIndex(sorted, toc, 0, 0.4, current.copy(position = 1100)))
+        assertEquals(0, findNearestBookmarkIndex(sorted, toc, 0, 0.4, current.copy(position = null)))
+    }
+
+    @Test
+    fun bookmarkPrefersExactSectionBeforeDocumentFallback() {
+        val sections =
+            listOf(
+                TocItem(href = "chapter.xhtml#intro", title = "Intro"),
+                TocItem(href = "chapter.xhtml#details", title = "Details"),
+            )
+
+        fun sectionIndex(fragment: String): Int {
+            val locator = LocatorData(href = "chapter.xhtml#$fragment", progression = 0.4)
+            val saved = bookmark("section", 0, 0.4, 1000L).copy(locatorJson = locator.toJson())
+            return resolveBookmarkChapterIndex(saved, sections)
+        }
+
+        assertEquals(1, sectionIndex("details"))
+        assertEquals(0, sectionIndex("unknown"))
+    }
+
+    @Test
     fun sortBookmarksByChapterOrdersByTocThenProgression() {
         val list =
             listOf(

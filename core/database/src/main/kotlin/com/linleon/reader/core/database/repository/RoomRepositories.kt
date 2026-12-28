@@ -160,7 +160,9 @@ class RoomBookRepository(
                     // overrides, source metadata, timestamps and download state.
                     writes +=
                         existing.copy(
-                            localFilePath = book.localFilePath ?: existing.localFilePath,
+                            sourceUri = if (existing.accessRevoked && !book.accessRevoked) book.sourceUri else existing.sourceUri,
+                            // The guarded snapshot allows a scan to clear a moved file’s obsolete path.
+                            localFilePath = book.localFilePath,
                             format = book.format.name,
                             title = book.title,
                             author = book.author,

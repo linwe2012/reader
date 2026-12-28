@@ -10,6 +10,7 @@ import com.linleon.reader.model.MobiToEpubConverter
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -177,14 +178,12 @@ class ReadiumPublicationSession(
         maxSentences: Int = MAX_TTS_SENTENCES,
     ): List<TtsSentence> =
         withContext(Dispatchers.IO) {
-            val sentences = mutableListOf<TtsSentence>()
             val content =
                 publication.content(start = startLocator)
                     ?: publication.content()
-                    ?: return@withContext sentences
+                    ?: return@withContext emptyList()
             val iterator = content.iterator()
-            var index = 0
-            while (iterator.hasNext() && index < maxSentences) {
+            collectSpeech(maxSentences, { iterator.hasNext() }) {
                 val element = iterator.next()
                 val text =
                     when (element) {
@@ -192,20 +191,8 @@ class ReadiumPublicationSession(
                             element.segments.joinToString(separator = "") { it.text }.trim()
                         else -> element.accessibilityLabel?.trim().orEmpty()
                     }
-                if (text.isNotBlank()) {
-                    val locator = toLocatorData(element.locator)
-                    for (chunk in splitIntoSentences(text)) {
-                        if (index >= maxSentences) break
-                        sentences +=
-                            TtsSentence(
-                                index = index++,
-                                text = chunk,
-                                locator = locator.copy(highlightText = chunk),
-                            )
-                    }
-                }
+                if (text.isBlank()) null else text to toLocatorData(element.locator)
             }
-            sentences
         }
 
     /**
@@ -328,8 +315,9 @@ class ReadiumPublicationSession(
         private const val MAX_CACHED_PUBLICATIONS = 3
         private const val MAX_TTS_SENTENCES = 2_000
         private const val MAX_SEARCH_RESULTS = 200
+        private const val SPEECH_CONTEXT_CHARS = 64
         private const val MAX_SENTENCE_CHARS = 300
-        private val SENTENCE_SPLIT_REGEX = Regex("(?<=[.!?。！？；;])\\s*")
+        private val SENTENCE_SPLIT_REGEX = Regex("""(?<=[.!?。！？；;])(?:(?<!\d\.)|(?!\d))\s*""")
 
         fun toLocatorData(locator: Locator): LocatorData =
             LocatorData(
@@ -352,17 +340,74 @@ class ReadiumPublicationSession(
                 runCatching { Locator.fromJSON(JSONObject(LocatorCodec.encode(decoded))) }.getOrNull()
             }
 
-        internal fun splitIntoSentences(text: String): List<String> =
-            text
-                .split(SENTENCE_SPLIT_REGEX)
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .flatMap { part ->
-                    if (part.length <= MAX_SENTENCE_CHARS) {
-                        listOf(part)
-                    } else {
-                        part.chunked(MAX_SENTENCE_CHARS)
+        internal suspend fun collectSpeech(
+            maxSentences: Int,
+            hasNext: suspend () -> Boolean,
+            parse: (String) -> JSONObject = ::JSONObject,
+            next: suspend () -> Pair<String, LocatorData>?,
+        ): List<TtsSentence> {
+            val sentences = mutableListOf<TtsSentence>()
+            val context = currentCoroutineContext()
+            while (sentences.size < maxSentences) {
+                context.ensureActive()
+                if (!hasNext()) break
+                context.ensureActive()
+                val (text, locator) = next() ?: continue
+                context.ensureActive()
+                // Each sentence stores an immutable JSON string before the next update.
+                val json by lazy(LazyThreadSafetyMode.NONE) { locator.rawJson?.let(parse) }
+                var cursor = 0
+                for (chunk in splitIntoSentences(text).take(maxSentences - sentences.size)) {
+                    context.ensureActive()
+                    val start = text.indexOf(chunk, cursor)
+                    cursor = start + chunk.length
+                    val target =
+                        if (text == chunk && locator.highlightText == chunk) {
+                            locator
+                        } else {
+                            locator.forSpeech(text, chunk, start, cursor, json)
+                        }
+                    sentences += TtsSentence(sentences.size, chunk, target)
+                }
+            }
+            return sentences
+        }
+
+        private fun LocatorData.forSpeech(
+            source: String,
+            chunk: String,
+            start: Int,
+            end: Int,
+            json: JSONObject?,
+        ): LocatorData {
+            // Bound context without copying the entire paragraph for every sentence.
+            var left = (start - SPEECH_CONTEXT_CHARS).coerceAtLeast(0)
+            var right = end + minOf(SPEECH_CONTEXT_CHARS, source.length - end)
+            if (left > 0 && source[left].isLowSurrogate()) left--
+            if (right < source.length && source[right].isLowSurrogate()) right++
+            val before = ((if (left == 0) textBefore.orEmpty() else "") + source.substring(left, start)).ifEmpty { null }
+            val after = (source.substring(end, right) + (if (right == source.length) textAfter.orEmpty() else "")).ifEmpty { null }
+            // Navigation prefers the original Readium JSON, including fragment and CSS anchors.
+            if (json != null) {
+                val text = json.optJSONObject("text") ?: JSONObject()
+                text.put("before", before).put("highlight", chunk).put("after", after)
+                json.put("text", text)
+            }
+            return copy(highlightText = chunk, textBefore = before, textAfter = after, rawJson = json?.toString())
+        }
+
+        private fun splitIntoSentences(text: String): Sequence<String> =
+            sequence {
+                for (sentence in text.splitToSequence(SENTENCE_SPLIT_REGEX)) {
+                    val part = sentence.trim()
+                    var start = 0
+                    while (start < part.length) {
+                        var end = start + minOf(MAX_SENTENCE_CHARS, part.length - start)
+                        if (end < part.length && Character.isSurrogatePair(part[end - 1], part[end])) end--
+                        yield(part.substring(start, end))
+                        start = end
                     }
                 }
+            }
     }
 }

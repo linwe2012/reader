@@ -203,6 +203,12 @@ interface BookDownloadManager {
 interface TtsController {
     val state: Flow<TtsUiState>
 
+    /** Load a queue and start index on behalf of the latest playback request. Null leaves playback unchanged. */
+    suspend fun loadAndPlay(
+        bookId: BookId,
+        load: suspend () -> Pair<List<TtsSentence>, Int>?,
+    )
+
     fun loadSentences(
         bookId: BookId,
         sentences: List<TtsSentence>,

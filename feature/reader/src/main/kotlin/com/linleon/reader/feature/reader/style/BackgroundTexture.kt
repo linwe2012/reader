@@ -32,10 +32,14 @@ import androidx.compose.ui.unit.IntSize
 import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.CustomBackgroundTexture
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.cos
@@ -406,7 +410,23 @@ private fun cachedNormalMap(
     synchronized(normalMapCache) {
         normalMapCache[key]?.let { return it }
     }
-    val generated = createNormalMapFromBitmap(source, isProceduralTile, sobelScale)
+    val diskName =
+        if (isProceduralTile) {
+            "normal_${key.replace(Regex("[^A-Za-z0-9_-]"), "_")}.png"
+        } else {
+            null
+        }
+    val fromDisk =
+        diskName?.let { name ->
+            val t0 = ColdLaunchPerf.nowMs()
+            loadDiskCachedTextureBitmap(name)?.also {
+                ColdLaunchPerf.mark("texture_normal_map_disk_hit", "ms=${ColdLaunchPerf.nowMs() - t0} key=$key")
+            }
+        }
+    val generated =
+        fromDisk ?: createNormalMapFromBitmap(source, isProceduralTile, sobelScale).also { bmp ->
+            if (diskName != null) saveDiskCachedTextureBitmapAsync(diskName, bmp)
+        }
     synchronized(normalMapCache) {
         normalMapCache[key] = generated
         if (normalMapCache.size > NORMAL_MAP_CACHE_SIZE) {
@@ -525,13 +545,62 @@ fun rememberTextureBrush(
 
 private val nativeTextureTiles = ConcurrentHashMap<String, Bitmap>()
 private val nativeTextureBrushes = ConcurrentHashMap<String, ShaderBrush>()
+private val textureDiskScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+@Volatile
+private var textureDiskCacheDir: File? = null
+
+/** Configures disk cache directory for procedural paper textures and derived normal maps. */
+fun initTextureDiskCache(cacheDir: File) {
+    textureDiskCacheDir = cacheDir
+}
+
+private fun loadDiskCachedTextureBitmap(fileName: String): Bitmap? {
+    val dir = textureDiskCacheDir ?: return null
+    val file = File(dir, fileName)
+    if (!file.exists()) return null
+    return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+}
+
+private fun saveDiskCachedTextureBitmapAsync(
+    fileName: String,
+    bitmap: Bitmap,
+) {
+    val dir = textureDiskCacheDir ?: return
+    textureDiskScope.launch {
+        runCatching {
+            if (!dir.exists()) dir.mkdirs()
+            val tmp = File(dir, "$fileName.tmp")
+            val dst = File(dir, fileName)
+            FileOutputStream(tmp).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            if (!tmp.renameTo(dst)) {
+                tmp.delete()
+            }
+        }
+    }
+}
 
 private fun cachedTextureTile(
     texture: BackgroundTexture,
     isDark: Boolean,
 ): Bitmap =
     nativeTextureTiles.computeIfAbsent("${texture.name}:$isDark") {
-        createTextureTile(texture, 1f, isDark)
+        val diskName = "tile_${texture.name}_$isDark.png"
+        val t0 = ColdLaunchPerf.nowMs()
+        val fromDisk = loadDiskCachedTextureBitmap(diskName)
+        if (fromDisk != null) {
+            ColdLaunchPerf.mark(
+                "texture_tile_disk_hit",
+                "ms=${ColdLaunchPerf.nowMs() - t0} texture=${texture.name} dark=$isDark",
+            )
+            fromDisk
+        } else {
+            createTextureTile(texture, 1f, isDark).also { bmp ->
+                saveDiskCachedTextureBitmapAsync(diskName, bmp)
+            }
+        }
     }
 
 private fun cachedTextureBrush(

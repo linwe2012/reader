@@ -14,6 +14,8 @@ import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.Bookmark
+import com.linleon.reader.model.LocatorCodec
+import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReadingProgress
 import com.linleon.reader.model.ScanBookChange
 import com.linleon.reader.model.ScanLookupBook
@@ -82,6 +84,9 @@ class BookBatchUpsertTest {
         runTest {
             val original =
                 book(1).copy(
+                    format = BookFormat.TXT,
+                    sourceUri = "content://books/original.txt",
+                    accessRevoked = true,
                     remotePath = "/original/path",
                     sourceProfileId = "profile",
                     coverPath = "/old.jpg",
@@ -89,13 +94,24 @@ class BookBatchUpsertTest {
             val fresh = book(2)
             books.upsertBookPreservingOverrides(original)
 
-            val staged = original.copy(fileSizeBytes = 123L)
+            val collections = RoomCollectionRepository(database.collectionDao())
+            val bookmarks = RoomBookmarkRepository(database.bookmarkDao())
+            val progress = RoomReadingProgressRepository(database.readingProgressDao())
+            val collection = collections.createCollection("Favorites")
+            collections.setBookCollections(original.id, setOf(collection.id))
+            val mark = LocatorData("line:1", "text/plain", position = 17, progression = 0.0001, totalProgression = 0.0001)
+            val resume = mark.copy(position = 83, progression = 0.00015, totalProgression = 0.00015)
+            bookmarks.addBookmark(Bookmark("mark", original.id, mark.toJson(), "Chapter", "Excerpt", 0.0001, 200L))
+            progress.saveProgress(ReadingProgress(original.id, resume.toJson(), 0.00015, 300L))
+
+            val staged = original.copy(fileSizeBytes = 123L, accessRevoked = false, sourceUri = "content://books/regranted.txt")
             assertEquals(
                 1 to 1,
                 books.upsertScannedBooks(
                     listOf(ScanBookChange(staged, ScanLookupBook.fromBook(original)), ScanBookChange(fresh, null)),
                 ),
             )
+            assertEquals(staged.sourceUri, books.getBook(original.id)?.sourceUri)
             books.updateMetadataOverride(original.id, BookMetadataOverride("My title", "My author", "/user.jpg"))
             books.markOpened(original.id, 500L)
             books.addReadingTime(original.id, 30L)
@@ -110,7 +126,26 @@ class BookBatchUpsertTest {
                     ),
                 ),
             )
+            val direct = hydrated.copy(localFilePath = "/Books/old.txt")
+            assertEquals(0 to 1, books.upsertScannedBooks(listOf(ScanBookChange(direct, ScanLookupBook.fromBook(hydrated)))))
+            assertEquals(direct.localFilePath, books.getBook(original.id)?.localFilePath)
+            assertEquals(0 to 1, books.upsertScannedBooks(listOf(ScanBookChange(hydrated, ScanLookupBook.fromBook(direct)))))
             val current = books.getBook(original.id)!!
+            assertEquals(null, current.localFilePath)
+            assertEquals(original.id, current.id)
+            assertEquals(setOf(collection.id), current.collectionIds)
+            val savedMark =
+                bookmarks
+                    .observeBookmarks(current.id)
+                    .first()
+                    .single()
+                    .locatorJson
+            val savedResume = requireNotNull(progress.getProgress(current.id)).locatorJson
+            assertEquals(mark.toJson(), savedMark)
+            assertEquals(resume.toJson(), savedResume)
+            assertEquals(mark, LocatorCodec.decode(savedMark)?.copy(rawJson = null))
+            assertEquals(resume, LocatorCodec.decode(savedResume)?.copy(rawJson = null))
+            assertEquals("My author", current.authorOverride)
             assertEquals("/original/path", current.remotePath)
             assertEquals("profile", current.sourceProfileId)
             assertEquals("My title", current.titleOverride)

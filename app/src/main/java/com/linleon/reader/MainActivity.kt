@@ -71,6 +71,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -128,6 +129,7 @@ import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
 import com.linleon.reader.feature.reader.style.clearTextureCaches
+import com.linleon.reader.feature.reader.style.initTextureDiskCache
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.feature.sources.SourcesScreen
 import com.linleon.reader.feature.sources.SourcesScreenCallbacks
@@ -163,10 +165,12 @@ import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.VolumeKeyAction
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDate
 import javax.inject.Inject
 import com.linleon.reader.core.ui.R as UiR
@@ -279,6 +283,50 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ColdLaunchPerf.markLaunchStart()
+        initTextureDiskCache(File(cacheDir, "texture_cache_v1"))
+        // Kick off cold-launch settings, last-book lookup, and snapshot prewarm immediately on IO
+        // in parallel with Compose's initial tree setup instead of waiting for first-frame LaunchedEffect.
+        val coldLaunchPrefetch =
+            lifecycleScope.async(Dispatchers.IO) {
+                val settingsJob = async { settingsRepository.settings.first() }
+                val lastBookJob = async { bookRepository.getLastOpenedLocalBook() }
+                val initialSettings = settingsJob.await()
+                ColdLaunchPerf.mark("settings_first")
+                val lastBook = lastBookJob.await()
+                ColdLaunchPerf.mark("getLastOpenedLocalBook", "format=${lastBook?.format}")
+                if (
+                    initialSettings.openLastBookOnLaunch &&
+                    lastBook != null &&
+                    initialSettings.epubLastPageSnapshotEnabled &&
+                    lastBook.format in
+                    setOf(BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3, BookFormat.TXT, BookFormat.MARKDOWN)
+                ) {
+                    val uiNightMask =
+                        resources.configuration.uiMode and
+                            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                    val isAppDarkNow =
+                        when (initialSettings.appThemeMode) {
+                            com.linleon.reader.model.AppThemeMode.SYSTEM ->
+                                uiNightMask ==
+                                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+                            com.linleon.reader.model.AppThemeMode.LIGHT -> false
+                            com.linleon.reader.model.AppThemeMode.DARK -> true
+                        }
+                    val palette = ReaderThemeResolver.resolve(initialSettings, systemIsDark = isAppDarkNow)
+                    val isLandscapeNow =
+                        resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    val sig =
+                        PageSnapshotSignature.from(
+                            settings = initialSettings,
+                            isDark = palette.isDark,
+                            isLandscape = isLandscapeNow,
+                            locator = null,
+                        )
+                    val prewarmed = pageSnapshotCache.load(lastBook.id.value, sig)
+                    ColdLaunchPerf.mark("prewarm_snapshot", "hit=${prewarmed != null}")
+                }
+                initialSettings to lastBook
+            }
         enableEdgeToEdge()
         setContent {
             val appSettings by settingsRepository.settings.collectAsStateWithLifecycle(
@@ -481,59 +529,27 @@ class MainActivity : AppCompatActivity() {
                             refreshCacheStats()
                         }
                     }
+                    var prefetchedSettings by remember { mutableStateOf<com.linleon.reader.model.ReaderSettings?>(null) }
                     // Optionally auto-open the most recently read local book directly on cold launch
                     // without flashing the Library screen or playing the book-open animation.
                     LaunchedEffect(Unit) {
                         if (!autoOpenedLastBook) {
-                            val initialSettings = settingsRepository.settings.first()
-                            ColdLaunchPerf.mark("settings_first")
+                            val (initialSettings, lastBook) = coldLaunchPrefetch.await()
+                            prefetchedSettings = initialSettings
                             var openedDirectly = false
-                            if (initialSettings.openLastBookOnLaunch && !bookStageController.isBookMounted) {
-                                val lastBook = withContext(Dispatchers.IO) { bookRepository.getLastOpenedLocalBook() }
-                                ColdLaunchPerf.mark("getLastOpenedLocalBook", "format=${lastBook?.format}")
-                                if (lastBook != null) {
-                                    if (
-                                        initialSettings.epubLastPageSnapshotEnabled &&
-                                        lastBook.format in
-                                        setOf(BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3, BookFormat.TXT, BookFormat.MARKDOWN)
-                                    ) {
-                                        val uiNightMask =
-                                            resources.configuration.uiMode and
-                                                android.content.res.Configuration.UI_MODE_NIGHT_MASK
-                                        val isAppDarkNow =
-                                            when (initialSettings.appThemeMode) {
-                                                com.linleon.reader.model.AppThemeMode.SYSTEM ->
-                                                    uiNightMask ==
-                                                        android.content.res.Configuration.UI_MODE_NIGHT_YES
-                                                com.linleon.reader.model.AppThemeMode.LIGHT -> false
-                                                com.linleon.reader.model.AppThemeMode.DARK -> true
-                                            }
-                                        val palette = ReaderThemeResolver.resolve(initialSettings, systemIsDark = isAppDarkNow)
-                                        val isLandscapeNow =
-                                            resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                                        val sig =
-                                            PageSnapshotSignature.from(
-                                                settings = initialSettings,
-                                                isDark = palette.isDark,
-                                                isLandscape = isLandscapeNow,
-                                                locator = null,
-                                            )
-                                        val prewarmed = withContext(Dispatchers.IO) { pageSnapshotCache.load(lastBook.id.value, sig) }
-                                        ColdLaunchPerf.mark("prewarm_snapshot", "hit=${prewarmed != null}")
-                                    }
-                                    stageHostRoute = ROUTE_LIBRARY
-                                    stageHostTab = "library"
-                                    scope.launch(Dispatchers.IO) {
-                                        bookRepository.markOpened(lastBook.id, System.currentTimeMillis())
-                                    }
-                                    bookStageController.openImmediately(
-                                        book = lastBook,
-                                        speed = initialSettings.bookAnimationSpeed,
-                                        scope = scope,
-                                    )
-                                    ColdLaunchPerf.mark("openImmediately")
-                                    openedDirectly = true
+                            if (initialSettings.openLastBookOnLaunch && !bookStageController.isBookMounted && lastBook != null) {
+                                stageHostRoute = ROUTE_LIBRARY
+                                stageHostTab = "library"
+                                scope.launch(Dispatchers.IO) {
+                                    bookRepository.markOpened(lastBook.id, System.currentTimeMillis())
                                 }
+                                bookStageController.openImmediately(
+                                    book = lastBook,
+                                    speed = initialSettings.bookAnimationSpeed,
+                                    scope = scope,
+                                )
+                                ColdLaunchPerf.mark("openImmediately")
+                                openedDirectly = true
                             }
                             if (!openedDirectly) {
                                 mountLibraryHost = true
@@ -2549,6 +2565,7 @@ class MainActivity : AppCompatActivity() {
                                     ReaderOverlayHost(
                                         rawBookId = stagedBook.id.value,
                                         initialBook = stagedBook,
+                                        initialSettings = prefetchedSettings ?: appSettings,
                                         isAppDark = isAppDark,
                                         isForegroundOnTop = isStageOnTop,
                                         isOpeningTransition = bookStageController.phase == BookStagePhase.OPENING,
@@ -2609,6 +2626,7 @@ class MainActivity : AppCompatActivity() {
         navController: NavHostController,
         onExitReader: () -> Unit,
         initialBook: Book? = null,
+        initialSettings: com.linleon.reader.model.ReaderSettings? = null,
         isOpeningTransition: Boolean = false,
         applyImmersiveSystemBars: Boolean = isForegroundOnTop,
         isStageSettled: Boolean = true,
@@ -2637,6 +2655,7 @@ class MainActivity : AppCompatActivity() {
                             appContext = applicationContext,
                             readingStatsRepository = readingStatsRepository,
                             initialBook = initialBook,
+                            initialSettings = initialSettings,
                         )
                     },
             )

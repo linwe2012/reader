@@ -374,10 +374,7 @@ fun ReaderScreen(
         ttsAutoFollow = true
         lastProgrammaticTtsJumpMs = System.currentTimeMillis()
         if (state.analyzedTextBook != null) {
-            val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
-            if (line != null) {
-                textNavigatorController.goToLine(line)
-            }
+            textNavigatorController.followSpeech(sentenceLocator, onlyIfOffscreen = false)
         } else {
             navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
         }
@@ -387,10 +384,7 @@ fun ReaderScreen(
         val sentenceLocator = activeTtsSentence?.locator ?: return@LaunchedEffect
         lastProgrammaticTtsJumpMs = System.currentTimeMillis()
         if (state.analyzedTextBook != null) {
-            val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
-            if (line != null) {
-                textNavigatorController.goToLine(line, onlyIfOffscreen = true)
-            }
+            textNavigatorController.followSpeech(sentenceLocator, onlyIfOffscreen = true)
         } else {
             navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
         }
@@ -704,7 +698,7 @@ fun ReaderScreen(
                 currentProgression = state.currentProgression,
             )
         when {
-            match.lineIndex >= 0 -> textNavigatorController.goToLine(match.lineIndex)
+            match.lineIndex >= 0 -> textNavigatorController.goToSearchMatch(match)
             match.locatorJson != null ->
                 navigatorController.goToLocatorJson(match.locatorJson, state.settings.animatePageTurns)
             match.tocHref != null ->
@@ -716,16 +710,7 @@ fun ReaderScreen(
         val anchor = searchReturnState.anchor ?: return
         pauseTtsAutoFollow()
         if (isNativeTextRender) {
-            val line =
-                anchor.locator.href
-                    .takeIf { it.startsWith("line:") }
-                    ?.removePrefix("line:")
-                    ?.toIntOrNull()
-            if (line != null) {
-                textNavigatorController.goToLine(line)
-            } else {
-                textNavigatorController.goToProgression(anchor.progression)
-            }
+            textNavigatorController.returnToSearchOrigin(anchor)
         } else {
             navigatorController.goToLocatorJson(anchor.locator.toJson(), state.settings.animatePageTurns)
         }
@@ -3204,8 +3189,16 @@ private fun resolveActiveChapterIndex(
         }
     }
     if (href.isNotBlank()) {
-        val byHref = tocItems.indexOfFirst { it.href == href || it.href.substringBefore('#') == href.substringBefore('#') }
+        val sectionHref = currentLocator?.hrefWithSection()
+        if (sectionHref != href) {
+            val bySection = tocItems.indexOfFirst { it.href == sectionHref }
+            if (bySection >= 0) return bySection
+        }
+        val byHref = tocItems.indexOfFirst { it.href == href }
         if (byHref >= 0) return byHref
+        val document = href.substringBefore('#')
+        val byDocument = tocItems.indexOfFirst { it.href.substringBefore('#') == document }
+        if (byDocument >= 0) return byDocument
     }
     if (activeChapterTitle.isNotBlank()) {
         val byTitle = tocItems.indexOfFirst { it.title.equals(activeChapterTitle, ignoreCase = true) }
@@ -3266,6 +3259,9 @@ internal fun sortBookmarks(
                     .thenBy { bm ->
                         val decoded = LocatorCodec.decode(bm.locatorJson)
                         decoded?.href?.removePrefix("line:")?.toIntOrNull() ?: decoded?.position ?: Int.MAX_VALUE
+                    }.thenBy { bm ->
+                        val locator = LocatorCodec.decode(bm.locatorJson)
+                        locator?.takeIf { it.href.startsWith("line:") }?.position ?: 0
                     }.thenBy { it.createdAtEpochMs },
             )
     }
@@ -3275,8 +3271,10 @@ internal fun findNearestBookmarkIndex(
     tocItems: List<TocItem>,
     activeChapterIndex: Int,
     currentProgression: Double,
+    currentLocator: LocatorData? = null,
 ): Int {
     if (sortedBookmarks.isEmpty()) return -1
+    val currentSection = currentLocator?.hrefWithSection()?.takeIf { '#' in it }
     val chapterIndices = sortedBookmarks.map { resolveBookmarkChapterIndex(it, tocItems) }
     val useChapterDistance = activeChapterIndex >= 0 && chapterIndices.any { it >= 0 }
     return sortedBookmarks.indices.minWithOrNull(
@@ -3287,7 +3285,18 @@ internal fun findNearestBookmarkIndex(
             } else {
                 0
             }
-        }.thenBy { idx -> kotlin.math.abs(sortedBookmarks[idx].progression - currentProgression) },
+        }.thenBy { idx ->
+            kotlin.math.abs(sortedBookmarks[idx].progression - currentProgression)
+        }.thenBy { idx ->
+            if (currentSection != null) {
+                val section = LocatorCodec.decode(sortedBookmarks[idx].locatorJson)?.hrefWithSection()
+                return@thenBy if (section == currentSection) 0L else 1L
+            }
+            if (currentLocator == null || !currentLocator.href.startsWith("line:")) return@thenBy 0L
+            val target = LocatorCodec.decode(sortedBookmarks[idx].locatorJson)
+            if (target == null || target.href != currentLocator.href) return@thenBy Long.MAX_VALUE
+            kotlin.math.abs((target.position ?: 0).toLong() - (currentLocator.position ?: 0))
+        },
     ) ?: -1
 }
 
@@ -3313,7 +3322,7 @@ private fun QuietChaptersDrawerPanel(
     var chapterSortOrder by rememberSaveable { mutableStateOf(ChapterSortOrder.NORMAL) }
     var bookmarkSortOrder by rememberSaveable { mutableStateOf(BookmarkSortOrder.TIME) }
     val activeChapterIndex =
-        remember(tocItems, currentLocator?.href, activeChapterTitle) {
+        remember(tocItems, currentLocator, activeChapterTitle) {
             resolveActiveChapterIndex(tocItems, currentLocator, activeChapterTitle)
         }
     val displayedChapters =
@@ -3329,8 +3338,8 @@ private fun QuietChaptersDrawerPanel(
             sortBookmarks(bookmarks, tocItems, bookmarkSortOrder)
         }
     val nearestBookmarkIndex =
-        remember(sortedBookmarks, tocItems, activeChapterIndex, currentProgression) {
-            findNearestBookmarkIndex(sortedBookmarks, tocItems, activeChapterIndex, currentProgression)
+        remember(sortedBookmarks, tocItems, activeChapterIndex, currentProgression, currentLocator) {
+            findNearestBookmarkIndex(sortedBookmarks, tocItems, activeChapterIndex, currentProgression, currentLocator)
         }
     val chaptersListState = rememberLazyListState()
     val bookmarksListState = rememberLazyListState()
@@ -4666,3 +4675,28 @@ private const val CHAPTER_LOCATE_SCROLL_OFFSET = 2
 private const val TTS_PLAY_ICON_LUMINANCE_THRESHOLD = 0.45f
 private val TTS_DARK_PLAY_ICON = Color(0xFF1A1714)
 private val HudSlideEasing = CubicBezierEasing(0.22f, 0.85f, 0.30f, 1.0f)
+
+internal fun TextReaderNavigatorController.goToSearchMatch(match: TextSearchMatch) {
+    goToAnchor(match.lineIndex, match.charOffsetInLine)
+}
+
+internal fun TextReaderNavigatorController.returnToSearchOrigin(anchor: SearchReturnAnchor) {
+    val line =
+        anchor.locator.href
+            .takeIf { it.startsWith("line:") }
+            ?.removePrefix("line:")
+            ?.toIntOrNull()
+    if (line != null) {
+        goToAnchor(line, anchor.locator.position ?: 0)
+    } else {
+        goToProgression(anchor.progression)
+    }
+}
+
+internal fun TextReaderNavigatorController.followSpeech(
+    locator: LocatorData,
+    onlyIfOffscreen: Boolean,
+) {
+    val line = locator.href.removePrefix("line:").toIntOrNull() ?: return
+    goToAnchor(line, locator.position ?: 0, onlyIfOffscreen)
+}

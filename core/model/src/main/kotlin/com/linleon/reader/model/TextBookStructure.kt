@@ -277,6 +277,7 @@ sealed interface TextBlock {
         val text: String,
         val spans: List<IrTextSpan> = emptyList(),
         val align: IrTextAlign = IrTextAlign.INHERIT,
+        val lineOffset: Int? = null,
     ) : TextBlock
 
     data class ListItem(
@@ -582,18 +583,54 @@ object TextBookAnalyzer {
         return openingTitle?.take(MAX_SUGGESTED_TITLE_LENGTH) ?: cleanFallback
     }
 
+    fun String.isSpeechBoundary(index: Int): Boolean =
+        when (this[index]) {
+            '.' -> getOrNull(index - 1)?.isDigit() != true || getOrNull(index + 1)?.isDigit() != true
+            '!', '?', '。', '！', '？' -> true
+            else -> false
+        }
+
     fun toTtsSentences(
         book: AnalyzedTextBook,
         format: BookFormat,
         maxSentences: Int = 2_000,
         startLineIndex: Int = 0,
+        targetLine: Int = startLineIndex,
+        targetOffset: Int = 0,
     ): List<TtsSentence> {
-        val splitRegex = Regex("(?<=[.!?。！？])\\s*")
-        val result = mutableListOf<TtsSentence>()
+        val result = ArrayDeque<TtsSentence>()
+        val historyLimit = maxSentences / 2
+        val useOffsets = format == BookFormat.TXT || format == BookFormat.MARKDOWN
         var idx = 0
-        for (block in book.blocks) {
-            if (block.lineIndex < startLineIndex) continue
-            if (idx >= maxSentences) break
+        var previousLine = -1
+        var nextBlockOffset = 0
+        // Find the first split of the requested line, including when several blocks share it.
+        var first = book.blocks.binarySearch { if (it.lineIndex < startLineIndex) -1 else 1 }.inv()
+        if (useOffsets && (targetLine > startLineIndex || targetOffset > 0)) {
+            // Only skip complete splits with known source offsets. Older blocks need forward counting.
+            var from =
+                book.blocks
+                    .binarySearch { block ->
+                        val beforeOffset =
+                            block.lineIndex == targetLine && block is TextBlock.Paragraph &&
+                                block.lineOffset != null && block.lineOffset + block.text.length <= targetOffset
+                        if (block.lineIndex < targetLine || beforeOffset) -1 else 1
+                    }.inv()
+            // Walk back only until enough complete sentences are available for Previous.
+            var remaining = historyLimit
+            while (from > first && remaining > 0) {
+                val block = book.blocks[--from]
+                if (block is TextBlock.Paragraph && block.lineOffset != null) {
+                    // Each nonblank split produces at least one chunk, even without punctuation.
+                    val stops = block.text.indices.count { block.text.isSpeechBoundary(it) }
+                    remaining -= if (stops == 0 && block.text.isNotBlank()) 1 else stops
+                    if (remaining <= 0) first = from
+                }
+            }
+        }
+        for (index in first until book.blocks.size) {
+            if (result.size >= maxSentences) break
+            val block = book.blocks[index]
             val raw =
                 when (block) {
                     is TextBlock.Heading -> block.text
@@ -604,27 +641,40 @@ object TextBookAnalyzer {
                     is TextBlock.Svg -> block.alt
                     is TextBlock.Math -> ""
                     is TextBlock.CodeBlock, is TextBlock.Image, is TextBlock.ThematicBreak -> ""
-                }.trim()
-            if (raw.isEmpty()) continue
-            val chunks =
-                raw
-                    .split(splitRegex)
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-            for (chunk in chunks) {
-                if (idx >= maxSentences) break
+                }
+            val blockOffset =
+                (block as? TextBlock.Paragraph)?.lineOffset ?: if (block.lineIndex == previousLine) nextBlockOffset else 0
+            previousLine = block.lineIndex
+            nextBlockOffset = blockOffset + raw.length
+            var cursor = 0
+            while (cursor < raw.length) {
+                if (result.size >= maxSentences) break
+                if (raw[cursor].isWhitespace()) {
+                    cursor++
+                    continue
+                }
+                val start = cursor
+                while (cursor < raw.length && !raw.isSpeechBoundary(cursor)) cursor++
+                if (cursor < raw.length) cursor++
+                val chunk = raw.substring(start, cursor).trimEnd()
                 val locator =
                     LocatorData(
                         href = "line:${block.lineIndex}",
                         type = format.mimeType,
+                        position = if (useOffsets) blockOffset + start else null,
                         progression = block.progression,
                         totalProgression = block.progression,
                         highlightText = chunk,
                     )
+                // Reserve forward playback even when the lookback contains thousands of sentences.
+                val beforeTarget =
+                    block.lineIndex < targetLine ||
+                        (block.lineIndex == targetLine && useOffsets && blockOffset + start + chunk.length <= targetOffset)
                 result += TtsSentence(index = idx++, text = chunk, locator = locator)
+                if (beforeTarget && result.size > historyLimit) result.removeFirst()
             }
         }
-        return result
+        return if (idx == result.size) result else result.mapIndexed { index, sentence -> sentence.copy(index = index) }
     }
 
     private fun detectHeadings(
@@ -721,14 +771,17 @@ object TextBookAnalyzer {
             if (paragraphLines.isNotEmpty()) {
                 val joined = paragraphLines.joinToString("\n").trim()
                 if (joined.isNotEmpty()) {
-                    for (chunk in splitOversizedParagraph(joined, MAX_SINGLE_BLOCK_CHARS)) {
+                    var offset = 0
+                    for (chunk in TextBookIndexer.splitOversizedParagraph(joined, MAX_SINGLE_BLOCK_CHARS)) {
                         blocks +=
                             TextBlock.Paragraph(
                                 index = blockIndex++,
                                 lineIndex = paragraphStart,
                                 progression = paragraphStart.toDouble() / totalLines,
                                 text = chunk,
+                                lineOffset = offset,
                             )
+                        offset += chunk.length
                     }
                 }
                 paragraphLines.clear()
@@ -830,9 +883,11 @@ object TextBookAnalyzer {
                 // between paragraphs (common in Chinese TXT files) never collapse into a giant
                 // single Text() block that freezes StaticLayout/ANR.
                 flushParagraph()
-                paragraphStart = i
-                paragraphLines += line.trimEnd()
-                flushParagraph()
+                var offset = 0
+                for (piece in TextBookIndexer.splitOversizedParagraph(line.trimEnd(), MAX_SINGLE_BLOCK_CHARS)) {
+                    blocks += TextBlock.Paragraph(blockIndex++, i, progression, piece, lineOffset = offset)
+                    offset += piece.length
+                }
                 i += 1
                 continue
             }
@@ -867,33 +922,6 @@ object TextBookAnalyzer {
         if (sentencePunct >= BODY_TEXT_PUNCTUATION_LIMIT) return false
         if (line.endsWith(".") && !line.startsWith("Chapter", ignoreCase = true)) return false
         return true
-    }
-
-    private fun splitOversizedParagraph(
-        text: String,
-        maxChars: Int,
-    ): List<String> {
-        if (text.length <= maxChars) return listOf(text)
-        val chunks = mutableListOf<String>()
-        var start = 0
-        while (start < text.length) {
-            val hardEnd = minOf(text.length, start + maxChars)
-            if (hardEnd == text.length) {
-                chunks += text.substring(start)
-                break
-            }
-            var split = hardEnd
-            for (i in hardEnd downTo maxOf(start + maxChars / 2, start + 1)) {
-                val ch = text[i - 1]
-                if (ch == '。' || ch == '！' || ch == '？' || ch == '.' || ch == '!' || ch == '?' || ch == '\n' || ch == ' ') {
-                    split = i
-                    break
-                }
-            }
-            chunks += text.substring(start, split).trim()
-            start = split
-        }
-        return chunks.filter { it.isNotEmpty() }
     }
 
     private fun normalizeLines(raw: String): List<String> =

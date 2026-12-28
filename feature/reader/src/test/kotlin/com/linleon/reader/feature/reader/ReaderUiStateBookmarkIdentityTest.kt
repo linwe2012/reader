@@ -12,6 +12,19 @@ import org.junit.Test
 
 class ReaderUiStateBookmarkIdentityTest {
     @Test
+    fun continuousLineStartAndLaterSliceHaveDistinctBookmarks() {
+        val start = textLocator(0).copy(position = null, highlightText = "repeat")
+        val later = start.copy(position = CHUNK_CHARACTERS)
+        val firstBookmark = pageBookmark(null).copy(locatorJson = start.toJson())
+        val laterBookmark = pageBookmark(CHUNK_CHARACTERS).copy(locatorJson = later.toJson())
+
+        assertNull(singleLineState(later, firstBookmark).findPageBookmark())
+        assertNull(singleLineState(start, laterBookmark).findPageBookmark())
+        assertSame(firstBookmark, singleLineState(textLocator(0), firstBookmark).findPageBookmark())
+        assertSame(laterBookmark, singleLineState(later, laterBookmark).findPageBookmark())
+    }
+
+    @Test
     fun differentKnownOffsetsOnSameLongLineAreNotTheSameBookmark() {
         val saved = pageBookmark(position = 5_800)
         val current = textLocator(2_000_000)

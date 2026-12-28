@@ -15,10 +15,12 @@ import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.FolderScanConfig
+import com.linleon.reader.model.FolderScanPreview
 import com.linleon.reader.model.ImportResult
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -54,11 +56,15 @@ class LibraryViewModelSettingsTest {
 
     @Test
     fun emptyOrFailedDeviceScanDoesNotCoverSelectedFolders() {
-        assertFalse(ImportResult().hasSuccessfulScanResults())
-        assertFalse(ImportResult(importedCount = 1, errors = listOf("Failed")).hasSuccessfulScanResults())
-        assertTrue(ImportResult(importedCount = 1).hasSuccessfulScanResults())
-        assertTrue(ImportResult(updatedCount = 1).hasSuccessfulScanResults())
-        assertTrue(ImportResult(skippedCount = 1).hasSuccessfulScanResults())
+        val device = FolderScanConfig("mediastore://external", "Device", includeHiddenFolders = true)
+        assertFalse(ImportResult().coversSelectedFolders(device))
+        assertFalse(ImportResult(importedCount = 1, errors = listOf("Failed")).coversSelectedFolders(device))
+        val success = ImportResult(importedCount = 1)
+        assertFalse(success.coversSelectedFolders(device.copy(excludedPaths = setOf("Books"))))
+        assertFalse(success.coversSelectedFolders(device.copy(excludedPatterns = listOf("Books/*"))))
+        assertTrue(success.coversSelectedFolders(device))
+        assertTrue(ImportResult(updatedCount = 1).coversSelectedFolders(device))
+        assertTrue(ImportResult(skippedCount = 1).coversSelectedFolders(device))
     }
 
     @Test
@@ -106,6 +112,102 @@ class LibraryViewModelSettingsTest {
                     ?.outcome,
             )
             assertFalse(vm.uiState.value.isImporting)
+            collectJob.cancel()
+        }
+
+    @Test
+    fun pickerCanRetryAfterDenialAndImmediateCancellation() =
+        runTest(dispatcher) {
+            var attempts = 0
+            val importer =
+                object : BookImporter by NoopBookImporter {
+                    override suspend fun importDocumentUri(uriString: String): ImportResult {
+                        if (++attempts == 1) throw SecurityException()
+                        return ImportResult(importedCount = 1)
+                    }
+                }
+            val vm = LibraryViewModel(NoopBookRepository, NoopCollectionRepository, importer)
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+            val uri = "content://test/document/book.md"
+            vm.onImportDocument(uri)
+            advanceUntilIdle()
+            assertEquals(
+                ScanOutcome.FAILED,
+                vm.uiState.value.scanFeedback
+                    ?.outcome,
+            )
+            assertFalse(vm.uiState.value.isImporting)
+
+            vm.onImportDocument(uri)
+            vm.onCancelScan()
+            advanceUntilIdle()
+            assertEquals(
+                ScanOutcome.CANCELLED,
+                vm.uiState.value.scanFeedback
+                    ?.outcome,
+            )
+            assertFalse(vm.uiState.value.isImporting)
+
+            vm.onImportDocument(uri)
+            advanceUntilIdle()
+            assertEquals(
+                ScanOutcome.COMPLETE,
+                vm.uiState.value.scanFeedback
+                    ?.outcome,
+            )
+            assertEquals(2, attempts)
+            collectJob.cancel()
+        }
+
+    @Test
+    fun dismissedFolderDoesNotRegainLatePreview() =
+        runTest(dispatcher) {
+            val response = CompletableDeferred<FolderScanPreview>()
+            val importer =
+                object : BookImporter by NoopBookImporter {
+                    override suspend fun previewFolderScan(config: FolderScanConfig) = response.await()
+                }
+            val vm = LibraryViewModel(NoopBookRepository, NoopCollectionRepository, importer)
+            val collectJob = launch { vm.uiState.collect {} }
+            val folder = FolderScanConfig("content://test/first", "First")
+            vm.onSelectFolderConfig(folder)
+            advanceUntilIdle()
+            assertEquals(folder, vm.uiState.value.activeFolderConfig)
+            vm.onDismissFolderDialog()
+            response.complete(FolderScanPreview(emptyList()))
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.isImporting)
+            assertEquals(null, vm.uiState.value.activeFolderConfig)
+            assertEquals(null, vm.uiState.value.folderScanPreview)
+            collectJob.cancel()
+        }
+
+    @Test
+    fun failedPreviewClearsPreviousFolderResults() =
+        runTest(dispatcher) {
+            val first = FolderScanConfig("content://test/first", "First")
+            val importer =
+                object : BookImporter by NoopBookImporter {
+                    override suspend fun previewFolderScan(config: FolderScanConfig): FolderScanPreview {
+                        if (config != first) throw SecurityException()
+                        return FolderScanPreview(emptyList())
+                    }
+                }
+            val vm = LibraryViewModel(NoopBookRepository, NoopCollectionRepository, importer)
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+            vm.onSelectFolderConfig(first)
+            advanceUntilIdle()
+            assertEquals(FolderScanPreview(emptyList()), vm.uiState.value.folderScanPreview)
+            vm.onSelectFolderConfig(FolderScanConfig("content://test/second", "Second"))
+            advanceUntilIdle()
+            assertEquals(
+                ScanOutcome.FAILED,
+                vm.uiState.value.scanFeedback
+                    ?.outcome,
+            )
+            assertEquals(null, vm.uiState.value.folderScanPreview)
             collectJob.cancel()
         }
 

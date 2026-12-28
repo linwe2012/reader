@@ -210,6 +210,42 @@ class ReaderViewModelTest {
             vm.toggleBookmarkAtCurrentPosition()
             advanceUntilIdle()
             assertTrue(bookmarksFlow.value.isEmpty())
+
+            fun section(fragment: String) =
+                LocatorData(
+                    href = "chapter.xhtml",
+                    rawJson = """{"href":"chapter.xhtml","type":"application/xhtml+xml","locations":{"fragments":["$fragment"]}}""",
+                )
+
+            vm.onLocatorChanged(section("intro"))
+            repeat(2) {
+                vm.toggleBookmarkAtCurrentPosition()
+                advanceUntilIdle()
+            }
+            val details = section("details")
+            vm.onLocatorChanged(details)
+            vm.toggleBookmarkAtCurrentPosition()
+            advanceUntilIdle()
+            assertEquals(details.toJson(), bookmarksFlow.value.single().locatorJson)
+            val savedDetails = bookmarksFlow.value.single()
+            vm.toggleBookmarkAtCurrentPosition()
+            advanceUntilIdle()
+            vm.onLocatorChanged(LocatorData(href = "chapter.xhtml#details"))
+            assertEquals(savedDetails, vm.uiState.value.ghostUnbookmarked)
+
+            val original = LocatorData(href = "line:42", position = 1200, progression = 0.4)
+            vm.onLocatorChanged(original)
+            vm.toggleBookmarkAtCurrentPosition()
+            advanceUntilIdle()
+            val saved = bookmarksFlow.value.single()
+            assertEquals(original.toJson(), saved.locatorJson)
+            vm.toggleBookmarkAtCurrentPosition()
+            advanceUntilIdle()
+            assertTrue(bookmarksFlow.value.isEmpty())
+            vm.onLocatorChanged(original.copy(position = 2400))
+            vm.toggleBookmarkAtCurrentPosition()
+            advanceUntilIdle()
+            assertEquals(saved, bookmarksFlow.value.single())
         }
 
     @Test

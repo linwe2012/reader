@@ -78,7 +78,9 @@ object MediaStoreQueryBuilder {
             args += "$escaped/%"
         }
 
-        if (!config.includeHiddenFolders) {
+        // Selected trees apply folder rules to paths relative to the grant in FolderScanEvaluator.
+        // Absolute device filters would also exclude visible books beneath a hidden ancestor.
+        if (!config.includeHiddenFolders && resolvePrimaryRelativePath(config.treeUri) == null) {
             parts += "LOWER(COALESCE($relativePathColumn, '')) NOT LIKE 'android/data/%'"
             parts += "LOWER(COALESCE($relativePathColumn, '')) NOT LIKE 'android/obb/%'"
             parts += "LOWER(COALESCE($relativePathColumn, '')) NOT LIKE 'android/media/%'"

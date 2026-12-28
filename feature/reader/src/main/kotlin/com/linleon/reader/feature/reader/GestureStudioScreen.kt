@@ -580,7 +580,12 @@ private fun GesturePreviewCard(
                 HorizontalSplitHandle(displayConfig.bottomSplit, heightPx, chrome, active = activeHandle == SplitHandle.BOTTOM)
 
                 displayConfig.leftEdgeDrag.pickerIcon()?.let { icon ->
-                    EdgeStripIndicator(icon, displayConfig.leftEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterStart))
+                    EdgeStripIndicator(
+                        icon,
+                        displayConfig.leftEdgeDrag.localizedShortLabel(),
+                        chrome,
+                        Modifier.align(Alignment.CenterStart),
+                    )
                 }
                 displayConfig.rightEdgeDrag.pickerIcon()?.let { icon ->
                     EdgeStripIndicator(icon, displayConfig.rightEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterEnd))

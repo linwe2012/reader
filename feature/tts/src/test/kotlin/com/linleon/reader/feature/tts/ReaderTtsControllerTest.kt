@@ -15,7 +15,10 @@ import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsSentence
 import com.linleon.reader.model.TtsVoice
 import com.linleon.reader.model.TtsVoicePack
+import com.linleon.reader.model.speechChapterIndices
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -88,6 +91,130 @@ class ReaderTtsControllerTest {
 
         override fun release() = stop()
     }
+
+    @Test
+    fun delayedChapterCannotRestartAfterStop() = checkDelayedChapter(stop = true)
+
+    @Test
+    fun delayedChapterCannotOverrideNewerTap() = checkDelayedChapter(stop = false)
+
+    @Test
+    fun delayedChapterCannotOverrideNewerLoad() = checkDelayedChapter(stop = false, reload = true)
+
+    private fun checkDelayedChapter(
+        stop: Boolean,
+        reload: Boolean = false,
+    ) = runTest {
+        val engine = FakeSpeechEngine(TtsEngineType.ANDROID_TTS)
+        val controller = ReaderTtsController(engine, FakeSpeechEngine(TtsEngineType.SHERPA_ONNX), scope = this)
+        val book = BookId("tap")
+        val first = TtsSentence(0, "First.", LocatorData(href = "1.xhtml"))
+        val newer = TtsSentence(1, "Newer.", first.locator)
+        val stale = TtsSentence(0, "Stale.", LocatorData(href = "2.xhtml"))
+        controller.loadSentences(book, listOf(first, newer))
+        controller.play()
+        val ready = CompletableDeferred<Unit>()
+        val pending =
+            launch {
+                controller.loadAndPlay(book) {
+                    runCatching { ready.await() }
+                    listOf(stale) to 0
+                }
+            }
+        runCurrent()
+        if (stop) {
+            controller.stop()
+        } else if (reload) {
+            controller.loadAndPlay(book) { listOf(first, newer) to 1 }
+        } else {
+            assertTrue(controller.jumpToTextMatch(null, "1.xhtml", "Newer."))
+        }
+        ready.complete(Unit)
+        pending.join()
+        assertEquals(if (stop) null else newer, controller.state.value.currentSentence)
+        assertEquals(if (stop) first.text else newer.text, engine.lastSpoken?.text)
+    }
+
+    @Test
+    fun chapterTapMatchesWrappedSentence() =
+        runTest {
+            val engine = FakeSpeechEngine(TtsEngineType.ANDROID_TTS)
+            val controller = ReaderTtsController(engine, FakeSpeechEngine(TtsEngineType.SHERPA_ONNX), scope = this)
+            val locator = LocatorData(href = "1.xhtml")
+            val target = TtsSentence(1, "two\n  words.", locator)
+            controller.loadSentences(BookId("tap"), listOf(TtsSentence(0, "Not two words.", locator), target))
+            controller.play()
+            try {
+                assertTrue(controller.jumpToTextMatch(null, locator.href, "two\u00a0words."))
+                assertEquals("two words.", engine.lastSpoken?.text)
+            } finally {
+                controller.stop()
+            }
+        }
+
+    @Test
+    fun chapterTapPrefersExactPathOverNestedNamesake() =
+        runTest {
+            val engine = FakeSpeechEngine(TtsEngineType.ANDROID_TTS)
+            val controller = ReaderTtsController(engine, FakeSpeechEngine(TtsEngineType.SHERPA_ONNX), scope = this)
+            val other = TtsSentence(0, "Echo.", LocatorData(href = "part/1.xhtml"))
+            val target = TtsSentence(1, "Echo.", LocatorData(href = "/1.xhtml#start"))
+            controller.loadSentences(BookId("tap"), listOf(other))
+            assertFalse(controller.jumpToTextMatch(null, "part/1.xhtml", "Missing."))
+            assertFalse(controller.jumpToTextMatch(null, "part/1.xhtml", "Not Echo."))
+            assertFalse(controller.jumpToTextMatch(null, "1.xhtml#end", "Echo."))
+            controller.loadSentences(BookId("tap"), listOf(other, target))
+            controller.play()
+            try {
+                assertTrue(controller.jumpToTextMatch(null, "1.xhtml#end", "Echo."))
+                assertEquals(target.locator, engine.lastSpoken?.locator)
+                assertFalse(controller.jumpToTextMatch(null, "xhtml", "Echo."))
+                assertEquals(target.locator, engine.lastSpoken?.locator)
+            } finally {
+                controller.stop()
+            }
+        }
+
+    @Test
+    fun chapterTapMatchesWholePathSegments() =
+        runTest {
+            val engine = FakeSpeechEngine(TtsEngineType.ANDROID_TTS)
+            val controller = ReaderTtsController(engine, FakeSpeechEngine(TtsEngineType.SHERPA_ONNX), scope = this)
+            val other = TtsSentence(0, "Echo.", LocatorData(href = "OPS/11.xhtml"))
+            val target = TtsSentence(1, "Echo.", LocatorData(href = "OPS/1.xhtml#start"))
+            controller.loadSentences(BookId("tap"), listOf(other, target))
+            controller.play()
+            try {
+                val order = listOf("OPS/11.xhtml", "OPS/1.xhtml")
+                val resolved = order.speechChapterIndices("1.xhtml#end") { it }.single()
+                assertTrue(controller.jumpToTextMatch(null, order[resolved], "Echo."))
+                assertEquals(target.locator, engine.lastSpoken?.locator)
+                assertFalse(controller.jumpToTextMatch(null, "xhtml", "Echo."))
+                assertEquals(target.locator, engine.lastSpoken?.locator)
+            } finally {
+                controller.stop()
+            }
+        }
+
+    @Test
+    fun missingSentenceOnLoadedLineRequestsReload() =
+        runTest {
+            val engine = FakeSpeechEngine(TtsEngineType.ANDROID_TTS)
+            val controller = ReaderTtsController(engine, FakeSpeechEngine(TtsEngineType.SHERPA_ONNX), scope = this)
+            val locator = LocatorData(href = "line:0")
+            val queue = listOf(TtsSentence(0, "First.", locator), TtsSentence(1, "Second.", locator))
+            controller.loadSentences(BookId("tap"), queue)
+            controller.play()
+            try {
+                assertTrue(controller.jumpToTextMatch(0, null, "Second."))
+                assertFalse(controller.jumpToTextMatch(0, null, "Late target."))
+                assertFalse(controller.jumpToTextMatch(0, null, "Not First."))
+                assertFalse(controller.jumpToTextMatch(0, null, "irst."))
+                assertEquals("Second.", engine.lastSpoken?.text)
+            } finally {
+                controller.stop()
+            }
+        }
 
     @Test
     fun advancesSentencesMapsLocatorsAndExpiresSleepTimer() =

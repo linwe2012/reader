@@ -81,3 +81,35 @@ data class TtsUiState(
         const val DEFAULT_PITCH = 1.0f
     }
 }
+
+private val speechWhitespace = Regex("[\\s\\p{Z}]+")
+
+fun normalizeSpeechMatch(text: String): String = text.trim().replace(speechWhitespace, " ")
+
+/** Prefer the exact document. Readium may add a publication root to a relative path. */
+fun <T> List<T>.speechChapterIndices(
+    target: String,
+    allowRelative: Boolean = true,
+    href: (T) -> String,
+): List<Int> {
+    val chapter = target.substringBefore('#').trimStart('/')
+    if (chapter.isBlank()) return emptyList()
+    val exact = mutableListOf<Int>()
+    val relative = mutableListOf<Int>()
+    var relativePath: String? = null
+    var ambiguous = false
+    forEachIndexed { index, item ->
+        val path = href(item).substringBefore('#').trimStart('/')
+        if (path == chapter) {
+            exact.add(index)
+        } else if (
+            allowRelative && exact.isEmpty() && path.isNotBlank() &&
+            (path.endsWith("/$chapter") || chapter.endsWith("/$path"))
+        ) {
+            if (relativePath == null) relativePath = path
+            if (relativePath != path) ambiguous = true
+            relative.add(index)
+        }
+    }
+    return exact.ifEmpty { if (ambiguous) emptyList() else relative }
+}
