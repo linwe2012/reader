@@ -97,6 +97,12 @@ adb -s emulator-5582 shell screencap -p /sdcard/reader-check.png
 adb -s emulator-5582 pull /sdcard/reader-check.png /tmp/reader-check.png
 ```
 
+### Profiling & frame diagnostics
+
+- Available **on-device** via `adb -s <serial> shell ...` (sequential queue `.dev-executor/requests/`, acquire `device-lock` first for interactive runs): `perfetto`, `simpleperf` (CPU sampling for Kotlin and native Rust `libreader_ir.so`), `atrace`, `dumpsys gfxinfo com.linleon.reader framestats`, `dumpsys meminfo com.linleon.reader`, `dumpsys cpuinfo`, `dumpsys batterystats`, `am start -W`, and `am profile start/stop`.
+- Available **on-host** in `dev-executor`'s allowlist: `hprof-conv`, `sqlite3`, `simpleperf` (auto-resolved from `$ANDROID_NDK_HOME/simpleperf/bin/`), plus NDK Python scripts under `$ANDROID_NDK_HOME/simpleperf/` (`app_profiler.py`, `report.py`, `report_html.py`, `inferno.sh`, `pprof_proto_generator.py`). Pulled `.perfetto-trace` files open in https://ui.perfetto.dev.
+- Reusable cold-launch & framestats helper: `python3 scripts/profile_cold_launch.py --serial redmi-k50 --runs 2 --wake` (accepts `[devices]` aliases, `ANDROID_SERIAL`, or auto-detect; logs `am start -W`, `ColdLaunchPerf`, `Choreographer`, and `gfxinfo framestats` percentiles). Do not commit one-off scratch scripts with hardcoded IP:ports or mDNS serials—keep those under gitignored `.dev-executor/` or generalize them into `scripts/`.
+
 ### Reproduce the relevant behavior
 
 | Area | Procedure and evidence |

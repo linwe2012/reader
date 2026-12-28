@@ -17,6 +17,7 @@ allow = [
   "cmake", "ninja", "pkg-config", "clang",
   "llvm-nm", "llvm-readobj", "llvm-strip", "nm", "objdump", "readelf",
   "ffmpeg", "ffprobe",
+  "hprof-conv", "sqlite3", "perfetto", "simpleperf", "traceconv", "trace_processor",
 ]
 
 [cwd]
