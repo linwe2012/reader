@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -577,11 +579,11 @@ private fun GesturePreviewCard(
                 HorizontalSplitHandle(displayConfig.topSplit, heightPx, chrome, active = activeHandle == SplitHandle.TOP)
                 HorizontalSplitHandle(displayConfig.bottomSplit, heightPx, chrome, active = activeHandle == SplitHandle.BOTTOM)
 
-                if (displayConfig.leftEdgeDrag != EdgeDragAction.NONE) {
-                    EdgeStripIndicator(displayConfig.leftEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterStart))
+                displayConfig.leftEdgeDrag.pickerIcon()?.let { icon ->
+                    EdgeStripIndicator(icon, displayConfig.leftEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterStart))
                 }
-                if (displayConfig.rightEdgeDrag != EdgeDragAction.NONE) {
-                    EdgeStripIndicator(displayConfig.rightEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterEnd))
+                displayConfig.rightEdgeDrag.pickerIcon()?.let { icon ->
+                    EdgeStripIndicator(icon, displayConfig.rightEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterEnd))
                 }
                 if (displayConfig.topEdgeGuardDp > 0) {
                     TopEdgeGuardIndicator(
@@ -707,23 +709,24 @@ private fun HorizontalSplitHandle(
 
 @Composable
 private fun EdgeStripIndicator(
-    label: String,
+    icon: ImageVector,
+    contentDescription: String,
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier =
             modifier
-                .width(12.dp)
+                .width(14.dp)
                 .fillMaxHeight()
                 .background(chrome.accent.copy(alpha = EDGE_STRIP_ALPHA)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label.take(1),
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            color = chrome.accent,
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = chrome.accent,
+            modifier = Modifier.size(10.dp),
         )
     }
 }

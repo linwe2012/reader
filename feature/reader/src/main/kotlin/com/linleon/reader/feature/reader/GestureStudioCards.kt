@@ -196,10 +196,11 @@ internal fun MultiTouchCard(
     QuietGroupCard(chrome = chrome) {
         Text(stringResource(UiR.string.gesture_section_taps), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
         GestureBindingRow(
-            stringResource(UiR.string.gesture_double_tap_center),
-            config.doubleTapCenter.localizedLabel(),
-            chrome,
-            onPickDoubleTap,
+            title = stringResource(UiR.string.gesture_double_tap_center),
+            value = config.doubleTapCenter.localizedLabel(),
+            icon = config.doubleTapCenter.pickerIconOrNull(),
+            chrome = chrome,
+            onClick = onPickDoubleTap,
         )
         if (config.doubleTapCenter != ReaderAction.NONE) {
             Text(
@@ -209,13 +210,20 @@ internal fun MultiTouchCard(
             )
         }
         QuietHairlineDivider(chrome)
-        GestureBindingRow(stringResource(UiR.string.gesture_two_finger_tap), config.twoFingerTap.localizedLabel(), chrome, onPickTwoFinger)
+        GestureBindingRow(
+            title = stringResource(UiR.string.gesture_two_finger_tap),
+            value = config.twoFingerTap.localizedLabel(),
+            icon = config.twoFingerTap.pickerIconOrNull(),
+            chrome = chrome,
+            onClick = onPickTwoFinger,
+        )
         QuietHairlineDivider(chrome)
         GestureBindingRow(
-            stringResource(UiR.string.gesture_two_finger_double_tap),
-            config.twoFingerDoubleTap.localizedLabel(),
-            chrome,
-            onPickTwoFingerDouble,
+            title = stringResource(UiR.string.gesture_two_finger_double_tap),
+            value = config.twoFingerDoubleTap.localizedLabel(),
+            icon = config.twoFingerDoubleTap.pickerIconOrNull(),
+            chrome = chrome,
+            onClick = onPickTwoFingerDouble,
         )
     }
 }
@@ -540,11 +548,12 @@ private fun <T> GestureDropdownRow(
     selected: T,
     options: List<T>,
     labelOf: @Composable (T) -> String,
-    iconOf: (T) -> ImageVector,
+    iconOf: (T) -> ImageVector?,
     chrome: QuietChromeTokens,
     onSelect: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val selectedIcon = iconOf(selected)
     Row(
         modifier =
             Modifier
@@ -560,8 +569,16 @@ private fun <T> GestureDropdownRow(
         Box {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                if (selectedIcon != null) {
+                    Icon(
+                        imageVector = selectedIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = chrome.accent,
+                    )
+                }
                 Text(labelOf(selected), style = MaterialTheme.typography.bodySmall, color = chrome.accent)
                 Icon(
                     imageVector = Lucide.ChevronDown,
@@ -579,15 +596,21 @@ private fun <T> GestureDropdownRow(
             ) {
                 for (option in options) {
                     val isSelected = option == selected
+                    val optionIcon = iconOf(option)
                     DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = iconOf(option),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = if (isSelected) chrome.accent else chrome.inkMuted,
-                            )
-                        },
+                        leadingIcon =
+                            if (optionIcon != null) {
+                                {
+                                    Icon(
+                                        imageVector = optionIcon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = if (isSelected) chrome.accent else chrome.inkMuted,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                         text = {
                             Text(
                                 text = labelOf(option),
@@ -637,9 +660,11 @@ private fun ReaderAction.pickerIcon(): ImageVector =
         ReaderAction.TOGGLE_FULLSCREEN -> Lucide.Maximize2
     }
 
-private fun EdgeDragAction.pickerIcon(): ImageVector =
+private fun ReaderAction.pickerIconOrNull(): ImageVector? = if (this == ReaderAction.NONE) null else pickerIcon()
+
+internal fun EdgeDragAction.pickerIcon(): ImageVector? =
     when (this) {
-        EdgeDragAction.NONE -> Lucide.Ban
+        EdgeDragAction.NONE -> null
         EdgeDragAction.BRIGHTNESS -> Lucide.Sun
         EdgeDragAction.EXTRA_DIM -> Lucide.Moon
         EdgeDragAction.FONT_SIZE -> Lucide.Type
@@ -657,6 +682,7 @@ private fun VolumeKeyAction.pickerIcon(): ImageVector =
 private fun GestureBindingRow(
     title: String,
     value: String,
+    icon: ImageVector?,
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
 ) {
@@ -672,7 +698,15 @@ private fun GestureBindingRow(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = chrome.accent,
+                )
+            }
             Text(value, style = MaterialTheme.typography.bodySmall, color = chrome.accent)
             Icon(
                 imageVector = Lucide.ChevronRight,
