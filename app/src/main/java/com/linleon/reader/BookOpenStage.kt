@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -2376,7 +2377,7 @@ private object EllipticalShadowBitmapCache {
     private const val SIZE_PX = 256
 
     val imageBitmap: ImageBitmap by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val bmp = Bitmap.createBitmap(SIZE_PX, SIZE_PX, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(SIZE_PX, SIZE_PX)
         val canvas = android.graphics.Canvas(bmp)
         val radius = SIZE_PX * 0.5f
         val paint =
