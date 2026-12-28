@@ -301,6 +301,11 @@
     <string name="theme_tab_quick_hex">Hex rapide</string>
     <string name="theme_tab_close_hex">Fermer Hex</string>
     <string name="theme_tab_custom_colors">Couleurs personnalisées</string>
+    <string name="theme_tab_scope_default">Tous les livres</string>
+    <string name="theme_tab_scope_this_book">Ce livre</string>
+    <string name="theme_tab_using_default_hint">Thème par défaut · choisissez un style pour personnaliser ce livre</string>
+    <string name="theme_tab_custom_for_book_hint">Thème personnalisé pour ce livre</string>
+    <string name="theme_tab_reset_to_default">Réinitialiser</string>
     <string name="theme_tab_brightness_system">Luminosité · Système</string>
     <string name="theme_tab_brightness_percent">Luminosité · %1$d%%</string>
     <string name="theme_preset_oat_ebony_name">Étude avoine</string>

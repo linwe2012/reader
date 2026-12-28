@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -94,6 +95,8 @@ import com.linleon.reader.core.ui.theme.ReaderTheme
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.library.AboutScreen
 import com.linleon.reader.feature.library.BackupRestoreScreen
+import com.linleon.reader.feature.library.BookDetailHeroFlight
+import com.linleon.reader.feature.library.BookDetailHeroFlightOverlay
 import com.linleon.reader.feature.library.BookDetailScreen
 import com.linleon.reader.feature.library.FileScanScreen
 import com.linleon.reader.feature.library.FileScanScreenCallbacks
@@ -145,6 +148,7 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookImporter
 import com.linleon.reader.model.BookRepository
+import com.linleon.reader.model.BookThemeOverride
 import com.linleon.reader.model.BookmarkNoteCodec
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
@@ -268,11 +272,12 @@ class MainActivity : AppCompatActivity() {
                 com.linleon.reader.model.AppThemeMode.LIGHT -> false
                 com.linleon.reader.model.AppThemeMode.DARK -> true
             }
-        val palette = ReaderThemeResolver.resolve(ui.settings, systemIsDark = isAppDark)
+        val effectiveSettings = ui.settings.effectiveThemeForBook(book.id.value)
+        val palette = ReaderThemeResolver.resolve(effectiveSettings, systemIsDark = isAppDark)
         val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val sig =
             PageSnapshotSignature.from(
-                settings = ui.settings,
+                settings = effectiveSettings,
                 isDark = palette.isDark,
                 isLandscape = isLandscape,
                 locator = ui.currentLocator,
@@ -312,12 +317,13 @@ class MainActivity : AppCompatActivity() {
                             com.linleon.reader.model.AppThemeMode.LIGHT -> false
                             com.linleon.reader.model.AppThemeMode.DARK -> true
                         }
-                    val palette = ReaderThemeResolver.resolve(initialSettings, systemIsDark = isAppDarkNow)
+                    val effectiveSettings = initialSettings.effectiveThemeForBook(lastBook.id.value)
+                    val palette = ReaderThemeResolver.resolve(effectiveSettings, systemIsDark = isAppDarkNow)
                     val isLandscapeNow =
                         resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                     val sig =
                         PageSnapshotSignature.from(
-                            settings = initialSettings,
+                            settings = effectiveSettings,
                             isDark = palette.isDark,
                             isLandscape = isLandscapeNow,
                             locator = null,
@@ -492,6 +498,8 @@ class MainActivity : AppCompatActivity() {
                     var activeTab by rememberSaveable { mutableStateOf("library") }
                     val coverBoundsRegistry = remember { BookCoverBoundsRegistry() }
                     val bookStageController = remember { BookStageController() }
+                    var detailHeroFlight by remember { mutableStateOf<BookDetailHeroFlight?>(null) }
+                    var detailHeroTargetBounds by remember { mutableStateOf<Rect?>(null) }
                     var stageRootOrigin by remember { mutableStateOf(Offset.Zero) }
                     var stageRootSize by remember { mutableStateOf(IntSize.Zero) }
                     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -751,7 +759,9 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         },
                                 enterTransition = {
-                                    if (isPushAnimatedRoute(targetState.destination.route)) {
+                                    if (targetState.destination.route == ROUTE_BOOK_DETAIL && detailHeroFlight != null) {
+                                        fadeIn(animationSpec = tween(220))
+                                    } else if (isPushAnimatedRoute(targetState.destination.route)) {
                                         slideInHorizontally(
                                             animationSpec = tween(PUSH_ANIM_MS, easing = PushAnimEasing),
                                             initialOffsetX = { it },
@@ -761,7 +771,9 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 },
                                 exitTransition = {
-                                    if (isPushAnimatedRoute(targetState.destination.route)) {
+                                    if (targetState.destination.route == ROUTE_BOOK_DETAIL && detailHeroFlight != null) {
+                                        fadeOut(animationSpec = tween(180))
+                                    } else if (isPushAnimatedRoute(targetState.destination.route)) {
                                         slideOutHorizontally(
                                             animationSpec = tween(PUSH_ANIM_MS, easing = PushAnimEasing),
                                             targetOffsetX = { -(it * PUSH_PARALLAX_FRACTION).toInt() },
@@ -952,6 +964,23 @@ class MainActivity : AppCompatActivity() {
                                                 navController.navigate(ROUTE_SEARCH)
                                             },
                                             onOpenBookDetail = { book ->
+                                                detailHeroFlight = null
+                                                detailHeroTargetBounds = null
+                                                navController.navigate("book_detail/${book.id.value}")
+                                            },
+                                            onOpenBookDetailWithHero = { book, sourceCoverBounds ->
+                                                if (sourceCoverBounds != null && !shouldReduceMotion()) {
+                                                    detailHeroTargetBounds = null
+                                                    detailHeroFlight =
+                                                        BookDetailHeroFlight(
+                                                            book = book,
+                                                            coverStyle = appSettings.coverStyleFor(book.id.value),
+                                                            sourceBoundsInRoot = sourceCoverBounds,
+                                                        )
+                                                } else {
+                                                    detailHeroFlight = null
+                                                    detailHeroTargetBounds = null
+                                                }
                                                 navController.navigate("book_detail/${book.id.value}")
                                             },
                                             onSearchTextChanged = { text ->
@@ -1722,10 +1751,21 @@ class MainActivity : AppCompatActivity() {
                                             modifier = Modifier.onPlaced { coverBoundsRegistry.shelfRoot = it },
                                             developerOptionsEnabled = uiState.readerSettings.developerOptionsEnabled,
                                             isHeroHidden =
-                                                isStageOnTop &&
-                                                    bookStageController.activeBook?.id == targetBook.id &&
-                                                    !bookStageController.useFallbackAnimation,
-                                            onRegisterLaunchAnchor = coverBoundsRegistry::register,
+                                                detailHeroFlight?.book?.id == targetBook.id ||
+                                                    (
+                                                        isStageOnTop &&
+                                                            bookStageController.activeBook?.id == targetBook.id &&
+                                                            !bookStageController.useFallbackAnimation
+                                                    ),
+                                            onRegisterLaunchAnchor = { anchor ->
+                                                coverBoundsRegistry.register(anchor)
+                                                if (detailHeroFlight?.book?.id?.value == anchor.bookId &&
+                                                    anchor.boundsInRoot.width > 0f &&
+                                                    anchor.boundsInRoot.height > 0f
+                                                ) {
+                                                    detailHeroTargetBounds = anchor.boundsInRoot
+                                                }
+                                            },
                                             onBeginScrubOpen = { book ->
                                                 beginScrubOpenBookOnStage(book, ROUTE_BOOK_DETAIL)
                                             },
@@ -1997,7 +2037,19 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 }
 
-                                composable(ROUTE_THEME_STUDIO) {
+                                composable(
+                                    route = ROUTE_THEME_STUDIO_PATTERN,
+                                    arguments =
+                                        listOf(
+                                            navArgument(ARG_BOOK_ID) {
+                                                type = NavType.StringType
+                                                nullable = true
+                                                defaultValue = null
+                                            },
+                                        ),
+                                ) {
+                                    val targetBookId =
+                                        it.arguments?.getString(ARG_BOOK_ID)?.takeIf { id -> id.isNotBlank() }
                                     val parentEntry =
                                         remember(it) {
                                             navController.getBackStackEntry(ROUTE_LIBRARY)
@@ -2023,13 +2075,55 @@ class MainActivity : AppCompatActivity() {
                                                 },
                                         )
                                     val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+                                    val effectiveSettings =
+                                        remember(uiState.readerSettings, targetBookId) {
+                                            uiState.readerSettings.effectiveThemeForBook(targetBookId)
+                                        }
 
                                     ThemeStudioScreen(
-                                        settings = uiState.readerSettings,
-                                        accentColorHex = uiState.readerSettings.accentColorHex,
+                                        settings = effectiveSettings,
+                                        accentColorHex = effectiveSettings.accentColorHex,
                                         onBack = { navController.popBackStack() },
-                                        onUpdateAccentColor = libraryViewModel::onUpdateAccentColor,
-                                        onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                                        onUpdateAccentColor = { hex ->
+                                            if (targetBookId != null) {
+                                                libraryViewModel.onUpdateScanSettings { current ->
+                                                    val updated =
+                                                        current
+                                                            .effectiveThemeForBook(targetBookId)
+                                                            .copy(accentColorHex = hex)
+                                                    current.withBookThemeOverride(
+                                                        targetBookId,
+                                                        BookThemeOverride.fromSettings(updated),
+                                                    )
+                                                }
+                                            } else {
+                                                libraryViewModel.onUpdateAccentColor(hex)
+                                            }
+                                        },
+                                        onUpdateSettings = { transform ->
+                                            if (targetBookId != null) {
+                                                libraryViewModel.onUpdateScanSettings { current ->
+                                                    val updated = transform(current.effectiveThemeForBook(targetBookId))
+                                                    current
+                                                        .copy(
+                                                            readerThemeMode = updated.readerThemeMode,
+                                                            followSystemTheme = updated.followSystemTheme,
+                                                            appThemeMode = updated.appThemeMode,
+                                                            extraDimEnabled = updated.extraDimEnabled,
+                                                            extraDimLevel = updated.extraDimLevel,
+                                                            nightWarmthEnabled = updated.nightWarmthEnabled,
+                                                            nightWarmthLevel = updated.nightWarmthLevel,
+                                                            savedThemePresets = updated.savedThemePresets,
+                                                            customBackgroundTextures = updated.customBackgroundTextures,
+                                                        ).withBookThemeOverride(
+                                                            targetBookId,
+                                                            BookThemeOverride.fromSettings(updated),
+                                                        )
+                                                }
+                                            } else {
+                                                libraryViewModel.onUpdateScanSettings(transform)
+                                            }
+                                        },
                                         appIconPreview = { aliasSuffix, tileModifier ->
                                             AppIconPreviewTile(aliasSuffix = aliasSuffix, modifier = tileModifier)
                                         },
@@ -2483,9 +2577,14 @@ class MainActivity : AppCompatActivity() {
                         }
 
                         if (bookStageController.isBookMounted) {
+                            val stagedBookId = bookStageController.activeBook?.id?.value
+                            val stagedSettings =
+                                remember(appSettings, stagedBookId) {
+                                    appSettings.effectiveThemeForBook(stagedBookId)
+                                }
                             val readerPalette =
-                                remember(appSettings, isAppDark) {
-                                    ReaderThemeResolver.resolve(appSettings, systemIsDark = isAppDark)
+                                remember(stagedSettings, isAppDark) {
+                                    ReaderThemeResolver.resolve(stagedSettings, systemIsDark = isAppDark)
                                 }
                             // Pressing Back mid-open reverses smoothly back onto the shelf.
                             androidx.activity.compose.BackHandler(
@@ -2545,9 +2644,9 @@ class MainActivity : AppCompatActivity() {
                                 bookProgress =
                                     bookStageController.activeBook?.let { latestBookProgressMap[it.id.value] } ?: 0.0,
                                 reduceMotion = shouldReduceMotion(),
-                                backgroundTexture = appSettings.backgroundTexture,
-                                backgroundTextureIntensity = appSettings.sanitizedTextureIntensity,
-                                customBackgroundTexture = appSettings.activeCustomTexture,
+                                backgroundTexture = stagedSettings.backgroundTexture,
+                                backgroundTextureIntensity = stagedSettings.sanitizedTextureIntensity,
+                                customBackgroundTexture = stagedSettings.activeCustomTexture,
                                 readerIsDark = readerPalette.isDark,
                                 coverStyle =
                                     bookStageController.activeBook
@@ -2587,6 +2686,19 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 }
                             }
+                        }
+                        val activeDetailFlight = detailHeroFlight
+                        if (activeDetailFlight != null) {
+                            BookDetailHeroFlightOverlay(
+                                flight = activeDetailFlight,
+                                targetBoundsInRoot = detailHeroTargetBounds,
+                                rootOriginInRoot = stageRootOrigin,
+                                onFlightComplete = {
+                                    detailHeroFlight = null
+                                    detailHeroTargetBounds = null
+                                },
+                                modifier = Modifier.fillMaxSize().zIndex(2.5f),
+                            )
                         }
                         if (!autoOpenedLastBook) {
                             Box(
@@ -2775,12 +2887,16 @@ class MainActivity : AppCompatActivity() {
         LaunchedEffect(
             applyImmersiveSystemBars,
             isStageSettled,
+            rawBookId,
             state.settings.fullScreenMode,
             state.focusModeEnabled,
             state.showOverlay,
             state.settings.themePreset,
+            state.settings.readerThemeMode,
             state.settings.followSystemTheme,
+            state.settings.oledPureBlack,
             state.settings.customBackgroundHex,
+            state.settings.bookThemeOverrides,
             isAppDark,
         ) {
             val controller =
@@ -2810,7 +2926,7 @@ class MainActivity : AppCompatActivity() {
             }
             val readerPalette =
                 ReaderThemeResolver
-                    .resolve(state.settings, systemIsDark = isAppDark)
+                    .resolve(state.settings.effectiveThemeForBook(rawBookId), systemIsDark = isAppDark)
             val readerBg =
                 com.linleon.reader.core.ui.theme.QuietReaderPalettes
                     .parseHexColor(readerPalette.backgroundHex)
@@ -3041,7 +3157,15 @@ class MainActivity : AppCompatActivity() {
                         onRequestWindowForProgression = readerViewModel::requestTextWindowForProgression,
                         onRequestWindowShift = readerViewModel::requestTextWindowShift,
                         onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
-                        onOpenThemeStudio = { navController.navigate(ROUTE_THEME_STUDIO) },
+                        onOpenThemeStudio = { targetBookId ->
+                            val route =
+                                if (targetBookId.isNullOrBlank()) {
+                                    ROUTE_THEME_STUDIO
+                                } else {
+                                    "$ROUTE_THEME_STUDIO?$ARG_BOOK_ID=${android.net.Uri.encode(targetBookId)}"
+                                }
+                            navController.navigate(route)
+                        },
                         onOpenGestureStudio = { navController.navigate(ROUTE_GESTURE_STUDIO) },
                         onOpenNotes = { navController.navigate(ROUTE_NOTES) },
                         onOpenBookDetail = {
@@ -3335,7 +3459,9 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_LIBRARY_SETTINGS = "library_settings"
         private const val ROUTE_OVERLAY_GLASS_SETTINGS = "overlay_glass_settings"
         private const val ROUTE_BACKUP_RESTORE = "backup_restore"
+        private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_THEME_STUDIO = "theme_studio"
+        private const val ROUTE_THEME_STUDIO_PATTERN = "$ROUTE_THEME_STUDIO?$ARG_BOOK_ID={$ARG_BOOK_ID}"
         private const val ROUTE_READER_LAYOUT_STUDIO = "reader_layout_studio"
         private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
@@ -3344,7 +3470,6 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_NOTES = "notes"
         private const val ROUTE_SEARCH = "search"
         private const val ROUTE_STATS = "reading_stats"
-        private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_BOOK_DETAIL = "book_detail/{$ARG_BOOK_ID}"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_STORAGE_CACHE = "storage_cache"
@@ -3363,6 +3488,7 @@ class MainActivity : AppCompatActivity() {
                 ROUTE_OVERLAY_GLASS_SETTINGS,
                 ROUTE_BACKUP_RESTORE,
                 ROUTE_THEME_STUDIO,
+                ROUTE_THEME_STUDIO_PATTERN,
                 ROUTE_READER_LAYOUT_STUDIO,
                 ROUTE_GESTURE_STUDIO,
                 ROUTE_TTS_SETTINGS,

@@ -248,6 +248,7 @@ data class LibraryScreenCallbacks(
     val onOpenNotes: () -> Unit = {},
     val onOpenStats: () -> Unit = {},
     val onOpenBookDetail: (Book) -> Unit = {},
+    val onOpenBookDetailWithHero: ((Book, Rect?) -> Unit)? = null,
     val onOpenSearch: () -> Unit = {},
     val onSearchTextChanged: (String) -> Unit,
     val onSortOrderChanged: (LibrarySortOrder) -> Unit,
@@ -772,7 +773,10 @@ fun LibraryScreen(
                 rootOriginInRoot = rootOriginInRoot,
                 progress = contextMenuProgress,
                 onDismissComplete = { contextMenuAnchor = null },
-                onOpenDetails = { book -> callbacks.onOpenBookDetail(book) },
+                onOpenDetails = { book, coverBounds ->
+                    callbacks.onOpenBookDetailWithHero?.invoke(book, coverBounds)
+                        ?: callbacks.onOpenBookDetail(book)
+                },
                 onAddToCollection = { book -> collectionSheetBookIds = listOf(book.id.value) },
                 onSelectMultiple = { book ->
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

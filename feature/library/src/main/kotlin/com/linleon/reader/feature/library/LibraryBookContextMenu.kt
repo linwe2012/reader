@@ -87,6 +87,7 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.LibraryViewMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
@@ -236,7 +237,7 @@ internal fun LibraryBookContextMenuOverlay(
     rootOriginInRoot: Offset,
     progress: Animatable<Float, *>,
     onDismissComplete: () -> Unit,
-    onOpenDetails: (Book) -> Unit,
+    onOpenDetails: (Book, Rect?) -> Unit,
     onAddToCollection: (Book) -> Unit,
     onSelectMultiple: (Book) -> Unit,
     onRemove: (Book) -> Unit,
@@ -274,6 +275,21 @@ internal fun LibraryBookContextMenuOverlay(
             )
             onDismissComplete()
             afterDismiss?.invoke()
+        }
+    }
+
+    fun openDetailsWithHeroFlight() {
+        if (isClosing) return
+        val coverBounds = targetCoverBoundsInRoot
+        if (coverBounds == null) {
+            dismissWithAction { onOpenDetails(anchor.book, null) }
+            return
+        }
+        isClosing = true
+        onOpenDetails(anchor.book, coverBounds)
+        onDismissComplete()
+        scope.launch {
+            progress.snapTo(0f)
         }
     }
 
@@ -473,7 +489,7 @@ internal fun LibraryBookContextMenuOverlay(
                             label = stringResource(UiR.string.context_menu_book_details),
                             labelColor = MaterialTheme.colorScheme.onSurface,
                             showChevron = true,
-                            onClick = { dismissWithAction { onOpenDetails(anchor.book) } },
+                            onClick = { openDetailsWithHeroFlight() },
                         )
                         HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
                         ContextMenuActionRow(
@@ -1333,6 +1349,80 @@ internal fun LibraryDeleteConfirmSheet(
     }
 }
 
+/** State describing a book cover flying from the context menu card into the BookDetailScreen hero slot. */
+data class BookDetailHeroFlight(
+    val book: Book,
+    val coverStyle: BookCoverStyle,
+    val sourceBoundsInRoot: Rect,
+    val sourceCornerRadiusDp: Float = 8f,
+)
+
+/**
+ * Floating hero cover overlay that glides the book cover from [BookDetailHeroFlight.sourceBoundsInRoot]
+ * directly into [BookDetailScreen]'s measured hero cover slot while the real hero cover stays hidden.
+ */
+@Composable
+fun BookDetailHeroFlightOverlay(
+    flight: BookDetailHeroFlight,
+    targetBoundsInRoot: Rect?,
+    rootOriginInRoot: Offset,
+    onFlightComplete: () -> Unit,
+    modifier: Modifier = Modifier,
+    targetCornerRadiusDp: Float = 12f,
+) {
+    val density = LocalDensity.current
+    val progress = remember(flight) { Animatable(0f) }
+    val hasTarget = targetBoundsInRoot != null && targetBoundsInRoot.width > 0f && targetBoundsInRoot.height > 0f
+
+    LaunchedEffect(flight, hasTarget) {
+        if (hasTarget) {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = DETAIL_HERO_FLIGHT_MS, easing = DetailHeroFlightEase),
+            )
+            onFlightComplete()
+        } else {
+            delay(DETAIL_HERO_TARGET_TIMEOUT_MS)
+            onFlightComplete()
+        }
+    }
+
+    val src = flight.sourceBoundsInRoot.translate(-rootOriginInRoot.x, -rootOriginInRoot.y)
+    val dst = (targetBoundsInRoot ?: flight.sourceBoundsInRoot).translate(-rootOriginInRoot.x, -rootOriginInRoot.y)
+    val dstWidthDp = with(density) { dst.width.toDp() }.coerceAtLeast(1.dp)
+    val dstHeightDp = with(density) { dst.height.toDp() }.coerceAtLeast(1.dp)
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier =
+                Modifier
+                    .size(width = dstWidthDp, height = dstHeightDp)
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val sx = (src.width / dst.width.coerceAtLeast(1f)).coerceIn(0.2f, 3.0f)
+                        val sy = (src.height / dst.height.coerceAtLeast(1f)).coerceIn(0.2f, 3.0f)
+                        val liftBump = 1f + sin(p * PI.toFloat()) * 0.04f
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        translationX = lerpFloat(src.center.x, dst.center.x, p) - dst.width / 2f
+                        translationY = lerpFloat(src.center.y, dst.center.y, p) - dst.height / 2f
+                        scaleX = lerpFloat(sx, 1f, p) * liftBump
+                        scaleY = lerpFloat(sy, 1f, p) * liftBump
+                        shadowElevation = with(density) { (18f * sin(p * PI.toFloat())).dp.toPx() }
+                        clip = true
+                        shape = RoundedCornerShape(lerpFloat(flight.sourceCornerRadiusDp, targetCornerRadiusDp, p).dp)
+                    },
+        ) {
+            BookCoverThumbnail(
+                book = flight.book,
+                compact = false,
+                cornerRadius = targetCornerRadiusDp.dp,
+                coverStyle = flight.coverStyle,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
 private fun lerpFloat(
     start: Float,
     stop: Float,
@@ -1342,6 +1432,9 @@ private fun lerpFloat(
 private const val PREVIEW_CARD_RADIUS_DP = 20
 private const val PREVIEW_COVER_WIDTH_DP = 72
 private const val PREVIEW_COVER_HEIGHT_DP = 104
+private const val DETAIL_HERO_FLIGHT_MS = 340
+private const val DETAIL_HERO_TARGET_TIMEOUT_MS = 280L
 private val ContextMenuEase = CubicBezierEasing(0.22f, 0.90f, 0.28f, 1.0f)
 private val ContextMenuTurnEase = CubicBezierEasing(0.26f, 0.85f, 0.24f, 1.0f)
 private val ContextMenuDismissEase = CubicBezierEasing(0.32f, 0.0f, 0.67f, 0.0f)
+private val DetailHeroFlightEase = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)

@@ -295,6 +295,11 @@
     <string name="theme_tab_quick_hex">クイック HEX</string>
     <string name="theme_tab_close_hex">HEX を閉じる</string>
     <string name="theme_tab_custom_colors">カスタムカラー</string>
+    <string name="theme_tab_scope_default">すべての本</string>
+    <string name="theme_tab_scope_this_book">この本</string>
+    <string name="theme_tab_using_default_hint">デフォルトのテーマを使用中 · スタイルを選ぶとこの本専用になります</string>
+    <string name="theme_tab_custom_for_book_hint">この本専用のテーマ</string>
+    <string name="theme_tab_reset_to_default">デフォルトに戻す</string>
     <string name="theme_tab_brightness_system">明るさ · システム</string>
     <string name="theme_tab_brightness_percent">明るさ · %1$d%%</string>
     <string name="theme_preset_oat_ebony_name">オート書斎</string>

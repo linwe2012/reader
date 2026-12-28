@@ -413,6 +413,7 @@ data class ReaderSettings(
     val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),
+    val bookThemeOverrides: Map<String, BookThemeOverride> = emptyMap(),
     val irNativeMathEnabled: Boolean = true,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
@@ -621,6 +622,52 @@ data class ReaderSettings(
     fun coverStyleFor(bookId: String): BookCoverStyle = bookCoverStyles[bookId] ?: BookCoverStyle()
 
     fun renderEngineModeFor(bookId: String): BookRenderEngineMode = bookRenderEngineModes[bookId] ?: epubRenderEngineMode
+
+    fun hasBookThemeOverride(bookId: String?): Boolean = !bookId.isNullOrBlank() && bookThemeOverrides.containsKey(bookId)
+
+    /**
+     * Resolves the effective theme settings for [bookId].
+     *
+     * When [bookId] has a per-book override, its color scheme, OLED Black, and paper texture
+     * replace the global defaults while continuing to inherit the global Light/Dark/System mode
+     * ([readerThemeMode] and [followSystemTheme]).
+     */
+    fun effectiveThemeForBook(bookId: String?): ReaderSettings {
+        val override = bookId?.takeIf { it.isNotBlank() }?.let { bookThemeOverrides[it] } ?: return this
+        return copy(
+            themePreset = override.themePreset,
+            customBackgroundHex = override.customBackgroundHex,
+            customTextHex = override.customTextHex,
+            lightBackgroundHex = override.lightBackgroundHex,
+            lightTextHex = override.lightTextHex,
+            darkBackgroundHex = override.darkBackgroundHex,
+            darkTextHex = override.darkTextHex,
+            accentColorHex = override.accentColorHex,
+            activeCustomPresetId = override.activeCustomPresetId,
+            oledPureBlack = override.oledPureBlack,
+            backgroundTexture = override.backgroundTexture,
+            backgroundTextureIntensity = override.backgroundTextureIntensity,
+            scrollBackgroundTextureWithText = override.scrollBackgroundTextureWithText,
+            activeCustomTextureId = override.activeCustomTextureId,
+        )
+    }
+
+    fun withBookThemeOverride(
+        bookId: String,
+        override: BookThemeOverride,
+    ): ReaderSettings =
+        if (bookId.isBlank()) {
+            this
+        } else {
+            copy(bookThemeOverrides = bookThemeOverrides + (bookId to override))
+        }
+
+    fun withoutBookThemeOverride(bookId: String): ReaderSettings =
+        if (bookId.isBlank() || !bookThemeOverrides.containsKey(bookId)) {
+            this
+        } else {
+            copy(bookThemeOverrides = bookThemeOverrides - bookId)
+        }
 
     val coverLightConfig: CoverLightConfig
         get() =

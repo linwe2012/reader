@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -85,6 +86,7 @@ import com.linleon.reader.core.ui.theme.localizedLabel
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.BookThemeOverride
 import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
@@ -104,8 +106,31 @@ internal fun ReaderThemeTabContent(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
-    onOpenThemeStudio: () -> Unit = {},
+    bookId: String? = null,
+    hasBookThemeOverride: Boolean = false,
+    onOpenThemeStudio: (bookId: String?) -> Unit = {},
 ) {
+    val activeBookId = bookId?.takeIf { it.isNotBlank() }
+    var applyToBook by remember(activeBookId) { mutableStateOf(activeBookId != null && hasBookThemeOverride) }
+    LaunchedEffect(hasBookThemeOverride) {
+        if (hasBookThemeOverride && activeBookId != null) {
+            applyToBook = true
+        }
+    }
+    val updateThemeSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = { transform ->
+        onUpdateSettings { current ->
+            if (activeBookId != null && applyToBook) {
+                val updated = transform(current.effectiveThemeForBook(activeBookId))
+                current
+                    .copy(
+                        customBackgroundTextures = updated.customBackgroundTextures,
+                        savedThemePresets = updated.savedThemePresets,
+                    ).withBookThemeOverride(activeBookId, BookThemeOverride.fromSettings(updated))
+            } else {
+                transform(current)
+            }
+        }
+    }
     val appDark = LocalReaderIsDark.current
     val active = remember(settings, appDark) { ReaderThemeResolver.resolve(settings, appDark) }
     val activeMode = remember(settings) { ReaderThemeResolver.effectiveThemeMode(settings) }
@@ -152,6 +177,19 @@ internal fun ReaderThemeTabContent(
             },
             chrome = chrome,
         )
+
+        if (activeBookId != null) {
+            BookThemeScopeSection(
+                applyToBook = applyToBook,
+                hasBookThemeOverride = hasBookThemeOverride,
+                chrome = chrome,
+                onSelectScope = { applyToBook = it },
+                onResetToDefault = {
+                    onUpdateSettings { it.withoutBookThemeOverride(activeBookId) }
+                    applyToBook = false
+                },
+            )
+        }
 
         // Horizontal scrollable visual theme cards (all 7 curated presets + matching custom themes)
         val matchingSavedPresets =
@@ -242,7 +280,7 @@ internal fun ReaderThemeTabContent(
                     selected = selected,
                     chrome = chrome,
                     onClick = {
-                        onUpdateSettings { current ->
+                        updateThemeSettings { current ->
                             val mode = ReaderThemeResolver.effectiveThemeMode(current)
                             val recommendedTexture = preset.recommendedTexture
                             val applyRecommendedTexture =
@@ -284,7 +322,7 @@ internal fun ReaderThemeTabContent(
                     selected = settings.activeCustomPresetId == saved.id,
                     chrome = chrome,
                     onClick = {
-                        onUpdateSettings { current ->
+                        updateThemeSettings { current ->
                             val mode = ReaderThemeResolver.effectiveThemeMode(current)
                             val lightPair = ReaderThemeResolver.resolvedLightPair(current)
                             val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
@@ -365,7 +403,7 @@ internal fun ReaderThemeTabContent(
                             value = settings.oledPureBlack,
                             role = Role.Switch,
                             onValueChange = { enabled ->
-                                onUpdateSettings { current -> current.copy(oledPureBlack = enabled) }
+                                updateThemeSettings { current -> current.copy(oledPureBlack = enabled) }
                             },
                         ).padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
@@ -387,8 +425,9 @@ internal fun ReaderThemeTabContent(
                         .clip(actionRowShape)
                         .background(chrome.card, actionRowShape)
                         .border(1.dp, chrome.border, actionRowShape)
-                        .clickable(onClick = onOpenThemeStudio)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .clickable {
+                            onOpenThemeStudio(if (activeBookId != null && applyToBook) activeBookId else null)
+                        }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -433,7 +472,7 @@ internal fun ReaderThemeTabContent(
                 texScope.launch {
                     val result = withContext(Dispatchers.IO) { CustomTextureStore.importFromUri(texContext, uri) }
                     result.onSuccess { imported ->
-                        onUpdateSettings { current ->
+                        updateThemeSettings { current ->
                             current.copy(
                                 backgroundTexture = BackgroundTexture.CUSTOM,
                                 customBackgroundTextures = current.customBackgroundTextures + imported,
@@ -545,7 +584,7 @@ internal fun ReaderThemeTabContent(
                             Modifier
                                 .width(72.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { onUpdateSettings { it.copy(backgroundTexture = texture) } },
+                                .clickable { updateThemeSettings { it.copy(backgroundTexture = texture) } },
                         shape = RoundedCornerShape(12.dp),
                         color = if (selected) chrome.card else Color.Transparent,
                         border =
@@ -592,7 +631,7 @@ internal fun ReaderThemeTabContent(
                         selected = selected,
                         chrome = chrome,
                         onSelect = {
-                            onUpdateSettings {
+                            updateThemeSettings {
                                 it.copy(
                                     backgroundTexture = BackgroundTexture.CUSTOM,
                                     activeCustomTextureId = customTex.id,
@@ -604,6 +643,22 @@ internal fun ReaderThemeTabContent(
                             onUpdateSettings { cur ->
                                 val remaining = cur.customBackgroundTextures.filterNot { it.id == customTex.id }
                                 val deletedActive = cur.activeCustomTextureId == customTex.id
+                                val cleanedOverrides =
+                                    cur.bookThemeOverrides.mapValues { (_, ov) ->
+                                        if (ov.activeCustomTextureId == customTex.id) {
+                                            ov.copy(
+                                                activeCustomTextureId = remaining.firstOrNull()?.id,
+                                                backgroundTexture =
+                                                    if (remaining.isEmpty()) {
+                                                        BackgroundTexture.NONE
+                                                    } else {
+                                                        ov.backgroundTexture
+                                                    },
+                                            )
+                                        } else {
+                                            ov
+                                        }
+                                    }
                                 cur.copy(
                                     customBackgroundTextures = remaining,
                                     activeCustomTextureId =
@@ -614,6 +669,7 @@ internal fun ReaderThemeTabContent(
                                         } else {
                                             cur.backgroundTexture
                                         },
+                                    bookThemeOverrides = cleanedOverrides,
                                 )
                             }
                         },
@@ -711,7 +767,7 @@ internal fun ReaderThemeTabContent(
                     onValueChange = { intensity = it },
                     onValueChangeFinished = {
                         val value = intensity
-                        onUpdateSettings { it.copy(backgroundTextureIntensity = value) }
+                        updateThemeSettings { it.copy(backgroundTextureIntensity = value) }
                     },
                     chrome = chrome,
                     valueRange = ReaderSettings.MIN_TEXTURE_INTENSITY..ReaderSettings.MAX_TEXTURE_INTENSITY,
@@ -721,12 +777,69 @@ internal fun ReaderThemeTabContent(
                     subtitle = stringResource(UiR.string.theme_studio_scroll_texture_with_text_sub),
                     checked = settings.scrollBackgroundTextureWithText,
                     onCheckedChange = { enabled ->
-                        onUpdateSettings { it.copy(scrollBackgroundTextureWithText = enabled) }
+                        updateThemeSettings { it.copy(scrollBackgroundTextureWithText = enabled) }
                     },
                     chrome = chrome,
                     fullBleedInCard = false,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BookThemeScopeSection(
+    applyToBook: Boolean,
+    hasBookThemeOverride: Boolean,
+    chrome: QuietChromeTokens,
+    onSelectScope: (Boolean) -> Unit,
+    onResetToDefault: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        QuietSegmentedControl(
+            items =
+                listOf(
+                    stringResource(UiR.string.theme_tab_scope_default),
+                    stringResource(UiR.string.theme_tab_scope_this_book),
+                ),
+            selectedIndex = if (applyToBook) 1 else 0,
+            onSelect = { index -> onSelectScope(index == 1) },
+            chrome = chrome,
+        )
+        if (hasBookThemeOverride) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.theme_tab_custom_for_book_hint),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(UiR.string.theme_tab_reset_to_default),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.accent,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onResetToDefault)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        } else if (applyToBook) {
+            Text(
+                text = stringResource(UiR.string.theme_tab_using_default_hint),
+                style = MaterialTheme.typography.labelMedium,
+                color = chrome.inkMuted,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
         }
     }
 }

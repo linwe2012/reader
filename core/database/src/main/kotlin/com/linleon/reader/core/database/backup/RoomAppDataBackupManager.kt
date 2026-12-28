@@ -17,6 +17,7 @@ import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookRenderEngineModeCodec
 import com.linleon.reader.model.BookSourceType
+import com.linleon.reader.model.BookThemeOverrideCodec
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomFont
@@ -561,6 +562,7 @@ class RoomAppDataBackupManager(
             .put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
             .put("epubRenderEngineMode", s.epubRenderEngineMode.name)
             .put("bookRenderEngineModes", BookRenderEngineModeCodec.encodeMap(s.bookRenderEngineModes))
+            .put("bookThemeOverrides", BookThemeOverrideCodec.encodeMap(s.bookThemeOverrides))
             .put("irNativeMathEnabled", s.irNativeMathEnabled)
             .put("customFonts", encodeCustomFonts(s.customFonts))
             .put("appLanguageTag", s.appLanguageTag)
@@ -865,6 +867,9 @@ class RoomAppDataBackupManager(
             bookRenderEngineModes =
                 o.optStringOrNull("bookRenderEngineModes")?.let(BookRenderEngineModeCodec::decodeMap)
                     ?: base.bookRenderEngineModes,
+            bookThemeOverrides =
+                o.optStringOrNull("bookThemeOverrides")?.let(BookThemeOverrideCodec::decodeMap)
+                    ?: base.bookThemeOverrides,
             irNativeMathEnabled = o.optBoolean("irNativeMathEnabled", base.irNativeMathEnabled),
             customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
             appLanguageTag = o.optString("appLanguageTag", base.appLanguageTag),

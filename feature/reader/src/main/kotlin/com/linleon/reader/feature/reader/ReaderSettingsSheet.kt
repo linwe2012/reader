@@ -159,7 +159,9 @@ fun ReaderStyleDrawerContent(
     onCancelKeepScreenOn: (Boolean) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
-    onOpenThemeStudio: () -> Unit = {},
+    bookId: String? = null,
+    hasBookThemeOverride: Boolean = false,
+    onOpenThemeStudio: (bookId: String?) -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
@@ -208,7 +210,15 @@ fun ReaderStyleDrawerContent(
                 verticalArrangement = Arrangement.spacedBy(cardSpacing),
             ) {
                 when (tab) {
-                    0 -> ReaderThemeTabContent(settings, chrome, onUpdateSettings, onOpenThemeStudio)
+                    0 ->
+                        ReaderThemeTabContent(
+                            settings = settings,
+                            chrome = chrome,
+                            onUpdateSettings = onUpdateSettings,
+                            bookId = bookId,
+                            hasBookThemeOverride = hasBookThemeOverride,
+                            onOpenThemeStudio = onOpenThemeStudio,
+                        )
                     1 ->
                         FontTabContent(
                             settings = settings,

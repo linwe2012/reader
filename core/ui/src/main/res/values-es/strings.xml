@@ -301,6 +301,11 @@
     <string name="theme_tab_quick_hex">Hex rápido</string>
     <string name="theme_tab_close_hex">Cerrar Hex</string>
     <string name="theme_tab_custom_colors">Colores personalizados</string>
+    <string name="theme_tab_scope_default">Todos los libros</string>
+    <string name="theme_tab_scope_this_book">Este libro</string>
+    <string name="theme_tab_using_default_hint">Tema predeterminado · elige un estilo para personalizar este libro</string>
+    <string name="theme_tab_custom_for_book_hint">Tema personalizado para este libro</string>
+    <string name="theme_tab_reset_to_default">Restablecer</string>
     <string name="theme_tab_brightness_system">Brillo · Sistema</string>
     <string name="theme_tab_brightness_percent">Brillo · %1$d%%</string>
     <string name="theme_preset_oat_ebony_name">Estudio avena</string>

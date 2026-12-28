@@ -18,6 +18,7 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookOpenRenderQuality
 import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.BookRenderEngineModeCodec
+import com.linleon.reader.model.BookThemeOverrideCodec
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.CustomBackgroundTexture
@@ -454,6 +455,7 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { BookRenderEngineMode.valueOf(it) }.getOrNull() }
                     ?: defaults.epubRenderEngineMode,
             bookRenderEngineModes = BookRenderEngineModeCodec.decodeMap(prefs[KEY_BOOK_RENDER_ENGINE_MODES]),
+            bookThemeOverrides = BookThemeOverrideCodec.decodeMap(prefs[KEY_BOOK_THEME_OVERRIDES]),
             irNativeMathEnabled = prefs[KEY_IR_NATIVE_MATH_ENABLED] ?: defaults.irNativeMathEnabled,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
@@ -687,6 +689,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
         prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
         prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
+        prefs[KEY_BOOK_THEME_OVERRIDES] = BookThemeOverrideCodec.encodeMap(settings.bookThemeOverrides)
         prefs[KEY_IR_NATIVE_MATH_ENABLED] = settings.irNativeMathEnabled
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
@@ -874,6 +877,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
         private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
         private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")
+        private val KEY_BOOK_THEME_OVERRIDES = stringPreferencesKey("book_theme_overrides")
         private val KEY_IR_NATIVE_MATH_ENABLED = booleanPreferencesKey("ir_native_math_enabled")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")

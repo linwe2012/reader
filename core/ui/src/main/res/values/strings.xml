@@ -301,6 +301,11 @@
     <string name="theme_tab_quick_hex">Quick Hex</string>
     <string name="theme_tab_close_hex">Close Hex</string>
     <string name="theme_tab_custom_colors">Custom colors</string>
+    <string name="theme_tab_scope_default">All books</string>
+    <string name="theme_tab_scope_this_book">This book</string>
+    <string name="theme_tab_using_default_hint">Using default theme · pick a style to customize this book</string>
+    <string name="theme_tab_custom_for_book_hint">Custom theme for this book</string>
+    <string name="theme_tab_reset_to_default">Reset to default</string>
     <string name="theme_tab_brightness_system">Brightness · System</string>
     <string name="theme_tab_brightness_percent">Brightness · %1$d%%</string>
     <string name="theme_preset_oat_ebony_name">Oat Study</string>

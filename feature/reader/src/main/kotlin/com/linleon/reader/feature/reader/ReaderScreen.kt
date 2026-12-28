@@ -293,7 +293,7 @@ data class ReaderScreenCallbacks(
     val onRequestWindowForProgression: (Double) -> Unit = {},
     val onRequestWindowShift: (direction: Int, anchorLine: Int) -> Unit = { _, _ -> },
     val onOpenSettings: () -> Unit = {},
-    val onOpenThemeStudio: () -> Unit = {},
+    val onOpenThemeStudio: (bookId: String?) -> Unit = {},
     val onOpenGestureStudio: () -> Unit = {},
     val onOpenNotes: () -> Unit = {},
     val onOpenBookDetail: () -> Unit = {},
@@ -334,14 +334,24 @@ fun ReaderScreen(
     warmEpubPool: WarmEpubFragmentPool? = null,
     modifier: Modifier = Modifier,
 ) {
+    val effectiveBookId =
+        bookId ?: state.book
+            ?.id
+            ?.value
+            .orEmpty()
+    val effectiveSettings =
+        remember(state.settings, effectiveBookId) {
+            state.settings.effectiveThemeForBook(effectiveBookId)
+        }
+    val hasBookThemeOverride = state.settings.hasBookThemeOverride(effectiveBookId)
     val isSystemDark = LocalReaderIsDark.current
-    val palette = remember(state.settings, isSystemDark) { ReaderThemeResolver.resolve(state.settings, systemIsDark = isSystemDark) }
+    val palette = remember(effectiveSettings, isSystemDark) { ReaderThemeResolver.resolve(effectiveSettings, systemIsDark = isSystemDark) }
     val chrome =
-        remember(palette, state.settings.accentColorHex) {
+        remember(palette, effectiveSettings.accentColorHex) {
             QuietReaderPalettes.deriveChrome(
                 bgHex = palette.backgroundHex,
                 inkHex = palette.textHex,
-                accentHex = state.settings.accentColorHex,
+                accentHex = effectiveSettings.accentColorHex,
             )
         }
     val isTtsPlayerActive =
@@ -464,16 +474,11 @@ fun ReaderScreen(
     val hasReadableContent = openedPublication != null || isNativeTextRender || isComicBook
     val windowSize = LocalWindowInfo.current.containerSize
     val isLandscape = windowSize.width > windowSize.height
-    val effectiveBookId =
-        bookId ?: state.book
-            ?.id
-            ?.value
-            .orEmpty()
     val snapshotSignature =
         pageSnapshotSignatureFor(book?.format) {
-            remember(state.settings, palette.isDark, isLandscape, state.currentLocator) {
+            remember(effectiveSettings, palette.isDark, isLandscape, state.currentLocator) {
                 PageSnapshotSignature.from(
-                    settings = state.settings,
+                    settings = effectiveSettings,
                     isDark = palette.isDark,
                     isLandscape = isLandscape,
                     locator = state.currentLocator,
@@ -1016,8 +1021,8 @@ fun ReaderScreen(
         val isOledDark =
             palette.isDark &&
                 (
-                    state.settings.oledPureBlack ||
-                        state.settings.themePreset == ReaderThemePreset.OLED_TRUE_BLACK ||
+                    effectiveSettings.oledPureBlack ||
+                        effectiveSettings.themePreset == ReaderThemePreset.OLED_TRUE_BLACK ||
                         palette.backgroundHex.equals("#000000", ignoreCase = true)
                 )
         val ttsPlayerChrome =
@@ -1071,7 +1076,7 @@ fun ReaderScreen(
                             OpeningPagePaperPlaceholder(
                                 backgroundColor = palette.backgroundColor,
                                 inkColor = palette.textColor,
-                                settings = state.settings,
+                                settings = effectiveSettings,
                                 isDark = palette.isDark,
                             )
                         state.isLoading && snapshotBitmap == null ->
@@ -1097,7 +1102,7 @@ fun ReaderScreen(
                                 pages = state.comicPages,
                                 loadFailed = state.comicLoadFailed,
                                 format = book.format,
-                                settings = state.settings,
+                                settings = effectiveSettings,
                                 initialLocator = state.currentLocator,
                                 controller = comicNavigatorController,
                                 isRtl = comicRtl,
@@ -1128,7 +1133,7 @@ fun ReaderScreen(
                                 TextBookReaderView(
                                     analyzedBook = analyzedTextBook,
                                     format = book.format,
-                                    settings = state.settings,
+                                    settings = effectiveSettings,
                                     initialLocator = state.currentLocator,
                                     controller = textNavigatorController,
                                     isStageSettled = isStageSettled,
@@ -1205,7 +1210,7 @@ fun ReaderScreen(
                                 openedPublication = openedPublication,
                                 format = book.format,
                                 initialLocator = state.currentLocator,
-                                settings = state.settings,
+                                settings = effectiveSettings,
                                 controller = navigatorController,
                                 onLocatorChanged = ::handleReaderLocatorChanged,
                                 onToggleOverlay = callbacks.onToggleOverlay,
@@ -1610,6 +1615,9 @@ fun ReaderScreen(
                 ) {
                     QuietReaderBottomDrawer(
                         state = state,
+                        effectiveSettings = effectiveSettings,
+                        bookId = effectiveBookId.takeIf { it.isNotBlank() },
+                        hasBookThemeOverride = hasBookThemeOverride,
                         chrome = if (isVoiceDrawer) ttsPlayerChrome else chrome,
                         screenHeight = screenHeight,
                         activeTab = activeDrawerTab,
@@ -1855,7 +1863,7 @@ fun ReaderScreen(
                             }
                             ReaderDrawerTab.STYLE -> {
                                 ReaderStyleDrawerContent(
-                                    settings = state.settings,
+                                    settings = effectiveSettings,
                                     chrome = chrome,
                                     isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
                                     sampleText = state.samplePreviewText,
@@ -1865,9 +1873,11 @@ fun ReaderScreen(
                                     onCancelKeepScreenOn = callbacks.onCancelKeepScreenOn,
                                     onUpdateSettings = callbacks.onUpdateSettings,
                                     onPickCustomFont = callbacks.onPickCustomFont,
-                                    onOpenThemeStudio = {
+                                    bookId = effectiveBookId.takeIf { it.isNotBlank() },
+                                    hasBookThemeOverride = hasBookThemeOverride,
+                                    onOpenThemeStudio = { targetBookId ->
                                         activePopover = null
-                                        callbacks.onOpenThemeStudio()
+                                        callbacks.onOpenThemeStudio(targetBookId)
                                     },
                                     onOpenGestureStudio = {
                                         activePopover = null
@@ -2659,6 +2669,9 @@ private fun QuietReaderTopOverlayBar(
 @Composable
 private fun QuietReaderBottomDrawer(
     state: ReaderUiState,
+    effectiveSettings: ReaderSettings,
+    bookId: String?,
+    hasBookThemeOverride: Boolean,
     chrome: QuietChromeTokens,
     screenHeight: Dp,
     activeTab: ReaderDrawerTab,
@@ -2678,7 +2691,7 @@ private fun QuietReaderBottomDrawer(
     onCancelKeepScreenOn: (Boolean) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
-    onOpenThemeStudio: () -> Unit,
+    onOpenThemeStudio: (bookId: String?) -> Unit,
     onOpenGestureStudio: () -> Unit,
     onOpenCustomizeControls: () -> Unit,
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
@@ -2990,8 +3003,10 @@ private fun QuietReaderBottomDrawer(
                         }
                         ReaderDrawerTab.STYLE -> {
                             ReaderStyleDrawerContent(
-                                settings = state.settings,
+                                settings = effectiveSettings,
                                 chrome = chrome,
+                                bookId = bookId,
+                                hasBookThemeOverride = hasBookThemeOverride,
                                 isFixedLayout =
                                     state.isFixedLayout ||
                                         state.book?.format == BookFormat.PDF ||

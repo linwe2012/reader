@@ -301,6 +301,11 @@
     <string name="theme_tab_quick_hex">快捷色值</string>
     <string name="theme_tab_close_hex">收起色值</string>
     <string name="theme_tab_custom_colors">自定义颜色</string>
+    <string name="theme_tab_scope_default">所有书籍</string>
+    <string name="theme_tab_scope_this_book">当前书籍</string>
+    <string name="theme_tab_using_default_hint">正在使用默认主题 · 选择样式即可为本书自定义</string>
+    <string name="theme_tab_custom_for_book_hint">本书专属自定义主题</string>
+    <string name="theme_tab_reset_to_default">恢复默认</string>
     <string name="theme_tab_brightness_system">亮度 · 跟随系统</string>
     <string name="theme_tab_brightness_percent">亮度 · %1$d%%</string>
     <string name="theme_preset_oat_ebony_name">燕麦书房</string>
