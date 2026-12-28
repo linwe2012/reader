@@ -234,8 +234,8 @@ fun GestureStudioScreen(
                     EdgeDragCard(
                         config = pageConfig,
                         chrome = chrome,
-                        onPickLeft = { activePicker = GesturePickerTarget.LeftEdge },
-                        onPickRight = { activePicker = GesturePickerTarget.RightEdge },
+                        onSelectLeft = { edge -> updateConfigFor(pageVertical) { it.copy(leftEdgeDrag = edge) } },
+                        onSelectRight = { edge -> updateConfigFor(pageVertical) { it.copy(rightEdgeDrag = edge) } },
                         onWidthChange = { widthDp -> updateConfigFor(pageVertical) { it.copy(edgeStripWidthDp = widthDp) } },
                         onTopGuardChange = { guardDp -> updateConfigFor(pageVertical) { it.copy(topEdgeGuardDp = guardDp) } },
                     )
@@ -251,7 +251,7 @@ fun GestureStudioScreen(
                     VolumeAndOptionsCard(
                         config = pageConfig,
                         chrome = chrome,
-                        onPickVolume = { activePicker = GesturePickerTarget.VolumeKey },
+                        onSelectVolume = { vol -> updateConfigFor(pageVertical) { it.copy(volumeKeyAction = vol) } },
                         onToggleInvertVolume = { enabled -> updateConfigFor(pageVertical) { it.copy(invertVolumeKeys = enabled) } },
                         onToggleMirrorRtl = { enabled -> updateConfigFor(pageVertical) { it.copy(mirrorInRtl = enabled) } },
                     )
@@ -274,20 +274,7 @@ fun GestureStudioScreen(
                     GesturePickerTarget.DoubleTapCenter -> updateConfig { it.copy(doubleTapCenter = action) }
                     GesturePickerTarget.TwoFingerTap -> updateConfig { it.copy(twoFingerTap = action) }
                     GesturePickerTarget.TwoFingerDoubleTap -> updateConfig { it.copy(twoFingerDoubleTap = action) }
-                    else -> Unit
                 }
-                activePicker = null
-            },
-            onSelectEdge = { edge ->
-                when (target) {
-                    GesturePickerTarget.LeftEdge -> updateConfig { it.copy(leftEdgeDrag = edge) }
-                    GesturePickerTarget.RightEdge -> updateConfig { it.copy(rightEdgeDrag = edge) }
-                    else -> Unit
-                }
-                activePicker = null
-            },
-            onSelectVolume = { vol ->
-                updateConfig { it.copy(volumeKeyAction = vol) }
                 activePicker = null
             },
         )

@@ -11,35 +11,40 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Bookmark
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.ChevronsLeft
@@ -79,12 +84,6 @@ internal sealed interface GesturePickerTarget {
     data object TwoFingerTap : GesturePickerTarget
 
     data object TwoFingerDoubleTap : GesturePickerTarget
-
-    data object LeftEdge : GesturePickerTarget
-
-    data object RightEdge : GesturePickerTarget
-
-    data object VolumeKey : GesturePickerTarget
 }
 
 @Composable
@@ -120,16 +119,32 @@ internal fun NoMenuEscapeReminder(
 internal fun EdgeDragCard(
     config: ReaderGestureConfig,
     chrome: QuietChromeTokens,
-    onPickLeft: () -> Unit,
-    onPickRight: () -> Unit,
+    onSelectLeft: (EdgeDragAction) -> Unit,
+    onSelectRight: (EdgeDragAction) -> Unit,
     onWidthChange: (Int) -> Unit,
     onTopGuardChange: (Int) -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
         Text(stringResource(UiR.string.gesture_section_edge_drags), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        GestureBindingRow(stringResource(UiR.string.gesture_left_edge_swipe), config.leftEdgeDrag.localizedLabel(), chrome, onPickLeft)
+        GestureDropdownRow(
+            title = stringResource(UiR.string.gesture_left_edge_swipe),
+            selected = config.leftEdgeDrag,
+            options = EdgeDragAction.entries.toList(),
+            labelOf = { it.localizedLabel() },
+            iconOf = { it.pickerIcon() },
+            chrome = chrome,
+            onSelect = onSelectLeft,
+        )
         QuietHairlineDivider(chrome)
-        GestureBindingRow(stringResource(UiR.string.gesture_right_edge_swipe), config.rightEdgeDrag.localizedLabel(), chrome, onPickRight)
+        GestureDropdownRow(
+            title = stringResource(UiR.string.gesture_right_edge_swipe),
+            selected = config.rightEdgeDrag,
+            options = EdgeDragAction.entries.toList(),
+            labelOf = { it.localizedLabel() },
+            iconOf = { it.pickerIcon() },
+            chrome = chrome,
+            onSelect = onSelectRight,
+        )
         QuietHairlineDivider(chrome)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -209,13 +224,21 @@ internal fun MultiTouchCard(
 internal fun VolumeAndOptionsCard(
     config: ReaderGestureConfig,
     chrome: QuietChromeTokens,
-    onPickVolume: () -> Unit,
+    onSelectVolume: (VolumeKeyAction) -> Unit,
     onToggleInvertVolume: (Boolean) -> Unit,
     onToggleMirrorRtl: (Boolean) -> Unit,
 ) {
     QuietGroupCard(chrome = chrome) {
         Text(stringResource(UiR.string.gesture_section_hardware), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        GestureBindingRow(stringResource(UiR.string.gesture_volume_keys), config.volumeKeyAction.localizedLabel(), chrome, onPickVolume)
+        GestureDropdownRow(
+            title = stringResource(UiR.string.gesture_volume_keys),
+            selected = config.volumeKeyAction,
+            options = VolumeKeyAction.entries.toList(),
+            labelOf = { it.localizedLabel() },
+            iconOf = { it.pickerIcon() },
+            chrome = chrome,
+            onSelect = onSelectVolume,
+        )
         if (config.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME) {
             QuietHairlineDivider(chrome)
             QuietSwitchRow(
@@ -237,7 +260,6 @@ internal fun VolumeAndOptionsCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GesturePickerDialog(
     target: GesturePickerTarget,
@@ -245,10 +267,7 @@ internal fun GesturePickerDialog(
     chrome: QuietChromeTokens,
     onDismiss: () -> Unit,
     onSelectAction: (ReaderAction) -> Unit,
-    onSelectEdge: (EdgeDragAction) -> Unit,
-    onSelectVolume: (VolumeKeyAction) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val title =
         when (target) {
             is GesturePickerTarget.GridCell ->
@@ -262,176 +281,107 @@ internal fun GesturePickerDialog(
             GesturePickerTarget.DoubleTapCenter -> stringResource(UiR.string.gesture_double_tap_center)
             GesturePickerTarget.TwoFingerTap -> stringResource(UiR.string.gesture_two_finger_tap)
             GesturePickerTarget.TwoFingerDoubleTap -> stringResource(UiR.string.gesture_two_finger_double_tap)
-            GesturePickerTarget.LeftEdge -> stringResource(UiR.string.gesture_left_edge_swipe)
-            GesturePickerTarget.RightEdge -> stringResource(UiR.string.gesture_right_edge_swipe)
-            GesturePickerTarget.VolumeKey -> stringResource(UiR.string.gesture_volume_keys)
         }
 
-    val currentLabel =
-        when (target) {
-            GesturePickerTarget.LeftEdge -> config.leftEdgeDrag.localizedLabel()
-            GesturePickerTarget.RightEdge -> config.rightEdgeDrag.localizedLabel()
-            GesturePickerTarget.VolumeKey -> config.volumeKeyAction.localizedLabel()
-            is GesturePickerTarget.GridCell -> (config.tapGrid[target.cell] ?: ReaderAction.NONE).localizedLabel()
-            GesturePickerTarget.DoubleTapCenter -> config.doubleTapCenter.localizedLabel()
-            GesturePickerTarget.TwoFingerTap -> config.twoFingerTap.localizedLabel()
-            GesturePickerTarget.TwoFingerDoubleTap -> config.twoFingerDoubleTap.localizedLabel()
-        }
+    val current = currentReaderAction(target, config)
+    val currentLabel = current.localizedLabel()
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = chrome.surface,
-        contentColor = chrome.ink,
-        scrimColor = Color.Black.copy(alpha = 0.52f),
-        dragHandle = {
-            Box(
-                modifier =
-                    Modifier
-                        .padding(top = 10.dp, bottom = 6.dp)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(chrome.inkMuted.copy(alpha = 0.35f)),
-            )
-        },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
+        Surface(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = chrome.surface,
+            contentColor = chrome.ink,
+            border = BorderStroke(1.dp, chrome.borderSubtle),
+            tonalElevation = 0.dp,
+            shadowElevation = 16.dp,
         ) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = chrome.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 14.dp, top = 16.dp, bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = stringResource(UiR.string.gesture_picker_current),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                        )
-                        Text(
-                            text = currentLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = chrome.accent,
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = chrome.ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Spacer(Modifier.height(2.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = stringResource(UiR.string.gesture_picker_current),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                            Text(
+                                text = currentLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+
+                    OffHeaderPill(
+                        label = ReaderAction.NONE.localizedLabel(),
+                        selected = current == ReaderAction.NONE,
+                        chrome = chrome,
+                        onClick = { onSelectAction(ReaderAction.NONE) },
+                    )
                 }
 
-                when (target) {
-                    GesturePickerTarget.LeftEdge, GesturePickerTarget.RightEdge -> {
-                        val current =
-                            if (target == GesturePickerTarget.LeftEdge) config.leftEdgeDrag else config.rightEdgeDrag
-                        OffHeaderPill(
-                            label = EdgeDragAction.NONE.localizedLabel(),
-                            selected = current == EdgeDragAction.NONE,
-                            chrome = chrome,
-                            onClick = { onSelectEdge(EdgeDragAction.NONE) },
-                        )
-                    }
-                    GesturePickerTarget.VolumeKey -> Unit
-                    is GesturePickerTarget.GridCell,
-                    GesturePickerTarget.DoubleTapCenter,
-                    GesturePickerTarget.TwoFingerTap,
-                    GesturePickerTarget.TwoFingerDoubleTap,
-                    -> {
-                        val current = currentReaderAction(target, config)
-                        OffHeaderPill(
-                            label = ReaderAction.NONE.localizedLabel(),
-                            selected = current == ReaderAction.NONE,
-                            chrome = chrome,
-                            onClick = { onSelectAction(ReaderAction.NONE) },
-                        )
-                    }
-                }
-            }
+                QuietHairlineDivider(chrome)
 
-            QuietHairlineDivider(chrome)
-
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                when (target) {
-                    GesturePickerTarget.LeftEdge, GesturePickerTarget.RightEdge -> {
-                        val current =
-                            if (target == GesturePickerTarget.LeftEdge) config.leftEdgeDrag else config.rightEdgeDrag
-                        val options = EdgeDragAction.entries.filter { it != EdgeDragAction.NONE }
-                        PickerTileGrid(
-                            items = options,
-                            chrome = chrome,
-                            isSelected = { it == current },
-                            labelOf = { it.localizedLabel() },
-                            iconOf = { it.pickerIcon() },
-                            onSelect = onSelectEdge,
-                        )
-                    }
-                    GesturePickerTarget.VolumeKey -> {
-                        PickerTileGrid(
-                            items = VolumeKeyAction.entries.toList(),
-                            chrome = chrome,
-                            isSelected = { it == config.volumeKeyAction },
-                            labelOf = { it.localizedLabel() },
-                            iconOf = { it.pickerIcon() },
-                            onSelect = onSelectVolume,
-                        )
-                    }
-                    is GesturePickerTarget.GridCell,
-                    GesturePickerTarget.DoubleTapCenter,
-                    GesturePickerTarget.TwoFingerTap,
-                    GesturePickerTarget.TwoFingerDoubleTap,
-                    -> {
-                        val current = currentReaderAction(target, config)
-                        for (category in ReaderActionCategory.entries) {
-                            if (category == ReaderActionCategory.NONE) continue
-                            val items =
-                                ReaderAction.entries.filter {
-                                    it.category == category && it != ReaderAction.TOGGLE_FOCUS_MODE
-                                }
-                            if (items.isEmpty()) continue
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = category.localizedLabel(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = chrome.inkMuted,
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                )
-                                PickerTileGrid(
-                                    items = items,
-                                    chrome = chrome,
-                                    isSelected = { it == current },
-                                    labelOf = { it.localizedLabel() },
-                                    iconOf = { it.pickerIcon() },
-                                    onSelect = onSelectAction,
-                                )
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 520.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    for (category in ReaderActionCategory.entries) {
+                        if (category == ReaderActionCategory.NONE) continue
+                        val items =
+                            ReaderAction.entries.filter {
+                                it.category == category && it != ReaderAction.TOGGLE_FOCUS_MODE
                             }
+                        if (items.isEmpty()) continue
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = category.localizedLabel(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                            PickerTileGrid(
+                                items = items,
+                                chrome = chrome,
+                                isSelected = { it == current },
+                                labelOf = { it.localizedLabel() },
+                                iconOf = { it.pickerIcon() },
+                                onSelect = onSelectAction,
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
             }
         }
     }
@@ -446,10 +396,6 @@ private fun currentReaderAction(
         GesturePickerTarget.DoubleTapCenter -> config.doubleTapCenter
         GesturePickerTarget.TwoFingerTap -> config.twoFingerTap
         GesturePickerTarget.TwoFingerDoubleTap -> config.twoFingerDoubleTap
-        GesturePickerTarget.LeftEdge,
-        GesturePickerTarget.RightEdge,
-        GesturePickerTarget.VolumeKey,
-        -> ReaderAction.NONE
     }
 
 @Composable
@@ -583,6 +529,92 @@ private fun PickerActionTile(
                     tint = chrome.bg,
                     modifier = Modifier.size(10.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> GestureDropdownRow(
+    title: String,
+    selected: T,
+    options: List<T>,
+    labelOf: @Composable (T) -> String,
+    iconOf: (T) -> ImageVector,
+    chrome: QuietChromeTokens,
+    onSelect: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietCardRowHighlight(
+                    chrome = chrome,
+                    onClick = { expanded = true },
+                ).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
+        Box {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(labelOf(selected), style = MaterialTheme.typography.bodySmall, color = chrome.accent)
+                Icon(
+                    imageVector = Lucide.ChevronDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = chrome.inkMuted,
+                )
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                shape = RoundedCornerShape(14.dp),
+                containerColor = chrome.surface,
+                border = BorderStroke(1.dp, chrome.borderSubtle),
+            ) {
+                for (option in options) {
+                    val isSelected = option == selected
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = iconOf(option),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = if (isSelected) chrome.accent else chrome.inkMuted,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = labelOf(option),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) chrome.accent else chrome.ink,
+                            )
+                        },
+                        trailingIcon =
+                            if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Lucide.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = chrome.accent,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            expanded = false
+                            onSelect(option)
+                        },
+                    )
+                }
             }
         }
     }
