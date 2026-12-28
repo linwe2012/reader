@@ -185,6 +185,48 @@ class BookBatchUpsertTest {
         }
 
     @Test
+    fun pickingMovedMediaBookClearsOldPathAndKeepsPersonalData() =
+        runTest {
+            val collections = RoomCollectionRepository(database.collectionDao())
+            val bookmarks = RoomBookmarkRepository(database.bookmarkDao())
+            val progress = RoomReadingProgressRepository(database.readingProgressDao())
+            val collection = collections.createCollection("Favorites")
+            for (index in 1..2) {
+                val original =
+                    book(index).copy(
+                        sourceUri = "content://media/external/file/$index",
+                        localFilePath = "/Books/old-$index.epub",
+                    )
+                val id = original.id
+                books.upsertBookPreservingOverrides(original)
+                collections.setBookCollections(id, setOf(collection.id))
+                books.updateMetadataOverride(id, BookMetadataOverride("Mine", "Author", "/mine.jpg"))
+                bookmarks.addBookmark(Bookmark("mark-$index", id, "mark", "Chapter", "Excerpt", 0.3, 200L))
+                progress.saveProgress(ReadingProgress(id, "resume", 0.5, 300L))
+
+                val uri = if (index == 1) "content://books/moved.epub" else original.sourceUri
+                assertFalse(books.upsertBookPreservingOverrides(original.copy(sourceUri = uri, localFilePath = null)))
+                val saved = requireNotNull(books.getBook(id))
+                assertEquals(uri, saved.sourceUri)
+                assertEquals(null, saved.localFilePath)
+                assertEquals(id, saved.id)
+                assertEquals(setOf(collection.id), saved.collectionIds)
+                assertEquals("Mine", saved.titleOverride)
+                assertEquals("Author", saved.authorOverride)
+                assertEquals("/mine.jpg", saved.coverOverridePath)
+                assertEquals(
+                    "mark",
+                    bookmarks
+                        .observeBookmarks(id)
+                        .first()
+                        .single()
+                        .locatorJson,
+                )
+                assertEquals("resume", progress.getProgress(id)?.locatorJson)
+            }
+        }
+
+    @Test
     fun scanLookupUsesOneUnsortedProjectionWithoutCollectionJoin() =
         runTest {
             val initial = (0 until 5).map(::book)

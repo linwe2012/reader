@@ -194,7 +194,14 @@ class RoomBookRepository(
                 addedAtEpochMs = existing.addedAtEpochMs,
                 lastOpenedAtEpochMs = laterTimestamp(existing.lastOpenedAtEpochMs, book.lastOpenedAtEpochMs),
                 totalReadingTimeSeconds = maxOf(existing.totalReadingTimeSeconds, book.totalReadingTimeSeconds),
-                localFilePath = book.localFilePath ?: existing.localFilePath,
+                // A picker refresh can follow a moved media row even when its URI is unchanged.
+                // The old path may already belong to another book.
+                localFilePath =
+                    if (book.sourceType == BookSourceType.LOCAL_SAF && existing.sourceUri.startsWith("content://media/")) {
+                        book.localFilePath
+                    } else {
+                        book.localFilePath ?: existing.localFilePath
+                    },
                 checksumSha256 = book.checksumSha256 ?: existing.checksumSha256,
                 fileSizeBytes = book.fileSizeBytes.takeIf { it > 0 } ?: existing.fileSizeBytes,
                 downloadProgress =

@@ -62,8 +62,11 @@ import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsSentence
 import com.linleon.reader.model.normalizeSpeechMatch
 import com.linleon.reader.model.speechChapterIndices
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -71,12 +74,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /** Immutable UI state for the active Reader screen. */
 data class ReaderUiState(
@@ -265,9 +273,14 @@ class ReaderViewModel(
     private var searchJob: Job? = null
     private var activeTextSession: IndexedTextBookSession? = null
     private var activeNativeIrSession: NativeBookIrSession? = null
+    private val progressWriteMutex = Mutex()
+    private var lastFlushedLocator: LocatorData? = null
     private var pendingLocator: LocatorData? = null
     private var ghostAnchorLine: Int? = null
     private var ghostAnchor: LocatorData? = null
+
+    // Both staged and cold TXT snapshots can become obsolete while progress or the index loads.
+    private val firstBookObservation = CompletableDeferred<Unit>()
     private var openedLocalPath: String? = null
     private var isOpeningLocalPublication: Boolean = false
     private var lastActivityEpochMs: Long = System.currentTimeMillis()
@@ -329,9 +342,11 @@ class ReaderViewModel(
     private fun observeBookState() {
         viewModelScope.launch {
             bookRepository.observeBook(bookId).collect { updated ->
-                if (updated == null) return@collect
                 val previous = _uiState.value.book
-                _uiState.update { it.copy(book = updated) }
+                val loadingText = _uiState.value.isLoading && (previous?.format == BookFormat.TXT || updated?.format == BookFormat.TXT)
+                if (updated != null || loadingText) _uiState.update { it.copy(book = updated) }
+                firstBookObservation.complete(Unit)
+                if (loadingText || updated == null) return@collect
                 // Initial local book opening is handled by loadBook(); only reopen here if a remote
                 // book finishes downloading or its local file path changes after initial load.
                 if (!isOpeningLocalPublication &&
@@ -349,14 +364,28 @@ class ReaderViewModel(
         }
     }
 
+    private suspend fun readProgress(id: BookId): ReadingProgress? {
+        pendingFlushes[id]?.await()
+        return progressRepository.getProgress(id)
+    }
+
     private fun loadBook() {
         viewModelScope.launch {
             val preloadedBook = initialBook?.takeIf { it.id == bookId }
             ColdLaunchPerf.mark("vm_loadBook_start", "preloaded=${preloadedBook != null}")
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val bookDeferred = if (preloadedBook == null) async(Dispatchers.IO) { bookRepository.getBook(bookId) } else null
-            val progressDeferred = async(Dispatchers.IO) { progressRepository.getProgress(bookId) }
-            val book = preloadedBook ?: bookDeferred?.await()
+            val progressDeferred = async(Dispatchers.IO) { readProgress(bookId) }
+            val snapshot = preloadedBook ?: bookDeferred?.await()
+            val book =
+                if (snapshot?.format == BookFormat.TXT) {
+                    firstBookObservation.await()
+                    // A move or removal can arrive while the progress query is pending.
+                    if (_uiState.value.book?.downloadState == DownloadState.LOCAL) progressDeferred.join()
+                    _uiState.value.book
+                } else {
+                    snapshot
+                }
             if (book == null) {
                 progressDeferred.cancel()
                 _uiState.update { it.copy(isLoading = false, errorMessage = "Book not found") }
@@ -379,18 +408,25 @@ class ReaderViewModel(
 
     private suspend fun openLocalPublication(
         book: Book,
-        preloadedProgress: ReadingProgress? = null,
+        preloadedProgress: ReadingProgress?,
+    ) = openLocalPublication(book) { preloadedProgress }
+
+    private suspend fun openLocalPublication(
+        book: Book,
+        loadProgress: suspend () -> ReadingProgress? = { readProgress(bookId) },
     ) {
         if (isOpeningLocalPublication) return
         isOpeningLocalPublication = true
         try {
             _uiState.update { it.copy(book = book, isLoading = true, errorMessage = null) }
-            val savedProgress = preloadedProgress ?: progressRepository.getProgress(bookId)
+            val savedProgress = loadProgress()
             val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
 
             if (book.format.isPlainOrMarkdown) {
-                openPlainOrMarkdownBook(book, savedProgress, restoredLocator)
-                return
+                var source = book
+                while (true) {
+                    source = openPlainOrMarkdownBook(source, savedProgress, restoredLocator) ?: return
+                }
             }
             if (book.format.isComic) {
                 openComicBook(book, savedProgress, restoredLocator)
@@ -640,7 +676,9 @@ class ReaderViewModel(
         book: Book,
         savedProgress: ReadingProgress?,
         restoredLocator: LocatorData?,
-    ) {
+    ): Book? {
+        // Keep metadata edits observed during TXT indexing.
+        val keepObservedBook = book.format == BookFormat.TXT && _uiState.value.isLoading
         val defaultPreset =
             if (book.format == BookFormat.MARKDOWN) {
                 HeadingPreset.OFF
@@ -666,15 +704,55 @@ class ReaderViewModel(
         // Works for both local files and seekable SAF/MediaStore URIs with no 24 MB ceiling.
         if (book.format == BookFormat.TXT) {
             val indexedResult = openIndexedTxtBook(book, savedConfig, savedProgress, restoredLocator)
+            if (isStaleTextSource(book)) {
+                indexedResult?.getOrNull()?.first?.close()
+                return replacementTextSource()
+            }
             if (indexedResult != null) {
                 indexedResult
                     .onSuccess { (session, window) ->
                         activeTextSession?.close()
                         activeTextSession = session
                         openedLocalPath = book.localFilePath
+                        val blocks = window.analyzedBook.blocks
+                        val savedLine = restoredLocator?.href?.let(::parseLineIndex)
+                        val offset = restoredLocator?.position
+                        val last = blocks.lastOrNull()
+                        val pastEnd = savedLine != null && savedLine > (last?.lineIndex ?: -1)
+                        // Continuous reading skips blank lines and starts at the next visible block.
+                        val blockIndex = savedLine?.let { line -> blocks.binarySearchBy(line) { it.lineIndex } }
+                        val fallback =
+                            when {
+                                pastEnd -> last
+                                savedLine == null -> {
+                                    val target = session.progressLine(savedProgress)
+                                    blocks.firstOrNull { it.lineIndex >= target } ?: last
+                                }
+                                blockIndex != null && blockIndex < 0 ->
+                                    blocks.getOrNull(blockIndex.inv())
+                                offset != null && offset > 0 -> {
+                                    // A shortened line can lose its later blocks while keeping the same line number.
+                                    val tail = blocks.lastOrNull { it.lineIndex == savedLine } as? TextBlock.Paragraph
+                                    tail?.takeIf { offset >= (it.lineOffset ?: 0) + it.text.length }
+                                }
+                                else -> null
+                            }
+                        val corrected = pastEnd || fallback != null
+                        val locator =
+                            if (fallback != null) {
+                                LocatorData(
+                                    href = "$LINE_HREF_PREFIX${fallback.lineIndex}",
+                                    type = book.format.mimeType,
+                                    position = (fallback as? TextBlock.Paragraph)?.lineOffset?.takeIf { it > 0 },
+                                    progression = fallback.progression,
+                                    totalProgression = fallback.progression,
+                                )
+                            } else {
+                                restoredLocator.takeUnless { pastEnd }
+                            }
                         _uiState.update {
                             it.copy(
-                                book = book,
+                                book = if (keepObservedBook) it.book else book,
                                 isLoading = false,
                                 isFixedLayout = false,
                                 rawText = "",
@@ -683,29 +761,29 @@ class ReaderViewModel(
                                 textWindow = window,
                                 headingRuleConfig = savedConfig,
                                 tocItems = session.index.toTocItems(),
-                                currentLocator = restoredLocator,
-                                currentProgression = savedProgress?.progression ?: 0.0,
+                                currentLocator = locator,
+                                currentProgression = (if (corrected) locator?.progression else savedProgress?.progression) ?: 0.0,
                             )
                         }
                     }.onFailure { error ->
                         _uiState.update {
                             it.copy(
-                                book = book,
+                                book = if (keepObservedBook) it.book else book,
                                 isLoading = false,
                                 errorMessage = error.message ?: "Unable to read text book",
                             )
                         }
                     }
-                return
+                return null
             }
         }
 
         activeTextSession?.close()
         activeTextSession = null
         val textResult = readBookText(book)
+        if (isStaleTextSource(book)) return replacementTextSource()
         textResult
             .onSuccess { (rawText, charsetName) ->
-                openedLocalPath = book.localFilePath
                 val analyzed =
                     withContext(Dispatchers.Default) {
                         TextBookAnalyzer.analyze(
@@ -715,9 +793,11 @@ class ReaderViewModel(
                             config = savedConfig,
                         )
                     }
+                if (isStaleTextSource(book)) return replacementTextSource()
+                openedLocalPath = book.localFilePath
                 _uiState.update {
                     it.copy(
-                        book = book,
+                        book = if (keepObservedBook) it.book else book,
                         isLoading = false,
                         isFixedLayout = false,
                         rawText = rawText,
@@ -733,12 +813,54 @@ class ReaderViewModel(
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
-                        book = book,
+                        book = if (keepObservedBook) it.book else book,
                         isLoading = false,
                         errorMessage = error.message ?: "Unable to read text book",
                     )
                 }
             }
+        return null
+    }
+
+    private fun isStaleTextSource(book: Book): Boolean {
+        if (book.format != BookFormat.TXT || !_uiState.value.isLoading) return false
+        val latest = _uiState.value.book ?: return true
+        return latest.downloadState != DownloadState.LOCAL ||
+            latest.sourceUri != book.sourceUri ||
+            latest.localFilePath != book.localFilePath ||
+            latest.fileSizeBytes != book.fileSizeBytes
+    }
+
+    // Retry only a changed local source. Metadata-only emissions must not restart indexing.
+    private fun replacementTextSource(): Book? {
+        val latest = _uiState.value.book
+        if (latest?.downloadState == DownloadState.LOCAL) return latest
+        _uiState.update { it.copy(isLoading = false, errorMessage = if (latest == null) "Book not found" else null) }
+        return null
+    }
+
+    // Continuous TXT navigation measures progress in lines, even when line byte lengths vary.
+    private fun IndexedTextBookSession.progressLine(progress: ReadingProgress?): Int =
+        ((progress?.progression ?: 0.0).coerceIn(0.0, 1.0) * (index.totalLines - 1).coerceAtLeast(0)).toInt()
+
+    // Blank lines produce no blocks. Search adjacent windows only when the target has no visible successor.
+    private suspend fun IndexedTextBookSession.restoreWindowForLine(line: Int): TextBookWindow {
+        val initial = openWindowForLine(line)
+        var window = initial
+        while (window.hasMoreAfter) {
+            val last = window.analyzedBook.blocks.lastOrNull()
+            if (last != null && last.lineIndex >= line) break
+            currentCoroutineContext().ensureActive()
+            window = openWindowForChunk(window.endChunkInclusive + 1)
+        }
+        if (window.analyzedBook.blocks.isNotEmpty()) return window
+
+        window = initial
+        while (window.analyzedBook.blocks.isEmpty() && window.hasMoreBefore) {
+            currentCoroutineContext().ensureActive()
+            window = openWindowForChunk(window.startChunk - 1)
+        }
+        return window
     }
 
     private suspend fun openIndexedTxtBook(
@@ -761,20 +883,9 @@ class ReaderViewModel(
                     )
                 ColdLaunchPerf.mark("txt_index_done", "ms=${ColdLaunchPerf.nowMs() - tIdx}")
                 val session = IndexedTextBookSession(source = source, index = index, format = book.format)
-                val restoredLine =
-                    restoredLocator
-                        ?.href
-                        ?.takeIf { it.startsWith("line:") }
-                        ?.removePrefix("line:")
-                        ?.toIntOrNull()
+                val restoredLine = restoredLocator?.href?.let(::parseLineIndex) ?: session.progressLine(savedProgress)
                 val tWin = ColdLaunchPerf.nowMs()
-                val window =
-                    when {
-                        restoredLine != null -> session.openWindowForLine(restoredLine)
-                        (savedProgress?.progression ?: 0.0) > 0.0 ->
-                            session.openWindowForProgression(savedProgress?.progression ?: 0.0)
-                        else -> session.openWindowForChunk(0)
-                    }
+                val window = session.restoreWindowForLine(restoredLine)
                 ColdLaunchPerf.mark("txt_window_done", "ms=${ColdLaunchPerf.nowMs() - tWin}")
                 session to window
             }.onFailure {
@@ -835,16 +946,18 @@ class ReaderViewModel(
         uri: android.net.Uri,
     ): Long =
         runCatching {
-            resolver
-                .query(
-                    uri,
-                    arrayOf(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED),
-                    null,
-                    null,
-                    null,
-                )?.use { cursor ->
+            val media = uri.authority == android.provider.MediaStore.AUTHORITY
+            val column =
+                if (media) {
+                    android.provider.MediaStore.MediaColumns.DATE_MODIFIED
+                } else {
+                    android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                }
+            val modified =
+                resolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else 0L
                 } ?: 0L
+            if (media) TimeUnit.SECONDS.toMillis(modified) else modified
         }.getOrDefault(0L)
 
     private fun indexCacheFileFor(bookId: BookId): File? {
@@ -996,7 +1109,7 @@ class ReaderViewModel(
                             localFilePath = targetFile.absolutePath,
                             fileSizeBytes = conv.bytesWritten,
                         )
-                    val savedProgress = progressRepository.getProgress(currentBook.id)
+                    val savedProgress = readProgress(currentBook.id)
                     val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
                     openPlainOrMarkdownBook(updatedBook, savedProgress, restoredLocator)
                     val suffix =
@@ -1315,6 +1428,7 @@ class ReaderViewModel(
 
     fun onLocatorChanged(locator: LocatorData) {
         onReaderActivity()
+        lastFlushedLocator = null
         pendingLocator = locator
         val progression = locator.totalProgression ?: locator.progression ?: 0.0
         recordLocatorStatsDelta(locator, progression)
@@ -1526,21 +1640,44 @@ class ReaderViewModel(
         flushReadingTimeNow()
         debounceJob?.cancel()
         val locator = pendingLocator ?: _uiState.value.currentLocator ?: return
-        viewModelScope.launch {
-            persistLocator(locator)
+        if (locator == lastFlushedLocator) return
+        lastFlushedLocator = locator
+        // Back can clear the ViewModel before dispatch or while Room is suspended.
+        enqueueBookWrite(pendingFlushes) { persistLocator(locator) }
+    }
+
+    private fun enqueueBookWrite(
+        pending: ConcurrentHashMap<BookId, CompletableDeferred<Unit>>,
+        write: suspend () -> Unit,
+    ) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                val completed = CompletableDeferred<Unit>()
+                val previous = pending.put(bookId, completed)
+                try {
+                    previous?.await()
+                    write()
+                } finally {
+                    pending.remove(bookId, completed)
+                    completed.complete(Unit)
+                }
+            }
         }
     }
 
     private suspend fun persistLocator(locator: LocatorData) {
-        val progression = (locator.totalProgression ?: locator.progression ?: 0.0).coerceIn(0.0, 1.0)
-        progressRepository.saveProgress(
-            ReadingProgress(
-                bookId = bookId,
-                locatorJson = locator.toJson(),
-                progression = progression,
-                updatedAtEpochMs = System.currentTimeMillis(),
-            ),
-        )
+        // A suspended pause save must finish before a subsequent close save.
+        progressWriteMutex.withLock {
+            val progression = (locator.totalProgression ?: locator.progression ?: 0.0).coerceIn(0.0, 1.0)
+            progressRepository.saveProgress(
+                ReadingProgress(
+                    bookId = bookId,
+                    locatorJson = locator.toJson(),
+                    progression = progression,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     fun toggleOverlay() {
@@ -1705,9 +1842,7 @@ class ReaderViewModel(
                 progression = progression,
                 createdAtEpochMs = System.currentTimeMillis(),
             )
-        viewModelScope.launch {
-            bookmarkRepository.addBookmark(bookmark)
-        }
+        persistBookmarkChange { bookmarkRepository.addBookmark(bookmark) }
     }
 
     /** Saves an EPUB highlight, underline, or note anchored to its exact Readium [LocatorData]. */
@@ -1746,9 +1881,7 @@ class ReaderViewModel(
                 progression = progression,
                 createdAtEpochMs = System.currentTimeMillis(),
             )
-        viewModelScope.launch {
-            bookmarkRepository.addBookmark(bookmark)
-        }
+        persistBookmarkChange { bookmarkRepository.addBookmark(bookmark) }
     }
 
     fun updateAnnotation(
@@ -1765,41 +1898,45 @@ class ReaderViewModel(
                         noteText = noteText,
                     ),
             )
-        viewModelScope.launch {
-            bookmarkRepository.addBookmark(updated)
-        }
+        persistBookmarkChange { bookmarkRepository.addBookmark(updated) }
+    }
+
+    // A delayed upsert must finish before a deletion, even after reopening the book.
+    private fun persistBookmarkChange(write: suspend () -> Unit) {
+        enqueueBookWrite(pendingBookmarkWrites, write)
     }
 
     fun toggleBookmarkAtCurrentPosition() {
-        val current = _uiState.value.currentLocator ?: return
-        viewModelScope.launch {
-            val existing = _uiState.value.findPageBookmark()
+        val tapped = _uiState.value
+        val current = tapped.currentLocator ?: return
+        persistBookmarkChange {
+            // The observer can still show the state before the preceding queued write.
+            val saved = bookmarkRepository.observeBookmarks(bookId).first()
+            val existing = tapped.copy(bookmarks = saved).findPageBookmark()
             if (existing != null) {
                 bookmarkRepository.deleteBookmark(existing.id)
-                ghostAnchorLine = parseLineIndex(current.href)
-                ghostAnchor = current
-                _uiState.update { it.copy(ghostUnbookmarked = existing) }
             } else {
-                val ghost = _uiState.value.ghostUnbookmarked
-                if (ghost != null) {
-                    bookmarkRepository.addBookmark(ghost)
-                    clearGhostBookmark()
-                    _uiState.update { it.copy(ghostUnbookmarked = null) }
-                } else {
-                    val bookmark =
-                        Bookmark(
-                            id = UUID.randomUUID().toString(),
-                            bookId = bookId,
-                            locatorJson = current.toJson(),
-                            chapterTitle = current.title.orEmpty().ifBlank { current.href },
-                            excerpt = current.highlightText.orEmpty(),
-                            progression = current.totalProgression ?: current.progression ?: 0.0,
-                            createdAtEpochMs = System.currentTimeMillis(),
-                        )
-                    bookmarkRepository.addBookmark(bookmark)
-                    clearGhostBookmark()
-                    _uiState.update { it.copy(ghostUnbookmarked = null) }
-                }
+                // A second tap can precede both the deletion notification and navigation away.
+                val ghost =
+                    tapped.findPageBookmark()
+                        ?: tapped.ghostUnbookmarked
+                        ?: _uiState.value.takeIf { it.currentLocator == current }?.ghostUnbookmarked
+                val bookmark =
+                    ghost ?: Bookmark(
+                        id = UUID.randomUUID().toString(),
+                        bookId = bookId,
+                        locatorJson = current.toJson(),
+                        chapterTitle = current.title.orEmpty().ifBlank { current.href },
+                        excerpt = current.highlightText.orEmpty(),
+                        progression = current.totalProgression ?: current.progression ?: 0.0,
+                        createdAtEpochMs = System.currentTimeMillis(),
+                    )
+                bookmarkRepository.addBookmark(bookmark)
+            }
+            if (_uiState.value.currentLocator == current) {
+                ghostAnchorLine = existing?.let { parseLineIndex(current.href) }
+                ghostAnchor = existing?.let { current }
+                _uiState.update { it.copy(ghostUnbookmarked = existing) }
             }
         }
     }
@@ -1817,9 +1954,7 @@ class ReaderViewModel(
         }
 
     fun deleteBookmark(bookmarkId: String) {
-        viewModelScope.launch {
-            bookmarkRepository.deleteBookmark(bookmarkId)
-        }
+        persistBookmarkChange { bookmarkRepository.deleteBookmark(bookmarkId) }
     }
 
     fun setBookCollections(collectionIds: Set<String>) {
@@ -2304,6 +2439,9 @@ class ReaderViewModel(
         }
 
     companion object {
+        // A close save can outlive its ViewModel and overlap an immediate reopen.
+        private val pendingFlushes = ConcurrentHashMap<BookId, CompletableDeferred<Unit>>()
+        private val pendingBookmarkWrites = ConcurrentHashMap<BookId, CompletableDeferred<Unit>>()
         private const val DEFAULT_DEBOUNCE_MS = 500L
         private const val SEARCH_DEBOUNCE_MS = 180L
         private const val MAX_SEARCH_RESULTS = 200

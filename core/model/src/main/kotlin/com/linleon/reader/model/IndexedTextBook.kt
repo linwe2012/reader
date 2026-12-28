@@ -369,14 +369,15 @@ object TextBookIndexer {
         return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
-    // Without a provider timestamp, sample the start, middle and end on reopen.
+    // Sample the start, middle and end for missing timestamps and second-resolution provider times.
     // An edit entirely between samples can still go undetected.
     private fun cacheSignature(
         source: SeekableTextSource,
         config: HeadingRuleConfig,
     ): String {
         val rules = headingRuleSignature(config)
-        if (source.lastModifiedEpochMs > 0L || source.length <= 0L) return rules
+        val coarseTime = source is FileChannelSeekableTextSource && source.lastModifiedEpochMs % 1000L == 0L
+        if ((source.lastModifiedEpochMs > 0L && !coarseTime) || source.length <= 0L) return rules
         val digest = MessageDigest.getInstance("SHA-256")
         val sampleSize = if (source.length <= 12 * 1024) source.length.toInt() else 4096
         val buffer = ByteArray(sampleSize)
