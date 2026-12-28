@@ -1325,5 +1325,8 @@
     <string name="settings_keep_screen_on_off">Desactivado</string>
     <string name="settings_keep_screen_on_5m">5 min</string>
     <string name="settings_keep_screen_on_10m">10 min</string>
+    <string name="settings_keep_screen_on_15m">15 min</string>
+    <string name="settings_keep_screen_on_30m">30 min</string>
+    <string name="settings_keep_screen_on_60m">60 min</string>
     <string name="settings_keep_screen_on_always">Siempre</string>
 </resources>

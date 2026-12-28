@@ -100,6 +100,9 @@ private const val LANG_EDGE_FADE_MAX_RATIO = 0.25f
 private const val LANG_EDGE_FADE_EPSILON = 0.01f
 private const val KEEP_SCREEN_ON_5M = 5
 private const val KEEP_SCREEN_ON_10M = 10
+private const val KEEP_SCREEN_ON_15M = 15
+private const val KEEP_SCREEN_ON_30M = 30
+private const val KEEP_SCREEN_ON_60M = 60
 
 /**
  * Quiet Reader Settings hub (strict 2-layer architecture):
@@ -494,12 +497,18 @@ private fun KeepScreenOnDropdownRow(
     val offLabel = stringResource(UiR.string.settings_keep_screen_on_off)
     val fiveMinLabel = stringResource(UiR.string.settings_keep_screen_on_5m)
     val tenMinLabel = stringResource(UiR.string.settings_keep_screen_on_10m)
+    val fifteenMinLabel = stringResource(UiR.string.settings_keep_screen_on_15m)
+    val thirtyMinLabel = stringResource(UiR.string.settings_keep_screen_on_30m)
+    val sixtyMinLabel = stringResource(UiR.string.settings_keep_screen_on_60m)
     val alwaysLabel = stringResource(UiR.string.settings_keep_screen_on_always)
 
     val currentValueLabel =
         when {
             activeMinutes == KEEP_SCREEN_ON_5M -> fiveMinLabel
             activeMinutes == KEEP_SCREEN_ON_10M -> tenMinLabel
+            activeMinutes == KEEP_SCREEN_ON_15M -> fifteenMinLabel
+            activeMinutes == KEEP_SCREEN_ON_30M -> thirtyMinLabel
+            activeMinutes == KEEP_SCREEN_ON_60M -> sixtyMinLabel
             settings.keepScreenOnWhileReading -> alwaysLabel
             else -> offLabel
         }
@@ -509,32 +518,35 @@ private fun KeepScreenOnDropdownRow(
             0 to offLabel,
             KEEP_SCREEN_ON_5M to fiveMinLabel,
             KEEP_SCREEN_ON_10M to tenMinLabel,
+            KEEP_SCREEN_ON_15M to fifteenMinLabel,
+            KEEP_SCREEN_ON_30M to thirtyMinLabel,
+            KEEP_SCREEN_ON_60M to sixtyMinLabel,
         )
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .quietCardRowHighlight(
-                        chrome = chrome,
-                        onClick = { expanded = true },
-                    ).padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = stringResource(UiR.string.settings_keep_screen_on),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = chrome.ink,
-                )
-                Text(
-                    text = stringResource(UiR.string.settings_keep_screen_on_sub),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = chrome.inkMuted,
-                )
-            }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .quietCardRowHighlight(
+                    chrome = chrome,
+                    onClick = { expanded = true },
+                ).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = stringResource(UiR.string.settings_keep_screen_on),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Text(
+                text = stringResource(UiR.string.settings_keep_screen_on_sub),
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+        }
+        Box {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -553,44 +565,43 @@ private fun KeepScreenOnDropdownRow(
                     tint = chrome.inkMuted,
                 )
             }
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            for ((minutes, label) in options) {
-                val isSelected = activeMinutes == minutes && !(minutes == 0 && settings.keepScreenOnWhileReading)
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isSelected) chrome.accent else chrome.ink,
-                        )
-                    },
-                    trailingIcon =
-                        if (isSelected) {
-                            {
-                                Icon(
-                                    imageVector = Lucide.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = chrome.accent,
-                                )
-                            }
-                        } else {
-                            null
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                shape = RoundedCornerShape(14.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                for ((minutes, label) in options) {
+                    val isSelected = activeMinutes == minutes && !(minutes == 0 && settings.keepScreenOnWhileReading)
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) chrome.accent else chrome.ink,
+                            )
                         },
-                    onClick = {
-                        expanded = false
-                        onSelectMinutes(minutes)
-                    },
-                )
+                        trailingIcon =
+                            if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Lucide.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = chrome.accent,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            expanded = false
+                            onSelectMinutes(minutes)
+                        },
+                    )
+                }
             }
         }
     }

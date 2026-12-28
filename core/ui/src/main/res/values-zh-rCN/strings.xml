@@ -1325,5 +1325,8 @@
     <string name="settings_keep_screen_on_off">关闭</string>
     <string name="settings_keep_screen_on_5m">5 分钟</string>
     <string name="settings_keep_screen_on_10m">10 分钟</string>
+    <string name="settings_keep_screen_on_15m">15 分钟</string>
+    <string name="settings_keep_screen_on_30m">30 分钟</string>
+    <string name="settings_keep_screen_on_60m">60 分钟</string>
     <string name="settings_keep_screen_on_always">始终</string>
 </resources>

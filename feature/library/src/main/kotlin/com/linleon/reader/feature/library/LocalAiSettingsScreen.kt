@@ -3,7 +3,6 @@ package com.linleon.reader.feature.library
 import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +26,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
@@ -130,7 +129,10 @@ fun LocalAiSettingsScreen(
             SectionHeader(stringResource(UiR.string.label_status), chrome)
             QuietGroupCard(chrome = chrome) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(58.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -139,30 +141,56 @@ fun LocalAiSettingsScreen(
                             Modifier
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(chrome.card),
+                                .background(
+                                    if (showSystemAiError) {
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                    } else {
+                                        chrome.card
+                                    },
+                                ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Lucide.Sparkles,
+                            imageVector = if (showSystemAiError) Lucide.CircleAlert else Lucide.Sparkles,
                             contentDescription = null,
-                            tint = if (availability.isAvailable) chrome.accent else chrome.inkMuted,
+                            tint =
+                                when {
+                                    showSystemAiError -> MaterialTheme.colorScheme.error
+                                    availability.isAvailable -> chrome.accent
+                                    else -> chrome.inkMuted
+                                },
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
-                            text = availability.activeLabel,
+                            text =
+                                if (showSystemAiError) {
+                                    stringResource(UiR.string.ai_system_not_supported_title)
+                                } else {
+                                    availability.activeLabel
+                                },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = chrome.ink,
+                            color = if (showSystemAiError) MaterialTheme.colorScheme.error else chrome.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (availability.detail.isNotBlank() && !showSystemAiError) {
-                            Text(
-                                text = availability.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.inkMuted,
-                            )
-                        }
+                        Text(
+                            text =
+                                if (showSystemAiError) {
+                                    stringResource(UiR.string.ai_system_unavailable_warn, availability.aicoreStatus)
+                                } else {
+                                    availability.detail
+                                },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (showSystemAiError) MaterialTheme.colorScheme.error.copy(alpha = 0.85f) else chrome.inkMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 QuietHairlineDivider(chrome)
@@ -175,40 +203,6 @@ fun LocalAiSettingsScreen(
                     },
                     chrome = chrome,
                 )
-                if (showSystemAiError) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                Lucide.CircleAlert,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp).padding(top = 1.dp),
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = stringResource(UiR.string.ai_system_not_supported_title),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                                Text(
-                                    text = stringResource(UiR.string.ai_system_unavailable_warn, availability.aicoreStatus),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.ink,
-                                )
-                            }
-                        }
-                    }
-                }
                 QuietHairlineDivider(chrome)
                 EngineInfoAccordion(
                     expanded = showEngineInfo,
