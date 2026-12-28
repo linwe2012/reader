@@ -66,6 +66,7 @@ import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Sun
+import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -584,6 +585,13 @@ internal fun FloatingLightingControl(
                         shadowElevation = 12.dp,
                         modifier = Modifier.width(60.dp),
                     ) {
+                        val adaptiveInk = LocalQuietGlassContentColor.current
+                        val chrome =
+                            if (adaptiveInk != null) {
+                                chrome.copy(ink = adaptiveInk, inkMuted = adaptiveInk.copy(alpha = 0.72f))
+                            } else {
+                                chrome
+                            }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -653,6 +661,13 @@ internal fun FloatingLightingControl(
                         shadowElevation = 12.dp,
                         modifier = Modifier.width(60.dp),
                     ) {
+                        val adaptiveInk = LocalQuietGlassContentColor.current
+                        val chrome =
+                            if (adaptiveInk != null) {
+                                chrome.copy(ink = adaptiveInk, inkMuted = adaptiveInk.copy(alpha = 0.72f))
+                            } else {
+                                chrome
+                            }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -720,6 +735,13 @@ internal fun FloatingLightingControl(
                         shadowElevation = 12.dp,
                         modifier = Modifier.width(60.dp),
                     ) {
+                        val adaptiveInk = LocalQuietGlassContentColor.current
+                        val chrome =
+                            if (adaptiveInk != null) {
+                                chrome.copy(ink = adaptiveInk, inkMuted = adaptiveInk.copy(alpha = 0.72f))
+                            } else {
+                                chrome
+                            }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -117,6 +117,7 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.localizedLabel
@@ -314,6 +315,7 @@ fun ReaderSettingsSheet(
                 tonalElevation = 0.dp,
                 shadowElevation = 14.dp,
             ) {
+                val chrome = chrome.adaptedForQuietGlass()
                 Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
                     Box(
                         modifier =
@@ -1909,7 +1911,7 @@ private fun KeepAwakeControlCard(
             onSelect = { idx ->
                 when (idx) {
                     0 -> {
-                        onUpdateSettings { it.copy(keepScreenOnWhileReading = false) }
+                        onUpdateSettings { it.copy(keepScreenOnWhileReading = false, keepScreenOnMinutes = 0) }
                         onCancelKeepScreenOn(false)
                     }
                     1 -> {

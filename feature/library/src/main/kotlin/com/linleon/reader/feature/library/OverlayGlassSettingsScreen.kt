@@ -1,0 +1,713 @@
+package com.linleon.reader.feature.library
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RotateCcw
+import com.composables.icons.lucide.Sparkles
+import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
+import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.QuietGlassStyleConfig
+import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.ReaderBackButton
+import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.parseGlassTintHex
+import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
+import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
+import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.TtsPlayerGlassStyle
+import kotlin.math.roundToInt
+import com.linleon.reader.core.ui.R as UiR
+
+/**
+ * Secondary customization studio for app-wide Solid / Frosted / Liquid Glass overlays
+ * and the floating pill navigation bar, with a live interactive preview.
+ */
+@Composable
+fun OverlayGlassSettingsScreen(
+    settings: ReaderSettings,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LocalReaderSpacing.current
+    val chrome =
+        QuietReaderPalettes.deriveChrome(
+            bg = MaterialTheme.colorScheme.background,
+            ink = MaterialTheme.colorScheme.onBackground,
+            accent = MaterialTheme.colorScheme.primary,
+        )
+    val activeStyle = settings.readerOverlayGlassStyle
+    val isGlass = activeStyle != TtsPlayerGlassStyle.SOLID
+    val isLiquid = activeStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+    val previewConfig =
+        remember(settings) {
+            QuietGlassStyleConfig(
+                frostedBlurRadiusDp = settings.sanitizedOverlayFrostedBlurRadiusDp,
+                frostedDimLevel = settings.sanitizedOverlayFrostedDimLevel,
+                frostedTransparency = settings.sanitizedOverlayFrostedTransparency,
+                liquidBlurRadiusDp = settings.sanitizedOverlayLiquidBlurRadiusDp,
+                liquidDimLevel = settings.sanitizedOverlayLiquidDimLevel,
+                liquidTransparency = settings.sanitizedOverlayLiquidTransparency,
+                liquidRefraction = settings.sanitizedOverlayLiquidRefraction,
+                liquidDispersion = settings.sanitizedOverlayLiquidDispersion,
+                liquidHighlight = settings.sanitizedOverlayLiquidHighlight,
+                liquidCornerRadiusDp = settings.sanitizedOverlayLiquidCornerRadiusDp,
+                tintColor = parseGlassTintHex(settings.overlayGlassTintHex),
+            )
+        }
+    val glassStyles =
+        listOf(
+            TtsPlayerGlassStyle.SOLID,
+            TtsPlayerGlassStyle.FROSTED,
+            TtsPlayerGlassStyle.LIQUID_GLASS,
+        )
+    val glassStyleLabels =
+        listOf(
+            stringResource(UiR.string.tts_player_style_solid_short),
+            stringResource(UiR.string.tts_player_style_frosted_short),
+            stringResource(UiR.string.tts_player_style_liquid_short),
+        )
+
+    Scaffold(
+        modifier = modifier,
+        containerColor = chrome.bg,
+        topBar = {
+            ReaderTopBar(
+                title = stringResource(UiR.string.glass_studio_title),
+                navigationIcon = {
+                    ReaderBackButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Lucide.ArrowLeft,
+                            contentDescription = stringResource(UiR.string.action_back),
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            // Live interactive preview (both overlay card + interactive floating pill tab bar)
+            GlassStudioLivePreview(
+                isGlass = isGlass,
+                isLiquid = isLiquid,
+                floatingPill = settings.floatingLibraryBottomBar,
+                config = previewConfig,
+                chrome = chrome,
+            )
+
+            // Style mode + floating pill toggle
+            QuietGroupCard(chrome = chrome) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.overlay_glass_style_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.ink,
+                    )
+                    QuietSegmentedControl(
+                        items = glassStyleLabels,
+                        selectedIndex = glassStyles.indexOf(activeStyle).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            val selected = glassStyles[idx]
+                            onUpdateSettings { current ->
+                                current.copy(
+                                    readerOverlayGlassStyle = selected,
+                                    readerOverlayBlurEnabled = selected != TtsPlayerGlassStyle.SOLID,
+                                    floatingLibraryBottomBar =
+                                        if (selected == TtsPlayerGlassStyle.LIQUID_GLASS) {
+                                            true
+                                        } else {
+                                            current.floatingLibraryBottomBar
+                                        },
+                                )
+                            }
+                        },
+                        chrome = chrome,
+                    )
+                }
+                if (settings.showLibraryBottomBar) {
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.settings_floating_bottom_bar),
+                        subtitle = stringResource(UiR.string.settings_floating_bottom_bar_sub),
+                        checked = settings.floatingLibraryBottomBar,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(floatingLibraryBottomBar = enabled) }
+                        },
+                        chrome = chrome,
+                    )
+                }
+            }
+
+            // Per-mode parameters
+            when (activeStyle) {
+                TtsPlayerGlassStyle.SOLID -> {
+                    QuietGroupCard(chrome = chrome) {
+                        Text(
+                            text = stringResource(UiR.string.glass_studio_solid_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                }
+                TtsPlayerGlassStyle.FROSTED -> {
+                    QuietGroupCard(chrome = chrome) {
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_blur_radius),
+                            valueText = "${settings.sanitizedOverlayFrostedBlurRadiusDp.roundToInt()}dp",
+                            value = settings.sanitizedOverlayFrostedBlurRadiusDp,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_FROSTED_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_FROSTED_BLUR_RADIUS_DP,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedBlurRadiusDp = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_dimness),
+                            valueText = "${(settings.sanitizedOverlayFrostedDimLevel * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayFrostedDimLevel,
+                            valueRange = ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedDimLevel = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_transparency),
+                            valueText = "${(settings.sanitizedOverlayFrostedTransparency * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayFrostedTransparency,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_FROSTED_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_FROSTED_TRANSPARENCY,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedTransparency = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassTintSwatchRow(
+                            selectedHex = settings.overlayGlassTintHex,
+                            onSelectHex = { hex -> onUpdateSettings { it.copy(overlayGlassTintHex = hex) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassResetRow(
+                            chrome = chrome,
+                            onReset = {
+                                onUpdateSettings {
+                                    it.copy(
+                                        overlayFrostedBlurRadiusDp = ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
+                                        overlayFrostedDimLevel = ReaderSettings.DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,
+                                        overlayFrostedTransparency = ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
+                                        overlayGlassTintHex = null,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+                TtsPlayerGlassStyle.LIQUID_GLASS -> {
+                    QuietGroupCard(chrome = chrome) {
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_blur_radius),
+                            valueText = "${settings.sanitizedOverlayLiquidBlurRadiusDp.roundToInt()}dp",
+                            value = settings.sanitizedOverlayLiquidBlurRadiusDp,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidBlurRadiusDp = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_dimness),
+                            valueText = "${(settings.sanitizedOverlayLiquidDimLevel * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidDimLevel,
+                            valueRange = ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidDimLevel = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_transparency),
+                            valueText = "${(settings.sanitizedOverlayLiquidTransparency * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidTransparency,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidTransparency = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_refraction),
+                            valueText = "${(settings.sanitizedOverlayLiquidRefraction * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidRefraction,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidRefraction = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_dispersion),
+                            valueText = "${(settings.sanitizedOverlayLiquidDispersion * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidDispersion,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION..ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidDispersion = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_highlight),
+                            valueText = "${(settings.sanitizedOverlayLiquidHighlight * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidHighlight,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT..ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidHighlight = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_corner_radius),
+                            valueText = "${settings.sanitizedOverlayLiquidCornerRadiusDp.roundToInt()}dp",
+                            value = settings.sanitizedOverlayLiquidCornerRadiusDp,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidCornerRadiusDp = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassTintSwatchRow(
+                            selectedHex = settings.overlayGlassTintHex,
+                            onSelectHex = { hex -> onUpdateSettings { it.copy(overlayGlassTintHex = hex) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassResetRow(
+                            chrome = chrome,
+                            onReset = {
+                                onUpdateSettings {
+                                    it.copy(
+                                        overlayLiquidBlurRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+                                        overlayLiquidDimLevel = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
+                                        overlayLiquidTransparency = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
+                                        overlayLiquidRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
+                                        overlayLiquidDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
+                                        overlayLiquidHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+                                        overlayLiquidCornerRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
+                                        overlayGlassTintHex = null,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(spacing.lg))
+        }
+    }
+}
+
+@Composable
+private fun GlassStudioLivePreview(
+    isGlass: Boolean,
+    isLiquid: Boolean,
+    floatingPill: Boolean,
+    config: QuietGlassStyleConfig,
+    chrome: QuietChromeTokens,
+) {
+    val backdropState = rememberQuietGlassBackdropState()
+    var previewTab by remember { mutableStateOf("library") }
+    val previewShape = RoundedCornerShape(18.dp)
+    val cardRadius = if (isLiquid) config.liquidCornerRadiusDp.dp else 18.dp
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(216.dp)
+                .clip(previewShape)
+                .border(1.dp, chrome.border, previewShape),
+    ) {
+        // Backdrop content: rich dark + light reading/bookshelf zones so refraction & adaptive contrast are immediately visible
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .captureQuietGlassBackdrop(
+                        state = backdropState,
+                        enabled = isGlass,
+                        captureVitro = isLiquid,
+                        captureFrosted = isGlass && !isLiquid,
+                    ).background(chrome.bg),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Chapter VII · The Glass Observatory", // i18n-ignore
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                    maxLines = 1,
+                )
+                Text(
+                    text =
+                        "Sunlight bent smoothly across the curved lens while rows of cloth-bound volumes " +
+                            "shifted softly beneath the floating bar in the quiet reading room.", // i18n-ignore
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.ink.copy(alpha = 0.82f),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val coverGradients =
+                        listOf(
+                            Triple("VOL I", listOf(Color(0xFF1D3557), Color(0xFF457B9D)), Color.White),
+                            Triple("VOL II", listOf(Color(0xFF6B2D38), Color(0xFFA64B58)), Color.White),
+                            Triple("VOL III", listOf(Color(0xFF284B3C), Color(0xFF4C7C66)), Color.White),
+                            Triple("VOL IV", listOf(Color(0xFFE9DFCE), Color(0xFFD5C5AA)), Color(0xFF2B241B)),
+                        )
+                    for ((label, colors, inkCol) in coverGradients) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Brush.verticalGradient(colors))
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = inkCol.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                            .background(inkCol.copy(alpha = 0.35f)),
+                                )
+                                Text(
+                                    text = "EDITION", // i18n-ignore
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = inkCol.copy(alpha = 0.55f),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Foreground live glass surfaces
+        CompositionLocalProvider(
+            LocalQuietGlassBackdrop provides backdropState,
+            LocalQuietGlassEnabled provides isGlass,
+            LocalQuietGlassLiquid provides isLiquid,
+            LocalQuietGlassConfig provides config,
+        ) {
+            QuietGlassSurface(
+                chrome = chrome,
+                shape = RoundedCornerShape(cardRadius),
+                color = chrome.surface,
+                contentColor = chrome.ink,
+                border = BorderStroke(1.dp, chrome.borderSubtle),
+                shadowElevation = 10.dp,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+            ) {
+                val adaptiveInk = LocalQuietGlassContentColor.current
+                val titleInk = adaptiveInk ?: chrome.ink
+                val subInk = adaptiveInk?.copy(alpha = 0.74f) ?: chrome.inkMuted
+                val accentInk = resolveAdaptiveGlassAccent(chrome.accent, adaptiveInk, chrome.isDark)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Lucide.Sparkles,
+                        contentDescription = null,
+                        tint = accentInk,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(UiR.string.glass_studio_preview_card_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = titleInk,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.glass_studio_preview_card_sub),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = subInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            LibraryBottomBar(
+                enabledItems = setOf("collections", "sources", "settings"),
+                activeKey = previewTab,
+                floatingPill = floatingPill,
+                onLibrary = { previewTab = "library" },
+                onCollections = { previewTab = "collections" },
+                onSources = { previewTab = "sources" },
+                onSettings = { previewTab = "settings" },
+                applyNavigationBarsPadding = false,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    onValueChange: (Float) -> Unit,
+    chrome: QuietChromeTokens,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = chrome.inkMuted,
+            )
+        }
+        QuietThinSlider(
+            value = value,
+            onValueChange = onValueChange,
+            chrome = chrome,
+            valueRange = valueRange,
+            defaultValue = defaultValue,
+        )
+    }
+}
+
+@Composable
+private fun GlassTintSwatchRow(
+    selectedHex: String?,
+    onSelectHex: (String?) -> Unit,
+    chrome: QuietChromeTokens,
+) {
+    val swatches =
+        listOf(
+            null to stringResource(UiR.string.glass_studio_tint_auto),
+            "#FFFFFF" to null,
+            "#F5EFE6" to null,
+            "#1B1E24" to null,
+            "#2A4D69" to null,
+            "#355E4B" to null,
+            "#5C4033" to null,
+        )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(UiR.string.glass_studio_tint_color),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = chrome.ink,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for ((hex, autoLabel) in swatches) {
+                val isSelected =
+                    if (hex == null) {
+                        selectedHex.isNullOrBlank()
+                    } else {
+                        selectedHex.equals(hex, ignoreCase = true)
+                    }
+                if (hex == null) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .height(34.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) chrome.accent.copy(alpha = 0.14f) else chrome.surface)
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) chrome.accent else chrome.border,
+                                    shape = CircleShape,
+                                ).clickable { onSelectHex(null) }
+                                .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = autoLabel.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) chrome.accent else chrome.ink,
+                        )
+                    }
+                } else {
+                    val swatchColor = parseGlassTintHex(hex) ?: chrome.surface
+                    val checkTint = if (swatchColor.luminance() > 0.5f) Color(0xFF1A1714) else Color.White
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .border(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) chrome.accent else chrome.border,
+                                    shape = CircleShape,
+                                ).clickable { onSelectHex(hex) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Lucide.Check,
+                                contentDescription = null,
+                                tint = checkTint,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassResetRow(
+    chrome: QuietChromeTokens,
+    onReset: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        TextButton(onClick = onReset) {
+            Icon(
+                imageVector = Lucide.RotateCcw,
+                contentDescription = null,
+                tint = chrome.accent,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(UiR.string.glass_studio_reset_mode),
+                style = MaterialTheme.typography.labelLarge,
+                color = chrome.accent,
+            )
+        }
+    }
+}

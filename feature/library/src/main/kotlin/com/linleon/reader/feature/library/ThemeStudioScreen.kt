@@ -625,6 +625,49 @@ private fun PresetsStudioTab(
             onCheckedChange = { enabled -> onUpdateSettings { it.copy(oledPureBlack = enabled) } },
             chrome = chrome,
         )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.settings_extra_dim),
+            subtitle = stringResource(UiR.string.settings_extra_dim_sub),
+            checked = settings.extraDimEnabled,
+            onCheckedChange = { enabled -> onUpdateSettings { it.copy(extraDimEnabled = enabled) } },
+            chrome = chrome,
+        )
+        if (settings.extraDimEnabled) {
+            var dimLevel by remember(settings.sanitizedExtraDimLevel) {
+                mutableFloatStateOf(settings.sanitizedExtraDimLevel)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.settings_dim_strength),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                )
+                Text(
+                    text = "${(dimLevel * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.inkMuted,
+                )
+            }
+            QuietThinSlider(
+                value = dimLevel,
+                onValueChange = {
+                    dimLevel = it
+                    onUpdateSettings { current ->
+                        current.copy(
+                            extraDimLevel =
+                                it.coerceIn(ReaderSettings.MIN_EXTRA_DIM_LEVEL, ReaderSettings.MAX_EXTRA_DIM_LEVEL),
+                        )
+                    }
+                },
+                chrome = chrome,
+                valueRange = ReaderSettings.MIN_EXTRA_DIM_LEVEL..ReaderSettings.MAX_EXTRA_DIM_LEVEL,
+            )
+        }
     }
 
     QuietGroupCard(chrome = chrome) {

@@ -77,6 +77,12 @@ class RoomBookRepository(
         return entity.toDomain(collectionIds)
     }
 
+    override suspend fun getLastOpenedLocalBook(): Book? {
+        val entity = bookDao.getLastOpenedLocalBook() ?: return null
+        val collectionIds = collectionDao.getCollectionIdsForBook(entity.id).toSet()
+        return entity.toDomain(collectionIds)
+    }
+
     override suspend fun getScanLookupBooks(): List<ScanLookupBook> =
         bookDao.getScanLookupBooks().map { row ->
             ScanLookupBook(

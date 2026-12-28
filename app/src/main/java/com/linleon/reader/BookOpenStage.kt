@@ -349,6 +349,30 @@ class BookStageController {
         )
     }
 
+    /**
+     * Mounts [book] directly in the settled [BookStagePhase.OPEN] state without running the
+     * cover-open animation (used for cold-launch auto-open of the last read book).
+     */
+    fun openImmediately(
+        book: Book,
+        speed: BookAnimationSpeed,
+        scope: CoroutineScope,
+    ) {
+        if ((phase == BookStagePhase.OPEN || phase == BookStagePhase.OPENING) && activeBook?.id == book.id) return
+        activeJob?.cancel()
+        activeJob = null
+        useSpineClosePath = false
+        activeBook = book
+        activeOrigin = null
+        activeSpeed = speed
+        useFallbackAnimation = true
+        phase = BookStagePhase.OPEN
+        activeJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                rawProgress.snapTo(1f)
+            }
+    }
+
     fun open(
         book: Book,
         origin: ResolvedLaunchOrigin?,

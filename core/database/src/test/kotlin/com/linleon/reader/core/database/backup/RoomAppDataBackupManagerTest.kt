@@ -95,6 +95,19 @@ class RoomAppDataBackupManagerTest {
                     chineseScriptMode = ChineseScriptMode.TRADITIONAL_TW,
                     scrollBackgroundTextureWithText = true,
                     readerOverlayBlurEnabled = true,
+                    readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
+                    floatingLibraryBottomBar = true,
+                    overlayFrostedBlurRadiusDp = 28f,
+                    overlayFrostedDimLevel = 0.22f,
+                    overlayFrostedTransparency = 0.35f,
+                    overlayLiquidBlurRadiusDp = 12f,
+                    overlayLiquidDimLevel = 0.16f,
+                    overlayLiquidTransparency = 0.62f,
+                    overlayLiquidRefraction = 0.72f,
+                    overlayLiquidDispersion = 0.05f,
+                    overlayLiquidHighlight = 1.05f,
+                    overlayLiquidCornerRadiusDp = 20f,
+                    overlayGlassTintHex = "#2A4D69",
                     ttsOverlayBlurEnabled = true,
                     ttsPlayerGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
                     ttsPlayerDimLevel = 0.45f,
@@ -240,6 +253,19 @@ class RoomAppDataBackupManagerTest {
             assertEquals(ChineseScriptMode.TRADITIONAL_TW, restoredSettings.chineseScriptMode)
             assertTrue(restoredSettings.scrollBackgroundTextureWithText)
             assertTrue(restoredSettings.readerOverlayBlurEnabled)
+            assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, restoredSettings.readerOverlayGlassStyle)
+            assertTrue(restoredSettings.floatingLibraryBottomBar)
+            assertEquals(28f, restoredSettings.overlayFrostedBlurRadiusDp, 0.001f)
+            assertEquals(0.22f, restoredSettings.overlayFrostedDimLevel, 0.001f)
+            assertEquals(0.35f, restoredSettings.overlayFrostedTransparency, 0.001f)
+            assertEquals(12f, restoredSettings.overlayLiquidBlurRadiusDp, 0.001f)
+            assertEquals(0.16f, restoredSettings.overlayLiquidDimLevel, 0.001f)
+            assertEquals(0.62f, restoredSettings.overlayLiquidTransparency, 0.001f)
+            assertEquals(0.72f, restoredSettings.overlayLiquidRefraction, 0.001f)
+            assertEquals(0.05f, restoredSettings.overlayLiquidDispersion, 0.001f)
+            assertEquals(1.05f, restoredSettings.overlayLiquidHighlight, 0.001f)
+            assertEquals(20f, restoredSettings.overlayLiquidCornerRadiusDp, 0.001f)
+            assertEquals("#2A4D69", restoredSettings.overlayGlassTintHex)
             assertTrue(restoredSettings.ttsOverlayBlurEnabled)
             assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, restoredSettings.ttsPlayerGlassStyle)
             assertEquals(0.45f, restoredSettings.ttsPlayerDimLevel, 0.001f)

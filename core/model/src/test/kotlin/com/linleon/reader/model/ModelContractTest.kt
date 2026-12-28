@@ -116,6 +116,11 @@ class ModelContractTest {
     fun readerOverlayBlurSettingsUseExpectedDefaults() {
         val defaults = ReaderSettings()
         assertFalse(defaults.readerOverlayBlurEnabled)
+        assertEquals(TtsPlayerGlassStyle.SOLID, defaults.readerOverlayGlassStyle)
+        assertFalse(defaults.floatingLibraryBottomBar)
+        assertEquals(0.0f, defaults.sanitizedOverlayLiquidDispersion, 0.001f)
+        assertEquals(ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP, defaults.sanitizedOverlayFrostedBlurRadiusDp, 0.001f)
+        assertEquals(ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP, defaults.sanitizedOverlayLiquidBlurRadiusDp, 0.001f)
         assertTrue(defaults.ttsOverlayBlurEnabled)
         assertEquals(TtsPlayerGlassStyle.FROSTED, defaults.ttsPlayerGlassStyle)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL, defaults.sanitizedTtsPlayerDimLevel, 0.001f)

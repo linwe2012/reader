@@ -1,12 +1,17 @@
 package com.linleon.reader.core.ui.components
 
+import android.app.ActivityManager
+import android.content.Context
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -14,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -38,9 +44,12 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -61,6 +70,85 @@ import kotlin.math.roundToInt
 /** Whether the current reader overlay scope should render with Gaussian blur and translucent glass. */
 val LocalQuietGlassEnabled = compositionLocalOf { false }
 
+/** Whether the current glass scope should use real Vitro Liquid Glass refraction instead of frosted blur. */
+val LocalQuietGlassLiquid = compositionLocalOf { false }
+
+/** Runtime capability and accessibility policy governing live blur, refraction, and motion for glass surfaces. */
+@Immutable
+data class QuietGlassRuntimePolicy(
+    val reduceMotion: Boolean = false,
+    val isPowerSave: Boolean = false,
+    val isLowRam: Boolean = false,
+    val highContrast: Boolean = false,
+    val supportsBlur: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    val supportsShaderRefraction: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+) {
+    val allowBackdropEffects: Boolean
+        get() = !isPowerSave && !isLowRam && !highContrast
+
+    val allowLiveRefraction: Boolean
+        get() = allowBackdropEffects && supportsShaderRefraction
+
+    val allowLiveBlur: Boolean
+        get() = allowBackdropEffects && supportsBlur
+}
+
+/** Optional override for [QuietGlassRuntimePolicy] (e.g., tests, previews, or scoped overrides). */
+val LocalQuietGlassRuntimePolicy = compositionLocalOf<QuietGlassRuntimePolicy?> { null }
+
+/** Reads live system capability and accessibility flags once per [Context] for glass degradation. */
+@Composable
+fun rememberQuietGlassRuntimePolicy(): QuietGlassRuntimePolicy {
+    val ctx = LocalContext.current
+    return remember(ctx) {
+        val reduceMotion =
+            runCatching {
+                Settings.Global.getFloat(
+                    ctx.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ) == 0f
+            }.getOrDefault(false)
+        val isPowerSave =
+            (ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+        val isLowRam =
+            (ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+        val highContrast =
+            runCatching {
+                Settings.Secure.getInt(
+                    ctx.contentResolver,
+                    "high_text_contrast_enabled",
+                    0,
+                ) == 1
+            }.getOrDefault(false)
+        QuietGlassRuntimePolicy(
+            reduceMotion = reduceMotion,
+            isPowerSave = isPowerSave,
+            isLowRam = isLowRam,
+            highContrast = highContrast,
+        )
+    }
+}
+
+/** Per-mode Frosted and Liquid Glass appearance configuration provided at the app root. */
+@Immutable
+data class QuietGlassStyleConfig(
+    val frostedBlurRadiusDp: Float = 22f,
+    val frostedDimLevel: Float = 0.12f,
+    val frostedTransparency: Float = 0.28f,
+    val liquidBlurRadiusDp: Float = 24f,
+    val liquidDimLevel: Float = 0.18f,
+    val liquidTransparency: Float = 0.36f,
+    val liquidRefraction: Float = 0.55f,
+    val liquidDispersion: Float = 0.0f,
+    val liquidHighlight: Float = 0.85f,
+    val liquidCornerRadiusDp: Float = 24f,
+    val tintColor: Color? = null,
+)
+
+/** Active Frosted / Liquid Glass parameters for in-window overlays and floating navigation bars. */
+val LocalQuietGlassConfig = compositionLocalOf { QuietGlassStyleConfig() }
+
 /** Live backdrop layer captured from the underlying reader surface for in-window glass rendering. */
 val LocalQuietGlassBackdrop = compositionLocalOf<QuietGlassBackdropState?> { null }
 
@@ -69,6 +157,124 @@ val LocalQuietGlassBackdrop = compositionLocalOf<QuietGlassBackdropState?> { nul
  * Non-null only inside a real Liquid Glass surface; callers can use it to keep text and icons legible.
  */
 val LocalQuietGlassContentColor = compositionLocalOf<Color?> { null }
+
+/** True only inside an active Frosted or Liquid Glass [QuietGlassSurface] subtree. */
+val LocalInsideQuietGlassSurface = compositionLocalOf { false }
+
+/** True only inside an active Liquid Glass [QuietGlassSurface] subtree. */
+val LocalInsideLiquidGlass = compositionLocalOf { false }
+
+/**
+ * Adapts [QuietChromeTokens] for controls nested inside an active Frosted or Liquid Glass surface,
+ * keeping ink, accent, translucent wells, and glass rim borders crisp against live refracted backdrops.
+ */
+@Composable
+fun QuietChromeTokens.adaptedForQuietGlass(): QuietChromeTokens {
+    val insideGlass = LocalInsideQuietGlassSurface.current
+    if (!insideGlass) return this
+    val insideLiquid = LocalInsideLiquidGlass.current
+    val adaptiveInk = LocalQuietGlassContentColor.current
+    val effectiveInk = adaptiveInk ?: ink
+    val darkGlass = effectiveInk.luminance() > 0.5f
+    val adaptedAccent = resolveAdaptiveGlassAccent(accent, adaptiveInk, fallbackDark = darkGlass)
+    val glassCard =
+        if (darkGlass) {
+            Color.White.copy(alpha = if (insideLiquid) 0.14f else 0.11f)
+        } else {
+            Color.White.copy(alpha = if (insideLiquid) 0.56f else 0.64f)
+        }
+    val glassGroupBg =
+        if (darkGlass) {
+            Color.White.copy(alpha = if (insideLiquid) 0.08f else 0.07f)
+        } else {
+            Color.White.copy(alpha = if (insideLiquid) 0.34f else 0.44f)
+        }
+    val glassBorder =
+        if (darkGlass) {
+            Color.White.copy(alpha = if (insideLiquid) 0.18f else 0.14f)
+        } else {
+            Color.White.copy(alpha = if (insideLiquid) 0.52f else 0.46f)
+        }
+    val glassBorderSubtle =
+        if (darkGlass) {
+            Color.White.copy(alpha = 0.11f)
+        } else {
+            effectiveInk.copy(alpha = 0.10f)
+        }
+    val glassAccentSoft = adaptedAccent.copy(alpha = if (darkGlass) 0.24f else 0.18f)
+    return copy(
+        isDark = darkGlass,
+        ink = effectiveInk,
+        inkMuted = effectiveInk.copy(alpha = 0.78f),
+        accent = adaptedAccent,
+        accentSoft = glassAccentSoft,
+        card = glassCard,
+        groupBg = glassGroupBg,
+        border = glassBorder,
+        borderSubtle = glassBorderSubtle,
+    )
+}
+
+/** Parses an optional `#RRGGBB` / `#AARRGGBB` hex string into a Compose [Color], returning null if blank or invalid. */
+fun parseGlassTintHex(hex: String?): Color? {
+    val cleaned = hex?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return runCatching { Color(android.graphics.Color.parseColor(cleaned)) }.getOrNull()
+}
+
+/**
+ * Adjusts [accent] lightness in HSL space so it maintains crisp legibility against the live glass backdrop
+ * (brightened over dark backdrops, deepened over light backdrops) instead of blending into scrolled content.
+ */
+fun resolveAdaptiveGlassAccent(
+    accent: Color,
+    adaptiveInk: Color?,
+    fallbackDark: Boolean,
+): Color {
+    val isBackdropDark =
+        if (adaptiveInk != null) {
+            adaptiveInk.luminance() > 0.5f
+        } else {
+            fallbackDark
+        }
+    val r = accent.red
+    val g = accent.green
+    val b = accent.blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val l = (max + min) / 2f
+    val s =
+        if (delta == 0f) {
+            0f
+        } else {
+            delta / (1f - kotlin.math.abs(2f * l - 1f))
+        }
+    val h =
+        when {
+            delta == 0f -> 0f
+            max == r -> 60f * (((g - b) / delta) % 6f)
+            max == g -> 60f * (((b - r) / delta) + 2f)
+            else -> 60f * (((r - g) / delta) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+    val adjS =
+        if (isBackdropDark) {
+            (s * 1.12f).coerceIn(0.35f, 0.92f)
+        } else {
+            (s * 1.08f).coerceIn(0.35f, 0.90f)
+        }
+    val adjL =
+        if (isBackdropDark) {
+            l.coerceAtLeast(0.74f)
+        } else {
+            l.coerceAtMost(0.36f)
+        }
+    return Color.hsl(
+        hue = h.coerceIn(0f, 360f),
+        saturation = adjS.coerceIn(0f, 1f),
+        lightness = adjL.coerceIn(0f, 1f),
+        alpha = accent.alpha,
+    )
+}
 
 /** Holds the recorded frosted [GraphicsLayer], Vitro [GlassBackdrop], and root-space origin. */
 @Stable
@@ -147,6 +353,22 @@ fun quietGlassBorderColor(
  * frosted tint and subtle top specular highlight when [enabled] is true.
  * Falls back cleanly to a frosted translucent background on API < 31 or when no backdrop is present.
  */
+private fun diagonalGlassRimBrush(
+    topAlpha: Float,
+    midAlpha: Float,
+    bottomAlpha: Float,
+): Brush =
+    Brush.linearGradient(
+        colorStops =
+            arrayOf(
+                0.0f to Color.White.copy(alpha = topAlpha.coerceIn(0f, 1f)),
+                0.45f to Color.White.copy(alpha = midAlpha.coerceIn(0f, 1f)),
+                1.0f to Color.White.copy(alpha = bottomAlpha.coerceIn(0f, 1f)),
+            ),
+        start = Offset.Zero,
+        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+    )
+
 private fun scaleBorderStroke(
     border: BorderStroke?,
     alphaScale: Float,
@@ -205,10 +427,11 @@ fun Modifier.quietGlassBackground(
         }
 
         val backdrop = LocalQuietGlassBackdrop.current
+        val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
         val density = LocalDensity.current
         val blurRadiusPx = remember(blurRadius, density) { with(density) { blurRadius.toPx() } }
         val blurLayer =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop != null) {
+            if (policy.allowLiveBlur && backdrop != null) {
                 rememberGraphicsLayer()
             } else {
                 null
@@ -279,35 +502,26 @@ fun Modifier.quietGlassBackground(
             } else if (liquidGlass) {
                 val borderWidth = ((border?.width?.value ?: 1f) + clampedSheen * 0.35f).dp
                 val rimTop =
-                    Color.White.copy(
-                        alpha = ((if (isDark) 0.46f else 0.82f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.95f),
-                    )
+                    ((if (isDark) 0.46f else 0.82f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.95f)
                 val rimMid =
-                    Color.White.copy(
-                        alpha = ((if (isDark) 0.14f else 0.32f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.55f),
-                    )
+                    ((if (isDark) 0.14f else 0.32f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.55f)
                 val rimBottom =
-                    Color.White.copy(
-                        alpha = ((if (isDark) 0.28f else 0.54f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.72f),
-                    )
+                    ((if (isDark) 0.28f else 0.54f) * liquidSpecularFactor * alphaScale).coerceIn(0f, 0.72f)
                 BorderStroke(
                     width = borderWidth,
-                    brush =
-                        Brush.verticalGradient(
-                            colorStops =
-                                arrayOf(
-                                    0.0f to rimTop,
-                                    0.45f to rimMid,
-                                    1.0f to rimBottom,
-                                ),
-                        ),
+                    brush = diagonalGlassRimBrush(rimTop, rimMid, rimBottom),
                 )
             } else {
                 border?.let {
                     val baseBorderAlpha = if (isDark) DARK_GLASS_BORDER_ALPHA else LIGHT_GLASS_BORDER_ALPHA
                     BorderStroke(
                         width = it.width,
-                        color = Color.White.copy(alpha = (baseBorderAlpha * clampedSheen * alphaScale).coerceIn(0f, 0.85f)),
+                        brush =
+                            diagonalGlassRimBrush(
+                                topAlpha = (baseBorderAlpha * 1.15f * clampedSheen * alphaScale).coerceIn(0f, 0.85f),
+                                midAlpha = (baseBorderAlpha * 0.42f * clampedSheen * alphaScale).coerceIn(0f, 0.45f),
+                                bottomAlpha = (baseBorderAlpha * 0.78f * clampedSheen * alphaScale).coerceIn(0f, 0.65f),
+                            ),
                     )
                 }
             }
@@ -321,7 +535,7 @@ fun Modifier.quietGlassBackground(
                 if (alphaScale <= 0.001f) return@drawBehind
                 if (
                     alphaScale > 0.01f &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    policy.allowLiveBlur &&
                     backdrop != null &&
                     blurLayer != null &&
                     size.width >= 1f &&
@@ -385,12 +599,14 @@ fun QuietGlassSurface(
     sheenStrength: Float = 1f,
     surfaceAlphaMultiplier: Float = 1f,
     glassEnabled: Boolean = LocalQuietGlassEnabled.current,
-    liquidGlass: Boolean = false,
+    liquidGlass: Boolean = LocalQuietGlassLiquid.current,
     backdropDimAlpha: Float = 0f,
+    isTextOverlay: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
     val backdrop = LocalQuietGlassBackdrop.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     if (!glassEnabled) {
         Surface(
             modifier = modifier,
@@ -403,33 +619,106 @@ fun QuietGlassSurface(
         ) {
             Box(propagateMinConstraints = true, content = content)
         }
-    } else if (liquidGlass && backdrop != null) {
+    } else if (!policy.allowBackdropEffects) {
+        val fallbackAlpha = ((if (policy.highContrast) 0.96f else 0.92f) * alphaScale).coerceIn(0f, 1f)
+        val fallbackBorder =
+            if (border == null) {
+                if (alphaScale <= 0.01f) {
+                    null
+                } else {
+                    BorderStroke(
+                        width = 0.5.dp,
+                        brush =
+                            diagonalGlassRimBrush(
+                                topAlpha = (if (chrome.isDark) 0.28f else 0.65f) * alphaScale,
+                                midAlpha = (if (chrome.isDark) 0.10f else 0.24f) * alphaScale,
+                                bottomAlpha = (if (chrome.isDark) 0.18f else 0.42f) * alphaScale,
+                            ),
+                    )
+                }
+            } else {
+                scaleBorderStroke(border, alphaScale)
+            }
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = color.copy(alpha = fallbackAlpha),
+            contentColor = contentColor,
+            border = fallbackBorder,
+            shadowElevation = shadowElevation * alphaScale,
+            tonalElevation = tonalElevation * alphaScale,
+        ) {
+            Box(propagateMinConstraints = true) {
+                CompositionLocalProvider(
+                    LocalContentColor provides contentColor,
+                    LocalQuietGlassContentColor provides contentColor,
+                    LocalInsideQuietGlassSurface provides true,
+                    LocalInsideLiquidGlass provides false,
+                ) {
+                    content()
+                }
+            }
+        }
+    } else if (liquidGlass && backdrop != null && policy.allowLiveRefraction) {
+        val styleConfig = LocalQuietGlassConfig.current
         CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
             val glassState = rememberGlassEffectState()
             val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(0.dp)
-            val effectiveDimAlpha = backdropDimAlpha.coerceIn(0f, 0.85f) * alphaScale
+            val baseDim = if (backdropDimAlpha > 0.001f) backdropDimAlpha else styleConfig.liquidDimLevel
+            val effectiveDimAlpha = baseDim.coerceIn(0f, 0.85f) * alphaScale
             val clampedSheen = sheenStrength.coerceIn(0f, 1.8f)
-            val rawTintAlpha = (if (chrome.isDark) darkAlpha else lightAlpha) * alphaScale
-            val glassTintAlpha = (rawTintAlpha * 0.42f).coerceIn(0f, 0.65f)
+            val baseBlurDp =
+                if (blurRadius == DEFAULT_GLASS_BLUR_RADIUS) {
+                    if (isTextOverlay) {
+                        styleConfig.liquidBlurRadiusDp.coerceAtLeast(22f)
+                    } else {
+                        styleConfig.liquidBlurRadiusDp
+                    }
+                } else {
+                    (blurRadius.value * 0.35f).coerceIn(0f, 32f)
+                }
+            val tintSource = styleConfig.tintColor ?: color
+            val rawTintAlpha =
+                if (lightAlpha == DEFAULT_LIGHT_GLASS_ALPHA && darkAlpha == DEFAULT_DARK_GLASS_ALPHA) {
+                    (1f - styleConfig.liquidTransparency).coerceIn(0.05f, 0.90f)
+                } else {
+                    if (chrome.isDark) darkAlpha else lightAlpha
+                }
+            val glassTintAlpha =
+                if (isTextOverlay) {
+                    rawTintAlpha.coerceAtLeast(0.56f).coerceAtMost(0.88f) * alphaScale
+                } else {
+                    (rawTintAlpha * 0.62f).coerceIn(0.18f, 0.72f) * alphaScale
+                }
             val effectiveShadow = shadowElevation * alphaScale
+            val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
+            val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
+            val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
+            val reduceMotion = policy.reduceMotion
             val glassConfig =
                 remember(
-                    blurRadius,
+                    baseBlurDp,
                     clampedSheen,
                     effectiveDimAlpha,
-                    color,
+                    tintSource,
                     glassTintAlpha,
                     effectiveShadow,
                     alphaScale,
+                    refractionNorm,
+                    dispersionNorm,
+                    highlightBase,
+                    reduceMotion,
                 ) {
                     Glass.Regular.copy(
-                        blurRadius = (blurRadius.value * 0.25f).coerceIn(0f, 16f).dp,
-                        refractionHeight = (10f + clampedSheen * 4f).dp,
-                        refractionAmount = (20f + clampedSheen * 10f).dp,
-                        dispersion = (clampedSheen * 0.35f).coerceIn(0f, 0.7f),
+                        blurRadius = baseBlurDp.coerceIn(0f, 32f).dp,
+                        refractionHeight = (4f + refractionNorm * 16f).dp,
+                        refractionAmount = (6f + refractionNorm * 30f).dp,
+                        dispersion = (dispersionNorm * 0.6f).coerceIn(0f, 0.6f),
                         dimming = effectiveDimAlpha,
-                        tint = if (glassTintAlpha > 0.01f) color.copy(alpha = glassTintAlpha) else Color.Unspecified,
-                        highlightIntensity = (0.85f + clampedSheen * 0.35f).coerceIn(0.6f, 1.5f),
+                        tint = if (glassTintAlpha > 0.01f) tintSource.copy(alpha = glassTintAlpha) else Color.Unspecified,
+                        highlightIntensity =
+                            (highlightBase * (0.8f + clampedSheen * 0.2f) * (if (reduceMotion) 0.75f else 1f))
+                                .coerceIn(0f, 1.5f),
                         shadowRadius = (effectiveShadow.value * 1.4f).coerceAtLeast(0f).dp,
                         shadowOpacity = if (effectiveShadow > 0.dp) (0.22f * alphaScale).coerceIn(0f, 0.35f) else 0f,
                         appearance = GlassAppearance.Automatic,
@@ -437,9 +726,9 @@ fun QuietGlassSurface(
                 }
             val adaptiveContentColor =
                 when {
-                    effectiveDimAlpha >= 0.35f -> if (chrome.isDark) contentColor else Color(0xFFF5F2EC)
-                    glassState.contentColor == Color.White -> if (chrome.isDark) contentColor else Color(0xFFF5F2EC)
-                    else -> if (!chrome.isDark) contentColor else Color(0xFF1A1714)
+                    effectiveDimAlpha >= 0.35f -> Color(0xFFF6F3EE)
+                    glassState.contentColor.luminance() > 0.5f -> Color(0xFFF6F3EE)
+                    else -> Color(0xFF181614)
                 }
             Box(
                 modifier =
@@ -456,24 +745,46 @@ fun QuietGlassSurface(
                 CompositionLocalProvider(
                     LocalContentColor provides adaptiveContentColor,
                     LocalQuietGlassContentColor provides adaptiveContentColor,
+                    LocalInsideQuietGlassSurface provides true,
+                    LocalInsideLiquidGlass provides true,
                 ) {
                     content()
                 }
             }
         }
     } else {
+        val styleConfig = LocalQuietGlassConfig.current
+        val effectiveBlur =
+            if (blurRadius == DEFAULT_GLASS_BLUR_RADIUS) styleConfig.frostedBlurRadiusDp.dp else blurRadius
+        val effectiveDim =
+            if (backdropDimAlpha > 0.001f) backdropDimAlpha else styleConfig.frostedDimLevel * 0.78f
+        val effectiveLightAlpha =
+            if (lightAlpha == DEFAULT_LIGHT_GLASS_ALPHA) {
+                val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
+                if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+            } else {
+                lightAlpha
+            }
+        val effectiveDarkAlpha =
+            if (darkAlpha == DEFAULT_DARK_GLASS_ALPHA) {
+                val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
+                if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+            } else {
+                darkAlpha
+            }
+        val effectiveTint = styleConfig.tintColor ?: color
         Box(
             modifier =
                 modifier.quietGlassBackground(
-                    color = color,
+                    color = effectiveTint,
                     isDark = chrome.isDark,
                     shape = shape,
                     enabled = true,
                     liquidGlass = liquidGlass,
-                    backdropDimAlpha = backdropDimAlpha,
-                    blurRadius = blurRadius,
-                    lightAlpha = lightAlpha,
-                    darkAlpha = darkAlpha,
+                    backdropDimAlpha = effectiveDim,
+                    blurRadius = effectiveBlur,
+                    lightAlpha = effectiveLightAlpha,
+                    darkAlpha = effectiveDarkAlpha,
                     border = border,
                     shadowElevation = shadowElevation,
                     sheenStrength = sheenStrength,
@@ -481,10 +792,101 @@ fun QuietGlassSurface(
                 ),
             propagateMinConstraints = true,
         ) {
-            CompositionLocalProvider(LocalContentColor provides contentColor) {
+            CompositionLocalProvider(
+                LocalContentColor provides contentColor,
+                LocalQuietGlassContentColor provides contentColor,
+                LocalInsideQuietGlassSurface provides true,
+                LocalInsideLiquidGlass provides false,
+            ) {
                 content()
             }
         }
+    }
+}
+
+/**
+ * Floating iOS 26-style Liquid Glass lens capsule (used for the active tab droplet in the floating nav bar).
+ * When [expandProgress] rises during a tab switch or horizontal drag, the droplet lifts, boosts refraction
+ * and specular highlight, and magnifies the live backdrop beneath it.
+ */
+@Composable
+fun QuietGlassLensPill(
+    isBackdropDark: Boolean,
+    expandProgress: Float,
+    modifier: Modifier = Modifier,
+    glassEnabled: Boolean = LocalQuietGlassEnabled.current,
+    liquidGlass: Boolean = LocalQuietGlassLiquid.current,
+) {
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val expand = if (policy.reduceMotion) 0f else expandProgress.coerceIn(0f, 1f)
+    val backdrop = LocalQuietGlassBackdrop.current
+    val styleConfig = LocalQuietGlassConfig.current
+    val rimBrush =
+        remember(isBackdropDark, expand) {
+            if (isBackdropDark) {
+                diagonalGlassRimBrush(
+                    topAlpha = 0.38f + expand * 0.22f,
+                    midAlpha = 0.08f + expand * 0.06f,
+                    bottomAlpha = 0.22f + expand * 0.18f,
+                )
+            } else {
+                diagonalGlassRimBrush(
+                    topAlpha = 0.82f + expand * 0.14f,
+                    midAlpha = 0.22f + expand * 0.10f,
+                    bottomAlpha = 0.54f + expand * 0.18f,
+                )
+            }
+        }
+    if (glassEnabled && liquidGlass && backdrop != null && policy.allowLiveRefraction) {
+        val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
+        val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
+        val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
+        val lensTint =
+            if (isBackdropDark) {
+                Color.White.copy(alpha = 0.15f + expand * 0.08f)
+            } else {
+                Color.White.copy(alpha = 0.36f + expand * 0.18f)
+            }
+        val glassConfig =
+            remember(refractionNorm, dispersionNorm, highlightBase, expand, lensTint) {
+                Glass.Regular.copy(
+                    blurRadius = (2.5f * (1f - expand * 0.65f)).coerceAtLeast(0.5f).dp,
+                    refractionHeight = (6f + refractionNorm * 6f + expand * 6f).coerceIn(6f, 18f).dp,
+                    refractionAmount = (8f + refractionNorm * 10f + expand * 6f).coerceIn(8f, 24f).dp,
+                    dispersion = (dispersionNorm * 0.6f).coerceIn(0f, 0.6f),
+                    dimming = 0f,
+                    tint = lensTint,
+                    highlightIntensity = (highlightBase + 0.15f + expand * 0.45f).coerceIn(0f, 1.5f),
+                    shadowRadius = (3f + expand * 10f).dp,
+                    shadowOpacity = (0.12f + expand * 0.16f).coerceIn(0f, 0.35f),
+                    appearance = GlassAppearance.Automatic,
+                )
+            }
+        CompositionLocalProvider(LocalGlassDarkTheme provides isBackdropDark) {
+            Box(
+                modifier =
+                    modifier
+                        .glassEffect(
+                            backdrop = backdrop.vitroBackdrop,
+                            glass = glassConfig,
+                            shape = CircleShape,
+                        ).border(0.65.dp, rimBrush, CircleShape),
+            )
+        }
+    } else {
+        val lensFill =
+            if (isBackdropDark) {
+                Color.White.copy(alpha = 0.18f + expand * 0.08f)
+            } else {
+                Color.Black.copy(alpha = 0.09f + expand * 0.04f)
+            }
+        Box(
+            modifier =
+                modifier
+                    .clip(CircleShape)
+                    .background(lensFill)
+                    .border(0.65.dp, rimBrush, CircleShape),
+        )
     }
 }
 

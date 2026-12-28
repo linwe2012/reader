@@ -308,6 +308,7 @@ internal fun ReaderPopoverPanel(
     cornerRadius: Dp = 22.dp,
     shadowElevation: Dp = 18.dp,
     sheenStrength: Float = 1f,
+    isTextOverlay: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
@@ -338,6 +339,7 @@ internal fun ReaderPopoverPanel(
         surfaceAlphaMultiplier = bgAlphaScale,
         liquidGlass = liquidGlass,
         backdropDimAlpha = backdropDimAlpha,
+        isTextOverlay = isTextOverlay,
     ) {
         val adaptiveInk = LocalQuietGlassContentColor.current
         val headerInk = adaptiveInk ?: chrome.ink

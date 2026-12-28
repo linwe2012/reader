@@ -42,6 +42,16 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE id = :bookId LIMIT 1")
     suspend fun getBookById(bookId: String): BookEntity?
 
+    @Query(
+        """
+        SELECT * FROM books
+        WHERE download_state = 'LOCAL' AND last_opened_at IS NOT NULL
+        ORDER BY last_opened_at DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun getLastOpenedLocalBook(): BookEntity?
+
     @Query("SELECT * FROM books WHERE id IN (:bookIds)")
     suspend fun getBooksByIds(bookIds: List<String>): List<BookEntity>
 

@@ -588,6 +588,16 @@ fun LibrarySettingsScreen(
                 )
                 if (settings.showLibraryBottomBar) {
                     QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.settings_floating_bottom_bar),
+                        subtitle = stringResource(UiR.string.settings_floating_bottom_bar_sub),
+                        checked = settings.floatingLibraryBottomBar,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(floatingLibraryBottomBar = enabled) }
+                        },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -596,6 +606,7 @@ fun LibrarySettingsScreen(
                             listOf(
                                 "collections" to stringResource(UiR.string.nav_collections),
                                 "sources" to stringResource(UiR.string.nav_sources),
+                                "scan" to stringResource(UiR.string.nav_scan),
                                 "toolbox" to stringResource(UiR.string.nav_toolbox),
                                 "stats" to stringResource(UiR.string.nav_stats),
                                 "settings" to stringResource(UiR.string.nav_settings),

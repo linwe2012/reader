@@ -289,6 +289,7 @@ data class ReaderSettings(
     val hideReaderNavigationBar: Boolean = true,
     val openLastBookOnLaunch: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
+    val keepScreenOnMinutes: Int = 0,
     val epubBackgroundPreloadEnabled: Boolean = true,
     val epubLastPageSnapshotEnabled: Boolean = true,
     val showLibraryBottomBar: Boolean = true,
@@ -315,6 +316,19 @@ data class ReaderSettings(
     val floatingLightingXFraction: Float = DEFAULT_FLOATING_LIGHTING_X_FRACTION,
     val floatingLightingYFraction: Float = DEFAULT_FLOATING_LIGHTING_Y_FRACTION,
     val readerOverlayBlurEnabled: Boolean = false,
+    val readerOverlayGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.SOLID,
+    val floatingLibraryBottomBar: Boolean = false,
+    val overlayFrostedBlurRadiusDp: Float = DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
+    val overlayFrostedDimLevel: Float = DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,
+    val overlayFrostedTransparency: Float = DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
+    val overlayLiquidBlurRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+    val overlayLiquidDimLevel: Float = DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
+    val overlayLiquidTransparency: Float = DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
+    val overlayLiquidRefraction: Float = DEFAULT_OVERLAY_LIQUID_REFRACTION,
+    val overlayLiquidDispersion: Float = DEFAULT_OVERLAY_LIQUID_DISPERSION,
+    val overlayLiquidHighlight: Float = DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+    val overlayLiquidCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
+    val overlayGlassTintHex: String? = null,
     val ttsOverlayBlurEnabled: Boolean = true,
     val ttsPlayerGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.FROSTED,
     val ttsPlayerDimLevel: Float = DEFAULT_TTS_PLAYER_DIM_LEVEL,
@@ -456,6 +470,36 @@ data class ReaderSettings(
     val sanitizedTtsLiquidGlassCornerRadiusDp: Float
         get() = ttsLiquidGlassCornerRadiusDp.coerceIn(MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP, MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP)
 
+    val sanitizedOverlayFrostedBlurRadiusDp: Float
+        get() = overlayFrostedBlurRadiusDp.coerceIn(MIN_OVERLAY_FROSTED_BLUR_RADIUS_DP, MAX_OVERLAY_FROSTED_BLUR_RADIUS_DP)
+
+    val sanitizedOverlayFrostedDimLevel: Float
+        get() = overlayFrostedDimLevel.coerceIn(MIN_OVERLAY_GLASS_DIM_LEVEL, MAX_OVERLAY_GLASS_DIM_LEVEL)
+
+    val sanitizedOverlayFrostedTransparency: Float
+        get() = overlayFrostedTransparency.coerceIn(MIN_OVERLAY_FROSTED_TRANSPARENCY, MAX_OVERLAY_FROSTED_TRANSPARENCY)
+
+    val sanitizedOverlayLiquidBlurRadiusDp: Float
+        get() = overlayLiquidBlurRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP, MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP)
+
+    val sanitizedOverlayLiquidDimLevel: Float
+        get() = overlayLiquidDimLevel.coerceIn(MIN_OVERLAY_GLASS_DIM_LEVEL, MAX_OVERLAY_GLASS_DIM_LEVEL)
+
+    val sanitizedOverlayLiquidTransparency: Float
+        get() = overlayLiquidTransparency.coerceIn(MIN_OVERLAY_LIQUID_TRANSPARENCY, MAX_OVERLAY_LIQUID_TRANSPARENCY)
+
+    val sanitizedOverlayLiquidRefraction: Float
+        get() = overlayLiquidRefraction.coerceIn(MIN_OVERLAY_LIQUID_REFRACTION, MAX_OVERLAY_LIQUID_REFRACTION)
+
+    val sanitizedOverlayLiquidDispersion: Float
+        get() = overlayLiquidDispersion.coerceIn(MIN_OVERLAY_LIQUID_DISPERSION, MAX_OVERLAY_LIQUID_DISPERSION)
+
+    val sanitizedOverlayLiquidHighlight: Float
+        get() = overlayLiquidHighlight.coerceIn(MIN_OVERLAY_LIQUID_HIGHLIGHT, MAX_OVERLAY_LIQUID_HIGHLIGHT)
+
+    val sanitizedOverlayLiquidCornerRadiusDp: Float
+        get() = overlayLiquidCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
+
     fun toTtsDialogueConfig(): TtsDialogueConfig =
         TtsDialogueConfig(
             enabled = ttsAiDialogueEnabled,
@@ -483,6 +527,9 @@ data class ReaderSettings(
 
     val sanitizedReadingStatsIdleTimeoutMs: Long
         get() = sanitizedReadingStatsIdleTimeoutMinutes * 60_000L
+
+    val sanitizedKeepScreenOnMinutes: Int
+        get() = keepScreenOnMinutes.coerceAtLeast(0)
 
     /** Returns the gesture config active for [mode] (vertical scroll falls back to horizontal config). */
     fun effectiveGestureConfig(mode: ReadingMode): ReaderGestureConfig =
@@ -620,11 +667,42 @@ data class ReaderSettings(
 
         const val MIN_TTS_LIQUID_GLASS_DIM_LEVEL = 0.0f
         const val MAX_TTS_LIQUID_GLASS_DIM_LEVEL = 0.75f
-        const val DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL = 0.18f
+        const val DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL = 0.35f
 
         const val MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP = 8f
         const val MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP = 32f
         const val DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP = 24f
+
+        const val MIN_OVERLAY_GLASS_DIM_LEVEL = 0.0f
+        const val MAX_OVERLAY_GLASS_DIM_LEVEL = 0.75f
+
+        const val MIN_OVERLAY_FROSTED_BLUR_RADIUS_DP = 8f
+        const val MAX_OVERLAY_FROSTED_BLUR_RADIUS_DP = 40f
+        const val DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP = 22f
+        const val DEFAULT_OVERLAY_FROSTED_DIM_LEVEL = 0.12f
+        const val MIN_OVERLAY_FROSTED_TRANSPARENCY = 0.0f
+        const val MAX_OVERLAY_FROSTED_TRANSPARENCY = 0.85f
+        const val DEFAULT_OVERLAY_FROSTED_TRANSPARENCY = 0.28f
+
+        const val MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP = 0f
+        const val MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP = 32f
+        const val DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP = 24f
+        const val DEFAULT_OVERLAY_LIQUID_DIM_LEVEL = 0.18f
+        const val MIN_OVERLAY_LIQUID_TRANSPARENCY = 0.0f
+        const val MAX_OVERLAY_LIQUID_TRANSPARENCY = 0.90f
+        const val DEFAULT_OVERLAY_LIQUID_TRANSPARENCY = 0.36f
+        const val MIN_OVERLAY_LIQUID_REFRACTION = 0.0f
+        const val MAX_OVERLAY_LIQUID_REFRACTION = 1.0f
+        const val DEFAULT_OVERLAY_LIQUID_REFRACTION = 0.55f
+        const val MIN_OVERLAY_LIQUID_DISPERSION = 0.0f
+        const val MAX_OVERLAY_LIQUID_DISPERSION = 1.0f
+        const val DEFAULT_OVERLAY_LIQUID_DISPERSION = 0.0f
+        const val MIN_OVERLAY_LIQUID_HIGHLIGHT = 0.0f
+        const val MAX_OVERLAY_LIQUID_HIGHLIGHT = 1.5f
+        const val DEFAULT_OVERLAY_LIQUID_HIGHLIGHT = 0.85f
+        const val MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP = 8f
+        const val MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP = 32f
+        const val DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP = 24f
 
         const val MIN_LIBRARY_GRID_COLUMNS = 2
         const val MAX_LIBRARY_GRID_COLUMNS = 4

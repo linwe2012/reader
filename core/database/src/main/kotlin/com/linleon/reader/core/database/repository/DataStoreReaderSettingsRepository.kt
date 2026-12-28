@@ -86,6 +86,14 @@ class DataStoreReaderSettingsRepository(
 
     private fun fromPreferences(prefs: Preferences): ReaderSettings {
         val defaults = ReaderSettings()
+        val resolvedReaderGlassStyle =
+            prefs[KEY_READER_OVERLAY_GLASS_STYLE]
+                ?.let { runCatching { TtsPlayerGlassStyle.valueOf(it) }.getOrNull() }
+                ?: when (prefs[KEY_READER_OVERLAY_BLUR_ENABLED]) {
+                    true -> TtsPlayerGlassStyle.FROSTED
+                    false -> TtsPlayerGlassStyle.SOLID
+                    null -> defaults.readerOverlayGlassStyle
+                }
         val resolvedTtsGlassStyle =
             prefs[KEY_TTS_PLAYER_GLASS_STYLE]
                 ?.let { runCatching { TtsPlayerGlassStyle.valueOf(it) }.getOrNull() }
@@ -218,6 +226,11 @@ class DataStoreReaderSettingsRepository(
             hideReaderNavigationBar = prefs[KEY_HIDE_READER_NAV_BAR] ?: defaults.hideReaderNavigationBar,
             openLastBookOnLaunch = prefs[KEY_OPEN_LAST_BOOK] ?: defaults.openLastBookOnLaunch,
             keepScreenOnWhileReading = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnWhileReading,
+            keepScreenOnMinutes =
+                (
+                    prefs[KEY_KEEP_SCREEN_ON_MINUTES]
+                        ?: if (prefs[KEY_KEEP_SCREEN_ON] == true) 10 else defaults.keepScreenOnMinutes
+                ).coerceAtLeast(0),
             epubBackgroundPreloadEnabled =
                 prefs[KEY_EPUB_BACKGROUND_PRELOAD_ENABLED] ?: defaults.epubBackgroundPreloadEnabled,
             epubLastPageSnapshotEnabled =
@@ -295,7 +308,7 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
                     ?.map { it.trim() }
-                    ?.filter { it.isNotEmpty() && it != "scan" }
+                    ?.filter { it.isNotEmpty() }
                     ?.toSet()
                     ?: defaults.libraryBarItems,
             lastLibraryCollectionId = prefs[KEY_LAST_LIBRARY_COLLECTION_ID]?.takeIf { it.isNotBlank() },
@@ -308,8 +321,41 @@ class DataStoreReaderSettingsRepository(
             floatingLightingYFraction =
                 (prefs[KEY_FLOATING_LIGHTING_Y_FRACTION] ?: defaults.floatingLightingYFraction)
                     .coerceIn(0f, 1f),
-            readerOverlayBlurEnabled =
-                prefs[KEY_READER_OVERLAY_BLUR_ENABLED] ?: defaults.readerOverlayBlurEnabled,
+            readerOverlayBlurEnabled = resolvedReaderGlassStyle != TtsPlayerGlassStyle.SOLID,
+            readerOverlayGlassStyle = resolvedReaderGlassStyle,
+            floatingLibraryBottomBar =
+                prefs[KEY_FLOATING_LIBRARY_BOTTOM_BAR] ?: defaults.floatingLibraryBottomBar,
+            overlayFrostedBlurRadiusDp =
+                (prefs[KEY_OVERLAY_FROSTED_BLUR_RADIUS_DP] ?: defaults.overlayFrostedBlurRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_FROSTED_BLUR_RADIUS_DP, ReaderSettings.MAX_OVERLAY_FROSTED_BLUR_RADIUS_DP),
+            overlayFrostedDimLevel =
+                (prefs[KEY_OVERLAY_FROSTED_DIM_LEVEL] ?: defaults.overlayFrostedDimLevel)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL, ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL),
+            overlayFrostedTransparency =
+                (prefs[KEY_OVERLAY_FROSTED_TRANSPARENCY] ?: defaults.overlayFrostedTransparency)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_FROSTED_TRANSPARENCY, ReaderSettings.MAX_OVERLAY_FROSTED_TRANSPARENCY),
+            overlayLiquidBlurRadiusDp =
+                (prefs[KEY_OVERLAY_LIQUID_BLUR_RADIUS_DP] ?: defaults.overlayLiquidBlurRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP),
+            overlayLiquidDimLevel =
+                (prefs[KEY_OVERLAY_LIQUID_DIM_LEVEL] ?: defaults.overlayLiquidDimLevel)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL, ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL),
+            overlayLiquidTransparency =
+                (prefs[KEY_OVERLAY_LIQUID_TRANSPARENCY] ?: defaults.overlayLiquidTransparency)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY, ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY),
+            overlayLiquidRefraction =
+                (prefs[KEY_OVERLAY_LIQUID_REFRACTION] ?: defaults.overlayLiquidRefraction)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION, ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION),
+            overlayLiquidDispersion =
+                (prefs[KEY_OVERLAY_LIQUID_DISPERSION] ?: defaults.overlayLiquidDispersion)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION, ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION),
+            overlayLiquidHighlight =
+                (prefs[KEY_OVERLAY_LIQUID_HIGHLIGHT] ?: defaults.overlayLiquidHighlight)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidCornerRadiusDp =
+                (prefs[KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP] ?: defaults.overlayLiquidCornerRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
+            overlayGlassTintHex = prefs[KEY_OVERLAY_GLASS_TINT_HEX]?.takeIf { it.isNotBlank() },
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
             ttsPlayerGlassStyle = resolvedTtsGlassStyle,
             ttsPlayerDimLevel =
@@ -553,6 +599,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_HIDE_READER_NAV_BAR] = settings.hideReaderNavigationBar
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
+        prefs[KEY_KEEP_SCREEN_ON_MINUTES] = settings.sanitizedKeepScreenOnMinutes
         prefs[KEY_EPUB_BACKGROUND_PRELOAD_ENABLED] = settings.epubBackgroundPreloadEnabled
         prefs[KEY_EPUB_LAST_PAGE_SNAPSHOT_ENABLED] = settings.epubLastPageSnapshotEnabled
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
@@ -578,7 +625,20 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FLOATING_LIGHTING_CONTROL] = settings.showFloatingLightingControl
         prefs[KEY_FLOATING_LIGHTING_X_FRACTION] = settings.sanitizedFloatingLightingXFraction
         prefs[KEY_FLOATING_LIGHTING_Y_FRACTION] = settings.sanitizedFloatingLightingYFraction
-        prefs[KEY_READER_OVERLAY_BLUR_ENABLED] = settings.readerOverlayBlurEnabled
+        prefs[KEY_READER_OVERLAY_BLUR_ENABLED] = settings.readerOverlayGlassStyle != TtsPlayerGlassStyle.SOLID
+        prefs[KEY_READER_OVERLAY_GLASS_STYLE] = settings.readerOverlayGlassStyle.name
+        prefs[KEY_FLOATING_LIBRARY_BOTTOM_BAR] = settings.floatingLibraryBottomBar
+        prefs[KEY_OVERLAY_FROSTED_BLUR_RADIUS_DP] = settings.sanitizedOverlayFrostedBlurRadiusDp
+        prefs[KEY_OVERLAY_FROSTED_DIM_LEVEL] = settings.sanitizedOverlayFrostedDimLevel
+        prefs[KEY_OVERLAY_FROSTED_TRANSPARENCY] = settings.sanitizedOverlayFrostedTransparency
+        prefs[KEY_OVERLAY_LIQUID_BLUR_RADIUS_DP] = settings.sanitizedOverlayLiquidBlurRadiusDp
+        prefs[KEY_OVERLAY_LIQUID_DIM_LEVEL] = settings.sanitizedOverlayLiquidDimLevel
+        prefs[KEY_OVERLAY_LIQUID_TRANSPARENCY] = settings.sanitizedOverlayLiquidTransparency
+        prefs[KEY_OVERLAY_LIQUID_REFRACTION] = settings.sanitizedOverlayLiquidRefraction
+        prefs[KEY_OVERLAY_LIQUID_DISPERSION] = settings.sanitizedOverlayLiquidDispersion
+        prefs[KEY_OVERLAY_LIQUID_HIGHLIGHT] = settings.sanitizedOverlayLiquidHighlight
+        prefs[KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP] = settings.sanitizedOverlayLiquidCornerRadiusDp
+        prefs[KEY_OVERLAY_GLASS_TINT_HEX] = settings.overlayGlassTintHex.orEmpty()
         prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
         prefs[KEY_TTS_PLAYER_GLASS_STYLE] = settings.ttsPlayerGlassStyle.name
         prefs[KEY_TTS_PLAYER_DIM_LEVEL] = settings.sanitizedTtsPlayerDimLevel
@@ -722,6 +782,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_HIDE_READER_NAV_BAR = booleanPreferencesKey("hide_reader_nav_bar")
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
+        private val KEY_KEEP_SCREEN_ON_MINUTES = intPreferencesKey("keep_screen_on_minutes")
         private val KEY_EPUB_BACKGROUND_PRELOAD_ENABLED =
             booleanPreferencesKey("epub_background_preload_enabled")
         private val KEY_EPUB_LAST_PAGE_SNAPSHOT_ENABLED =
@@ -751,6 +812,19 @@ class DataStoreReaderSettingsRepository(
         private val KEY_FLOATING_LIGHTING_X_FRACTION = floatPreferencesKey("floating_lighting_x_fraction")
         private val KEY_FLOATING_LIGHTING_Y_FRACTION = floatPreferencesKey("floating_lighting_y_fraction")
         private val KEY_READER_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("reader_overlay_blur_enabled")
+        private val KEY_READER_OVERLAY_GLASS_STYLE = stringPreferencesKey("reader_overlay_glass_style")
+        private val KEY_FLOATING_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("floating_library_bottom_bar")
+        private val KEY_OVERLAY_FROSTED_BLUR_RADIUS_DP = floatPreferencesKey("overlay_frosted_blur_radius_dp")
+        private val KEY_OVERLAY_FROSTED_DIM_LEVEL = floatPreferencesKey("overlay_frosted_dim_level")
+        private val KEY_OVERLAY_FROSTED_TRANSPARENCY = floatPreferencesKey("overlay_frosted_transparency")
+        private val KEY_OVERLAY_LIQUID_BLUR_RADIUS_DP = floatPreferencesKey("overlay_liquid_blur_radius_dp")
+        private val KEY_OVERLAY_LIQUID_DIM_LEVEL = floatPreferencesKey("overlay_liquid_dim_level")
+        private val KEY_OVERLAY_LIQUID_TRANSPARENCY = floatPreferencesKey("overlay_liquid_transparency")
+        private val KEY_OVERLAY_LIQUID_REFRACTION = floatPreferencesKey("overlay_liquid_refraction")
+        private val KEY_OVERLAY_LIQUID_DISPERSION = floatPreferencesKey("overlay_liquid_dispersion")
+        private val KEY_OVERLAY_LIQUID_HIGHLIGHT = floatPreferencesKey("overlay_liquid_highlight")
+        private val KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP = floatPreferencesKey("overlay_liquid_corner_radius_dp")
+        private val KEY_OVERLAY_GLASS_TINT_HEX = stringPreferencesKey("overlay_glass_tint_hex")
         private val KEY_TTS_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("tts_overlay_blur_enabled")
         private val KEY_TTS_PLAYER_GLASS_STYLE = stringPreferencesKey("tts_player_glass_style")
         private val KEY_TTS_PLAYER_DIM_LEVEL = floatPreferencesKey("tts_player_dim_level")

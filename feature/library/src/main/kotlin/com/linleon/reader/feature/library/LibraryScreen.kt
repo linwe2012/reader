@@ -8,7 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -17,11 +20,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,9 +37,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -45,6 +52,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -91,6 +99,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -106,6 +116,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Check
@@ -129,12 +140,17 @@ import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
+import com.linleon.reader.core.ui.components.QuietGlassLensPill
+import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -575,9 +591,11 @@ fun LibraryScreen(
                     LibraryBottomBar(
                         enabledItems = state.readerSettings.libraryBarItems,
                         activeKey = "library",
+                        floatingPill = state.readerSettings.floatingLibraryBottomBar,
                         onLibrary = { callbacks.onCollectionSelected(null) },
                         onCollections = { showCollectionsPickerDialog = true },
                         onSources = callbacks.onOpenSources,
+                        onScan = callbacks.onOpenFileScan,
                         onToolbox = callbacks.onOpenToolbox,
                         onStats = callbacks.onOpenStats,
                         onSettings = callbacks.onOpenAppSettings,
@@ -2172,6 +2190,13 @@ fun BookCoverThumbnail(
     }
 }
 
+private data class LibraryTabSpec(
+    val key: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val label: String,
+    val onClick: () -> Unit,
+)
+
 /** Public reusable bottom tab bar for both Library-only mode and the persistent MainTabShell. */
 @Composable
 fun LibraryBottomBar(
@@ -2182,73 +2207,266 @@ fun LibraryBottomBar(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     activeKey: String = "library",
+    floatingPill: Boolean = false,
+    applyNavigationBarsPadding: Boolean = true,
+    onScan: () -> Unit = {},
     onToolbox: () -> Unit = {},
     onStats: () -> Unit = {},
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.navigationBarsPadding()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+    val navLibraryLabel = stringResource(UiR.string.nav_library)
+    val navCollectionsLabel = stringResource(UiR.string.nav_collections)
+    val navSourcesLabel = stringResource(UiR.string.nav_sources)
+    val navScanLabel = stringResource(UiR.string.nav_scan)
+    val navToolboxLabel = stringResource(UiR.string.nav_toolbox)
+    val navStatsLabel = stringResource(UiR.string.nav_stats)
+    val navSettingsLabel = stringResource(UiR.string.nav_settings)
+    val tabs =
+        buildList {
+            add(LibraryTabSpec("library", Lucide.Library, navLibraryLabel, onLibrary))
+            if ("collections" in enabledItems) {
+                add(LibraryTabSpec("collections", Lucide.FolderOpen, navCollectionsLabel, onCollections))
+            }
+            if ("sources" in enabledItems) {
+                add(LibraryTabSpec("sources", Lucide.Cloud, navSourcesLabel, onSources))
+            }
+            if ("scan" in enabledItems) {
+                add(LibraryTabSpec("scan", Lucide.FolderOpen, navScanLabel, onScan))
+            }
+            if ("toolbox" in enabledItems) {
+                add(LibraryTabSpec("toolbox", Lucide.ToolCase, navToolboxLabel, onToolbox))
+            }
+            if ("stats" in enabledItems) {
+                add(LibraryTabSpec("stats", Lucide.Clock, navStatsLabel, onStats))
+            }
+            if ("settings" in enabledItems) {
+                add(LibraryTabSpec("settings", Lucide.Settings, navSettingsLabel, onSettings))
+            }
+        }
+    val selectedIndex = tabs.indexOfFirst { it.key == activeKey }.coerceAtLeast(0)
+
+    if (floatingPill) {
+        val chrome = rememberMaterialQuietChrome()
+        val glassPolicy = rememberQuietGlassRuntimePolicy()
+        val density = LocalDensity.current
+        val edgeFadeColor =
+            MaterialTheme.colorScheme.background.copy(
+                alpha = if (glassPolicy.allowBackdropEffects) 0.72f else 0.95f,
+            )
+        val edgeFadeExtraTopPx = with(density) { 24.dp.toPx() }
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            // Non-interactive scroll-edge gradient fade behind the floating pill
+            Box(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .drawBehind {
+                            val topY = -edgeFadeExtraTopPx
+                            val totalHeight = size.height + edgeFadeExtraTopPx
+                            drawRect(
+                                brush =
+                                    Brush.verticalGradient(
+                                        colorStops =
+                                            arrayOf(
+                                                0.0f to Color.Transparent,
+                                                0.55f to edgeFadeColor.copy(alpha = edgeFadeColor.alpha * 0.65f),
+                                                1.0f to edgeFadeColor,
+                                            ),
+                                        startY = topY,
+                                        endY = size.height,
+                                    ),
+                                topLeft = Offset(0f, topY),
+                                size = Size(size.width, totalHeight),
+                            )
+                        },
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                LibraryBarItem(
-                    icon = Lucide.Library,
-                    label = stringResource(UiR.string.nav_library),
-                    selected = activeKey == "library",
-                    onClick = onLibrary,
-                    modifier = Modifier.weight(1f),
+                var dragIndex by remember { mutableStateOf<Float?>(null) }
+                val targetIndex = dragIndex ?: selectedIndex.toFloat()
+                val animatedIndex by animateFloatAsState(
+                    targetValue = targetIndex,
+                    animationSpec =
+                        if (glassPolicy.reduceMotion) {
+                            snap()
+                        } else {
+                            spring(
+                                dampingRatio = 0.72f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                        },
+                    label = "floating_pill_tab_lens",
                 )
-                if ("collections" in enabledItems) {
-                    LibraryBarItem(
-                        icon = Lucide.FolderOpen,
-                        label = stringResource(UiR.string.nav_collections),
-                        selected = activeKey == "collections",
-                        onClick = onCollections,
-                        modifier = Modifier.weight(1f),
-                    )
+                val isDragging = dragIndex != null
+                val travelDistance = kotlin.math.abs(animatedIndex - targetIndex)
+                val isLensActive = isDragging || travelDistance > 0.04f
+                val lensExpand by animateFloatAsState(
+                    targetValue = if (isLensActive) 1f else 0f,
+                    animationSpec =
+                        if (glassPolicy.reduceMotion) {
+                            snap()
+                        } else {
+                            spring(
+                                dampingRatio = 0.62f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                        },
+                    label = "floating_pill_lens_expand",
+                )
+                val lensScaleX =
+                    if (glassPolicy.reduceMotion) {
+                        1f
+                    } else {
+                        1f + 0.14f * lensExpand + (travelDistance * 0.10f).coerceAtMost(0.14f)
+                    }
+                val lensScaleY = if (glassPolicy.reduceMotion) 1f else 1f + 0.22f * lensExpand
+                var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
+
+                Box(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
+                ) {
+                    // Base floating glass bar pill
+                    QuietGlassSurface(
+                        chrome = chrome,
+                        shape = CircleShape,
+                        color = chrome.surface,
+                        contentColor = chrome.ink,
+                        border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                        shadowElevation = 14.dp,
+                        modifier = Modifier.matchParentSize(),
+                    ) {
+                        val currentInk = LocalQuietGlassContentColor.current
+                        LaunchedEffect(currentInk) {
+                            resolvedAdaptiveInk = currentInk
+                        }
+                    }
+
+                    val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
+                    val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
+                    val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.74f) ?: MaterialTheme.colorScheme.onSurfaceVariant
+
+                    // Unclipped interactive layer so the moving Liquid Glass droplet can swell larger than the bar
+                    BoxWithConstraints(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .pointerInput(tabs.size, tabs.map { it.key }) {
+                                    val count = tabs.size.coerceAtLeast(1)
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { offset ->
+                                            if (size.width > 0) {
+                                                val slotW = size.width.toFloat() / count
+                                                dragIndex = ((offset.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                            }
+                                        },
+                                        onHorizontalDrag = { change, _ ->
+                                            change.consume()
+                                            if (size.width > 0) {
+                                                val slotW = size.width.toFloat() / count
+                                                dragIndex =
+                                                    ((change.position.x / slotW) - 0.5f)
+                                                        .coerceIn(0f, (count - 1).toFloat())
+                                            }
+                                        },
+                                        onDragCancel = { dragIndex = null },
+                                        onDragEnd = {
+                                            val finalIdx =
+                                                dragIndex
+                                                    ?.let { kotlin.math.round(it).toInt() }
+                                                    ?.coerceIn(0, tabs.lastIndex)
+                                            dragIndex = null
+                                            if (finalIdx != null && finalIdx != selectedIndex) {
+                                                tabs[finalIdx].onClick()
+                                            }
+                                        },
+                                    )
+                                },
+                    ) {
+                        val tabCount = tabs.size.coerceAtLeast(1)
+                        val slotWidth = maxWidth / tabCount
+                        val slotWidthPx = with(density) { slotWidth.toPx() }
+                        // Spring-animated, expanding Liquid Glass lens droplet behind the active tab
+                        QuietGlassLensPill(
+                            isBackdropDark = isBackdropDark,
+                            expandProgress = lensExpand,
+                            modifier =
+                                Modifier
+                                    .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
+                                    .width(slotWidth)
+                                    .height(48.dp)
+                                    .graphicsLayer {
+                                        scaleX = lensScaleX
+                                        scaleY = lensScaleY
+                                        clip = false
+                                    },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            tabs.forEachIndexed { idx, tab ->
+                                val isActive = if (isDragging) kotlin.math.round(targetIndex).toInt() == idx else idx == selectedIndex
+                                val itemLiftScale = if (!glassPolicy.reduceMotion && isActive) 1f + 0.06f * lensExpand else 1f
+                                LibraryBarItem(
+                                    icon = tab.icon,
+                                    label = tab.label,
+                                    selected = isActive,
+                                    selectedColor = selectedColor,
+                                    unselectedColor = unselectedColor,
+                                    floatingPill = true,
+                                    reduceMotion = glassPolicy.reduceMotion,
+                                    onClick = tab.onClick,
+                                    modifier =
+                                        Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .graphicsLayer {
+                                                scaleX = itemLiftScale
+                                                scaleY = itemLiftScale
+                                            },
+                                )
+                            }
+                        }
+                    }
                 }
-                if ("sources" in enabledItems) {
-                    LibraryBarItem(
-                        icon = Lucide.Cloud,
-                        label = stringResource(UiR.string.nav_sources),
-                        selected = activeKey == "sources",
-                        onClick = onSources,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if ("toolbox" in enabledItems) {
-                    LibraryBarItem(
-                        icon = Lucide.ToolCase,
-                        label = stringResource(UiR.string.nav_toolbox),
-                        selected = activeKey == "toolbox",
-                        onClick = onToolbox,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if ("stats" in enabledItems) {
-                    LibraryBarItem(
-                        icon = Lucide.Clock,
-                        label = stringResource(UiR.string.nav_stats),
-                        selected = activeKey == "stats",
-                        onClick = onStats,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if ("settings" in enabledItems) {
-                    LibraryBarItem(
-                        icon = Lucide.Settings,
-                        label = stringResource(UiR.string.nav_settings),
-                        selected = activeKey == "settings",
-                        onClick = onSettings,
-                        modifier = Modifier.weight(1f),
-                    )
+            }
+        }
+    } else {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (tab in tabs) {
+                        LibraryBarItem(
+                            icon = tab.icon,
+                            label = tab.label,
+                            selected = tab.key == activeKey,
+                            selectedColor = MaterialTheme.colorScheme.primary,
+                            unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            floatingPill = false,
+                            onClick = tab.onClick,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -2325,7 +2543,7 @@ private fun CollectionRowCard(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -2355,19 +2573,34 @@ private fun LibraryBarItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedColor: Color = MaterialTheme.colorScheme.primary,
+    unselectedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    floatingPill: Boolean = false,
+    reduceMotion: Boolean = false,
 ) {
-    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+    val color = if (selected) selectedColor else unselectedColor
+    val rippleColor = selectedColor.copy(alpha = 0.08f)
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && floatingPill && !reduceMotion) 0.92f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "library_bar_item_scale",
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
         modifier =
             modifier
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }.then(if (floatingPill) Modifier.clip(CircleShape) else Modifier)
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = ripple(bounded = true, color = rippleColor),
+                    indication = if (floatingPill) null else ripple(bounded = true, color = rippleColor),
                     onClick = onClick,
-                ).padding(vertical = 10.dp),
+                ).padding(vertical = if (floatingPill) 6.dp else 10.dp),
     ) {
         Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(2.dp))

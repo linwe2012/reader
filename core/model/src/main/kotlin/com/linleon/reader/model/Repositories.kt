@@ -12,6 +12,13 @@ interface BookRepository {
 
     suspend fun getBook(bookId: BookId): Book?
 
+    /** Fetches the most recently opened local book directly without observing the entire table. */
+    suspend fun getLastOpenedLocalBook(): Book? =
+        observeBooks()
+            .first()
+            .filter { it.downloadState == DownloadState.LOCAL && it.lastOpenedAtEpochMs != null }
+            .maxByOrNull { it.lastOpenedAtEpochMs ?: 0L }
+
     /** One snapshot for scan matching, without collection joins or UI sorting. */
     suspend fun getScanLookupBooks(): List<ScanLookupBook> = observeBooks().first().map(ScanLookupBook::fromBook)
 

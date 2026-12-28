@@ -1334,8 +1334,7 @@ private fun TtsPlayerStylePreview(
                         enabled = isGlass,
                         captureVitro = isLiquid,
                         captureFrosted = isGlass && !isLiquid,
-                    )
-                    .background(chrome.bg)
+                    ).background(chrome.bg)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {

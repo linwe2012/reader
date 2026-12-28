@@ -35,7 +35,6 @@ import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.IndexedTextBookSession
 import com.linleon.reader.model.IrFallbackReason
 import com.linleon.reader.model.IrMathFormat
-import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiTranslationResult
@@ -227,8 +226,9 @@ class ReaderViewModel(
     private val debounceDelayMs: Long = DEFAULT_DEBOUNCE_MS,
     private val readingStatsRepository: com.linleon.reader.model.ReadingStatsRepository =
         com.linleon.reader.model.ReadingStatsRepository.NoOp,
+    private val initialBook: Book? = null,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(ReaderUiState(isLoading = true))
+    private val _uiState = MutableStateFlow(ReaderUiState(book = initialBook, isLoading = true))
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     private val _openedPublication = MutableStateFlow<OpenedPublication?>(null)
@@ -257,6 +257,7 @@ class ReaderViewModel(
     private var lastStatsLine: Int? = null
     private var lastStatsChapter: String? = null
     private var lastStatsProgression: Double? = null
+    private var lastAppliedKeepScreenOnMinutes: Int? = null
 
     init {
         observeSettings()
@@ -269,7 +270,19 @@ class ReaderViewModel(
     private fun observeSettings() {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
+                val configuredMinutes = settings.sanitizedKeepScreenOnMinutes
+                val prevConfigured = lastAppliedKeepScreenOnMinutes
+                lastAppliedKeepScreenOnMinutes = configuredMinutes
                 _uiState.update { it.copy(settings = settings) }
+                if (prevConfigured != configuredMinutes) {
+                    if (configuredMinutes > 0 && !settings.keepScreenOnWhileReading) {
+                        val seconds = configuredMinutes * SECONDS_PER_MINUTE
+                        _uiState.update { it.copy(keepScreenOnRemainingSeconds = seconds) }
+                        startKeepAwakeLoopIfNeeded()
+                    } else if (configuredMinutes == 0 && prevConfigured != null && prevConfigured > 0) {
+                        cancelKeepScreenOn(silent = true)
+                    }
+                }
             }
         }
     }
@@ -292,8 +305,8 @@ class ReaderViewModel(
 
     private fun observeBookState() {
         viewModelScope.launch {
-            bookRepository.observeBooks(LibraryQuery()).collect { books ->
-                val updated = books.firstOrNull { it.id == bookId } ?: return@collect
+            bookRepository.observeBook(bookId).collect { updated ->
+                if (updated == null) return@collect
                 val previous = _uiState.value.book
                 _uiState.update { it.copy(book = updated) }
                 // Initial local book opening is handled by loadBook(); only reopen here if a remote
@@ -316,9 +329,10 @@ class ReaderViewModel(
     private fun loadBook() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val bookDeferred = async(Dispatchers.IO) { bookRepository.getBook(bookId) }
+            val preloadedBook = initialBook?.takeIf { it.id == bookId }
+            val bookDeferred = if (preloadedBook == null) async(Dispatchers.IO) { bookRepository.getBook(bookId) } else null
             val progressDeferred = async(Dispatchers.IO) { progressRepository.getProgress(bookId) }
-            val book = bookDeferred.await()
+            val book = preloadedBook ?: bookDeferred?.await()
             if (book == null) {
                 progressDeferred.cancel()
                 _uiState.update { it.copy(isLoading = false, errorMessage = "Book not found") }
@@ -370,6 +384,13 @@ class ReaderViewModel(
                 val irFile = irFileResult.getOrNull()
                 if (irFile != null) {
                     val nativeMathEnabled = _uiState.value.settings.irNativeMathEnabled
+                    val initialLine =
+                        restoredLocator
+                            ?.href
+                            ?.takeIf { it.startsWith(LINE_HREF_PREFIX) }
+                            ?.removePrefix(LINE_HREF_PREFIX)
+                            ?.toIntOrNull()
+                    val initialProgression = savedProgress?.progression ?: 0.0
                     when (
                         val outcome =
                             NativeBookIrSession.open(
@@ -378,6 +399,9 @@ class ReaderViewModel(
                                 mode = effectiveMode,
                                 supportsSvg = true,
                                 supportsMath = nativeMathEnabled,
+                                cacheDir = appContext?.cacheDir,
+                                initialLine = initialLine,
+                                initialProgression = initialProgression,
                             )
                     ) {
                         is NativeIrOpenOutcome.Ready -> {
@@ -387,16 +411,24 @@ class ReaderViewModel(
                             activeTextSession = null
                             _openedPublication.value = null
                             openedLocalPath = book.localFilePath
+                            val effectiveLocator =
+                                if (initialLine != null &&
+                                    !outcome.session.isLineConsistentWithProgression(initialLine, initialProgression)
+                                ) {
+                                    null
+                                } else {
+                                    restoredLocator
+                                }
                             _uiState.update {
                                 it.copy(
                                     book = book,
                                     isLoading = false,
                                     isFixedLayout = false,
                                     analyzedTextBook = outcome.analyzedBook,
-                                    textWindow = null,
+                                    textWindow = outcome.initialWindow,
                                     tocItems = outcome.analyzedBook.tocItems,
-                                    currentLocator = restoredLocator,
-                                    currentProgression = savedProgress?.progression ?: 0.0,
+                                    currentLocator = effectiveLocator,
+                                    currentProgression = initialProgression,
                                     isUsingNativeIrEngine = true,
                                     activeRenderEngineMode = effectiveMode,
                                     renderEngineFallbackReason = IrFallbackReason.NONE,
@@ -573,7 +605,6 @@ class ReaderViewModel(
         savedProgress: ReadingProgress?,
         restoredLocator: LocatorData?,
     ) {
-        val aiStatus = localLlmAdvisor?.availability()
         val defaultPreset =
             if (book.format == BookFormat.MARKDOWN) {
                 HeadingPreset.OFF
@@ -581,10 +612,10 @@ class ReaderViewModel(
                 HeadingPreset.ENGLISH_CHAPTER
             }
         val defaultMode =
-            when {
-                book.format == BookFormat.MARKDOWN -> HeadingDetectionMode.OFF
-                aiStatus?.isAvailable == true -> HeadingDetectionMode.AI_PATTERN
-                else -> HeadingDetectionMode.HEURISTICS
+            if (book.format == BookFormat.MARKDOWN) {
+                HeadingDetectionMode.OFF
+            } else {
+                HeadingDetectionMode.HEURISTICS
             }
         val savedConfig =
             textStructureRepository?.getRuleConfig(book.id)
@@ -594,7 +625,6 @@ class ReaderViewModel(
                     preset = defaultPreset,
                     detectionMode = defaultMode,
                 )
-        _uiState.update { it.copy(aiAvailability = aiStatus) }
 
         // Fast path for TXT: persistent byte-offset index cache + bounded sliding window streaming.
         // Works for both local files and seekable SAF/MediaStore URIs with no 24 MB ceiling.
@@ -602,7 +632,7 @@ class ReaderViewModel(
             val indexedResult = openIndexedTxtBook(book, savedConfig, savedProgress, restoredLocator)
             if (indexedResult != null) {
                 indexedResult
-                    .onSuccess { (session, window, sample) ->
+                    .onSuccess { (session, window) ->
                         activeTextSession?.close()
                         activeTextSession = session
                         openedLocalPath = book.localFilePath
@@ -611,7 +641,7 @@ class ReaderViewModel(
                                 book = book,
                                 isLoading = false,
                                 isFixedLayout = false,
-                                rawText = sample,
+                                rawText = "",
                                 detectedTextCharset = session.index.charsetName,
                                 analyzedTextBook = window.analyzedBook,
                                 textWindow = window,
@@ -680,7 +710,7 @@ class ReaderViewModel(
         config: HeadingRuleConfig,
         savedProgress: ReadingProgress?,
         restoredLocator: LocatorData?,
-    ): Result<Triple<IndexedTextBookSession, TextBookWindow, String>>? =
+    ): Result<Pair<IndexedTextBookSession, TextBookWindow>>? =
         withContext(Dispatchers.IO) {
             val source = openSeekableTxtSource(book) ?: return@withContext null
             runCatching {
@@ -706,12 +736,25 @@ class ReaderViewModel(
                             session.openWindowForProgression(savedProgress?.progression ?: 0.0)
                         else -> session.openWindowForChunk(0)
                     }
-                val sample = session.readSampleText(maxBytes = INDEX_PREVIEW_SAMPLE_BYTES)
-                Triple(session, window, sample)
+                session to window
             }.onFailure {
                 runCatching { source.close() }
             }
         }
+
+    private suspend fun ensureIndexedSampleLoaded(): String {
+        val existing = _uiState.value.rawText
+        if (existing.isNotEmpty()) return existing
+        val session = activeTextSession ?: return ""
+        val sample =
+            withContext(Dispatchers.IO) {
+                runCatching { session.readSampleText(maxBytes = INDEX_PREVIEW_SAMPLE_BYTES) }.getOrDefault("")
+            }
+        if (sample.isNotEmpty()) {
+            _uiState.update { cur -> if (cur.rawText.isEmpty()) cur.copy(rawText = sample) else cur }
+        }
+        return sample
+    }
 
     private fun openSeekableTxtSource(book: Book): SeekableTextSource? {
         val localPath = book.localFilePath?.takeIf { it.isNotBlank() }
@@ -776,23 +819,35 @@ class ReaderViewModel(
     }
 
     fun requestTextWindowForLine(lineIndex: Int) {
-        val session = activeTextSession ?: return
+        val textSession = activeTextSession
+        val irSession = activeNativeIrSession
+        if (textSession == null && irSession == null) return
         val current = _uiState.value.textWindow
         if (current != null && lineIndex in current.startLineIndex until current.endLineIndexExclusive) return
         windowJob?.cancel()
         windowJob =
             viewModelScope.launch {
-                val window = withContext(Dispatchers.IO) { session.openWindowForLine(lineIndex) }
+                val window =
+                    withContext(Dispatchers.IO) {
+                        textSession?.openWindowForLine(lineIndex)
+                            ?: irSession?.openWindowForLine(lineIndex)
+                    } ?: return@launch
                 _uiState.update { it.copy(textWindow = window, analyzedTextBook = window.analyzedBook) }
             }
     }
 
     fun requestTextWindowForProgression(progression: Double) {
-        val session = activeTextSession ?: return
+        val textSession = activeTextSession
+        val irSession = activeNativeIrSession
+        if (textSession == null && irSession == null) return
         windowJob?.cancel()
         windowJob =
             viewModelScope.launch {
-                val window = withContext(Dispatchers.IO) { session.openWindowForProgression(progression) }
+                val window =
+                    withContext(Dispatchers.IO) {
+                        textSession?.openWindowForProgression(progression)
+                            ?: irSession?.openWindowForProgression(progression)
+                    } ?: return@launch
                 _uiState.update { it.copy(textWindow = window, analyzedTextBook = window.analyzedBook) }
             }
     }
@@ -801,14 +856,20 @@ class ReaderViewModel(
         direction: Int,
         anchorLine: Int,
     ) {
-        val session = activeTextSession ?: return
+        val textSession = activeTextSession
+        val irSession = activeNativeIrSession
+        if (textSession == null && irSession == null) return
         val current = _uiState.value.textWindow ?: return
         if (direction > 0 && !current.hasMoreAfter) return
         if (direction < 0 && !current.hasMoreBefore) return
         if (windowJob?.isActive == true) return
         windowJob =
             viewModelScope.launch {
-                val shifted = withContext(Dispatchers.IO) { session.shiftWindow(current, direction, anchorLine) }
+                val shifted =
+                    withContext(Dispatchers.IO) {
+                        textSession?.shiftWindow(current, direction, anchorLine)
+                            ?: irSession?.shiftWindow(current, direction, anchorLine)
+                    } ?: return@launch
                 if (shifted.startChunk != current.startChunk || shifted.endChunkInclusive != current.endChunkInclusive) {
                     _uiState.update { it.copy(textWindow = shifted, analyzedTextBook = shifted.analyzedBook) }
                 }
@@ -1091,7 +1152,8 @@ class ReaderViewModel(
             return
         }
         viewModelScope.launch {
-            val sample = state.rawText.take(config.aiSampleChars.coerceAtLeast(1_000))
+            val fullSample = ensureIndexedSampleLoaded()
+            val sample = fullSample.take(config.aiSampleChars.coerceAtLeast(1_000))
             val result = advisor.suggestPattern(book.title, sample)
             _uiState.update { it.copy(aiPatternStatus = result.statusMessage) }
             onResult(result.pattern)
@@ -1115,11 +1177,12 @@ class ReaderViewModel(
             return
         }
         viewModelScope.launch {
+            val fullSample = ensureIndexedSampleLoaded()
             val existing =
                 TextBookAnalyzer
-                    .preview(state.rawText, book.format, book.title, config)
+                    .preview(fullSample, book.format, book.title, config)
                     .headings
-            val result = advisor.suggestStructure(book.title, state.rawText.take(LLM_SAMPLE_LIMIT), existing)
+            val result = advisor.suggestStructure(book.title, fullSample.take(LLM_SAMPLE_LIMIT), existing)
             _uiState.update { it.copy(llmSuggestionResult = result) }
         }
     }
@@ -1255,6 +1318,7 @@ class ReaderViewModel(
             lastTimeTickEpochMs = nowEpochMs
         }
         lastActivityEpochMs = nowEpochMs
+        refreshConfiguredKeepScreenOn()
     }
 
     /** Tracks foreground/background state and owns the idle-aware reading timer loop. */
@@ -1268,8 +1332,21 @@ class ReaderViewModel(
             lastTimeTickEpochMs = now
             lastActivityEpochMs = now
             startReadingTimeLoop()
+            refreshConfiguredKeepScreenOn()
         }
         isReaderForeground = active
+    }
+
+    private fun refreshConfiguredKeepScreenOn() {
+        val settings = _uiState.value.settings
+        val configuredMinutes = settings.sanitizedKeepScreenOnMinutes
+        if (configuredMinutes > 0 && !settings.keepScreenOnWhileReading) {
+            val seconds = configuredMinutes * SECONDS_PER_MINUTE
+            if (_uiState.value.keepScreenOnRemainingSeconds < seconds) {
+                _uiState.update { it.copy(keepScreenOnRemainingSeconds = seconds) }
+            }
+            startKeepAwakeLoopIfNeeded()
+        }
     }
 
     private fun startReadingTimeLoop() {
@@ -1466,6 +1543,7 @@ class ReaderViewModel(
         _uiState.update { it.copy(showHeadingRulesSheet = visible, showOverlay = if (visible) false else it.showOverlay) }
         if (visible) {
             viewModelScope.launch {
+                ensureIndexedSampleLoaded()
                 val status = localLlmAdvisor?.availability()
                 _uiState.update { it.copy(aiAvailability = status) }
             }
@@ -1962,6 +2040,7 @@ class ReaderViewModel(
                 delay(SEARCH_DEBOUNCE_MS)
                 val limitPlusOne = MAX_SEARCH_RESULTS + 1
                 val session = activeTextSession
+                val irSession = activeNativeIrSession
                 val analyzed = _uiState.value.analyzedTextBook
                 val opened = _openedPublication.value
                 val rawMatches: List<TextSearchMatch> =
@@ -1969,6 +2048,25 @@ class ReaderViewModel(
                         session != null -> {
                             withContext(Dispatchers.IO) {
                                 session
+                                    .searchAll(
+                                        query = needle,
+                                        maxResults = limitPlusOne,
+                                        isCancelled = { !isActive },
+                                    ).map { hit ->
+                                        TextSearchMatch(
+                                            lineIndex = hit.lineIndex,
+                                            snippet = hit.snippet,
+                                            chapterTitle = hit.chapterTitle,
+                                            progression = hit.progression,
+                                            matchStart = hit.matchStartInSnippet,
+                                            matchEnd = hit.matchEndInSnippet,
+                                        )
+                                    }
+                            }
+                        }
+                        irSession != null -> {
+                            withContext(Dispatchers.IO) {
+                                irSession
                                     .searchAll(
                                         query = needle,
                                         maxResults = limitPlusOne,

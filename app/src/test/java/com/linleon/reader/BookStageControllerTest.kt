@@ -101,6 +101,38 @@ class BookStageControllerTest {
     }
 
     @Test
+    fun openImmediatelyMountsBookDirectlyInOpenPhaseAndClosesCleanly() {
+        val controller = BookStageController()
+        val scope = CoroutineScope(SupervisorJob() + PausedDispatcher())
+
+        controller.openImmediately(
+            book = sampleBook,
+            speed = BookAnimationSpeed.STANDARD,
+            scope = scope,
+        )
+
+        assertEquals(BookStagePhase.OPEN, controller.phase)
+        assertEquals(sampleBook, controller.activeBook)
+        assertNull(controller.activeOrigin)
+        assertTrue(controller.isBookMounted)
+        assertFalse(controller.isTransitioning)
+        assertTrue(controller.useFallbackAnimation)
+        assertEquals(1f, controller.rawProgress.value, 0.0001f)
+
+        controller.close(
+            latestOrigin = sampleOrigin,
+            speed = BookAnimationSpeed.STANDARD,
+            reduceMotion = false,
+            scope = scope,
+        )
+
+        assertEquals(BookStagePhase.CLOSING, controller.phase)
+        assertEquals(sampleOrigin, controller.activeOrigin)
+        assertFalse(controller.useFallbackAnimation)
+        assertTrue(controller.useSpineClosePath)
+    }
+
+    @Test
     fun isBookStageOnTopHidesStageWhenSwitchingLibraryTabs() {
         assertTrue(
             isBookStageOnTop(

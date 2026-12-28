@@ -447,13 +447,36 @@ fun QuietSegmentedControl(
     }
     val count = items.size.coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, count - 1)
+    val insideGlass = LocalInsideQuietGlassSurface.current
+    val insideLiquid = LocalInsideLiquidGlass.current
     val trackShape = RoundedCornerShape(12.dp)
     val pillShape = RoundedCornerShape(9.dp)
     val trackFill =
-        if (chrome.isDark) {
+        if (insideGlass) {
+            if (chrome.isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.08f)
+        } else if (chrome.isDark) {
             Color.Black.copy(alpha = 0.28f)
         } else {
             chrome.ink.copy(alpha = 0.07f)
+        }
+    val pillFill =
+        if (insideGlass) {
+            if (chrome.isDark) {
+                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
+            } else {
+                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
+            }
+        } else {
+            chrome.card
+        }
+    val pillBorder =
+        if (insideGlass) {
+            BorderStroke(
+                0.6.dp,
+                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
+            )
+        } else {
+            null
         }
     val segmentGap = 2.dp
     val density = LocalDensity.current
@@ -473,15 +496,16 @@ fun QuietSegmentedControl(
             animationSpec =
                 spring(
                     stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    dampingRatio = if (insideGlass) 0.78f else Spring.DampingRatioNoBouncy,
                 ),
             label = "quiet segmented pill offset",
         )
         if (rowHeightPx > 0) {
             Surface(
                 shape = pillShape,
-                color = chrome.card,
-                shadowElevation = if (chrome.isDark) 0.dp else 1.dp,
+                color = pillFill,
+                border = pillBorder,
+                shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
                 tonalElevation = 0.dp,
                 modifier =
                     Modifier
@@ -537,13 +561,36 @@ private fun CompactQuietSegmentedControl(
 ) {
     val count = items.size.coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, count - 1)
+    val insideGlass = LocalInsideQuietGlassSurface.current
+    val insideLiquid = LocalInsideLiquidGlass.current
     val trackShape = RoundedCornerShape(12.dp)
     val pillShape = RoundedCornerShape(9.dp)
     val trackFill =
-        if (chrome.isDark) {
+        if (insideGlass) {
+            if (chrome.isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.08f)
+        } else if (chrome.isDark) {
             Color.Black.copy(alpha = 0.28f)
         } else {
             chrome.ink.copy(alpha = 0.07f)
+        }
+    val pillFill =
+        if (insideGlass) {
+            if (chrome.isDark) {
+                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
+            } else {
+                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
+            }
+        } else {
+            chrome.card
+        }
+    val pillBorder =
+        if (insideGlass) {
+            BorderStroke(
+                0.6.dp,
+                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
+            )
+        } else {
+            null
         }
     val segmentGap = 2.dp
     val density = LocalDensity.current
@@ -566,7 +613,7 @@ private fun CompactQuietSegmentedControl(
         animationSpec =
             spring(
                 stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = Spring.DampingRatioNoBouncy,
+                dampingRatio = if (insideGlass) 0.78f else Spring.DampingRatioNoBouncy,
             ),
         label = "quiet compact segmented pill offset",
     )
@@ -575,7 +622,7 @@ private fun CompactQuietSegmentedControl(
         animationSpec =
             spring(
                 stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = Spring.DampingRatioNoBouncy,
+                dampingRatio = if (insideGlass) 0.78f else Spring.DampingRatioNoBouncy,
             ),
         label = "quiet compact segmented pill width",
     )
@@ -590,8 +637,9 @@ private fun CompactQuietSegmentedControl(
         if (rowHeightPx > 0 && pillWidth > 0.dp) {
             Surface(
                 shape = pillShape,
-                color = chrome.card,
-                shadowElevation = if (chrome.isDark) 0.dp else 1.dp,
+                color = pillFill,
+                border = pillBorder,
+                shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
                 tonalElevation = 0.dp,
                 modifier =
                     Modifier
@@ -702,9 +750,12 @@ fun QuietChoicePill(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val tokens = chrome ?: rememberMaterialQuietChrome()
+    val insideGlass = LocalInsideQuietGlassSurface.current
     val shape = RoundedCornerShape(999.dp)
     val unselectedBg =
-        if (tokens.isDark) {
+        if (insideGlass) {
+            if (tokens.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+        } else if (tokens.isDark) {
             Color.Black.copy(alpha = 0.24f)
         } else {
             tokens.ink.copy(alpha = 0.06f)
@@ -717,11 +768,18 @@ fun QuietChoicePill(
         targetValue = if (selected) tokens.accent else tokens.inkMuted,
         label = "quiet choice pill text",
     )
+    val glassPillBorder =
+        if (insideGlass && selected) {
+            BorderStroke(0.75.dp, tokens.accent.copy(alpha = 0.45f))
+        } else {
+            null
+        }
     Box(
         modifier =
             modifier
                 .clip(shape)
                 .background(containerColor, shape)
+                .then(if (glassPillBorder != null) Modifier.border(glassPillBorder, shape) else Modifier)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -879,25 +937,39 @@ fun QuietGroupCard(
     itemSpacing: Dp = QUIET_CARD_VERTICAL_SPACING_DP.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val glassEnabled = LocalQuietGlassEnabled.current
+    val insideGlass = LocalInsideQuietGlassSurface.current
+    val insideLiquid = LocalInsideLiquidGlass.current
     val alphaScale = containerAlpha.coerceIn(0f, 1f)
     val baseBg =
-        if (glassEnabled) {
-            chrome.groupBg.copy(alpha = if (chrome.isDark) 0.48f else 0.56f)
+        if (insideGlass) {
+            if (chrome.isDark) {
+                Color.White.copy(alpha = if (insideLiquid) 0.08f else 0.07f)
+            } else {
+                Color.White.copy(alpha = if (insideLiquid) 0.34f else 0.44f)
+            }
         } else {
             chrome.groupBg
         }
     val cardBg = baseBg.copy(alpha = baseBg.alpha * alphaScale)
     val cardShape = RoundedCornerShape(16.dp)
+    val effectiveBorder =
+        border ?: if (insideGlass) {
+            BorderStroke(
+                0.5.dp,
+                Color.White.copy(alpha = if (chrome.isDark) 0.14f else 0.48f),
+            )
+        } else {
+            null
+        }
     val scaledBorder =
-        if (border == null || alphaScale <= 0.01f) {
+        if (effectiveBorder == null || alphaScale <= 0.01f) {
             null
         } else {
-            val brush = border.brush
+            val brush = effectiveBorder.brush
             if (brush is SolidColor) {
-                BorderStroke(border.width, brush.value.copy(alpha = brush.value.alpha * alphaScale))
+                BorderStroke(effectiveBorder.width, brush.value.copy(alpha = brush.value.alpha * alphaScale))
             } else {
-                border
+                effectiveBorder
             }
         }
     Column(
@@ -1491,6 +1563,7 @@ fun QuietSnackbarHost(
     modifier: Modifier = Modifier,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
+    val liquidGlass = LocalQuietGlassLiquid.current
     SnackbarHost(
         hostState = hostState,
         modifier = modifier,
@@ -1498,21 +1571,33 @@ fun QuietSnackbarHost(
         val isDark = LocalReaderIsDark.current
         val colorScheme = MaterialTheme.colorScheme
         val containerColor = if (isDark) colorScheme.surfaceContainerHigh else colorScheme.surface
-        val contentColor = colorScheme.onSurface
+        val chrome =
+            rememberMaterialQuietChrome().copy(
+                isDark = isDark,
+                surface = containerColor,
+                ink = colorScheme.onSurface,
+            )
         val shape = RoundedCornerShape(14.dp)
-        Box(
-            modifier =
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .quietGlassBackground(
-                        color = containerColor,
-                        isDark = isDark,
-                        shape = shape,
-                        enabled = glassEnabled,
-                        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                        shadowElevation = 6.dp,
-                    ),
+        QuietGlassSurface(
+            chrome = chrome,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            shape = shape,
+            color = containerColor,
+            contentColor = colorScheme.onSurface,
+            border = BorderStroke(0.5.dp, colorScheme.outlineVariant),
+            shadowElevation = 6.dp,
+            glassEnabled = glassEnabled,
+            liquidGlass = liquidGlass,
+            isTextOverlay = true,
         ) {
+            val adaptiveInk = LocalQuietGlassContentColor.current
+            val contentColor = adaptiveInk ?: colorScheme.onSurface
+            val actionColor =
+                if (adaptiveInk != null) {
+                    resolveAdaptiveGlassAccent(colorScheme.primary, adaptiveInk, isDark)
+                } else {
+                    colorScheme.primary
+                }
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1529,7 +1614,7 @@ fun QuietSnackbarHost(
                     Text(
                         text = actionLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = colorScheme.primary,
+                        color = actionColor,
                         modifier = Modifier.clickable { data.performAction() },
                     )
                 }
