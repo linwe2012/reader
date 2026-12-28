@@ -303,8 +303,13 @@ class CustomDictionaryRegistry(
             }
         }
         return scored
-            .sortedWith(compareBy({ it.first }, { it.second.entry.title.resolve(languageTag).lowercase() }))
-            .take(limit)
+            .sortedWith(
+                compareBy({ it.first }, {
+                    it.second.entry.title
+                        .resolve(languageTag)
+                        .lowercase()
+                }),
+            ).take(limit)
             .map { it.second }
     }
 
@@ -335,8 +340,17 @@ class CustomDictionaryRegistry(
             normQuery.isNotEmpty() && normAliases.any { normQuery in it } -> 5
             rawLower.isNotEmpty() && entry.reading.lowercase().contains(rawLower) -> 6
             rawLower.isNotEmpty() && pack.resolveCategory(entry.category, languageTag).lowercase().contains(rawLower) -> 7
-            rawLower.isNotEmpty() && entry.summary.resolve(languageTag).lowercase().contains(rawLower) -> 8
-            rawLower.isNotEmpty() && entry.summary.en.lowercase().contains(rawLower) -> 9
+            rawLower.isNotEmpty() &&
+                entry.summary
+                    .resolve(languageTag)
+                    .lowercase()
+                    .contains(rawLower)
+            -> 8
+            rawLower.isNotEmpty() &&
+                entry.summary.en
+                    .lowercase()
+                    .contains(rawLower)
+            -> 9
             else -> null
         }
     }

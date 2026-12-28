@@ -470,7 +470,9 @@ internal fun DictionaryEntryDetailDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = selected.match.pack.name.resolve(languageTag),
+                                text =
+                                    selected.match.pack.name
+                                        .resolve(languageTag),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = chrome.inkMuted,
                                 maxLines = 1,
