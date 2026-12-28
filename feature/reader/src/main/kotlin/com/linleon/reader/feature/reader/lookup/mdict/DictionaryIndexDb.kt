@@ -79,6 +79,17 @@ data class ExternalDictionaryHit(
     val format: ExternalDictionaryFormat,
 )
 
+/** Lightweight entry preview returned when browsing or filtering external dictionaries. */
+data class ExternalEntryPreview(
+    val dictionaryId: String,
+    val dictionaryTitle: String,
+    val headword: String,
+    val reading: String = "",
+    val partOfSpeech: String = "",
+    val preview: String = "",
+    val format: ExternalDictionaryFormat,
+)
+
 /** Raw entry tuple passed during streaming catalog import. */
 data class CatalogImportEntry(
     val lookupKey: String,
@@ -337,6 +348,152 @@ object DictionaryIndexDb {
         }
         return emptyList()
     }
+
+    /** Lists or filters headwords in an MDict SQLite index without decompressing article bodies. */
+    fun browseMdict(
+        meta: InstalledExternalDictionary,
+        db: SQLiteDatabase,
+        query: String,
+        limit: Int = DEFAULT_BROWSE_LIMIT,
+    ): List<ExternalEntryPreview> {
+        if (limit <= 0) return emptyList()
+        val norm = normalizeLookupKey(query)
+        val list = mutableListOf<ExternalEntryPreview>()
+        val cursor =
+            if (norm.isEmpty()) {
+                db.rawQuery(
+                    "SELECT raw_key FROM mdict_entries ORDER BY id LIMIT ?",
+                    arrayOf(limit.toString()),
+                )
+            } else {
+                db.rawQuery(
+                    "SELECT raw_key FROM mdict_entries WHERE norm_key LIKE ? " +
+                        "ORDER BY (norm_key = ?) DESC, length(norm_key) ASC LIMIT ?",
+                    arrayOf("$norm%", norm, limit.toString()),
+                )
+            }
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    ExternalEntryPreview(
+                        dictionaryId = meta.id,
+                        dictionaryTitle = meta.title,
+                        headword = c.getString(0),
+                        format = ExternalDictionaryFormat.MDICT,
+                    ),
+                )
+            }
+        }
+        if (norm.isNotEmpty() && list.size < limit) {
+            val remaining = limit - list.size
+            val existing = list.mapTo(HashSet()) { it.headword }
+            db
+                .rawQuery(
+                    "SELECT raw_key FROM mdict_entries WHERE norm_key LIKE ? AND norm_key NOT LIKE ? LIMIT ?",
+                    arrayOf("%$norm%", "$norm%", remaining.toString()),
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val word = c.getString(0)
+                        if (existing.add(word)) {
+                            list.add(
+                                ExternalEntryPreview(
+                                    dictionaryId = meta.id,
+                                    dictionaryTitle = meta.title,
+                                    headword = word,
+                                    format = ExternalDictionaryFormat.MDICT,
+                                ),
+                            )
+                        }
+                    }
+                }
+        }
+        return list
+    }
+
+    /** Lists or filters entries in a Free Catalog SQLite dictionary with short definition previews. */
+    fun browseCatalog(
+        meta: InstalledExternalDictionary,
+        db: SQLiteDatabase,
+        query: String,
+        limit: Int = DEFAULT_BROWSE_LIMIT,
+    ): List<ExternalEntryPreview> {
+        if (limit <= 0) return emptyList()
+        val norm = normalizeLookupKey(query)
+        val raw = query.trim()
+        val list = mutableListOf<ExternalEntryPreview>()
+        val cursor =
+            if (norm.isEmpty() && raw.isEmpty()) {
+                db.rawQuery(
+                    "SELECT headword, reading, pos, definition FROM catalog_entries ORDER BY id LIMIT ?",
+                    arrayOf(limit.toString()),
+                )
+            } else {
+                db.rawQuery(
+                    "SELECT headword, reading, pos, definition FROM catalog_entries WHERE norm_key LIKE ? " +
+                        "ORDER BY (norm_key = ?) DESC, length(norm_key) ASC LIMIT ?",
+                    arrayOf("$norm%", norm, limit.toString()),
+                )
+            }
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    ExternalEntryPreview(
+                        dictionaryId = meta.id,
+                        dictionaryTitle = meta.title,
+                        headword = c.getString(0),
+                        reading = c.getString(1),
+                        partOfSpeech = c.getString(2),
+                        preview =
+                            c
+                                .getString(3)
+                                .replace(MULTI_SPACE_PREVIEW_REGEX, " ")
+                                .trim()
+                                .take(PREVIEW_MAX_CHARS),
+                        format = ExternalDictionaryFormat.CATALOG_SQLITE,
+                    ),
+                )
+            }
+        }
+        if ((norm.isNotEmpty() || raw.isNotEmpty()) && list.size < limit) {
+            val remaining = limit - list.size
+            val existing = list.mapTo(HashSet()) { it.headword + "\u0000" + it.reading }
+            val term = norm.ifEmpty { raw }
+            db
+                .rawQuery(
+                    "SELECT headword, reading, pos, definition FROM catalog_entries " +
+                        "WHERE (norm_key LIKE ? OR definition LIKE ?) AND norm_key NOT LIKE ? LIMIT ?",
+                    arrayOf("%$term%", "%$raw%", "$norm%", remaining.toString()),
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val word = c.getString(0)
+                        val reading = c.getString(1)
+                        if (existing.add(word + "\u0000" + reading)) {
+                            list.add(
+                                ExternalEntryPreview(
+                                    dictionaryId = meta.id,
+                                    dictionaryTitle = meta.title,
+                                    headword = word,
+                                    reading = reading,
+                                    partOfSpeech = c.getString(2),
+                                    preview =
+                                        c
+                                            .getString(3)
+                                            .replace(MULTI_SPACE_PREVIEW_REGEX, " ")
+                                            .trim()
+                                            .take(PREVIEW_MAX_CHARS),
+                                    format = ExternalDictionaryFormat.CATALOG_SQLITE,
+                                ),
+                            )
+                        }
+                    }
+                }
+        }
+        return list
+    }
+
+    private const val DEFAULT_BROWSE_LIMIT = 80
+    private const val PREVIEW_MAX_CHARS = 120
+    private val MULTI_SPACE_PREVIEW_REGEX = Regex("\\s+")
 
     fun normalizeLookupKey(raw: String): String = CustomDictionaryRegistry.normalizeQuery(raw)
 

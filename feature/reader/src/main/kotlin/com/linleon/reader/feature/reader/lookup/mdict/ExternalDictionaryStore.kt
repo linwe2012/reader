@@ -395,6 +395,75 @@ object ExternalDictionaryStore {
             hits
         }
 
+    /**
+     * Lists or filters entry previews across active external dictionaries (or a single [dictionaryId]
+     * when specified, including disabled dictionaries) off the main thread.
+     */
+    suspend fun browseEntries(
+        context: Context,
+        dictionaryId: String? = null,
+        query: String = "",
+        limit: Int = 80,
+    ): List<ExternalEntryPreview> =
+        withContext(Dispatchers.IO) {
+            if (limit <= 0) return@withContext emptyList()
+            preload(context)
+            val appContext = context.applicationContext
+            val snapshot = stateFlow.value
+            val targets =
+                if (dictionaryId != null) {
+                    snapshot.installed.filter { it.id == dictionaryId }
+                } else {
+                    snapshot.installed.filterNot { it.id in snapshot.disabledIds }
+                }
+            if (targets.isEmpty()) return@withContext emptyList()
+
+            val results = mutableListOf<ExternalEntryPreview>()
+            for (dict in targets) {
+                val remaining = limit - results.size
+                if (remaining <= 0) break
+                runCatching {
+                    val db = getOrOpenDb(appContext, dict.id) ?: return@runCatching
+                    when (dict.format) {
+                        ExternalDictionaryFormat.MDICT -> {
+                            results += DictionaryIndexDb.browseMdict(dict, db, query, remaining)
+                        }
+                        ExternalDictionaryFormat.CATALOG_SQLITE -> {
+                            results += DictionaryIndexDb.browseCatalog(dict, db, query, remaining)
+                        }
+                    }
+                }
+            }
+            results
+        }
+
+    /** Looks up a single [headword] inside one specific installed external dictionary. */
+    suspend fun lookupInDictionary(
+        context: Context,
+        dictionaryId: String,
+        headword: String,
+    ): List<ExternalDictionaryHit> =
+        withContext(Dispatchers.IO) {
+            val trimmed = headword.trim()
+            if (trimmed.isEmpty()) return@withContext emptyList()
+            preload(context)
+            val appContext = context.applicationContext
+            val dict = stateFlow.value.installed.firstOrNull { it.id == dictionaryId } ?: return@withContext emptyList()
+            runCatching {
+                val db = getOrOpenDb(appContext, dict.id) ?: return@runCatching emptyList()
+                when (dict.format) {
+                    ExternalDictionaryFormat.MDICT -> {
+                        val mdx = getOrOpenMdx(appContext, dict.id) ?: return@runCatching emptyList()
+                        val mdd = if (dict.hasMdd) getOrOpenMdd(appContext, dict.id) else null
+                        DictionaryIndexDb.lookupMdict(dict, db, mdx, mdd, trimmed)
+                    }
+                    ExternalDictionaryFormat.CATALOG_SQLITE -> {
+                        DictionaryIndexDb.lookupCatalog(dict, db, trimmed)
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
     private fun getOrOpenDb(
         appContext: Context,
         dictId: String,

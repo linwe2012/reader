@@ -242,6 +242,105 @@ class CustomDictionaryRegistry(
         }
     }
 
+    /** Returns the registered [DictionaryPack] for [packId], whether enabled or disabled. */
+    fun getPack(packId: String): DictionaryPack? = allRegisteredPacks.firstOrNull { it.packId == packId }
+
+    /**
+     * Searches or lists entries for UI browsing.
+     * When [packId] is provided, searches inside that specific pack (including disabled packs).
+     * Otherwise searches across all currently active packs.
+     */
+    fun browseEntries(
+        packId: String? = null,
+        query: String = "",
+        languageTag: String = "en",
+        limit: Int = DEFAULT_BROWSE_LIMIT,
+    ): List<DictionaryMatch> {
+        if (limit <= 0) return emptyList()
+        val packs =
+            if (packId != null) {
+                allRegisteredPacks.filter { it.packId == packId }
+            } else {
+                allRegisteredPacks.filterNot { it.packId in disabledPackIds }
+            }
+        if (packs.isEmpty()) return emptyList()
+
+        val normQuery = normalizeQuery(query)
+        val rawLower = query.trim().lowercase()
+        if (normQuery.isEmpty() && rawLower.isEmpty()) {
+            val results = mutableListOf<DictionaryMatch>()
+            for (pack in packs) {
+                for (entry in pack.entries) {
+                    results.add(
+                        DictionaryMatch(
+                            entry = entry,
+                            pack = pack,
+                            matchedAlias = entry.title.resolve(languageTag),
+                            isExactMatch = true,
+                        ),
+                    )
+                    if (results.size >= limit) return results
+                }
+            }
+            return results
+        }
+
+        val scored = mutableListOf<Pair<Int, DictionaryMatch>>()
+        for (pack in packs) {
+            for (entry in pack.entries) {
+                val score = scoreBrowseEntry(entry, pack, normQuery, rawLower, languageTag)
+                if (score != null) {
+                    scored.add(
+                        score to
+                            DictionaryMatch(
+                                entry = entry,
+                                pack = pack,
+                                matchedAlias = entry.title.resolve(languageTag),
+                                isExactMatch = score == 0,
+                            ),
+                    )
+                }
+            }
+        }
+        return scored
+            .sortedWith(compareBy({ it.first }, { it.second.entry.title.resolve(languageTag).lowercase() }))
+            .take(limit)
+            .map { it.second }
+    }
+
+    private fun scoreBrowseEntry(
+        entry: DictionaryEntry,
+        pack: DictionaryPack,
+        normQuery: String,
+        rawLower: String,
+        languageTag: String,
+    ): Int? {
+        val titles =
+            buildList {
+                add(entry.title.resolve(languageTag))
+                add(entry.title.en)
+                add(entry.title.zh)
+                add(entry.title.ja)
+                addAll(entry.title.extra.values)
+            }.distinct()
+        val normTitles = titles.map { normalizeQuery(it) }
+        val normAliases = entry.aliases.map { normalizeQuery(it) }
+
+        return when {
+            normQuery.isNotEmpty() && normTitles.any { it == normQuery } -> 0
+            normQuery.isNotEmpty() && normAliases.any { it == normQuery } -> 1
+            normQuery.isNotEmpty() && normTitles.any { it.startsWith(normQuery) } -> 2
+            normQuery.isNotEmpty() && normAliases.any { it.startsWith(normQuery) } -> 3
+            normQuery.isNotEmpty() && normTitles.any { normQuery in it } -> 4
+            normQuery.isNotEmpty() && normAliases.any { normQuery in it } -> 5
+            rawLower.isNotEmpty() && entry.reading.lowercase().contains(rawLower) -> 6
+            rawLower.isNotEmpty() && pack.resolveCategory(entry.category, languageTag).lowercase().contains(rawLower) -> 7
+            rawLower.isNotEmpty() && entry.summary.resolve(languageTag).lowercase().contains(rawLower) -> 8
+            rawLower.isNotEmpty() && entry.summary.en.lowercase().contains(rawLower) -> 9
+            else -> null
+        }
+    }
+
     /**
      * Looks up [query] in the current in-memory index (lock-free, safe from any thread).
      * Prefers exact normalized matches before falling back to longest alias inside short phrases.
@@ -442,6 +541,7 @@ class CustomDictionaryRegistry(
 
     companion object {
         const val DEFAULT_SIMULATION_CACHE_SIZE = 64
+        const val DEFAULT_BROWSE_LIMIT = 80
         private const val INITIAL_CACHE_CAPACITY = 16
         private const val CACHE_LOAD_FACTOR = 0.75f
         private const val MAX_PASSAGE_MATCH_LENGTH = 28

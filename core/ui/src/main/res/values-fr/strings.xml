@@ -908,6 +908,15 @@
     <string name="dict_import_success">%1$s importé (%2$d entrées)</string>
     <string name="dict_import_failed">Échec de l\'importation : %1$s</string>
     <string name="dict_removed">Dictionnaire supprimé</string>
+    <string name="dict_search_placeholder">Rechercher des entrées</string>
+    <string name="dict_browse_search_placeholder">Filtrer les entrées</string>
+    <string name="dict_search_results_section">Entrées correspondantes</string>
+    <string name="dict_search_no_results">Aucune entrée correspondante</string>
+    <string name="dict_browse_count">%1$d entrées</string>
+    <string name="dict_browse_count_capped">Affichage des %1$d premières entrées</string>
+    <string name="dict_browse_empty">Aucune entrée à afficher</string>
+    <string name="dict_entry_loading">Chargement de l’entrée…</string>
+    <string name="dict_entry_not_found">Contenu de l’entrée indisponible</string>
     <string name="notes_save_action">Enregistrer la note</string>
     <string name="annotation_highlight_underline">Surligner et souligner</string>
     <string name="book_detail_title">Détails du livre</string>

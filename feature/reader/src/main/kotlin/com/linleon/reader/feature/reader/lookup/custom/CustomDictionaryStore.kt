@@ -137,6 +137,23 @@ object CustomDictionaryStore {
     /** Performs an O(1) exact alias lookup with short-passage substring fallback. */
     fun lookup(query: String): DictionaryMatch? = registry.lookup(query)
 
+    /** Returns the loaded [DictionaryPack] for [packId], whether enabled or disabled. */
+    fun getPack(packId: String): DictionaryPack? = registry.getPack(packId)
+
+    /** Lists or filters entries across active packs (or a single [packId] when specified). */
+    fun browseEntries(
+        packId: String? = null,
+        query: String = "",
+        languageTag: String = "en",
+        limit: Int = CustomDictionaryRegistry.DEFAULT_BROWSE_LIMIT,
+    ): List<DictionaryMatch> =
+        registry.browseEntries(
+            packId = packId,
+            query = query,
+            languageTag = languageTag,
+            limit = limit,
+        )
+
     /** Returns non-overlapping longest-first dictionary matches inside a phrase or sentence. */
     fun findAllMatches(
         query: String,

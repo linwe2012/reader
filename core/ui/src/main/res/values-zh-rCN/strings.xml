@@ -921,6 +921,15 @@
     <string name="dict_import_success">已导入 %1$s（%2$d 个词条）</string>
     <string name="dict_import_failed">导入失败：%1$s</string>
     <string name="dict_removed">已移除词典</string>
+    <string name="dict_search_placeholder">搜索词典词条</string>
+    <string name="dict_browse_search_placeholder">筛选词条</string>
+    <string name="dict_search_results_section">匹配词条</string>
+    <string name="dict_search_no_results">未找到匹配的词条</string>
+    <string name="dict_browse_count">共 %1$d 条</string>
+    <string name="dict_browse_count_capped">显示前 %1$d 条</string>
+    <string name="dict_browse_empty">暂无可显示的词条</string>
+    <string name="dict_entry_loading">正在加载词条…</string>
+    <string name="dict_entry_not_found">无法读取词条内容</string>
     <string name="lookup_cross_refs">参见</string>
     <string name="notes_save_action">保存笔记</string>
     <string name="annotation_highlight_underline">高亮并下划线</string>

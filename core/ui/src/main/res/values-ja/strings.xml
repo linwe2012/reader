@@ -915,6 +915,15 @@
     <string name="dict_import_success">%1$s を取り込みました（%2$d 語）</string>
     <string name="dict_import_failed">取り込みに失敗しました: %1$s</string>
     <string name="dict_removed">辞書を削除しました</string>
+    <string name="dict_search_placeholder">辞書の見出し語を検索</string>
+    <string name="dict_browse_search_placeholder">項目を絞り込む</string>
+    <string name="dict_search_results_section">一致する項目</string>
+    <string name="dict_search_no_results">一致する項目が見つかりません</string>
+    <string name="dict_browse_count">%1$d 件</string>
+    <string name="dict_browse_count_capped">先頭 %1$d 件を表示</string>
+    <string name="dict_browse_empty">表示する項目がありません</string>
+    <string name="dict_entry_loading">項目を読み込み中…</string>
+    <string name="dict_entry_not_found">項目の内容を表示できません</string>
     <string name="lookup_cross_refs">関連項目</string>
     <string name="notes_save_action">メモを保存</string>
     <string name="annotation_highlight_underline">ハイライト・下線</string>

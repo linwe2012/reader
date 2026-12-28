@@ -3,6 +3,7 @@ package com.linleon.reader.feature.reader.lookup.custom
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
@@ -62,6 +64,7 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.ReaderBackButton
@@ -72,9 +75,12 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryFormat
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
+import com.linleon.reader.feature.reader.lookup.mdict.ExternalEntryPreview
 import com.linleon.reader.feature.reader.lookup.mdict.FreeDictionaryCatalog
 import com.linleon.reader.feature.reader.lookup.mdict.InstalledExternalDictionary
+import com.linleon.reader.model.DictionaryMatch
 import com.linleon.reader.model.DictionaryPackSummary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import com.linleon.reader.core.ui.R as UiR
@@ -110,6 +116,12 @@ fun DictionarySettingsScreen(
     val externalState by ExternalDictionaryStore.state.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<PendingDictionaryDelete?>(null) }
     var selectedCatalogLanguage by remember { mutableStateOf<String?>(null) }
+    var browsingTarget by remember { mutableStateOf<DictionaryBrowseTarget?>(null) }
+    var selectedEntry by remember { mutableStateOf<DictionarySelectedEntry?>(null) }
+    var globalSearchQuery by remember { mutableStateOf("") }
+    var globalCustomResults by remember { mutableStateOf<List<DictionaryMatch>>(emptyList()) }
+    var globalExternalResults by remember { mutableStateOf<List<ExternalEntryPreview>>(emptyList()) }
+    var isGlobalSearching by remember { mutableStateOf(false) }
     val filteredCatalogItems =
         remember(selectedCatalogLanguage) {
             FreeDictionaryCatalog.filterByLanguage(selectedCatalogLanguage)
@@ -134,6 +146,40 @@ fun DictionarySettingsScreen(
         CustomDictionaryStore.setDisabledPackIds(disabledPackIds)
         ExternalDictionaryStore.setDisabledIds(disabledPackIds)
     }
+    LaunchedEffect(globalSearchQuery, languageTag, disabledPackIds) {
+        val trimmed = globalSearchQuery.trim()
+        if (trimmed.isEmpty()) {
+            globalCustomResults = emptyList()
+            globalExternalResults = emptyList()
+            isGlobalSearching = false
+            return@LaunchedEffect
+        }
+        delay(150L)
+        isGlobalSearching = true
+        val customHits =
+            CustomDictionaryStore.browseEntries(
+                packId = null,
+                query = trimmed,
+                languageTag = languageTag,
+                limit = DICT_GLOBAL_SEARCH_LIMIT,
+            )
+        val remaining = (DICT_GLOBAL_SEARCH_LIMIT - customHits.size).coerceAtLeast(0)
+        val externalHits =
+            if (remaining > 0) {
+                ExternalDictionaryStore.browseEntries(
+                    context = context,
+                    dictionaryId = null,
+                    query = trimmed,
+                    limit = remaining,
+                )
+            } else {
+                emptyList()
+            }
+        globalCustomResults = customHits
+        globalExternalResults = externalHits
+        isGlobalSearching = false
+    }
+    BackHandler(enabled = browsingTarget != null) { browsingTarget = null }
 
     val importSuccessTemplate = stringResource(UiR.string.dict_import_success)
     val importErrorTemplate = stringResource(UiR.string.dict_import_failed)
@@ -205,11 +251,15 @@ fun DictionarySettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { QuietSnackbarHost(snackbarHostState) },
         topBar = {
+            val currentTarget = browsingTarget
+            val handleBack: () -> Unit = {
+                if (currentTarget != null) browsingTarget = null else onBack()
+            }
             ReaderTopBar(
-                title = stringResource(UiR.string.dict_manage_title),
-                onTitleClick = onBack,
+                title = currentTarget?.title ?: stringResource(UiR.string.dict_manage_title),
+                onTitleClick = handleBack,
                 navigationIcon = {
-                    ReaderBackButton(onClick = onBack) {
+                    ReaderBackButton(onClick = handleBack) {
                         Icon(
                             Lucide.ArrowLeft,
                             contentDescription = stringResource(UiR.string.action_back),
@@ -220,15 +270,46 @@ fun DictionarySettingsScreen(
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.md, vertical = spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        val activeBrowseTarget = browsingTarget
+        if (activeBrowseTarget != null) {
+            DictionaryEntryBrowserContent(
+                target = activeBrowseTarget,
+                languageTag = languageTag,
+                chrome = chrome,
+                onSelectEntry = { selectedEntry = it },
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+            )
+        } else {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                QuietSearchBox(
+                    value = globalSearchQuery,
+                    onValueChange = { globalSearchQuery = it },
+                    placeholder = stringResource(UiR.string.dict_search_placeholder),
+                    chrome = chrome,
+                )
+                if (globalSearchQuery.isNotBlank()) {
+                    DictionarySearchResultsCard(
+                        query = globalSearchQuery,
+                        customResults = globalCustomResults,
+                        externalResults = globalExternalResults,
+                        isLoading = isGlobalSearching,
+                        languageTag = languageTag,
+                        chrome = chrome,
+                        onSelectEntry = { selectedEntry = it },
+                    )
+                }
             // Summary + Import action
             QuietGroupCard(chrome = chrome) {
                 Row(
@@ -323,8 +404,9 @@ fun DictionarySettingsScreen(
                         if (renderedRows > 0) QuietHairlineDivider(chrome)
                         renderedRows += 1
                         val isEnabled = pack.packId !in disabledPackIds
+                        val displayTitle = pack.name.resolve(languageTag)
                         InstalledDictionaryRow(
-                            title = pack.name.resolve(languageTag),
+                            title = displayTitle,
                             badgeLabel =
                                 stringResource(
                                     if (pack.isBundled) {
@@ -338,6 +420,9 @@ fun DictionarySettingsScreen(
                             isEnabled = isEnabled,
                             canDelete = !pack.isBundled,
                             chrome = chrome,
+                            onOpenEntries = {
+                                browsingTarget = DictionaryBrowseTarget.CustomPack(pack, displayTitle)
+                            },
                             onDelete = { pendingDelete = PendingDictionaryDelete.CustomPack(pack) },
                             onToggle = { checked -> onTogglePackEnabled(pack.packId, checked) },
                         )
@@ -373,6 +458,9 @@ fun DictionarySettingsScreen(
                             isEnabled = isEnabled,
                             canDelete = true,
                             chrome = chrome,
+                            onOpenEntries = {
+                                browsingTarget = DictionaryBrowseTarget.ExternalDict(dict)
+                            },
                             onDelete = { pendingDelete = PendingDictionaryDelete.ExternalDict(dict) },
                             onToggle = { checked -> onTogglePackEnabled(dict.id, checked) },
                         )
@@ -630,7 +718,18 @@ fun DictionarySettingsScreen(
                 )
             }
             Spacer(Modifier.height(spacing.md))
+            }
         }
+    }
+
+    val activeSelectedEntry = selectedEntry
+    if (activeSelectedEntry != null) {
+        DictionaryEntryDetailDialog(
+            selected = activeSelectedEntry,
+            languageTag = languageTag,
+            chrome = chrome,
+            onDismiss = { selectedEntry = null },
+        )
     }
 
     val toDelete = pendingDelete
@@ -692,6 +791,7 @@ private fun InstalledDictionaryRow(
     isEnabled: Boolean,
     canDelete: Boolean,
     chrome: com.linleon.reader.core.ui.theme.QuietChromeTokens,
+    onOpenEntries: () -> Unit,
     onDelete: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
@@ -701,10 +801,10 @@ private fun InstalledDictionaryRow(
                 .fillMaxWidth()
                 .quietCardRowHighlight(
                     chrome = chrome,
-                    onClick = { onToggle(!isEnabled) },
+                    onClick = onOpenEntries,
                 ).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Row(
@@ -757,6 +857,12 @@ private fun InstalledDictionaryRow(
             checked = isEnabled,
             onCheckedChange = onToggle,
             chrome = chrome,
+        )
+        Icon(
+            Lucide.ChevronRight,
+            contentDescription = null,
+            tint = chrome.inkMuted,
+            modifier = Modifier.size(16.dp),
         )
     }
 }
