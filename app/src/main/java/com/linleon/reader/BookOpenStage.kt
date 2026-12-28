@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -802,12 +803,13 @@ fun BookOpenStage(
     val phase = controller.phase
     val coverPalette = LocalReaderSemanticColors.current.coverPalette
     val fallbackBoardColor =
-        if (controller.activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
-            spineBoardColor(book.id.value, appIsDark)
-        } else {
-            coverPalette.getOrNull(Math.floorMod(book.id.value.hashCode(), coverPalette.size.coerceAtLeast(1)))?.first
-                ?: readerBackgroundColor
-        }
+        coverStyle.sanitizedColorHex?.let(QuietReaderPalettes::parseHexColor)
+            ?: if (controller.activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
+                spineBoardColor(book.id.value, appIsDark)
+            } else {
+                coverPalette.getOrNull(Math.floorMod(book.id.value.hashCode(), coverPalette.size.coerceAtLeast(1)))?.first
+                    ?: readerBackgroundColor
+            }
     val boardColor =
         rememberCoverBoardColor(
             coverPath = book.effectiveCoverPath,
@@ -1058,6 +1060,13 @@ private fun GridOrListBook3DOverlay(
                                 board = boardColor,
                                 progress = volumeProgress,
                                 coverAngle = { motionFrame.at(openProgress()).coverAngle },
+                                cornerRadii = {
+                                    val f = motionFrame.at(openProgress())
+                                    val sx = (f.currW / stageWidthPx).coerceAtLeast(0.01f)
+                                    val sy = (f.currH / stageHeightPx).coerceAtLeast(0.01f)
+                                    val cornerPx = f.cornerDp * densityScale
+                                    CornerRadius(cornerPx / sx, cornerPx / sy)
+                                },
                             )
                         },
                     ),
@@ -1071,6 +1080,9 @@ private fun GridOrListBook3DOverlay(
                             val sx = (f.currW / stageWidthPx).coerceAtLeast(0.01f)
                             val sy = (f.currH / stageHeightPx).coerceAtLeast(0.01f)
                             val cornerPx = f.cornerDp * densityScale
+                            if (!atRest && !sheet) {
+                                alpha = (abs(f.coverAngle) / INNER_PAGE_REVEAL_DEGREES).coerceIn(0f, 1f)
+                            }
                             shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                             clip = f.cornerDp > 0.25f
                         }.readerBackgroundTexture(
@@ -1490,6 +1502,13 @@ private fun SpineBook3DOverlay(
                                 board = boardColor,
                                 progress = volumeProgress,
                                 coverAngle = { motionFrame.at(openProgress()).coverAngle },
+                                cornerRadii = {
+                                    val f = motionFrame.at(openProgress())
+                                    val sx = ((f.currW / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
+                                    val sy = ((f.currH / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
+                                    val cornerPx = f.cornerDp * densityScale
+                                    CornerRadius(cornerPx / sx, cornerPx / sy)
+                                },
                             )
                         },
                     ),
@@ -1503,6 +1522,9 @@ private fun SpineBook3DOverlay(
                             val sx = ((f.currW / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
                             val sy = ((f.currH / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
                             val cornerPx = f.cornerDp * densityScale
+                            if (!atRest && !sheet) {
+                                alpha = (abs(f.coverAngle) / INNER_PAGE_REVEAL_DEGREES).coerceIn(0f, 1f)
+                            }
                             shape = compensatedCornerShape(cornerPx / sx, cornerPx / sy)
                             clip = f.cornerDp > 0.25f
                         }.readerBackgroundTexture(
@@ -1872,10 +1894,12 @@ private fun Modifier.volumeUnderlay(
     board: Color,
     progress: Float,
     coverAngle: () -> Float,
+    cornerRadii: () -> CornerRadius = { CornerRadius.Zero },
 ): Modifier =
     drawWithCache {
-        // One path per draw cache, reused for each leaf and across animation frames.
+        // Reusable paths per draw cache for the rounded back-board clip and stepped leaves.
         val leafShape = Path()
+        val boardClipPath = Path()
         onDrawBehind {
             val angleAbs = abs(coverAngle()).coerceIn(0f, 180f)
             // Reveal the rigid hardcover lip early (0° -> 42°), while page shear progresses
@@ -1890,19 +1914,25 @@ private fun Modifier.volumeUnderlay(
             val d = this.density
             val remaining = (1f - progress).coerceIn(0f, 1f)
             val boardLip = 6.5f * d * boardReveal
-            val spineLip = 4.0f * d * boardReveal
             val maxStackRight = (13f + 11f * remaining) * d
             val maxStackVert = (3.5f + 3.5f * remaining) * d
             val stackRight = maxStackRight * slide
             val stackVert = maxStackVert * slide
 
-            // 1. Hardcover Back Board ("squares") — strictly encloses all leaves with boardLip margin.
-            val boardLeft = -spineLip
+            // 1. Hardcover Back Board ("squares") — flush with the left spine hinge (x = 0) and
+            // rounded to match the cover's animated corner radius so no square edge peeks out.
+            val boardLeft = 0f
             val boardTop = -(stackVert + boardLip)
             val boardRight = size.width + stackRight + boardLip
             val boardBottom = size.height + stackVert + boardLip
             val boardSize = Size(boardRight - boardLeft, boardBottom - boardTop)
-            val boardRadius = CornerRadius(3.5f * d * boardReveal)
+            val baseBoardRadius = 3.5f * d * boardReveal
+            val bookCorner = cornerRadii()
+            val boardRadius =
+                CornerRadius(
+                    x = maxOf(baseBoardRadius, bookCorner.x),
+                    y = maxOf(baseBoardRadius, bookCorner.y),
+                )
 
             val isDarkPaper = paper.luminance() < 0.42f
             val shadowInk = if (isDarkPaper) Color(0xFF040406) else Color(0xFF1A130D)
@@ -1928,7 +1958,12 @@ private fun Modifier.volumeUnderlay(
             val pasteTopLeft = Offset(boardLeft + pasteInset, boardTop + pasteInset)
             val pasteSize =
                 Size((boardSize.width - pasteInset * 2f).coerceAtLeast(1f), (boardSize.height - pasteInset * 2f).coerceAtLeast(1f))
-            val pasteRadius = CornerRadius(2.0f * d * boardReveal)
+            val basePasteRadius = 2.0f * d * boardReveal
+            val pasteRadius =
+                CornerRadius(
+                    x = maxOf(basePasteRadius, (boardRadius.x - pasteInset).coerceAtLeast(0f)),
+                    y = maxOf(basePasteRadius, (boardRadius.y - pasteInset).coerceAtLeast(0f)),
+                )
             val pasteColor = lerpColor(paper, boardBase, if (isDarkPaper) 0.56f else 0.34f)
             drawRoundRect(
                 color = pasteColor.copy(alpha = 0.65f * boardReveal),
@@ -1953,212 +1988,224 @@ private fun Modifier.volumeUnderlay(
                 style = Stroke(width = (0.85f * d * boardReveal).coerceAtLeast(0.1f)),
             )
 
-            // 2. Woven silk headband & tailband tucked at the spine inside the hardcover lip.
-            val bandW = 14f * d * boardReveal
-            val bandH = 2.2f * d * boardReveal
-            if (bandW > 1f && bandH > 0.5f) {
-                val bandPrimary = lerpColor(board, Color.White, 0.34f).copy(alpha = 0.85f * boardReveal)
-                val bandAccent = lerpColor(board, Color(0xFFD9C29C), 0.48f).copy(alpha = 0.85f * boardReveal)
-                val segments = 4
-                val segW = bandW / segments
-                val headY = -(stackVert + bandH)
-                val tailY = size.height + stackVert
-                for (s in 0 until segments) {
-                    val segColor = if (s % 2 == 0) bandPrimary else bandAccent
-                    val segX = s * segW
-                    drawRect(color = segColor, topLeft = Offset(segX, headY), size = Size(segW, bandH))
-                    drawRect(color = segColor, topLeft = Offset(segX, tailY), size = Size(segW, bandH))
-                }
-            }
-
-            // 3. 3–4 Distinct Stepped Leaves with non-linear spine shear, cast shadows, and rim lighting.
-            val leafCount = if (progress > 0.78f) 3 else 4
-
-            fun leafShear(index: Int): Float = (index.toFloat() / leafCount.toFloat()).pow(0.84f)
-
-            val shadowStrength = (0.35f + 0.65f * slide) * boardReveal
-            val leafRimColor =
-                if (isDarkPaper) {
-                    lerpColor(paper, Color.White, 0.34f).copy(alpha = 0.24f * boardReveal)
-                } else {
-                    Color.White.copy(alpha = 0.54f * boardReveal)
-                }
-            val leafHairlineColor = shadowInk.copy(alpha = (if (isDarkPaper) 0.36f else 0.16f) * boardReveal)
-            val depthTint = if (isDarkPaper) Color.Black else Color(0xFF3E3022)
-
-            for (i in leafCount downTo 1) {
-                val shear = leafShear(i)
-                val leafLeft = 0f
-                val leafRight = size.width + stackRight * shear
-                val leafTop = -stackVert * shear
-                val leafBottom = size.height + stackVert * shear
-                if (leafRight <= leafLeft || leafBottom <= leafTop) continue
-
-                // Bounds of the surface directly beneath this leaf so its cast shadow stays clamped.
-                val underRight: Float
-                val underTop: Float
-                val underBottom: Float
-                if (i == leafCount) {
-                    underRight = boardRight - pasteInset * 0.5f
-                    underTop = boardTop + pasteInset * 0.5f
-                    underBottom = boardBottom - pasteInset * 0.5f
-                } else {
-                    val underShear = leafShear(i + 1)
-                    underRight = size.width + stackRight * underShear
-                    underTop = -stackVert * underShear
-                    underBottom = size.height + stackVert * underShear
+            boardClipPath.reset()
+            boardClipPath.addRoundRect(
+                RoundRect(
+                    left = boardLeft,
+                    top = boardTop,
+                    right = boardRight,
+                    bottom = boardBottom,
+                    cornerRadius = boardRadius,
+                ),
+            )
+            clipPath(boardClipPath) {
+                // 2. Woven silk headband & tailband tucked at the spine inside the hardcover lip.
+                val bandW = 14f * d * boardReveal
+                val bandH = 2.2f * d * boardReveal
+                if (bandW > 1f && bandH > 0.5f) {
+                    val bandPrimary = lerpColor(board, Color.White, 0.34f).copy(alpha = 0.85f * boardReveal)
+                    val bandAccent = lerpColor(board, Color(0xFFD9C29C), 0.48f).copy(alpha = 0.85f * boardReveal)
+                    val segments = 4
+                    val segW = bandW / segments
+                    val headY = -(stackVert + bandH)
+                    val tailY = size.height + stackVert
+                    for (s in 0 until segments) {
+                        val segColor = if (s % 2 == 0) bandPrimary else bandAccent
+                        val segX = s * segW
+                        drawRect(color = segColor, topLeft = Offset(segX, headY), size = Size(segW, bandH))
+                        drawRect(color = segColor, topLeft = Offset(segX, tailY), size = Size(segW, bandH))
+                    }
                 }
 
-                // A) Directional cast shadow onto the leaf/board underneath.
-                val baseShadowAlpha = (if (isDarkPaper) 0.46f else 0.28f) * shadowStrength
-                val rightShadowW = (4.0f * d * shadowStrength).coerceAtMost((underRight - leafRight).coerceAtLeast(0f))
-                if (rightShadowW > 0.2f) {
+                // 3. 3–4 Distinct Stepped Leaves with non-linear spine shear, cast shadows, and rim lighting.
+                val leafCount = if (progress > 0.78f) 3 else 4
+
+                fun leafShear(index: Int): Float = (index.toFloat() / leafCount.toFloat()).pow(0.84f)
+
+                val shadowStrength = (0.35f + 0.65f * slide) * boardReveal
+                val leafRimColor =
+                    if (isDarkPaper) {
+                        lerpColor(paper, Color.White, 0.34f).copy(alpha = 0.24f * boardReveal)
+                    } else {
+                        Color.White.copy(alpha = 0.54f * boardReveal)
+                    }
+                val leafHairlineColor = shadowInk.copy(alpha = (if (isDarkPaper) 0.36f else 0.16f) * boardReveal)
+                val depthTint = if (isDarkPaper) Color.Black else Color(0xFF3E3022)
+
+                for (i in leafCount downTo 1) {
+                    val shear = leafShear(i)
+                    val leafLeft = 0f
+                    val leafRight = size.width + stackRight * shear
+                    val leafTop = -stackVert * shear
+                    val leafBottom = size.height + stackVert * shear
+                    if (leafRight <= leafLeft || leafBottom <= leafTop) continue
+
+                    // Bounds of the surface directly beneath this leaf so its cast shadow stays clamped.
+                    val underRight: Float
+                    val underTop: Float
+                    val underBottom: Float
+                    if (i == leafCount) {
+                        underRight = boardRight - pasteInset * 0.5f
+                        underTop = boardTop + pasteInset * 0.5f
+                        underBottom = boardBottom - pasteInset * 0.5f
+                    } else {
+                        val underShear = leafShear(i + 1)
+                        underRight = size.width + stackRight * underShear
+                        underTop = -stackVert * underShear
+                        underBottom = size.height + stackVert * underShear
+                    }
+
+                    // A) Directional cast shadow onto the leaf/board underneath.
+                    val baseShadowAlpha = (if (isDarkPaper) 0.46f else 0.28f) * shadowStrength
+                    val rightShadowW = (4.0f * d * shadowStrength).coerceAtMost((underRight - leafRight).coerceAtLeast(0f))
+                    if (rightShadowW > 0.2f) {
+                        drawRect(
+                            brush =
+                                Brush.horizontalGradient(
+                                    0f to shadowInk.copy(alpha = baseShadowAlpha),
+                                    0.55f to shadowInk.copy(alpha = baseShadowAlpha * 0.35f),
+                                    1f to Color.Transparent,
+                                    startX = leafRight,
+                                    endX = leafRight + rightShadowW,
+                                ),
+                            topLeft = Offset(leafRight, leafTop),
+                            size = Size(rightShadowW, leafBottom - leafTop),
+                        )
+                    }
+                    val topShadowH = (2.2f * d * shadowStrength).coerceAtMost((leafTop - underTop).coerceAtLeast(0f))
+                    if (topShadowH > 0.2f) {
+                        drawRect(
+                            brush =
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    1f to shadowInk.copy(alpha = baseShadowAlpha * 0.65f),
+                                    startY = leafTop - topShadowH,
+                                    endY = leafTop,
+                                ),
+                            topLeft = Offset(leafLeft, leafTop - topShadowH),
+                            size = Size(leafRight - leafLeft, topShadowH),
+                        )
+                    }
+                    val bottomShadowH = (2.2f * d * shadowStrength).coerceAtMost((underBottom - leafBottom).coerceAtLeast(0f))
+                    if (bottomShadowH > 0.2f) {
+                        drawRect(
+                            brush =
+                                Brush.verticalGradient(
+                                    0f to shadowInk.copy(alpha = baseShadowAlpha * 0.72f),
+                                    1f to Color.Transparent,
+                                    startY = leafBottom,
+                                    endY = leafBottom + bottomShadowH,
+                                ),
+                            topLeft = Offset(leafLeft, leafBottom),
+                            size = Size(leafRight - leafLeft, bottomShadowH),
+                        )
+                    }
+
+                    // B) Leaf silhouette with subtle bound-spine paper arch.
+                    val arch = (1.3f + 0.8f * (1f - shear)) * d * archWeight
+                    val corner = 1.8f * d * boardReveal
+                    leafShape.apply {
+                        reset()
+                        moveTo(leafLeft, leafTop + arch)
+                        quadraticTo((leafLeft + leafRight) * 0.5f, leafTop - arch * 0.55f, leafRight - corner, leafTop)
+                        quadraticTo(leafRight, leafTop, leafRight, leafTop + corner)
+                        lineTo(leafRight, leafBottom - corner)
+                        quadraticTo(leafRight, leafBottom, leafRight - corner, leafBottom)
+                        quadraticTo((leafLeft + leafRight) * 0.5f, leafBottom + arch * 0.55f, leafLeft, leafBottom - arch)
+                        close()
+                    }
+
+                    // C) Depth-stepped paper fill.
+                    val depthFactor = i.toFloat() / (leafCount + 1f)
+                    val leafPaper = lerpColor(paper, depthTint, (if (isDarkPaper) 0.24f else 0.14f) * depthFactor * boardReveal)
+                    val leafEdgeShade = lerpColor(leafPaper, shadowInk, (if (isDarkPaper) 0.20f else 0.11f) * boardReveal)
+                    drawPath(
+                        path = leafShape,
+                        brush =
+                            Brush.verticalGradient(
+                                0f to leafEdgeShade,
+                                0.028f to leafPaper,
+                                0.972f to leafPaper,
+                                1f to leafEdgeShade,
+                                startY = leafTop,
+                                endY = leafBottom,
+                            ),
+                    )
+
+                    // D) Crisp fore-edge rim highlight + subtle top/bottom paper edge hairlines.
+                    val rimWidth = (0.85f * d * boardReveal).coerceAtLeast(0.1f)
+                    drawLine(
+                        color = leafRimColor,
+                        start = Offset(leafRight - rimWidth * 0.5f, leafTop + corner),
+                        end = Offset(leafRight - rimWidth * 0.5f, leafBottom - corner),
+                        strokeWidth = rimWidth,
+                    )
+                    val hairlineWidth = (0.65f * d * boardReveal).coerceAtLeast(0.1f)
+                    drawLine(
+                        color = leafHairlineColor,
+                        start = Offset(leafLeft + arch, leafTop + arch * 0.45f),
+                        end = Offset(leafRight - corner, leafTop),
+                        strokeWidth = hairlineWidth,
+                    )
+                    drawLine(
+                        color = leafHairlineColor,
+                        start = Offset(leafLeft + arch, leafBottom - arch * 0.45f),
+                        end = Offset(leafRight - corner, leafBottom),
+                        strokeWidth = hairlineWidth,
+                    )
+                }
+
+                // 4. Cast shadow from the live reading page directly onto the topmost underlay leaf (i = 1).
+                val topShear = leafShear(1)
+                val topLeafRight = size.width + stackRight * topShear
+                val topLeafTop = -stackVert * topShear
+                val topLeafBottom = size.height + stackVert * topShear
+                val liveShadowStrength = (0.45f + 0.55f * slide) * boardReveal
+                val liveShadowAlpha = (if (isDarkPaper) 0.54f else 0.34f) * liveShadowStrength
+
+                val liveRightW = (4.8f * d * liveShadowStrength).coerceAtMost((topLeafRight - size.width).coerceAtLeast(0f))
+                if (liveRightW > 0.2f) {
                     drawRect(
                         brush =
                             Brush.horizontalGradient(
-                                0f to shadowInk.copy(alpha = baseShadowAlpha),
-                                0.55f to shadowInk.copy(alpha = baseShadowAlpha * 0.35f),
+                                0f to shadowInk.copy(alpha = liveShadowAlpha),
+                                0.55f to shadowInk.copy(alpha = liveShadowAlpha * 0.36f),
                                 1f to Color.Transparent,
-                                startX = leafRight,
-                                endX = leafRight + rightShadowW,
+                                startX = size.width,
+                                endX = size.width + liveRightW,
                             ),
-                        topLeft = Offset(leafRight, leafTop),
-                        size = Size(rightShadowW, leafBottom - leafTop),
+                        topLeft = Offset(size.width, 0f),
+                        size = Size(liveRightW, size.height),
                     )
                 }
-                val topShadowH = (2.2f * d * shadowStrength).coerceAtMost((leafTop - underTop).coerceAtLeast(0f))
-                if (topShadowH > 0.2f) {
+                val liveTopH = (2.4f * d * liveShadowStrength).coerceAtMost((-topLeafTop).coerceAtLeast(0f))
+                if (liveTopH > 0.2f) {
                     drawRect(
                         brush =
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                1f to shadowInk.copy(alpha = baseShadowAlpha * 0.65f),
-                                startY = leafTop - topShadowH,
-                                endY = leafTop,
+                                1f to shadowInk.copy(alpha = liveShadowAlpha * 0.65f),
+                                startY = -liveTopH,
+                                endY = 0f,
                             ),
-                        topLeft = Offset(leafLeft, leafTop - topShadowH),
-                        size = Size(leafRight - leafLeft, topShadowH),
+                        topLeft = Offset(0f, -liveTopH),
+                        size = Size(size.width, liveTopH),
                     )
                 }
-                val bottomShadowH = (2.2f * d * shadowStrength).coerceAtMost((underBottom - leafBottom).coerceAtLeast(0f))
-                if (bottomShadowH > 0.2f) {
+                val liveBottomH = (2.4f * d * liveShadowStrength).coerceAtMost((topLeafBottom - size.height).coerceAtLeast(0f))
+                if (liveBottomH > 0.2f) {
                     drawRect(
                         brush =
                             Brush.verticalGradient(
-                                0f to shadowInk.copy(alpha = baseShadowAlpha * 0.72f),
+                                0f to shadowInk.copy(alpha = liveShadowAlpha * 0.72f),
                                 1f to Color.Transparent,
-                                startY = leafBottom,
-                                endY = leafBottom + bottomShadowH,
+                                startY = size.height,
+                                endY = size.height + liveBottomH,
                             ),
-                        topLeft = Offset(leafLeft, leafBottom),
-                        size = Size(leafRight - leafLeft, bottomShadowH),
+                        topLeft = Offset(0f, size.height),
+                        size = Size(size.width, liveBottomH),
                     )
                 }
-
-                // B) Leaf silhouette with subtle bound-spine paper arch.
-                val arch = (1.3f + 0.8f * (1f - shear)) * d * archWeight
-                val corner = 1.8f * d * boardReveal
-                leafShape.apply {
-                    reset()
-                    moveTo(leafLeft, leafTop + arch)
-                    quadraticTo((leafLeft + leafRight) * 0.5f, leafTop - arch * 0.55f, leafRight - corner, leafTop)
-                    quadraticTo(leafRight, leafTop, leafRight, leafTop + corner)
-                    lineTo(leafRight, leafBottom - corner)
-                    quadraticTo(leafRight, leafBottom, leafRight - corner, leafBottom)
-                    quadraticTo((leafLeft + leafRight) * 0.5f, leafBottom + arch * 0.55f, leafLeft, leafBottom - arch)
-                    close()
-                }
-
-                // C) Depth-stepped paper fill.
-                val depthFactor = i.toFloat() / (leafCount + 1f)
-                val leafPaper = lerpColor(paper, depthTint, (if (isDarkPaper) 0.24f else 0.14f) * depthFactor * boardReveal)
-                val leafEdgeShade = lerpColor(leafPaper, shadowInk, (if (isDarkPaper) 0.20f else 0.11f) * boardReveal)
-                drawPath(
-                    path = leafShape,
-                    brush =
-                        Brush.verticalGradient(
-                            0f to leafEdgeShade,
-                            0.028f to leafPaper,
-                            0.972f to leafPaper,
-                            1f to leafEdgeShade,
-                            startY = leafTop,
-                            endY = leafBottom,
-                        ),
-                )
-
-                // D) Crisp fore-edge rim highlight + subtle top/bottom paper edge hairlines.
-                val rimWidth = (0.85f * d * boardReveal).coerceAtLeast(0.1f)
-                drawLine(
-                    color = leafRimColor,
-                    start = Offset(leafRight - rimWidth * 0.5f, leafTop + corner),
-                    end = Offset(leafRight - rimWidth * 0.5f, leafBottom - corner),
-                    strokeWidth = rimWidth,
-                )
-                val hairlineWidth = (0.65f * d * boardReveal).coerceAtLeast(0.1f)
-                drawLine(
-                    color = leafHairlineColor,
-                    start = Offset(leafLeft + arch, leafTop + arch * 0.45f),
-                    end = Offset(leafRight - corner, leafTop),
-                    strokeWidth = hairlineWidth,
-                )
-                drawLine(
-                    color = leafHairlineColor,
-                    start = Offset(leafLeft + arch, leafBottom - arch * 0.45f),
-                    end = Offset(leafRight - corner, leafBottom),
-                    strokeWidth = hairlineWidth,
-                )
-            }
-
-            // 4. Cast shadow from the live reading page directly onto the topmost underlay leaf (i = 1).
-            val topShear = leafShear(1)
-            val topLeafRight = size.width + stackRight * topShear
-            val topLeafTop = -stackVert * topShear
-            val topLeafBottom = size.height + stackVert * topShear
-            val liveShadowStrength = (0.45f + 0.55f * slide) * boardReveal
-            val liveShadowAlpha = (if (isDarkPaper) 0.54f else 0.34f) * liveShadowStrength
-
-            val liveRightW = (4.8f * d * liveShadowStrength).coerceAtMost((topLeafRight - size.width).coerceAtLeast(0f))
-            if (liveRightW > 0.2f) {
-                drawRect(
-                    brush =
-                        Brush.horizontalGradient(
-                            0f to shadowInk.copy(alpha = liveShadowAlpha),
-                            0.55f to shadowInk.copy(alpha = liveShadowAlpha * 0.36f),
-                            1f to Color.Transparent,
-                            startX = size.width,
-                            endX = size.width + liveRightW,
-                        ),
-                    topLeft = Offset(size.width, 0f),
-                    size = Size(liveRightW, size.height),
-                )
-            }
-            val liveTopH = (2.4f * d * liveShadowStrength).coerceAtMost((-topLeafTop).coerceAtLeast(0f))
-            if (liveTopH > 0.2f) {
-                drawRect(
-                    brush =
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to shadowInk.copy(alpha = liveShadowAlpha * 0.65f),
-                            startY = -liveTopH,
-                            endY = 0f,
-                        ),
-                    topLeft = Offset(0f, -liveTopH),
-                    size = Size(size.width, liveTopH),
-                )
-            }
-            val liveBottomH = (2.4f * d * liveShadowStrength).coerceAtMost((topLeafBottom - size.height).coerceAtLeast(0f))
-            if (liveBottomH > 0.2f) {
-                drawRect(
-                    brush =
-                        Brush.verticalGradient(
-                            0f to shadowInk.copy(alpha = liveShadowAlpha * 0.72f),
-                            1f to Color.Transparent,
-                            startY = size.height,
-                            endY = size.height + liveBottomH,
-                        ),
-                    topLeft = Offset(0f, size.height),
-                    size = Size(size.width, liveBottomH),
-                )
             }
         }
     }
@@ -2714,6 +2761,7 @@ private const val SHELF_RIGHT_MARGIN_DP = 18f
 private const val SHELF_LEFT_CLEARANCE_DP = 26f
 private const val SHELF_RIGHT_CLEARANCE_DP = 20f
 private const val EDGE_FADE_DEGREES = 7f
+private const val INNER_PAGE_REVEAL_DEGREES = 6f
 private const val SPINE_PART_COMPLETE_U = 0.28f
 private const val SPINE_TURN_END_U = 0.44f
 private const val SPINE_EXPAND_START_U = 0.04f
