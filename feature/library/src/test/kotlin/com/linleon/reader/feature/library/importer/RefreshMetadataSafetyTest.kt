@@ -776,6 +776,112 @@ class RefreshMetadataSafetyTest {
 
     @Test
     @Config(shadows = [FolderEnvironment::class])
+    fun oldPickerUriCannotOverwriteMovedDocument() =
+        runTest {
+            val tree = ScanFixture()
+            val media = ScanFixture("media")
+            tree.pick()
+            val original = tree.repository.current!!
+            tree.repository.current = original.copy(accessRevoked = true, titleOverride = "Personal")
+            tree.scanMedia()
+            assertEquals("content://media/external/file/42", tree.repository.current!!.sourceUri)
+            media.provider.deniedUri = tree.repository.current!!.sourceUri
+            media.provider.mediaRoot = "Books/Moved"
+            assertEquals(0, tree.pick("Books/Moved").importedCount)
+            val moved =
+                tree.repository.books.values
+                    .single()
+            assertEquals("primary:Books/Moved/Sub/sample.md", DocumentsContract.getDocumentId(Uri.parse(moved.sourceUri)))
+            assertEquals(original.id, moved.id)
+            assertEquals("Personal", moved.titleOverride)
+            tree.file.writeText("# Title B")
+            assertEquals(1, tree.pick().importedCount)
+            assertEquals(moved, tree.repository.books[moved.id])
+            val replacement =
+                tree.repository.books.values
+                    .single { it.id != moved.id }
+            assertEquals("Title B", replacement.title)
+            assertEquals(null, replacement.titleOverride)
+            assertEquals(0, tree.pick().importedCount)
+            assertEquals(1, tree.scan().skippedCount)
+            assertEquals(moved, tree.repository.books[moved.id])
+            assertEquals(2, tree.repository.books.size)
+        }
+
+    @Test
+    @Config(shadows = [FolderEnvironment::class])
+    fun pickerAtDestinationRetainsMediaIdentity() =
+        runTest {
+            for (path in listOf(null, "/storage/emulated/0/Books/Sub/sample.md")) {
+                val tree = ScanFixture()
+                val media = ScanFixture("media")
+                tree.scanMedia()
+                val original = tree.repository.current!!
+                tree.repository.current = original.copy(localFilePath = path, titleOverride = "Personal")
+                media.provider.mediaRoot = "Books/Moved"
+                assertEquals(0, tree.pick("Books/Moved").importedCount)
+                val picked =
+                    tree.repository.books.values
+                        .single()
+                assertEquals(original.id, picked.id)
+                assertEquals("Personal", picked.titleOverride)
+                assertEquals(null, picked.localFilePath)
+                assertEquals(original.addedAtEpochMs, picked.addedAtEpochMs)
+                tree.provider.includeMoved = true
+                tree.provider.onlyMoved = true
+                assertEquals(1, tree.scan().skippedCount)
+                assertEquals(1, tree.provider.opens)
+            }
+        }
+
+    @Test
+    @Config(shadows = [FolderEnvironment::class])
+    fun mediaRowRetainsIdentityAfterPickerAndSecondMove() =
+        runTest {
+            val tree = ScanFixture()
+            val media = ScanFixture("media")
+            tree.scanMedia()
+            val original = tree.repository.current!!
+            tree.repository.current = original.copy(titleOverride = "Personal")
+            media.provider.mediaRoot = "Books/Moved"
+            assertEquals(0, tree.pick("Books/Moved").importedCount)
+            media.provider.mediaRoot = "Elsewhere"
+            assertEquals(0, tree.scanMedia().importedCount)
+            val moved =
+                tree.repository.books.values
+                    .single()
+            assertEquals(original.id, moved.id)
+            assertEquals("Personal", moved.titleOverride)
+            assertEquals(original.sourceUri, moved.sourceUri)
+        }
+
+    @Test
+    @Config(shadows = [FolderEnvironment::class])
+    fun treeScanOfOnlyDestinationRetainsMediaIdentity() =
+        runTest {
+            for (path in listOf(null, "/storage/emulated/0/Books/Sub/sample.md")) {
+                val tree = ScanFixture()
+                val media = ScanFixture("media")
+                tree.scanMedia()
+                val original = tree.repository.current!!.copy(titleOverride = "Personal")
+                tree.repository.current = original.copy(localFilePath = path)
+                media.provider.mediaRoot = "Books/Moved"
+                tree.provider.includeMoved = true
+                tree.provider.onlyMoved = true
+                assertEquals(0, tree.scan().importedCount)
+                assertEquals(
+                    original,
+                    tree.repository.books.values
+                        .single(),
+                )
+                assertEquals(1, tree.scan().skippedCount)
+                assertEquals(0, tree.provider.opens)
+                assertEquals(1, media.provider.opens)
+            }
+        }
+
+    @Test
+    @Config(shadows = [FolderEnvironment::class])
     fun unchangedMediaOverlapBatchesPathChecksWithoutOpeningBooks() =
         runTest {
             val tree = ScanFixture()
@@ -794,6 +900,12 @@ class RefreshMetadataSafetyTest {
             assertEquals(161, tree.scan().skippedCount)
             assertEquals(161, tree.repository.books.size)
             assertEquals(listOf(80, 80, 1), media.provider.pathBatches)
+
+            media.provider.mediaRoot = "Books/Moved"
+            tree.provider.mediaRoot = "Books/Moved"
+            assertEquals(161, tree.scan().skippedCount)
+            assertEquals(161, tree.repository.books.size)
+            assertEquals(listOf(80, 80, 1), media.provider.destinationBatches)
             assertEquals(0, tree.provider.opens)
             assertEquals(1, media.provider.opens)
         }
@@ -821,9 +933,9 @@ class RefreshMetadataSafetyTest {
 
         suspend fun refresh(id: BookId) = SafBookImporter(context, repository).refreshBookMetadata(id)
 
-        suspend fun pick() =
+        suspend fun pick(root: String = "Books") =
             SafBookImporter(context, repository).importDocumentUri(
-                DocumentsContract.buildDocumentUri(authority, "primary:Books/Sub/${file.name}").toString(),
+                DocumentsContract.buildDocumentUri(authority, "primary:$root/Sub/${file.name}").toString(),
             )
 
         suspend fun preview() =
@@ -857,6 +969,7 @@ class RefreshMetadataSafetyTest {
         var omittedColumn: String? = null
         var mediaRoot = "Books"
         var includeMoved = false
+        var onlyMoved = false
         var replacementFile: File? = null
         var replacementFirst: Boolean? = null
         var secondaryVolume = false
@@ -866,6 +979,7 @@ class RefreshMetadataSafetyTest {
         var denyListing = false
         var extraRows = 0
         val pathBatches = mutableListOf<Int>()
+        val destinationBatches = mutableListOf<Int>()
         var mediaQueries = 0
         var listings = 0
         var opens = 0
@@ -898,6 +1012,16 @@ class RefreshMetadataSafetyTest {
             }
             if (uri.authority == "media" && projection.contentEquals(arrayOf("_id", "_data"))) {
                 val rows = requireNotNull(selectionArgs)
+                if (selection?.startsWith("_data IN") == true) {
+                    destinationBatches += rows.size
+                    for (path in rows) {
+                        if (!path.startsWith("/storage/emulated/0/$mediaRoot/Sub/")) continue
+                        val name = File(path).nameWithoutExtension
+                        val id = if (name == "sample") 42L else name.toLongOrNull() ?: continue
+                        cursor.newRow().add(id).add(path)
+                    }
+                    return cursor
+                }
                 pathBatches += rows.size
                 for (row in rows) {
                     val name = if (row == "42") "sample" else row
@@ -915,11 +1039,12 @@ class RefreshMetadataSafetyTest {
                         .add(DocumentsContract.Document.COLUMN_SIZE, file.length())
                         .add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, modified)
                 }
+                if (onlyMoved) return cursor
                 repeat(extraRows) {
                     val name = "${100 + it}.md"
                     cursor
                         .newRow()
-                        .add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, "primary:Books/Sub/$name")
+                        .add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, "primary:$mediaRoot/Sub/$name")
                         .add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, name)
                         .add(DocumentsContract.Document.COLUMN_MIME_TYPE, "text/markdown")
                         .add(DocumentsContract.Document.COLUMN_SIZE, file.length())
@@ -953,7 +1078,7 @@ class RefreshMetadataSafetyTest {
                     add("relative_path", "$mediaRoot/Sub/")
                     add("date_modified", modified / 1000L)
                 } else {
-                    add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, "primary:Books/Sub/sample.md")
+                    add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, "primary:$mediaRoot/Sub/sample.md")
                 }
                 add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, file.name)
                 add(DocumentsContract.Document.COLUMN_MIME_TYPE, "text/markdown")
