@@ -173,4 +173,83 @@ class FloatingLightingPlacementTest {
         assertTrue(fromLeft.leftPx >= edgeMargin)
         assertTrue(fromLeft.topPx >= topBarH + edgeMargin - 0.01f)
     }
+
+    @Test
+    fun visibleTtsMiniPlayerAboveDrawerPushesLightingButtonHigher() {
+        val drawerHeight = 500f
+        val miniLift = 380f
+        val miniHeight = 360f
+        val combinedObstruction =
+            FloatingLightingPlacement.resolveBottomObstructionPx(
+                drawerHeightPx = drawerHeight,
+                miniPlayerVisible = true,
+                miniPlayerHeightPx = miniHeight,
+                miniPlayerLiftPx = miniLift,
+            )
+        assertEquals(740f, combinedObstruction, 0.01f)
+
+        val layout =
+            FloatingLightingPlacement.resolveHandleLayout(
+                xFraction = 0f,
+                yFraction = 0.85f,
+                viewportWidthPx = viewportW,
+                viewportHeightPx = viewportH,
+                handleWidthPx = handleW,
+                handleHeightPx = handleH,
+                topObstructionPx = topBarH,
+                bottomObstructionPx = combinedObstruction,
+                navBarBottomPx = navBarH,
+                edgeMarginPx = edgeMargin,
+                drawerClearancePx = drawerClearance,
+            )
+
+        val expectedAvoidTop = viewportH - combinedObstruction - drawerClearance - handleH
+        assertEquals(expectedAvoidTop, layout.topPx, 0.01f)
+        assertTrue(layout.avoidingDrawer)
+        assertFalse(layout.snappedBackToOriginal)
+    }
+
+    @Test
+    fun hiddenTtsMiniPlayerFallsBackToDrawerHeightOnly() {
+        val combinedObstruction =
+            FloatingLightingPlacement.resolveBottomObstructionPx(
+                drawerHeightPx = 500f,
+                miniPlayerVisible = false,
+                miniPlayerHeightPx = 360f,
+                miniPlayerLiftPx = 380f,
+            )
+        assertEquals(500f, combinedObstruction, 0.01f)
+    }
+
+    @Test
+    fun liftedTtsMiniPlayerLeavingNoClearanceSnapsBackToOriginal() {
+        // Drawer + lifted TTS mini-player reaches 2050px tall, leaving no room below topBarH.
+        val combinedObstruction =
+            FloatingLightingPlacement.resolveBottomObstructionPx(
+                drawerHeightPx = 1750f,
+                miniPlayerVisible = true,
+                miniPlayerHeightPx = 420f,
+                miniPlayerLiftPx = 1630f,
+            )
+        assertEquals(2050f, combinedObstruction, 0.01f)
+
+        val layout =
+            FloatingLightingPlacement.resolveHandleLayout(
+                xFraction = 1f,
+                yFraction = 0.70f,
+                viewportWidthPx = viewportW,
+                viewportHeightPx = viewportH,
+                handleWidthPx = handleW,
+                handleHeightPx = handleH,
+                topObstructionPx = topBarH,
+                bottomObstructionPx = combinedObstruction,
+                navBarBottomPx = navBarH,
+                edgeMarginPx = edgeMargin,
+                drawerClearancePx = drawerClearance,
+            )
+
+        assertEquals(layout.originalTopPx, layout.topPx, 0.01f)
+        assertFalse(layout.avoidingDrawer)
+        assertTrue(layout.snappedBackToOriginal)
+    }
 }

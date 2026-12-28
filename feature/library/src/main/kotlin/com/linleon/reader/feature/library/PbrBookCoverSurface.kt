@@ -102,6 +102,7 @@ fun PbrBookCoverSurface(
     pivotX: Float = 0.5f,
     lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
     liveLightOverride: CoverLightConfig? = null,
+    liveLightConfigProvider: (() -> CoverLightConfig)? = null,
     inspectChannel: PbrInspectChannel = PbrInspectChannel.LIT,
     persistToDisk: Boolean = true,
     onPbrShaderActive: (Boolean) -> Unit = {},
@@ -254,6 +255,7 @@ fun PbrBookCoverSurface(
                 liveWeightProvider = liveWeightProvider,
                 pivotX = pivotX,
                 lightConfig = shaderLight,
+                liveLightConfigProvider = liveLightConfigProvider,
                 inspectChannel = inspectChannel,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -321,12 +323,15 @@ private fun AgslPbrCanvas(
     liveWeightProvider: () -> Float,
     pivotX: Float,
     lightConfig: CoverLightConfig,
+    liveLightConfigProvider: (() -> CoverLightConfig)?,
     inspectChannel: PbrInspectChannel,
     modifier: Modifier = Modifier,
 ) {
     val shader = remember(bundle) { runCatching { RuntimeShader(COVER_PBR_AGSL) }.getOrNull() }
     val albedoShader =
         remember(bundle) {
+            if (!bundle.preview.isRecycled) bundle.preview.setHasMipMap(true)
+            if (!bundle.albedo.isRecycled) bundle.albedo.setHasMipMap(true)
             BitmapShader(bundle.albedo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
     val normalShader =
@@ -393,6 +398,8 @@ private fun AgslPbrCanvas(
         ormShader.setLocalMatrix(matrix)
         coatShader.setLocalMatrix(matrix)
 
+        val activeLight = (liveLightConfigProvider?.invoke() ?: lightConfig).sanitized()
+
         // Keep albedo color-managed; bind numerical normal/ORM maps as raw buffers.
         shader.setInputShader("uAlbedo", albedoShader)
         shader.setInputBuffer("uNormal", normalShader)
@@ -402,9 +409,9 @@ private fun AgslPbrCanvas(
         shader.setFloatUniform("uRotYRad", (rotationYDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uTiltXRad", (tiltXDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uPivotX", pivotX)
-        shader.setFloatUniform("uLightPos", lightConfig.x, lightConfig.y, lightConfig.z)
-        shader.setFloatUniform("uLightIntensity", lightConfig.intensity)
-        shader.setFloatUniform("uLightWarmth", lightConfig.warmth)
+        shader.setFloatUniform("uLightPos", activeLight.x, activeLight.y, activeLight.z)
+        shader.setFloatUniform("uLightIntensity", activeLight.intensity)
+        shader.setFloatUniform("uLightWarmth", activeLight.warmth)
         shader.setFloatUniform("uSheen", sheen)
         shader.setFloatUniform("uCoatRough", clearcoatRoughness)
         shader.setFloatUniform("uInspectMode", inspectChannel.modeIndex.toFloat())
@@ -494,11 +501,13 @@ private const val COVER_PBR_AGSL = """
         float3 V = normalize(float3(0.0, 0.0, 2.8) - P);
 
         // Lightweight 5-step Parallax Occlusion Mapping using height packed in uCoat.g (1 = flush, 0 = deepest carve).
+        // Fade POM smoothly at steep grazing angles so ray steps never overshoot or blink across thin ornate lines.
         float3 Vt = normalize(rotY(rotX(V, -uTiltXRad), -uRotYRad));
+        float grazingFade = smoothstep(0.22, 0.62, Vt.z);
         float2 pCoord = fragCoord;
-        if (length(Vt.xy) > 0.015) {
-            float maxParallaxPx = clamp(uResolution.x * 0.011, 2.0, 7.5);
-            float2 stepCoord = -(Vt.xy / max(Vt.z, 0.35)) * (maxParallaxPx * 0.2);
+        if (length(Vt.xy) > 0.015 && grazingFade > 0.01) {
+            float maxParallaxPx = clamp(uResolution.x * 0.009, 1.5, 5.5) * grazingFade;
+            float2 stepCoord = -(Vt.xy / max(Vt.z, 0.45)) * (maxParallaxPx * 0.2);
             float layerStep = 0.2;
             float curLayer = 0.0;
             float2 curCoord = fragCoord;
@@ -523,12 +532,26 @@ private const val COVER_PBR_AGSL = """
             pCoord = mix(curCoord, prevCoord, weight);
         }
 
-        half4 aS = uAlbedo.eval(pCoord);
+        // Anisotropic horizontal prefilter when Y-rotation foreshortens thin vertical ornate rules.
+        float absCosY = abs(cos(uRotYRad));
+        float horizSpread = clamp((1.0 / max(absCosY, 0.14) - 1.0) * 0.45, 0.0, 2.2) * uTexelStep;
+        half4 aS;
+        half4 oS;
+        half4 cS;
+        if (horizSpread > 0.12) {
+            float2 dx = float2(horizSpread, 0.0);
+            aS = uAlbedo.eval(pCoord - dx) * half(0.25) + uAlbedo.eval(pCoord) * half(0.50) + uAlbedo.eval(pCoord + dx) * half(0.25);
+            oS = uOrm.eval(pCoord - dx) * half(0.25) + uOrm.eval(pCoord) * half(0.50) + uOrm.eval(pCoord + dx) * half(0.25);
+            cS = uCoat.eval(pCoord - dx) * half(0.25) + uCoat.eval(pCoord) * half(0.50) + uCoat.eval(pCoord + dx) * half(0.25);
+        } else {
+            aS = uAlbedo.eval(pCoord);
+            oS = uOrm.eval(pCoord);
+            cS = uCoat.eval(pCoord);
+        }
         half4 nS = uNormal.eval(pCoord);
-        half4 oS = uOrm.eval(pCoord);
-        half4 cS = uCoat.eval(pCoord);
 
         // Hybrid normal: combine smooth material grain (uNormal) with GPU-derived carved bevel from uCoat.g.
+        // Soften bevel slope at grazing rotation angles to prevent single-pixel metallic sparkle/flashing.
         float hCenter = float(cS.g);
         float hL = float(uCoat.eval(pCoord - float2(uTexelStep, 0.0)).g);
         float hR = float(uCoat.eval(pCoord + float2(uTexelStep, 0.0)).g);
@@ -536,7 +559,8 @@ private const val COVER_PBR_AGSL = """
         float hD = float(uCoat.eval(pCoord + float2(0.0, uTexelStep)).g);
         float2 baseNxy = float2(nS.rg) * 2.0 - 1.0;
         float baseNz = sqrt(max(0.001, 1.0 - dot(baseNxy, baseNxy)));
-        float2 bevelSlope = float2(hL - hR, hU - hD) * 1.95;
+        float bevelAtten = smoothstep(0.12, 0.55, absCosY);
+        float2 bevelSlope = float2(hL - hR, hU - hD) * (1.95 * bevelAtten);
         float3 tN = normalize(float3(baseNxy / baseNz + bevelSlope, 1.0));
 
         if (uInspectMode > 0.5 && uInspectMode < 1.5) return half4(aS.rgb, half(1.0));
@@ -575,7 +599,8 @@ private const val COVER_PBR_AGSL = """
         float3 fillColor = float3(0.88, 0.93, 1.0);
 
         float ao = float(oS.r);
-        float roughness = float(oS.g);
+        float baseRoughness = float(oS.g);
+        float roughness = clamp(baseRoughness + (1.0 - absCosY) * 0.18, 0.08, 1.0);
         float metallic = float(oS.b);
         float clearcoat = float(cS.r);
 

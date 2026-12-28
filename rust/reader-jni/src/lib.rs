@@ -1,21 +1,30 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
-use reader_ir::codec::{encode_chapter, encode_manifest};
-use reader_ir::render::{render_math_to_png, render_svg_to_png};
-use reader_ir::{BookFormatKind, MathFormat, OpenedBook, RendererCapabilities};
+use reader_ir_core::codec::{encode_chapter, encode_manifest};
+use reader_ir_core::render::{render_math_to_png, render_svg_to_png};
+use reader_ir_core::{BookFormatKind, MathFormat, OpenedBook, RendererCapabilities};
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-static BOOKS: OnceLock<Mutex<HashMap<i64, OpenedBook>>> = OnceLock::new();
+static BOOKS: OnceLock<Mutex<HashMap<i64, Arc<Mutex<OpenedBook>>>>> = OnceLock::new();
 static LAST_ERROR: OnceLock<Mutex<String>> = OnceLock::new();
 
-fn books_map() -> &'static Mutex<HashMap<i64, OpenedBook>> {
+fn books_map() -> &'static Mutex<HashMap<i64, Arc<Mutex<OpenedBook>>>> {
     BOOKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn get_book(handle: i64) -> Result<Arc<Mutex<OpenedBook>>, String> {
+    let map = books_map()
+        .lock()
+        .map_err(|_| "Book handle registry lock poisoned".to_string())?;
+    map.get(&handle)
+        .cloned()
+        .ok_or_else(|| format!("Unknown book handle {handle}"))
 }
 
 fn set_last_error(msg: impl Into<String>) {
@@ -52,7 +61,7 @@ fn open_book_internal(
         Ok(book) => {
             let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut map) = books_map().lock() {
-                map.insert(handle, book);
+                map.insert(handle, Arc::new(Mutex::new(book)));
                 handle
             } else {
                 set_last_error("Book handle registry lock poisoned");
@@ -102,16 +111,17 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
     _class: JClass<'local>,
     handle: jlong,
 ) -> JByteArray<'local> {
-    let bytes = match books_map().lock() {
-        Ok(map) => match map.get(&handle) {
-            Some(book) => encode_manifest(book.manifest()),
-            None => {
-                set_last_error(format!("Unknown book handle {handle}"));
-                return JByteArray::default();
-            }
-        },
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let bytes = match book_arc.lock() {
+        Ok(book) => encode_manifest(book.manifest()),
         Err(_) => {
-            set_last_error("Book handle registry lock poisoned");
+            set_last_error("Book lock poisoned");
             return JByteArray::default();
         }
     };
@@ -131,22 +141,23 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         set_last_error("Negative chapter index");
         return JByteArray::default();
     }
-    let bytes = match books_map().lock() {
-        Ok(mut map) => match map.get_mut(&handle) {
-            Some(book) => match book.load_chapter(chapter_index as u32) {
-                Ok(chapter) => encode_chapter(&chapter),
-                Err(e) => {
-                    set_last_error(e);
-                    return JByteArray::default();
-                }
-            },
-            None => {
-                set_last_error(format!("Unknown book handle {handle}"));
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let bytes = match book_arc.lock() {
+        Ok(mut book) => match book.load_chapter(chapter_index as u32) {
+            Ok(chapter) => encode_chapter(&chapter),
+            Err(e) => {
+                set_last_error(e);
                 return JByteArray::default();
             }
         },
         Err(_) => {
-            set_last_error("Book handle registry lock poisoned");
+            set_last_error("Book lock poisoned");
             return JByteArray::default();
         }
     };
@@ -169,22 +180,23 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             return JByteArray::default();
         }
     };
-    let bytes = match books_map().lock() {
-        Ok(mut map) => match map.get_mut(&handle) {
-            Some(book) => match book.load_resource(&res_str) {
-                Ok(data) => data,
-                Err(e) => {
-                    set_last_error(e);
-                    return JByteArray::default();
-                }
-            },
-            None => {
-                set_last_error(format!("Unknown book handle {handle}"));
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let bytes = match book_arc.lock() {
+        Ok(mut book) => match book.load_resource(&res_str) {
+            Ok(data) => data,
+            Err(e) => {
+                set_last_error(e);
                 return JByteArray::default();
             }
         },
         Err(_) => {
-            set_last_error("Book handle registry lock poisoned");
+            set_last_error("Book lock poisoned");
             return JByteArray::default();
         }
     };

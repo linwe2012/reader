@@ -7,8 +7,9 @@ description = "Thin Android JNI bridge exposing reader-ir to com.linleon.reader"
 
 [lib]
 name = "reader_ir"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
+doctest = false
 
 [dependencies]
 jni = "0.21"
-reader-ir = { path = "../reader-ir", features = ["parser", "render"] }
+reader_ir_core = { package = "reader-ir", path = "../reader-ir", features = ["parser", "render"] }

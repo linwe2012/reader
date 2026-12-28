@@ -136,4 +136,84 @@ class GitHubUpdateCheckerTest {
                 server.close()
             }
         }
+
+    @Test
+    fun ordersBetaAndStableReleasesAndRespectsIncludePrereleasesFlag() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            try {
+                val betaPayload =
+                    """
+                    [
+                      {
+                        "tag_name": "v0.2.106-beta.2",
+                        "name": "Reader v0.2.106-beta.2 (Beta)",
+                        "body": "Second beta",
+                        "prerelease": true,
+                        "draft": false,
+                        "assets": []
+                      },
+                      {
+                        "tag_name": "v0.2.106-beta.1",
+                        "name": "Reader v0.2.106-beta.1 (Beta)",
+                        "prerelease": true,
+                        "draft": false,
+                        "assets": []
+                      },
+                      {
+                        "tag_name": "v0.2.105",
+                        "name": "Reader v0.2.105",
+                        "prerelease": false,
+                        "draft": false,
+                        "assets": []
+                      }
+                    ]
+                    """.trimIndent()
+                val withOfficialPayload =
+                    """
+                    [
+                      {
+                        "tag_name": "v0.2.106",
+                        "name": "Reader v0.2.106",
+                        "prerelease": false,
+                        "draft": false,
+                        "assets": []
+                      },
+                      {
+                        "tag_name": "v0.2.106-beta.2",
+                        "name": "Reader v0.2.106-beta.2 (Beta)",
+                        "prerelease": true,
+                        "draft": false,
+                        "assets": []
+                      }
+                    ]
+                    """.trimIndent()
+                server.enqueue(MockResponse(code = 200, body = betaPayload))
+                server.enqueue(MockResponse(code = 200, body = betaPayload))
+                server.enqueue(MockResponse(code = 200, body = betaPayload))
+                server.enqueue(MockResponse(code = 200, body = withOfficialPayload))
+
+                val checker = GitHubUpdateChecker(releasesApiUrl = server.url("/releases").toString())
+
+                // Stable-only user on 0.2.105 ignores beta releases.
+                assertNull(checker.checkForUpdate("0.2.105", includePrereleases = false).getOrThrow())
+
+                // Beta-opted-in user on 0.2.105 gets the highest beta.
+                val fromStable = checker.checkForUpdate("0.2.105", includePrereleases = true).getOrThrow()
+                assertEquals("v0.2.106-beta.2", fromStable?.tagName)
+                assertEquals("0.2.106-beta.2", fromStable?.displayVersion)
+
+                // User on beta.1 upgrades to beta.2.
+                val fromBeta1 = checker.checkForUpdate("0.2.106-beta.1", includePrereleases = true).getOrThrow()
+                assertEquals("v0.2.106-beta.2", fromBeta1?.tagName)
+
+                // User on beta.2 upgrades to official 0.2.106.
+                val toOfficial = checker.checkForUpdate("0.2.106-beta.2", includePrereleases = true).getOrThrow()
+                assertEquals("v0.2.106", toOfficial?.tagName)
+                assertEquals("0.2.106", toOfficial?.displayVersion)
+            } finally {
+                server.close()
+            }
+        }
 }

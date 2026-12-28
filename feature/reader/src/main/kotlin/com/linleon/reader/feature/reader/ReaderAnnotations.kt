@@ -477,6 +477,8 @@ object ReaderTextSearch {
             is TextBlock.CodeBlock -> block.code
             is TextBlock.Image -> block.caption.ifBlank { block.alt }
             is TextBlock.Table -> block.rows.joinToString("\n") { it.joinToString(" | ") }
+            is TextBlock.Svg -> block.alt
+            is TextBlock.Math -> block.source
             is TextBlock.ThematicBreak -> ""
         }
 }

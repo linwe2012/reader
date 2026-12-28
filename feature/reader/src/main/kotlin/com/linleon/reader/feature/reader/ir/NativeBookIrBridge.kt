@@ -2,7 +2,7 @@ package com.linleon.reader.feature.reader.ir
 
 /**
  * Thin JNI bridge to the Rust `reader_ir` native library (`libreader_ir.so`).
- * All parsing happens in Rust and returns compact little-endian RBIR payloads.
+ * All parsing and SVG/Math vector rasterization (`resvg`) happens in Rust.
  */
 object NativeBookIrBridge {
     val isAvailable: Boolean =
@@ -18,6 +18,15 @@ object NativeBookIrBridge {
     ): Long
 
     @JvmStatic
+    external fun nativeOpenBookWithCaps(
+        path: String,
+        formatHint: String,
+        supportsSvg: Boolean,
+        supportsMath: Boolean,
+        maxTableColumns: Int,
+    ): Long
+
+    @JvmStatic
     external fun nativeGetManifest(handle: Long): ByteArray?
 
     @JvmStatic
@@ -30,6 +39,23 @@ object NativeBookIrBridge {
     external fun nativeLoadResource(
         handle: Long,
         resourcePath: String,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun nativeRenderSvg(
+        svgXml: String,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun nativeRenderMath(
+        source: String,
+        formatCode: Int,
+        display: Boolean,
+        fontSizePx: Float,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
     ): ByteArray?
 
     @JvmStatic

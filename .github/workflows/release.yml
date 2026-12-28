@@ -124,12 +124,28 @@ jobs:
             cp "app/build/outputs/apk/release/app-${abi}-release.apk" "$dest"
             assets+=("$dest")
           done
+          is_prerelease=false
+          release_title="Reader ${tag}"
+          case "$tag" in
+            *-beta*)
+              is_prerelease=true
+              release_title="Reader ${tag} (Beta)"
+              ;;
+            *-rc*|*-alpha*)
+              is_prerelease=true
+              ;;
+          esac
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber
+            if [[ "$is_prerelease" == "true" ]]; then
+              gh release edit "$tag" --title "$release_title" --prerelease
+            fi
           else
-            gh release create "$tag" "${assets[@]}" \
-              --title "Reader ${tag}" \
-              --generate-notes
+            create_args=(--title "$release_title" --generate-notes)
+            if [[ "$is_prerelease" == "true" ]]; then
+              create_args+=(--prerelease)
+            fi
+            gh release create "$tag" "${assets[@]}" "${create_args[@]}"
           fi
 
   publish-play-internal:

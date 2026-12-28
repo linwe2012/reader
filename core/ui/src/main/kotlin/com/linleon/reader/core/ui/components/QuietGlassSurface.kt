@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -20,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -45,40 +48,61 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import io.github.itshedimisawi.vitro.Glass
+import io.github.itshedimisawi.vitro.GlassAppearance
+import io.github.itshedimisawi.vitro.GlassBackdrop
+import io.github.itshedimisawi.vitro.LocalGlassDarkTheme
+import io.github.itshedimisawi.vitro.glassBackdrop
+import io.github.itshedimisawi.vitro.glassEffect
+import io.github.itshedimisawi.vitro.rememberGlassBackdrop
+import io.github.itshedimisawi.vitro.rememberGlassEffectState
 import kotlin.math.roundToInt
 
 /** Whether the current reader overlay scope should render with Gaussian blur and translucent glass. */
 val LocalQuietGlassEnabled = compositionLocalOf { false }
 
-/** Live backdrop layer captured from the underlying reader surface for in-window Gaussian blur. */
+/** Live backdrop layer captured from the underlying reader surface for in-window glass rendering. */
 val LocalQuietGlassBackdrop = compositionLocalOf<QuietGlassBackdropState?> { null }
 
-/** Holds the recorded [GraphicsLayer] and root-space origin of the reader background surface. */
+/**
+ * Adaptive foreground ink color resolved by Liquid Glass against the live sampled backdrop.
+ * Non-null only inside a real Liquid Glass surface; callers can use it to keep text and icons legible.
+ */
+val LocalQuietGlassContentColor = compositionLocalOf<Color?> { null }
+
+/** Holds the recorded frosted [GraphicsLayer], Vitro [GlassBackdrop], and root-space origin. */
 @Stable
 class QuietGlassBackdropState(
     val layer: GraphicsLayer,
+    val vitroBackdrop: GlassBackdrop,
 ) {
     var originInRoot by mutableStateOf(Offset.Zero)
 }
 
-/** Creates and remembers a [QuietGlassBackdropState] for live in-window Gaussian backdrop blur. */
+/** Creates and remembers a [QuietGlassBackdropState] for live in-window frosted and liquid glass. */
 @Composable
 fun rememberQuietGlassBackdropState(): QuietGlassBackdropState {
     val layer = rememberGraphicsLayer()
-    return remember(layer) { QuietGlassBackdropState(layer) }
+    val vitroBackdrop = rememberGlassBackdrop()
+    return remember(layer, vitroBackdrop) { QuietGlassBackdropState(layer, vitroBackdrop) }
 }
 
 /**
  * Records the reader content layer into [state] when [enabled] is true so sibling overlays can
- * composite a live Gaussian-blurred backdrop behind their translucent surfaces.
- * When [enabled] is false, this modifier is a zero-overhead no-op.
+ * composite a live frosted Gaussian blur and/or real Vitro Liquid Glass backdrop behind their surfaces.
+ * Place this modifier *before* `.background(...)` when [captureVitro] is true so Vitro captures the
+ * background color as well as foreground content.
  */
 fun Modifier.captureQuietGlassBackdrop(
     state: QuietGlassBackdropState,
     enabled: Boolean,
+    captureVitro: Boolean = false,
+    captureFrosted: Boolean = !captureVitro,
 ): Modifier {
-    if (!enabled) return this
-    return this
+    if (!enabled || (!captureVitro && !captureFrosted)) return this
+    val withVitro = if (captureVitro) this.glassBackdrop(state.vitroBackdrop) else this
+    if (!captureFrosted) return withVitro
+    return withVitro
         .onGloballyPositioned { coords ->
             state.originInRoot = coords.positionInRoot()
         }.drawWithContent {
@@ -366,6 +390,7 @@ fun QuietGlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
+    val backdrop = LocalQuietGlassBackdrop.current
     if (!glassEnabled) {
         Surface(
             modifier = modifier,
@@ -377,6 +402,64 @@ fun QuietGlassSurface(
             tonalElevation = tonalElevation * alphaScale,
         ) {
             Box(propagateMinConstraints = true, content = content)
+        }
+    } else if (liquidGlass && backdrop != null) {
+        CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
+            val glassState = rememberGlassEffectState()
+            val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(0.dp)
+            val effectiveDimAlpha = backdropDimAlpha.coerceIn(0f, 0.85f) * alphaScale
+            val clampedSheen = sheenStrength.coerceIn(0f, 1.8f)
+            val rawTintAlpha = (if (chrome.isDark) darkAlpha else lightAlpha) * alphaScale
+            val glassTintAlpha = (rawTintAlpha * 0.42f).coerceIn(0f, 0.65f)
+            val effectiveShadow = shadowElevation * alphaScale
+            val glassConfig =
+                remember(
+                    blurRadius,
+                    clampedSheen,
+                    effectiveDimAlpha,
+                    color,
+                    glassTintAlpha,
+                    effectiveShadow,
+                    alphaScale,
+                ) {
+                    Glass.Regular.copy(
+                        blurRadius = (blurRadius.value * 0.25f).coerceIn(0f, 16f).dp,
+                        refractionHeight = (10f + clampedSheen * 4f).dp,
+                        refractionAmount = (20f + clampedSheen * 10f).dp,
+                        dispersion = (clampedSheen * 0.35f).coerceIn(0f, 0.7f),
+                        dimming = effectiveDimAlpha,
+                        tint = if (glassTintAlpha > 0.01f) color.copy(alpha = glassTintAlpha) else Color.Unspecified,
+                        highlightIntensity = (0.85f + clampedSheen * 0.35f).coerceIn(0.6f, 1.5f),
+                        shadowRadius = (effectiveShadow.value * 1.4f).coerceAtLeast(0f).dp,
+                        shadowOpacity = if (effectiveShadow > 0.dp) (0.22f * alphaScale).coerceIn(0f, 0.35f) else 0f,
+                        appearance = GlassAppearance.Automatic,
+                    )
+                }
+            val adaptiveContentColor =
+                when {
+                    effectiveDimAlpha >= 0.35f -> if (chrome.isDark) contentColor else Color(0xFFF5F2EC)
+                    glassState.contentColor == Color.White -> if (chrome.isDark) contentColor else Color(0xFFF5F2EC)
+                    else -> if (!chrome.isDark) contentColor else Color(0xFF1A1714)
+                }
+            Box(
+                modifier =
+                    modifier
+                        .then(if (alphaScale < 0.999f) Modifier.alpha(alphaScale) else Modifier)
+                        .glassEffect(
+                            backdrop = backdrop.vitroBackdrop,
+                            glass = glassConfig,
+                            shape = cornerShape,
+                            state = glassState,
+                        ),
+                propagateMinConstraints = true,
+            ) {
+                CompositionLocalProvider(
+                    LocalContentColor provides adaptiveContentColor,
+                    LocalQuietGlassContentColor provides adaptiveContentColor,
+                ) {
+                    content()
+                }
+            }
         }
     } else {
         Box(

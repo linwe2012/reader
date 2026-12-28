@@ -6,6 +6,7 @@ import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookSourceType
+import com.linleon.reader.model.CoverLightConfig
 import com.linleon.reader.model.LibraryViewMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -192,5 +193,42 @@ class BookStageControllerTest {
         val (pdfSx, pdfSy) = computeCoverScale(930f, 1909f, render.widthPx, render.heightPx, isSheet = true)
         assertEquals(pdfSx, pdfSy, 0.0001f)
         assertEquals(930f, render.widthPx * pdfSx, 0.1f)
+    }
+
+    @Test
+    fun computeBookOpenEffectiveLightMatchesBaseAtRest() {
+        val base = CoverLightConfig(x = -0.3f, y = 0.2f, z = 2.8f, intensity = 0.25f, warmth = 0.4f)
+        val atRest = computeBookOpenEffectiveLight(base, openLift = 0f)
+        assertEquals(base.sanitized(), atRest)
+    }
+
+    @Test
+    fun computeBookOpenEffectiveLightBringsHighZLowIntensityCloserWhenOpening() {
+        val base = CoverLightConfig(x = -0.3f, y = 0.2f, z = 2.8f, intensity = 0.25f, warmth = 0.4f)
+        val opened = computeBookOpenEffectiveLight(base, openLift = 1f)
+        assertTrue("Expected effective Z to move closer when opening, got ${opened.z}", opened.z <= 0.95f)
+        assertTrue("Expected effective Z within MIN_Z, got ${opened.z}", opened.z >= CoverLightConfig.MIN_Z)
+        assertTrue("Expected dim resting intensity to lift when opening, got ${opened.intensity}", opened.intensity > base.intensity)
+        assertEquals(base.x, opened.x, 0.0001f)
+        assertEquals(base.y, opened.y, 0.0001f)
+        assertEquals(base.warmth, opened.warmth, 0.0001f)
+    }
+
+    @Test
+    fun computeBookOpenEffectiveLightPreservesZeroIntensity() {
+        val off = CoverLightConfig(x = 0.1f, y = -0.1f, z = 2.6f, intensity = 0f, warmth = 0.35f)
+        val opened = computeBookOpenEffectiveLight(off, openLift = 1f)
+        assertEquals(0f, opened.intensity, 0.0001f)
+    }
+
+    @Test
+    fun computeBookOpenEffectiveLightInterpolatesSmoothlyMidOpen() {
+        val base = CoverLightConfig(x = 0.2f, y = -0.2f, z = 2.5f, intensity = 0.3f, warmth = 0.5f)
+        val mid = computeBookOpenEffectiveLight(base, openLift = 0.5f)
+        val full = computeBookOpenEffectiveLight(base, openLift = 1f)
+        assertTrue(mid.z < base.z && mid.z > full.z)
+        assertTrue(mid.intensity > base.intensity && mid.intensity < full.intensity)
+        assertTrue(mid.z in CoverLightConfig.MIN_Z..CoverLightConfig.MAX_Z)
+        assertTrue(mid.intensity in CoverLightConfig.MIN_INTENSITY..CoverLightConfig.MAX_INTENSITY)
     }
 }

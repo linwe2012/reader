@@ -28,6 +28,7 @@ robolectric = "4.16"
 androidx-test-core = "1.7.0"
 desugar-jdk-libs = "2.1.5"
 litertlm = "0.20.0"
+vitro = "0.1.0"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
@@ -44,6 +45,7 @@ androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-mani
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 icons-lucide = { module = "com.composables:icons-lucide-cmp", version.ref = "icons-lucide" }
 sokkuri-runtime = { module = "com.generalk1ng.sokkuri:sokkuri-runtime", version.ref = "sokkuri" }
+vitro = { module = "io.github.itshedimisawi:vitro", version.ref = "vitro" }
 androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }

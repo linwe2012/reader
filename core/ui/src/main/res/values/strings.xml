@@ -117,6 +117,8 @@
     <string name="about_installed_version">Installed version: v%1$s</string>
     <string name="about_auto_check">Check updates on startup</string>
     <string name="about_auto_check_sub">Checks GitHub Releases only</string>
+    <string name="about_include_beta_updates">Include beta versions</string>
+    <string name="about_include_beta_updates_sub">Receive pre-release beta builds from GitHub Releases</string>
     <string name="about_checking">Checking…</string>
     <string name="about_new_version">New version: %1$s (v%2$s)</string>
     <string name="action_close">Close</string>
@@ -398,6 +400,7 @@
     <string name="label_status">Status</string>
     <string name="updates_section_installed">Updates (installed v%1$s)</string>
     <string name="updates_auto_check">Check automatically on startup</string>
+    <string name="updates_include_beta">Include beta versions</string>
     <string name="updates_download_apk">Download APK</string>
     <string name="scan_starting">Scan starting</string>
     <string name="scan_autostart">Autostart</string>
@@ -1112,6 +1115,7 @@
     <string name="tts_overlay_blur_sub">Use translucent Gaussian blur for TTS mini-player and voice controls independently</string>
     <string name="tts_player_style">Player style</string>
     <string name="tts_player_dimness">Dimness</string>
+    <string name="tts_player_corner_radius">Corner radius</string>
     <string name="tts_player_transparency">Transparency</string>
     <string name="tts_player_blur_radius">Blur radius</string>
     <string name="tts_player_depth">3D depth</string>
@@ -1292,5 +1296,8 @@
     <string name="reader_switch_to_compat_mode">Switch to compatibility mode</string>
     <string name="reader_switch_to_fast_mode">Switch to fast native mode</string>
     <string name="reader_engine_fast_active">Fast mode active (Native IR)</string>
+    <string name="reader_ir_native_math_title">Native math rendering (V1)</string>
+    <string name="reader_ir_native_math_on">On · Render MathML &amp; LaTeX natively</string>
+    <string name="reader_ir_native_math_off">Off · Fall back to WebView for math</string>
     <string name="reader_engine_compat_active">Compatibility mode active (WebView)</string>
 </resources>

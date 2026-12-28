@@ -34,6 +34,7 @@ import com.linleon.reader.model.HeadingPreset
 import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.IndexedTextBookSession
 import com.linleon.reader.model.IrFallbackReason
+import com.linleon.reader.model.IrMathFormat
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalAiAvailability
@@ -368,7 +369,17 @@ class ReaderViewModel(
                 val irFileResult = withContext(Dispatchers.IO) { resolveIrSourceFile(book) }
                 val irFile = irFileResult.getOrNull()
                 if (irFile != null) {
-                    when (val outcome = NativeBookIrSession.open(irFile.absolutePath, book.format, effectiveMode)) {
+                    val nativeMathEnabled = _uiState.value.settings.irNativeMathEnabled
+                    when (
+                        val outcome =
+                            NativeBookIrSession.open(
+                                filePath = irFile.absolutePath,
+                                format = book.format,
+                                mode = effectiveMode,
+                                supportsSvg = true,
+                                supportsMath = nativeMathEnabled,
+                            )
+                    ) {
                         is NativeIrOpenOutcome.Ready -> {
                             activeNativeIrSession?.close()
                             activeNativeIrSession = outcome.session
@@ -2107,6 +2118,63 @@ class ReaderViewModel(
     }
 
     suspend fun loadIrImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadBitmap(resourcePath)
+
+    suspend fun renderIrSvg(
+        svgXml: String,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): Bitmap? = activeNativeIrSession?.renderSvgBitmap(svgXml, maxWidthPx, inkColorArgb)
+
+    suspend fun renderIrMath(
+        source: String,
+        format: IrMathFormat,
+        display: Boolean,
+        fontSizePx: Float,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): Bitmap? =
+        activeNativeIrSession?.renderMathBitmap(
+            source = source,
+            format = format,
+            display = display,
+            fontSizePx = fontSizePx,
+            maxWidthPx = maxWidthPx,
+            inkColorArgb = inkColorArgb,
+        )
+
+    fun toggleIrNativeMath() {
+        viewModelScope.launch {
+            val nextEnabled = !_uiState.value.settings.irNativeMathEnabled
+            settingsRepository.update { it.copy(irNativeMathEnabled = nextEnabled) }
+            val book = _uiState.value.book ?: return@launch
+            val isIrEligible =
+                book.format == BookFormat.EPUB ||
+                    book.format == BookFormat.AZW3 ||
+                    book.format == BookFormat.MOBI
+            if (!isIrEligible) return@launch
+            val currentProg = _uiState.value.currentProgression
+            val currentLoc = _uiState.value.currentLocator
+            activeNativeIrSession?.close()
+            activeNativeIrSession = null
+            _openedPublication.value = null
+            _uiState.update {
+                it.copy(
+                    analyzedTextBook = null,
+                    textWindow = null,
+                )
+            }
+            openLocalPublication(
+                book = book,
+                preloadedProgress =
+                    ReadingProgress(
+                        bookId = bookId,
+                        locatorJson = currentLoc?.toJson().orEmpty(),
+                        progression = currentProg,
+                        updatedAtEpochMs = System.currentTimeMillis(),
+                    ),
+            )
+        }
+    }
 
     fun switchRenderEngineMode(mode: BookRenderEngineMode) {
         viewModelScope.launch {

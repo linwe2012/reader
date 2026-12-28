@@ -102,6 +102,8 @@ class RoomAppDataBackupManagerTest {
                     ttsPlayerBlurRadiusDp = 32f,
                     ttsPlayerDepth = 0.30f,
                     ttsPlayerShadow = 0.70f,
+                    ttsLiquidGlassDimLevel = 0.28f,
+                    ttsLiquidGlassCornerRadiusDp = 18f,
                     lastLibraryCollectionId = "col-favorites",
                     readingStatsIdleTimeoutMinutes = 2,
                 )
@@ -245,6 +247,8 @@ class RoomAppDataBackupManagerTest {
             assertEquals(32f, restoredSettings.ttsPlayerBlurRadiusDp, 0.001f)
             assertEquals(0.30f, restoredSettings.ttsPlayerDepth, 0.001f)
             assertEquals(0.70f, restoredSettings.ttsPlayerShadow, 0.001f)
+            assertEquals(0.28f, restoredSettings.ttsLiquidGlassDimLevel, 0.001f)
+            assertEquals(18f, restoredSettings.ttsLiquidGlassCornerRadiusDp, 0.001f)
             assertEquals("col-favorites", restoredSettings.lastLibraryCollectionId)
             assertEquals(2, restoredSettings.readingStatsIdleTimeoutMinutes)
 

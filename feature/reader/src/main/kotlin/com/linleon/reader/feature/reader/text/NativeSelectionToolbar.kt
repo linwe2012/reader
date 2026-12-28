@@ -188,19 +188,29 @@ internal fun ReaderSelectionHost(
                                 return@awaitEachGesture
                             }
                             val downTime = now
-                            var maxDrag = 0f
+                            val touchSlop = viewConfig.touchSlop
+                            val touchSlopSq = touchSlop * touchSlop
+                            var exceededSlop = false
                             var multiTouch = false
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                if (event.changes.count { it.pressed } > 1) multiTouch = true
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change != null) {
-                                    val dist = (change.position - down.position).getDistance()
-                                    if (dist > maxDrag) maxDrag = dist
+                                val changes = event.changes
+                                var pressedCount = 0
+                                for (i in changes.indices) {
+                                    val c = changes[i]
+                                    if (c.pressed) pressedCount++
+                                    if (!exceededSlop && c.id == down.id) {
+                                        val dx = c.position.x - down.position.x
+                                        val dy = c.position.y - down.position.y
+                                        if (dx * dx + dy * dy >= touchSlopSq) {
+                                            exceededSlop = true
+                                        }
+                                    }
                                 }
-                                if (event.changes.none { it.pressed }) {
+                                if (pressedCount > 1) multiTouch = true
+                                if (pressedCount == 0) {
                                     val upTime = System.currentTimeMillis()
-                                    if (!multiTouch && maxDrag < viewConfig.touchSlop && (upTime - downTime) < 280L) {
+                                    if (!multiTouch && !exceededSlop && (upTime - downTime) < 280L) {
                                         lastQuickTapUpMs = upTime
                                         lastQuickTapPos = down.position
                                     } else {

@@ -140,6 +140,18 @@ data class IrTextSpan(
     val linkHref: String? = null,
 )
 
+enum class IrMathFormat(
+    val code: Int,
+) {
+    MATH_ML(0),
+    LATEX(1),
+    ;
+
+    companion object {
+        fun fromCode(code: Int): IrMathFormat = entries.firstOrNull { it.code == code } ?: MATH_ML
+    }
+}
+
 sealed interface IrInline {
     data class Text(
         val text: String,
@@ -163,6 +175,11 @@ sealed interface IrInline {
     ) : IrInline
 
     data object LineBreak : IrInline
+
+    data class Math(
+        val format: IrMathFormat,
+        val source: String,
+    ) : IrInline
 }
 
 sealed interface IrBlock {
@@ -216,6 +233,21 @@ sealed interface IrBlock {
     data object ThematicBreak : IrBlock
 
     data object PageBreak : IrBlock
+
+    data class Svg(
+        val id: String,
+        val svgXml: String,
+        val widthPx: Int,
+        val heightPx: Int,
+        val alt: String,
+    ) : IrBlock
+
+    data class Math(
+        val id: String,
+        val format: IrMathFormat,
+        val display: Boolean,
+        val source: String,
+    ) : IrBlock
 }
 
 data class IrChapterRef(
@@ -257,7 +289,8 @@ data class BookIrChapter(
 /** Little-endian binary decoder matching Rust `reader-ir/src/codec.rs` 1-to-1. */
 object BookIrBinaryCodec {
     private val MAGIC = byteArrayOf('R'.code.toByte(), 'B'.code.toByte(), 'I'.code.toByte(), 'R'.code.toByte())
-    private const val VERSION = 1
+    private const val MIN_VERSION = 1
+    private const val MAX_VERSION = 2
     private const val KIND_MANIFEST = 1
     private const val KIND_CHAPTER = 2
 
@@ -336,7 +369,7 @@ object BookIrBinaryCodec {
             require(buf.get() == b) { "Invalid RBIR magic bytes" }
         }
         val version = buf.short.toInt() and 0xFFFF
-        require(version == VERSION) { "Unsupported RBIR version: $version" }
+        require(version in MIN_VERSION..MAX_VERSION) { "Unsupported RBIR version: $version" }
         val kind = buf.get().toInt() and 0xFF
         require(kind == expectedKind) { "Unexpected RBIR kind: $kind (expected $expectedKind)" }
     }
@@ -391,6 +424,11 @@ object BookIrBinaryCodec {
                         alt = readString(buf),
                     )
                 4 -> IrInline.LineBreak
+                5 ->
+                    IrInline.Math(
+                        format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
+                        source = readString(buf),
+                    )
                 else -> error("Unknown RBIR inline tag: $tag")
             }
         }
@@ -452,6 +490,21 @@ object BookIrBinaryCodec {
             }
             7 -> IrBlock.ThematicBreak
             8 -> IrBlock.PageBreak
+            9 ->
+                IrBlock.Svg(
+                    id = readString(buf),
+                    svgXml = readString(buf),
+                    widthPx = buf.int,
+                    heightPx = buf.int,
+                    alt = readString(buf),
+                )
+            10 ->
+                IrBlock.Math(
+                    id = readString(buf),
+                    format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
+                    display = (buf.get().toInt() and 0xFF) != 0,
+                    source = readString(buf),
+                )
             else -> error("Unknown RBIR block tag: $tag")
         }
 }
@@ -503,7 +556,62 @@ fun flattenIrInlines(inlines: List<IrInline>): Pair<String, List<IrTextSpan>> {
                 }
             }
             IrInline.LineBreak -> sb.append('\n')
+            is IrInline.Math -> {
+                val preview =
+                    if (inline.format == IrMathFormat.MATH_ML) {
+                        formatMathMlToReadableText(inline.source)
+                    } else {
+                        inline.source.trim()
+                    }
+                if (preview.isNotEmpty()) {
+                    val start = sb.length
+                    sb.append(preview)
+                    spans +=
+                        IrTextSpan(
+                            start = start,
+                            end = sb.length,
+                            style = IrInlineStyle(flags = IrInlineStyle.FLAG_ITALIC),
+                        )
+                }
+            }
         }
     }
     return sb.toString() to spans
+}
+
+/** Formats basic MathML expressions into readable structured notation instead of flat tag-stripping. */
+fun formatMathMlToReadableText(xml: String): String {
+    val trimmed = xml.trim()
+    if (trimmed.isEmpty()) return ""
+    var s = trimmed
+    val fracRe =
+        Regex(
+            "<(?:[a-zA-Z0-9_-]+:)?mfrac\\b[^>]*>\\s*(<[a-zA-Z0-9_:-]+\\b[^>]*>.*?</[a-zA-Z0-9_:-]+>)\\s*(<[a-zA-Z0-9_:-]+\\b[^>]*>.*?</[a-zA-Z0-9_:-]+>)\\s*</(?:[a-zA-Z0-9_-]+:)?mfrac>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+    val supRe =
+        Regex(
+            "<(?:[a-zA-Z0-9_-]+:)?msup\\b[^>]*>\\s*(<[a-zA-Z0-9_:-]+\\b[^>]*>.*?</[a-zA-Z0-9_:-]+>)\\s*(<[a-zA-Z0-9_:-]+\\b[^>]*>.*?</[a-zA-Z0-9_:-]+>)\\s*</(?:[a-zA-Z0-9_-]+:)?msup>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+    val subRe =
+        Regex(
+            "<(?:[a-zA-Z0-9_-]+:)?msub\\b[^>]*>\\s*(<[a-zA-Z0-9_:-]+\\b[^>]*>.*?</[a-zA-Z0-9_:-]+>)\\s*(<[a-zA-Z0-9_:-]+\\b[^>]*>.*?</[a-zA-Z0-9_:-]+>)\\s*</(?:[a-zA-Z0-9_-]+:)?msub>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+    val sqrtRe = Regex("<(?:[a-zA-Z0-9_-]+:)?msqrt\\b[^>]*>(.*?)</(?:[a-zA-Z0-9_-]+:)?msqrt>", RegexOption.DOT_MATCHES_ALL)
+
+    fun stripLeaf(fragment: String): String = fragment.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+    repeat(4) {
+        val before = s
+        s = fracRe.replace(s) { m -> "(${stripLeaf(m.groupValues[1])})/(${stripLeaf(m.groupValues[2])})" }
+        s = supRe.replace(s) { m -> "${stripLeaf(m.groupValues[1])}^(${stripLeaf(m.groupValues[2])})" }
+        s = subRe.replace(s) { m -> "${stripLeaf(m.groupValues[1])}_(${stripLeaf(m.groupValues[2])})" }
+        s = sqrtRe.replace(s) { m -> "√(${stripLeaf(m.groupValues[1])})" }
+        if (s == before) return@repeat
+    }
+    return s
+        .replace(Regex("<[^>]+>"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 }

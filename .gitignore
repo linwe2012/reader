@@ -7,6 +7,8 @@ local.properties
 .idea/
 .DS_Store
 .dev-executor/
+__pycache__/
+*.pyc
 
 # Android signing material and local signing configuration
 *.jks

@@ -520,6 +520,8 @@ class RoomAppDataBackupManager(
             .put("ttsPlayerBlurRadiusDp", s.sanitizedTtsPlayerBlurRadiusDp.toDouble())
             .put("ttsPlayerDepth", s.sanitizedTtsPlayerDepth.toDouble())
             .put("ttsPlayerShadow", s.sanitizedTtsPlayerShadow.toDouble())
+            .put("ttsLiquidGlassDimLevel", s.sanitizedTtsLiquidGlassDimLevel.toDouble())
+            .put("ttsLiquidGlassCornerRadiusDp", s.sanitizedTtsLiquidGlassCornerRadiusDp.toDouble())
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
             .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
@@ -544,11 +546,13 @@ class RoomAppDataBackupManager(
             .put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
             .put("epubRenderEngineMode", s.epubRenderEngineMode.name)
             .put("bookRenderEngineModes", BookRenderEngineModeCodec.encodeMap(s.bookRenderEngineModes))
+            .put("irNativeMathEnabled", s.irNativeMathEnabled)
             .put("customFonts", encodeCustomFonts(s.customFonts))
             .put("appLanguageTag", s.appLanguageTag)
             .put("appThemeMode", s.appThemeMode.name)
             .put("accentColorHex", s.accentColorHex ?: JSONObject.NULL)
             .put("autoCheckUpdates", s.autoCheckUpdates)
+            .put("includeBetaUpdates", s.includeBetaUpdates)
             .put("trackReadingStats", s.trackReadingStats)
             .put("readingStatsIdleTimeoutMinutes", s.sanitizedReadingStatsIdleTimeoutMinutes)
             .put("scanAutostart", s.scanAutostart)
@@ -751,6 +755,14 @@ class RoomAppDataBackupManager(
                 o
                     .optFloat("ttsPlayerShadow", base.ttsPlayerShadow)
                     .coerceIn(ReaderSettings.MIN_TTS_PLAYER_SHADOW, ReaderSettings.MAX_TTS_PLAYER_SHADOW),
+            ttsLiquidGlassDimLevel =
+                o
+                    .optFloat("ttsLiquidGlassDimLevel", base.ttsLiquidGlassDimLevel)
+                    .coerceIn(ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL, ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL),
+            ttsLiquidGlassCornerRadiusDp =
+                o
+                    .optFloat("ttsLiquidGlassCornerRadiusDp", base.ttsLiquidGlassCornerRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP, ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP),
             readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
             readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,
@@ -785,11 +797,13 @@ class RoomAppDataBackupManager(
             bookRenderEngineModes =
                 o.optStringOrNull("bookRenderEngineModes")?.let(BookRenderEngineModeCodec::decodeMap)
                     ?: base.bookRenderEngineModes,
+            irNativeMathEnabled = o.optBoolean("irNativeMathEnabled", base.irNativeMathEnabled),
             customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
             appLanguageTag = o.optString("appLanguageTag", base.appLanguageTag),
             appThemeMode = o.optEnum("appThemeMode", base.appThemeMode),
             accentColorHex = o.optStringOrNull("accentColorHex")?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = o.optBoolean("autoCheckUpdates", base.autoCheckUpdates),
+            includeBetaUpdates = o.optBoolean("includeBetaUpdates", base.includeBetaUpdates),
             trackReadingStats = o.optBoolean("trackReadingStats", base.trackReadingStats),
             readingStatsIdleTimeoutMinutes =
                 o.optInt("readingStatsIdleTimeoutMinutes", base.readingStatsIdleTimeoutMinutes),

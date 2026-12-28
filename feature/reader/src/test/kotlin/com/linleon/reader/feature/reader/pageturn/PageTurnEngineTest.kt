@@ -683,4 +683,162 @@ class PageTurnEngineTest {
         assertEquals(countDragReleaseFrames(1.0f), countDragReleaseFrames(2.0f))
         assertEquals(countDragReleaseFrames(1.0f), countDragReleaseFrames(0.5f))
     }
+
+    @Test
+    fun burnThroughContour_climbsFasterUpwardAndStaysNonNegative() {
+        val baseRadius = 400f
+        val upAngle = (-Math.PI / 2.0).toFloat()
+        val downAngle = (Math.PI / 2.0).toFloat()
+        val upRadius = estimateBurnFrontRadiusPx(baseRadius, upAngle, timeSec = 0.25f)
+        val downRadius = estimateBurnFrontRadiusPx(baseRadius, downAngle, timeSec = 0.25f)
+        assertTrue("Upward burn radius ($upRadius) should exceed downward ($downRadius)", upRadius > downRadius)
+
+        for (step in 0..36) {
+            val angle = (step / 36f) * (2.0 * Math.PI).toFloat()
+            val r = estimateBurnFrontRadiusPx(baseRadius, angle, timeSec = 0.5f)
+            assertTrue("Burn contour radius must be finite and non-negative, got $r", r.isFinite() && r >= 0f)
+        }
+    }
+
+    @Test
+    fun pageTurnController_buildRenderParams_forwardsLightConfig() {
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 3,
+                initialStyle = PageTurnStyle.BURN_THROUGH,
+            )
+        val params =
+            controller.buildRenderParams(
+                deltaSec = 0.008f,
+                paperBackColor = 0xFFF5F1E8.toInt(),
+                lightX = 0.15f,
+                lightY = -0.25f,
+                lightZ = 2.5f,
+                lightIntensity = 0.7f,
+                lightWarmth = 0.35f,
+            )
+        assertEquals(0.15f, params.lightX, 1e-5f)
+        assertEquals(-0.25f, params.lightY, 1e-5f)
+        assertEquals(2.5f, params.lightZ, 1e-5f)
+        assertEquals(0.7f, params.lightIntensity, 1e-5f)
+        assertEquals(0.35f, params.lightWarmth, 1e-5f)
+    }
+
+    @Test
+    fun pageTurnController_burnThrough_supportsSlowMotion01xAnd02x() {
+        fun countFrames(speed: Float): Int {
+            val controller =
+                PageTurnController(
+                    initialPage = 0,
+                    totalPages = 5,
+                    initialStyle = PageTurnStyle.BURN_THROUGH,
+                )
+            controller.updateViewport(1000f, 1800f)
+            controller.speedMultiplier = speed
+            assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT))
+            var frames = 0
+            while (controller.stepFrame(1f / 60f) && frames < 1500) {
+                frames++
+            }
+            assertEquals(PageTurnAnimMode.IDLE, controller.animMode)
+            return frames
+        }
+
+        val frames1x = countFrames(1.0f)
+        val frames02x = countFrames(0.2f)
+        val frames01x = countFrames(0.1f)
+
+        // 1.0x default is 1.68s (~100 frames at 60fps); 0.2x is ~5x; 0.1x is ~10x.
+        assertTrue("Expected 1.0x burn-through around 1.68s (~100 frames), got $frames1x", frames1x in 95..110)
+        assertTrue("Expected 0.2x (~5x duration) to be ~500 frames, got $frames02x", frames02x in 480..530)
+        assertTrue("Expected 0.1x (~10x duration) to be ~1000 frames, got $frames01x", frames01x in 980..1040)
+    }
+
+    @Test
+    fun pageTurnController_burnThrough_allowsEarlyInterruptOnceFireClears() {
+        val committed = mutableListOf<Int>()
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 5,
+                initialStyle = PageTurnStyle.BURN_THROUGH,
+                onPageCommitted = { committed += it },
+            )
+        controller.updateViewport(1000f, 1800f)
+
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT))
+        // Early in the burn (fire still active), tapping again is ignored.
+        repeat(10) { controller.stepFrame(1f / 60f) }
+        assertTrue(controller.progress < PageTurnController.BURN_THROUGH_INTERRUPT_PROGRESS)
+        assertFalse(controller.startProgrammaticTurn(PageTurnDirection.NEXT))
+        assertEquals(0, controller.currentPage)
+        assertTrue(committed.isEmpty())
+
+        // Advance until progress crosses BURN_THROUGH_INTERRUPT_PROGRESS (fire cleared, smoke tail).
+        var guard = 0
+        while (controller.progress < PageTurnController.BURN_THROUGH_INTERRUPT_PROGRESS && guard < 100) {
+            controller.stepFrame(1f / 60f)
+            guard++
+        }
+        assertEquals(PageTurnAnimMode.FORWARD, controller.animMode)
+        assertTrue(controller.progress >= PageTurnController.BURN_THROUGH_INTERRUPT_PROGRESS)
+
+        // Tapping NEXT now commits page 1 immediately and starts turning 1 -> 2.
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT))
+        assertEquals(listOf(1), committed)
+        assertEquals(1, controller.currentPage)
+        assertEquals(2, controller.targetPage)
+        assertEquals(PageTurnAnimMode.FORWARD, controller.animMode)
+        assertTrue(controller.progress < 0.05f)
+
+        // Advance into the smoke tail again and tap PREVIOUS -> commits page 2 and turns 2 -> 1.
+        guard = 0
+        while (controller.progress < PageTurnController.BURN_THROUGH_INTERRUPT_PROGRESS && guard < 100) {
+            controller.stepFrame(1f / 60f)
+            guard++
+        }
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.PREVIOUS))
+        assertEquals(listOf(1, 2), committed)
+        assertEquals(2, controller.currentPage)
+        assertEquals(1, controller.targetPage)
+    }
+
+    @Test
+    fun composePageBitmapCache_invalidatesOnConfigAndRejectsStaleGenerations() {
+        val cache = ComposePageBitmapCache<String>(maxEntries = 3)
+        val pagesA = listOf("p0", "p1", "p2", "p3")
+        val pagesB = listOf("p0", "p1", "p2", "p3")
+
+        val gen1 = cache.configure(width = 1080, height = 2400, captureSignature = "sig1", pagesRef = pagesA)
+        assertEquals(1L, gen1)
+        assertTrue(cache.put(0, gen1, "bmp0"))
+        assertTrue(cache.put(1, gen1, "bmp1"))
+        assertTrue(cache.put(2, gen1, "bmp2"))
+        assertEquals("bmp1", cache.getCached(1))
+
+        // LRU eviction keeps maxEntries = 3 (touching 1 above makes 0 eldest).
+        assertTrue(cache.put(3, gen1, "bmp3"))
+        assertEquals(null, cache.getCached(0))
+        assertEquals("bmp1", cache.getCached(1))
+        assertEquals("bmp3", cache.getCached(3))
+
+        // Same config/size/pages reference keeps cache intact without bumping generation.
+        assertEquals(gen1, cache.configure(1080, 2400, "sig1", pagesA))
+        assertEquals("bmp3", cache.getCached(3))
+
+        // Changing signature invalidates cache and rejects stale generation writes.
+        val gen2 = cache.configure(1080, 2400, "sig2", pagesA)
+        assertEquals(2L, gen2)
+        assertEquals(null, cache.getCached(1))
+        assertFalse(cache.put(1, gen1, "stale_bmp"))
+        assertEquals(null, cache.getCached(1))
+        assertTrue(cache.put(1, gen2, "fresh_bmp"))
+        assertEquals("fresh_bmp", cache.getCached(1))
+
+        // Changing pages instance invalidates even if contents are equal.
+        val gen3 = cache.configure(1080, 2400, "sig2", pagesB)
+        assertEquals(3L, gen3)
+        assertEquals(null, cache.getCached(1))
+    }
 }

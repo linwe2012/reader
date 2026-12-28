@@ -55,6 +55,7 @@ import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.quietGlassBorderColor
@@ -304,6 +305,7 @@ internal fun ReaderPopoverPanel(
     chromeAlpha: Float = 1f,
     liquidGlass: Boolean = false,
     backdropDimAlpha: Float = 0f,
+    cornerRadius: Dp = 22.dp,
     shadowElevation: Dp = 18.dp,
     sheenStrength: Float = 1f,
     content: @Composable () -> Unit,
@@ -323,7 +325,7 @@ internal fun ReaderPopoverPanel(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {},
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(cornerRadius),
         color = effectiveSurfaceColor,
         contentColor = chrome.ink,
         border = BorderStroke(1.dp, chrome.border),
@@ -337,6 +339,9 @@ internal fun ReaderPopoverPanel(
         liquidGlass = liquidGlass,
         backdropDimAlpha = backdropDimAlpha,
     ) {
+        val adaptiveInk = LocalQuietGlassContentColor.current
+        val headerInk = adaptiveInk ?: chrome.ink
+        val headerInkMuted = adaptiveInk?.copy(alpha = 0.72f) ?: chrome.inkMuted
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier =
@@ -351,13 +356,13 @@ internal fun ReaderPopoverPanel(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = chrome.ink,
+                    color = headerInk,
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(
                         Lucide.X,
                         contentDescription = stringResource(UiR.string.action_close),
-                        tint = chrome.inkMuted,
+                        tint = headerInkMuted,
                         modifier = Modifier.size(19.dp),
                     )
                 }

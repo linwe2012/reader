@@ -117,6 +117,8 @@
     <string name="about_installed_version">Versión instalada: v%1$s</string>
     <string name="about_auto_check">Buscar actualizaciones al iniciar</string>
     <string name="about_auto_check_sub">Solo consulta GitHub Releases</string>
+    <string name="about_include_beta_updates">Incluir versiones beta</string>
+    <string name="about_include_beta_updates_sub">Recibir compilaciones beta preliminares de GitHub Releases</string>
     <string name="about_checking">Comprobando…</string>
     <string name="about_new_version">Nueva versión: %1$s (v%2$s)</string>
     <string name="action_close">Cerrar</string>
@@ -388,6 +390,7 @@
     <string name="label_status">Estado</string>
     <string name="updates_section_installed">Actualizaciones (instalada v%1$s)</string>
     <string name="updates_auto_check">Buscar automáticamente al iniciar</string>
+    <string name="updates_include_beta">Incluir versiones beta</string>
     <string name="updates_download_apk">Descargar APK</string>
     <string name="scan_starting">Iniciando escaneo</string>
     <string name="scan_autostart">Inicio automático</string>
@@ -1088,6 +1091,7 @@
     <string name="tts_overlay_blur_sub">Usar desenfoque gaussiano translúcido solo en el minireproductor y controles de voz</string>
     <string name="tts_player_style">Estilo del reproductor</string>
     <string name="tts_player_dimness">Atenuación</string>
+    <string name="tts_player_corner_radius">Radio de esquina</string>
     <string name="tts_player_transparency">Transparencia</string>
     <string name="tts_player_blur_radius">Radio de desenfoque</string>
     <string name="tts_player_depth">Relieve 3D</string>
@@ -1292,5 +1296,8 @@
     <string name="reader_switch_to_compat_mode">Cambiar a modo de compatibilidad</string>
     <string name="reader_switch_to_fast_mode">Cambiar a modo nativo rápido</string>
     <string name="reader_engine_fast_active">Modo rápido activo (IR nativo)</string>
+    <string name="reader_ir_native_math_title">Renderizado matemático nativo (V1)</string>
+    <string name="reader_ir_native_math_on">Activado · Renderizar MathML y LaTeX</string>
+    <string name="reader_ir_native_math_off">Desactivado · Usar WebView para fórmulas</string>
     <string name="reader_engine_compat_active">Modo de compatibilidad activo (WebView)</string>
 </resources>

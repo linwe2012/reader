@@ -117,6 +117,8 @@
     <string name="about_installed_version">当前版本：v%1$s</string>
     <string name="about_auto_check">启动时检查更新</string>
     <string name="about_auto_check_sub">仅检查 GitHub Releases</string>
+    <string name="about_include_beta_updates">接收测试版更新</string>
+    <string name="about_include_beta_updates_sub">从 GitHub Releases 获取预发布的测试版本</string>
     <string name="about_checking">正在检查…</string>
     <string name="about_new_version">新版本：%1$s（v%2$s）</string>
     <string name="action_close">关闭</string>
@@ -388,6 +390,7 @@
     <string name="label_status">状态</string>
     <string name="updates_section_installed">更新（已安装 v%1$s）</string>
     <string name="updates_auto_check">启动时自动检查</string>
+    <string name="updates_include_beta">接收测试版更新</string>
     <string name="updates_download_apk">下载 APK</string>
     <string name="scan_starting">正在开始扫描</string>
     <string name="scan_autostart">自动启动</string>
@@ -1102,6 +1105,7 @@
     <string name="tts_overlay_blur_sub">单独为朗读迷你播放条和语音控制面板启用半透明高斯模糊</string>
     <string name="tts_player_style">播放器样式</string>
     <string name="tts_player_dimness">调暗程度</string>
+    <string name="tts_player_corner_radius">圆角半径</string>
     <string name="tts_player_transparency">透明度</string>
     <string name="tts_player_blur_radius">模糊半径</string>
     <string name="tts_player_depth">立体感</string>
@@ -1292,5 +1296,8 @@
     <string name="reader_switch_to_compat_mode">切换到兼容模式</string>
     <string name="reader_switch_to_fast_mode">切换到极速原生模式</string>
     <string name="reader_engine_fast_active">当前：极速模式（原生引擎）</string>
+    <string name="reader_ir_native_math_title">原生公式渲染（V1）</string>
+    <string name="reader_ir_native_math_on">开启 · 原生渲染 MathML 与 LaTeX</string>
+    <string name="reader_ir_native_math_off">关闭 · 遇到公式自动切换兼容模式</string>
     <string name="reader_engine_compat_active">当前：兼容模式（WebView）</string>
 </resources>

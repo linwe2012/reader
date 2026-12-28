@@ -63,3 +63,18 @@ The [offline dictionary implementation plan](docs/dictionaries/DICTIONARY_IMPLEM
 | **Translation** — Select text, choose a target language and show the translation alongside the original. Prefer offline translation and request explicit consent before sending selected text to an online service. | Translate a sentence, change target language and test offline or declined access. Never send unselected text or change the book. |
 
 Dictionary and translation depend on reliable text selection. Start with reflowable books and offer the actions on PDF pages only when selectable text is available.
+
+## Phase 12. Hybrid Rust IR engine & native math (V1 → V2)
+
+Reflowable books (EPUB 2/3, AZW3/KF8, MOBI) are parsed in a portable Rust workspace (`reader-ir` + `reader-parser`) into a binary Intermediate Representation (`RBIR`) and rendered natively in Kotlin/Compose, with one-tap **Fast (Native IR)** vs. **Compatibility (WebView)** switching.
+
+- **V1 (Current):**
+  - Universal Rust parser with PalmDOC + **HUFF/CDIC** decompression for MOBI/AZW3.
+  - `RendererCapabilities` negotiation between host frontend and Rust parser (`supports_svg`, `supports_math`, `max_table_columns`).
+  - Native SVG rendering (`Block::Svg` and `.svg` resources) rasterized on demand in Rust via `linebender/resvg` (zero Android SVG library dependencies).
+  - Semantic `Block::Math` / `Inline::Math` (MathML & LaTeX) with a feature toggle (`irNativeMathEnabled`), rendered to theme-tinted PNG bitmaps in V1 with long-press raw formula copy.
+- **V2 (Planned):**
+  - **Selectable native math rendering:** Replace V1 bitmap math rendering with a native selectable layout engine (preserving the same semantic `Block::Math` / `Inline::Math` IR nodes) so users can select, highlight, and annotate individual terms and sub-expressions inside equations on both Android Compose and a future desktop GPUI frontend.
+  - **Interactive inline links & footnotes:** Jump directly to in-chapter `#id` anchors, footnote popovers, and external links from `IrTextSpan.linkHref`.
+  - **Native stacked Ruby/Furigana layout** and full GFM Markdown (pipe tables, task lists, nested inline styles).
+

@@ -337,7 +337,7 @@ internal object BookCoverPbrRenderer {
         masks.patternMask?.recycle()
         albedoBmp.recycle()
 
-        val previewOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val previewOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasMipMap(true) }
         previewOut.setPixels(outPreview, 0, w, 0, 0, w, h)
         if (!emitMaps) {
             return PbrCoverBitmaps(
@@ -348,7 +348,7 @@ internal object BookCoverPbrRenderer {
                 preview = previewOut,
             )
         }
-        val albedoOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val albedoOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasMipMap(true) }
         albedoOut.setPixels(outAlbedo!!, 0, w, 0, 0, w, h)
         val normalOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         normalOut.setPixels(outNormal!!, 0, w, 0, 0, w, h)

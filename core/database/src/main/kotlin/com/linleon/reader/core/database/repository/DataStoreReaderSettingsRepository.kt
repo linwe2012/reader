@@ -327,6 +327,12 @@ class DataStoreReaderSettingsRepository(
             ttsPlayerShadow =
                 (prefs[KEY_TTS_PLAYER_SHADOW] ?: defaults.ttsPlayerShadow)
                     .coerceIn(ReaderSettings.MIN_TTS_PLAYER_SHADOW, ReaderSettings.MAX_TTS_PLAYER_SHADOW),
+            ttsLiquidGlassDimLevel =
+                (prefs[KEY_TTS_LIQUID_GLASS_DIM_LEVEL] ?: defaults.ttsLiquidGlassDimLevel)
+                    .coerceIn(ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL, ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL),
+            ttsLiquidGlassCornerRadiusDp =
+                (prefs[KEY_TTS_LIQUID_GLASS_CORNER_RADIUS_DP] ?: defaults.ttsLiquidGlassCornerRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP, ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP),
             readerBottomBarItems =
                 prefs[KEY_READER_BOTTOM_BAR_ITEMS]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -397,6 +403,7 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { BookRenderEngineMode.valueOf(it) }.getOrNull() }
                     ?: defaults.epubRenderEngineMode,
             bookRenderEngineModes = BookRenderEngineModeCodec.decodeMap(prefs[KEY_BOOK_RENDER_ENGINE_MODES]),
+            irNativeMathEnabled = prefs[KEY_IR_NATIVE_MATH_ENABLED] ?: defaults.irNativeMathEnabled,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
             appThemeMode =
@@ -405,6 +412,7 @@ class DataStoreReaderSettingsRepository(
                     ?: defaults.appThemeMode,
             accentColorHex = prefs[KEY_ACCENT_COLOR_HEX]?.takeIf { ReaderSettings.isValidHexColor(it) },
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
+            includeBetaUpdates = prefs[KEY_INCLUDE_BETA_UPDATES] ?: defaults.includeBetaUpdates,
             developerOptionsEnabled = prefs[KEY_DEVELOPER_OPTIONS_ENABLED] ?: defaults.developerOptionsEnabled,
             coverLightX = prefs[KEY_COVER_LIGHT_X] ?: defaults.coverLightX,
             coverLightY = prefs[KEY_COVER_LIGHT_Y] ?: defaults.coverLightY,
@@ -578,6 +586,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_TTS_PLAYER_BLUR_RADIUS_DP] = settings.sanitizedTtsPlayerBlurRadiusDp
         prefs[KEY_TTS_PLAYER_DEPTH] = settings.sanitizedTtsPlayerDepth
         prefs[KEY_TTS_PLAYER_SHADOW] = settings.sanitizedTtsPlayerShadow
+        prefs[KEY_TTS_LIQUID_GLASS_DIM_LEVEL] = settings.sanitizedTtsLiquidGlassDimLevel
+        prefs[KEY_TTS_LIQUID_GLASS_CORNER_RADIUS_DP] = settings.sanitizedTtsLiquidGlassCornerRadiusDp
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
@@ -611,6 +621,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
         prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
         prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
+        prefs[KEY_IR_NATIVE_MATH_ENABLED] = settings.irNativeMathEnabled
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
         prefs[KEY_APP_THEME_MODE] = settings.appThemeMode.name
@@ -621,6 +632,7 @@ class DataStoreReaderSettingsRepository(
                 .orEmpty()
         val light = settings.coverLightConfig
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
+        prefs[KEY_INCLUDE_BETA_UPDATES] = settings.includeBetaUpdates
         prefs[KEY_DEVELOPER_OPTIONS_ENABLED] = settings.developerOptionsEnabled
         prefs[KEY_COVER_LIGHT_X] = light.x
         prefs[KEY_COVER_LIGHT_Y] = light.y
@@ -746,6 +758,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_TTS_PLAYER_BLUR_RADIUS_DP = floatPreferencesKey("tts_player_blur_radius_dp")
         private val KEY_TTS_PLAYER_DEPTH = floatPreferencesKey("tts_player_depth")
         private val KEY_TTS_PLAYER_SHADOW = floatPreferencesKey("tts_player_shadow")
+        private val KEY_TTS_LIQUID_GLASS_DIM_LEVEL = floatPreferencesKey("tts_liquid_glass_dim_level")
+        private val KEY_TTS_LIQUID_GLASS_CORNER_RADIUS_DP = floatPreferencesKey("tts_liquid_glass_corner_radius_dp")
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
@@ -779,11 +793,13 @@ class DataStoreReaderSettingsRepository(
         private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
         private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
         private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")
+        private val KEY_IR_NATIVE_MATH_ENABLED = booleanPreferencesKey("ir_native_math_enabled")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         private val KEY_ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        private val KEY_INCLUDE_BETA_UPDATES = booleanPreferencesKey("include_beta_updates")
         private val KEY_DEVELOPER_OPTIONS_ENABLED = booleanPreferencesKey("developer_options_enabled")
         private val KEY_COVER_LIGHT_X = floatPreferencesKey("cover_light_x")
         private val KEY_COVER_LIGHT_Y = floatPreferencesKey("cover_light_y")

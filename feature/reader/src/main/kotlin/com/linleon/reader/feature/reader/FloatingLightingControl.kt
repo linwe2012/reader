@@ -100,6 +100,20 @@ internal object FloatingLightingPlacement {
     const val EDGE_SNAP_FRACTION = 0.12f
     private const val DOCK_EPSILON = 0.001f
 
+    fun resolveBottomObstructionPx(
+        drawerHeightPx: Float,
+        miniPlayerVisible: Boolean,
+        miniPlayerHeightPx: Float,
+        miniPlayerLiftPx: Float,
+    ): Float {
+        val safeDrawerHeight = drawerHeightPx.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+        if (!miniPlayerVisible) return safeDrawerHeight
+        val safeMiniHeight = miniPlayerHeightPx.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+        if (safeMiniHeight <= 0f) return safeDrawerHeight
+        val safeLift = miniPlayerLiftPx.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+        return maxOf(safeDrawerHeight, safeLift + safeMiniHeight)
+    }
+
     fun resolveHandleLayout(
         xFraction: Float,
         yFraction: Float,

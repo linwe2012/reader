@@ -322,6 +322,25 @@ sealed interface TextBlock {
         val rows: List<List<String>>,
     ) : TextBlock
 
+    data class Svg(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val svgXml: String,
+        val widthPx: Int = 0,
+        val heightPx: Int = 0,
+        val alt: String = "",
+    ) : TextBlock
+
+    data class Math(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+        val format: IrMathFormat,
+        val display: Boolean = true,
+        val source: String,
+    ) : TextBlock
+
     data class ThematicBreak(
         override val index: Int,
         override val lineIndex: Int,
@@ -582,6 +601,8 @@ object TextBookAnalyzer {
                     is TextBlock.ListItem -> block.text
                     is TextBlock.BlockQuote -> block.text
                     is TextBlock.Table -> block.rows.joinToString(". ") { it.joinToString(", ") }
+                    is TextBlock.Svg -> block.alt
+                    is TextBlock.Math -> ""
                     is TextBlock.CodeBlock, is TextBlock.Image, is TextBlock.ThematicBreak -> ""
                 }.trim()
             if (raw.isEmpty()) continue

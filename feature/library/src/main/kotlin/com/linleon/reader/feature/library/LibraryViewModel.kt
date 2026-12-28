@@ -194,7 +194,11 @@ class LibraryViewModel(
                     appSettingsState.update { current ->
                         current.copy(
                             languageTag = settings.appLanguageTag,
-                            updateState = current.updateState.copy(autoCheckEnabled = settings.autoCheckUpdates),
+                            updateState =
+                                current.updateState.copy(
+                                    autoCheckEnabled = settings.autoCheckUpdates,
+                                    includeBetaUpdates = settings.includeBetaUpdates,
+                                ),
                         )
                     }
                     if (settings.autoCheckUpdates && !startupUpdateCheckDone) {
@@ -566,6 +570,29 @@ class LibraryViewModel(
         }
     }
 
+    fun onToggleIncludeBetaUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            if (settingsRepository != null) {
+                settingsRepository.update { it.copy(includeBetaUpdates = enabled) }
+            } else {
+                settingsFlow.update { it.copy(includeBetaUpdates = enabled) }
+            }
+            appSettingsState.update { state ->
+                val current = state.updateState
+                val clearBetaUpdate = !enabled && current.availableUpdate?.isPrerelease == true
+                state.copy(
+                    updateState =
+                        current.copy(
+                            includeBetaUpdates = enabled,
+                            availableUpdate = if (clearBetaUpdate) null else current.availableUpdate,
+                            recommendedAsset = if (clearBetaUpdate) null else current.recommendedAsset,
+                            statusMessage = if (clearBetaUpdate) null else current.statusMessage,
+                        ),
+                )
+            }
+        }
+    }
+
     fun onCheckForUpdates(silentIfUpToDate: Boolean = false) {
         val checker = updateChecker
         if (checker == null) {
@@ -585,8 +612,9 @@ class LibraryViewModel(
                     updateState = it.updateState.copy(isChecking = true, statusMessage = null),
                 )
             }
+            val includeBeta = appSettingsState.value.updateState.includeBetaUpdates
             checker
-                .checkForUpdate(currentVersion = currentVersion, includePrereleases = true)
+                .checkForUpdate(currentVersion = currentVersion, includePrereleases = includeBeta)
                 .onSuccess { info ->
                     if (info == null) {
                         appSettingsState.update {
@@ -615,7 +643,7 @@ class LibraryViewModel(
                             )
                         }
                         if (silentIfUpToDate) {
-                            statusFlow.value = "Update available: v${info.version}"
+                            statusFlow.value = "Update available: v${info.displayVersion}"
                         }
                     }
                 }.onFailure { error ->

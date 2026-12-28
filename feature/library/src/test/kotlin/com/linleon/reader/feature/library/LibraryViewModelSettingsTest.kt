@@ -1,5 +1,7 @@
 package com.linleon.reader.feature.library
 
+import com.linleon.reader.model.AppUpdateChecker
+import com.linleon.reader.model.AppUpdateInfo
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookFileDeleteResult
@@ -276,6 +278,70 @@ class LibraryViewModelSettingsTest {
             vm.onDeleteFromDisk(book)
             advanceUntilIdle()
             assertEquals(listOf(book.id, book.id), removedIds)
+            collectJob.cancel()
+        }
+
+    @Test
+    fun includeBetaUpdatesTogglePersistsAndControlsUpdateCheckerFlag() =
+        runTest(dispatcher) {
+            val observedFlags = mutableListOf<Boolean>()
+            val betaUpdate =
+                AppUpdateInfo(
+                    tagName = "v0.2.106-beta.1",
+                    version = "0.2.106",
+                    title = "Reader v0.2.106-beta.1 (Beta)",
+                    notes = "Beta build",
+                    htmlUrl = "",
+                    isPrerelease = true,
+                    assets = emptyList(),
+                )
+            val checker =
+                object : AppUpdateChecker {
+                    override suspend fun checkForUpdate(
+                        currentVersion: String,
+                        includePrereleases: Boolean,
+                    ): Result<AppUpdateInfo?> {
+                        observedFlags += includePrereleases
+                        return Result.success(if (includePrereleases) betaUpdate else null)
+                    }
+                }
+            val settingsRepo = FakeReaderSettingsRepository(ReaderSettings())
+            val vm =
+                LibraryViewModel(
+                    bookRepository = NoopBookRepository,
+                    collectionRepository = NoopCollectionRepository,
+                    bookImporter = NoopBookImporter,
+                    settingsRepository = settingsRepo,
+                    updateChecker = checker,
+                    currentVersion = "0.2.105",
+                )
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertFalse(vm.uiState.value.updateState.includeBetaUpdates)
+            vm.onCheckForUpdates()
+            advanceUntilIdle()
+            assertEquals(listOf(false), observedFlags)
+            assertEquals(null, vm.uiState.value.updateState.availableUpdate)
+
+            vm.onToggleIncludeBetaUpdates(true)
+            advanceUntilIdle()
+            assertTrue(settingsRepo.state.value.includeBetaUpdates)
+            assertTrue(vm.uiState.value.updateState.includeBetaUpdates)
+
+            vm.onCheckForUpdates()
+            advanceUntilIdle()
+            assertEquals(listOf(false, true), observedFlags)
+            assertEquals(
+                "v0.2.106-beta.1",
+                vm.uiState.value.updateState.availableUpdate
+                    ?.tagName,
+            )
+
+            vm.onToggleIncludeBetaUpdates(false)
+            advanceUntilIdle()
+            assertFalse(settingsRepo.state.value.includeBetaUpdates)
+            assertEquals(null, vm.uiState.value.updateState.availableUpdate)
             collectJob.cancel()
         }
 

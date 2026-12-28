@@ -43,8 +43,8 @@ class GitHubUpdateChecker(
                     val releases = parseReleases(body)
                     releases
                         .filter { includePrereleases || !it.isPrerelease }
-                        .filter { VersionComparator.compare(currentVersion, it.version) > 0 }
-                        .maxWithOrNull { a, b -> VersionComparator.compare(b.version, a.version) }
+                        .filter { VersionComparator.compare(currentVersion, it.tagName) > 0 }
+                        .maxWithOrNull { a, b -> VersionComparator.compare(b.tagName, a.tagName) }
                 }
             }
         }

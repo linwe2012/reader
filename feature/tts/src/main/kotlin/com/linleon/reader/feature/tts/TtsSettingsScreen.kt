@@ -69,6 +69,7 @@ import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
@@ -127,6 +128,10 @@ fun TtsSettingsScreen(
     },
     ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
     onSetTtsPlayerDimLevel: (Float) -> Unit = {},
+    ttsLiquidGlassDimLevel: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL,
+    onSetTtsLiquidGlassDimLevel: (Float) -> Unit = {},
+    ttsLiquidGlassCornerRadiusDp: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+    onSetTtsLiquidGlassCornerRadiusDp: (Float) -> Unit = {},
     ttsPlayerTransparency: Float = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
     onSetTtsPlayerTransparency: (Float) -> Unit = {},
     ttsPlayerBlurRadiusDp: Float = ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
@@ -434,6 +439,10 @@ fun TtsSettingsScreen(
                 onSetGlassStyle = onSetTtsPlayerGlassStyle,
                 dimLevel = ttsPlayerDimLevel,
                 onSetDimLevel = onSetTtsPlayerDimLevel,
+                liquidGlassDimLevel = ttsLiquidGlassDimLevel,
+                onSetLiquidGlassDimLevel = onSetTtsLiquidGlassDimLevel,
+                liquidGlassCornerRadiusDp = ttsLiquidGlassCornerRadiusDp,
+                onSetLiquidGlassCornerRadiusDp = onSetTtsLiquidGlassCornerRadiusDp,
                 transparency = ttsPlayerTransparency,
                 onSetTransparency = onSetTtsPlayerTransparency,
                 blurRadiusDp = ttsPlayerBlurRadiusDp,
@@ -895,6 +904,10 @@ private fun TtsPlayerStyleCard(
     onSetGlassStyle: (TtsPlayerGlassStyle) -> Unit,
     dimLevel: Float,
     onSetDimLevel: (Float) -> Unit,
+    liquidGlassDimLevel: Float,
+    onSetLiquidGlassDimLevel: (Float) -> Unit,
+    liquidGlassCornerRadiusDp: Float,
+    onSetLiquidGlassCornerRadiusDp: (Float) -> Unit,
     transparency: Float,
     onSetTransparency: (Float) -> Unit,
     blurRadiusDp: Float,
@@ -906,8 +919,21 @@ private fun TtsPlayerStyleCard(
     chrome: QuietChromeTokens,
 ) {
     val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
-    val clampedDim =
-        dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+    val isLiquid = glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+    val activeDim =
+        if (isLiquid) {
+            liquidGlassDimLevel.coerceIn(
+                ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL,
+                ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL,
+            )
+        } else {
+            dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+        }
+    val clampedCornerRadius =
+        liquidGlassCornerRadiusDp.coerceIn(
+            ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+            ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+        )
     val clampedTransparency =
         transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY)
     val clampedBlur =
@@ -916,11 +942,12 @@ private fun TtsPlayerStyleCard(
         depth.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DEPTH, ReaderSettings.MAX_TTS_PLAYER_DEPTH)
     val clampedShadow =
         shadow.coerceIn(ReaderSettings.MIN_TTS_PLAYER_SHADOW, ReaderSettings.MAX_TTS_PLAYER_SHADOW)
-    val dimPercent = (clampedDim * PERCENT_SCALE).roundToInt()
+    val dimPercent = (activeDim * PERCENT_SCALE).roundToInt()
     val transparencyPercent = (clampedTransparency * PERCENT_SCALE).roundToInt()
     val depthPercent = (clampedDepth * PERCENT_SCALE).roundToInt()
     val shadowPercent = (clampedShadow * PERCENT_SCALE).roundToInt()
     val blurLabel = stringResource(UiR.string.tts_player_blur_radius)
+    val cornerRadiusLabel = stringResource(UiR.string.tts_player_corner_radius)
     val dimLabel = stringResource(UiR.string.tts_player_dimness)
     val transparencyLabel = stringResource(UiR.string.tts_player_transparency)
     val depthLabel = stringResource(UiR.string.tts_player_depth)
@@ -929,12 +956,16 @@ private fun TtsPlayerStyleCard(
     val compactValueStyle = MaterialTheme.typography.labelMedium
     val labelWidth =
         rememberTtsMaxTextWidthDp(
-            listOf(blurLabel, dimLabel, transparencyLabel, depthLabel, shadowLabel),
+            listOf(blurLabel, cornerRadiusLabel, dimLabel, transparencyLabel, depthLabel, shadowLabel),
             compactLabelStyle,
         )
     val valueWidth =
         rememberTtsMaxTextWidthDp(
-            listOf("100%", "${ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP.roundToInt()}dp"),
+            listOf(
+                "100%",
+                "${ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP.roundToInt()}dp",
+                "${ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP.roundToInt()}dp",
+            ),
             compactValueStyle,
         )
     val glassStyles =
@@ -952,7 +983,8 @@ private fun TtsPlayerStyleCard(
     QuietGroupCard(chrome = chrome) {
         TtsPlayerStylePreview(
             glassStyle = glassStyle,
-            dimLevel = clampedDim,
+            dimLevel = activeDim,
+            cornerRadiusDp = if (isLiquid) clampedCornerRadius else 18f,
             transparency = clampedTransparency,
             blurRadiusDp = clampedBlur,
             depth = clampedDepth,
@@ -998,15 +1030,46 @@ private fun TtsPlayerStyleCard(
                 )
             }
         }
+        AnimatedVisibility(visible = isLiquid) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuietHairlineDivider(chrome)
+                TtsCompactStepperSliderRow(
+                    label = cornerRadiusLabel,
+                    valueText = "${clampedCornerRadius.roundToInt()}dp",
+                    value = clampedCornerRadius,
+                    valueRange =
+                        ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP..ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+                    defaultValue = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+                    step = STYLE_CORNER_RADIUS_STEP_DP,
+                    onValueChange = onSetLiquidGlassCornerRadiusDp,
+                    chrome = chrome,
+                    labelWidth = labelWidth,
+                    valueWidth = valueWidth,
+                )
+            }
+        }
         QuietHairlineDivider(chrome)
         TtsCompactStepperSliderRow(
             label = dimLabel,
             valueText = "$dimPercent%",
-            value = clampedDim,
-            valueRange = ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL,
-            defaultValue = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
+            value = activeDim,
+            valueRange =
+                if (isLiquid) {
+                    ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL..ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL
+                } else {
+                    ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL
+                },
+            defaultValue =
+                if (isLiquid) {
+                    ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL
+                } else {
+                    ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL
+                },
             step = STYLE_PERCENT_STEP,
-            onValueChange = onSetDimLevel,
+            onValueChange = if (isLiquid) onSetLiquidGlassDimLevel else onSetDimLevel,
             chrome = chrome,
             labelWidth = labelWidth,
             valueWidth = valueWidth,
@@ -1230,6 +1293,7 @@ private fun TtsCompactStepperButton(
 private fun TtsPlayerStylePreview(
     glassStyle: TtsPlayerGlassStyle,
     dimLevel: Float,
+    cornerRadiusDp: Float = 18f,
     transparency: Float,
     blurRadiusDp: Float,
     depth: Float,
@@ -1265,7 +1329,12 @@ private fun TtsPlayerStylePreview(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .captureQuietGlassBackdrop(backdropState, enabled = isGlass)
+                    .captureQuietGlassBackdrop(
+                        state = backdropState,
+                        enabled = isGlass,
+                        captureVitro = isLiquid,
+                        captureFrosted = isGlass && !isLiquid,
+                    )
                     .background(chrome.bg)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
@@ -1315,7 +1384,7 @@ private fun TtsPlayerStylePreview(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 10.dp),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(cornerRadiusDp.dp),
                 color = playerChrome.surface.copy(alpha = surfaceAlpha),
                 contentColor = playerChrome.ink,
                 border =
@@ -1333,6 +1402,9 @@ private fun TtsPlayerStylePreview(
                 liquidGlass = isLiquid,
                 backdropDimAlpha = backdropDimAlpha,
             ) {
+                val adaptiveInk = LocalQuietGlassContentColor.current
+                val contentInk = adaptiveInk ?: playerChrome.ink
+                val contentInkMuted = adaptiveInk?.copy(alpha = 0.72f) ?: playerChrome.inkMuted
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1345,7 +1417,7 @@ private fun TtsPlayerStylePreview(
                         Icon(
                             imageVector = Lucide.X,
                             contentDescription = null,
-                            tint = playerChrome.inkMuted,
+                            tint = contentInkMuted,
                             modifier = Modifier.size(14.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -1353,21 +1425,21 @@ private fun TtsPlayerStylePreview(
                                 text = stringResource(UiR.string.tts_voice_read_aloud),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
-                                color = playerChrome.ink,
+                                color = contentInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "1.00× · 42%",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = playerChrome.inkMuted,
+                                color = contentInkMuted,
                                 maxLines = 1,
                             )
                         }
                         Icon(
                             imageVector = Lucide.SkipBack,
                             contentDescription = null,
-                            tint = playerChrome.ink.copy(alpha = 0.85f),
+                            tint = contentInk.copy(alpha = 0.85f),
                             modifier = Modifier.size(15.dp),
                         )
                         Surface(
@@ -1387,7 +1459,7 @@ private fun TtsPlayerStylePreview(
                         Icon(
                             imageVector = Lucide.SkipForward,
                             contentDescription = null,
-                            tint = playerChrome.ink.copy(alpha = 0.85f),
+                            tint = contentInk.copy(alpha = 0.85f),
                             modifier = Modifier.size(15.dp),
                         )
                     }
@@ -1397,7 +1469,7 @@ private fun TtsPlayerStylePreview(
                                 .fillMaxWidth()
                                 .height(3.dp)
                                 .clip(CircleShape)
-                                .background(playerChrome.inkMuted.copy(alpha = 0.22f)),
+                                .background(contentInkMuted.copy(alpha = 0.22f)),
                     ) {
                         Box(
                             modifier =
@@ -1416,6 +1488,7 @@ private fun TtsPlayerStylePreview(
 
 private const val PERCENT_SCALE = 100f
 private const val STYLE_BLUR_STEP_DP = 2f
+private const val STYLE_CORNER_RADIUS_STEP_DP = 2f
 private const val STYLE_PERCENT_STEP = 0.05f
 private const val STYLE_STEP_EPSILON = 0.0001f
 private const val STYLE_DISABLED_ICON_ALPHA = 0.35f

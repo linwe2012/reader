@@ -7,6 +7,7 @@ cd "$REPO_ROOT"
 MODEL=""
 SUMMARY=""
 VERSION=""
+RELEASE_CHANNEL="beta"
 LOCAL_ONLY=false
 FIX_CI=false
 EXPEDITE=false
@@ -24,6 +25,8 @@ Options:
   --model <name <email>>   Co-authored-by model attribution for commits
   -m, --message <summary>  Commit / release summary
   --files <path...>        Stage and commit only the listed paths before releasing
+  --beta                   Publish as a beta pre-release tag v<version>-beta.N (default)
+  --official, --stable     Publish as an official stable release tag v<version>
   --local                  Run local verification and build only (no push or GitHub release)
   --adb-install            After release/push, build local R8 arm64-v8a release APK, sign, and install via ADB
   --adb-serial <serial>    Target ADB device serial (optional; defaults to first physical device)
@@ -46,6 +49,14 @@ while [[ $# -gt 0 ]]; do
     -m|--message)
       SUMMARY="${2:-}"
       shift 2
+      ;;
+    --beta)
+      RELEASE_CHANNEL="beta"
+      shift
+      ;;
+    --official|--stable)
+      RELEASE_CHANNEL="official"
+      shift
       ;;
     --local)
       LOCAL_ONLY=true
@@ -258,16 +269,42 @@ has_all_signing_secrets() {
   return 0
 }
 
+next_beta_tag() {
+  local ver="$1"
+  local prefix="v${ver}-beta."
+  local max_n=0
+  local tag n
+  while IFS= read -r tag; do
+    [[ -z "$tag" ]] && continue
+    n="${tag#"$prefix"}"
+    if [[ "$n" =~ ^[0-9]+$ ]] && (( n > max_n )); then
+      max_n=$n
+    fi
+  done < <(
+    {
+      git tag -l "${prefix}*"
+      git ls-remote --tags origin "refs/tags/${prefix}*" 2>/dev/null \
+        | awk '{print $2}' \
+        | sed 's#^refs/tags/##; s#\^{}$##'
+    } | sort -u
+  )
+  printf '%s%d' "$prefix" "$((max_n + 1))"
+}
+
 RELEASE_TAG=""
 if has_all_signing_secrets; then
-  RELEASE_TAG="v${VERSION}"
+  if [[ "$RELEASE_CHANNEL" == "official" ]]; then
+    RELEASE_TAG="v${VERSION}"
+  else
+    RELEASE_TAG="$(next_beta_tag "$VERSION")"
+  fi
   if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
     echo "Tag ${RELEASE_TAG} already exists locally; pushing tag to ensure remote is synced."
   else
     git tag -a "$RELEASE_TAG" -m "Reader ${RELEASE_TAG}${SUMMARY:+ - ${SUMMARY}}"
   fi
   git push origin "$RELEASE_TAG"
-  echo "Pushed signed release tag ${RELEASE_TAG}; GitHub Actions release.yml will sign and publish reader-${RELEASE_TAG}.apk and reader-${RELEASE_TAG}.aab."
+  echo "Pushed signed ${RELEASE_CHANNEL} release tag ${RELEASE_TAG}; GitHub Actions release.yml will sign and publish reader-${RELEASE_TAG}.apk and reader-${RELEASE_TAG}.aab."
 else
   RELEASE_TAG="v${VERSION}-preview"
   TMP_DIR="$(mktemp -d)"

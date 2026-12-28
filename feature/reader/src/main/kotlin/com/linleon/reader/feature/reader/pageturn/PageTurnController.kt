@@ -313,13 +313,31 @@ class PageTurnController(
 
     /**
      * Trigger a tap-origin transition (Burn-Through / Fluid Ink Wash) or programmatic turn.
+     * Allows interrupting an in-flight Burn-Through or Fluid Ink Wash once the active front
+     * has cleared and only trailing smoke/tail remains (immediately committing the in-flight page).
      * Returns `true` if a transition was started.
      */
     fun startProgrammaticTurn(
         dir: PageTurnDirection,
         originNorm: Offset = Offset(if (dir == PageTurnDirection.NEXT) 0.78f else 0.22f, 0.52f),
     ): Boolean {
-        if (animMode != PageTurnAnimMode.IDLE || isDragging) return false
+        if (isDragging) return false
+        if (animMode != PageTurnAnimMode.IDLE) {
+            if (!canInterruptActiveForwardTurn()) return false
+            val committedPage = targetPage
+            val canContinue =
+                when (dir) {
+                    PageTurnDirection.NEXT -> committedPage < pageCount - 1
+                    PageTurnDirection.PREVIOUS -> committedPage > 0
+                }
+            if (!canContinue) return false
+            currentPage = committedPage
+            animMode = PageTurnAnimMode.IDLE
+            progress = 0f
+            releaseT = 0f
+            ridgeDetentFired = false
+            onPageCommitted(committedPage)
+        }
         val valid =
             when (dir) {
                 PageTurnDirection.NEXT -> currentPage < pageCount - 1
@@ -349,6 +367,17 @@ class PageTurnController(
         onPlaySound(style)
         onStateChanged()
         return true
+    }
+
+    private fun canInterruptActiveForwardTurn(): Boolean {
+        if (isDragging || animMode != PageTurnAnimMode.FORWARD) return false
+        val threshold =
+            when (style) {
+                PageTurnStyle.BURN_THROUGH -> BURN_THROUGH_INTERRUPT_PROGRESS
+                PageTurnStyle.FLUID_INK_WASH -> FLUID_INK_INTERRUPT_PROGRESS
+                else -> return false
+            }
+        return progress >= threshold
     }
 
     /**
@@ -428,6 +457,11 @@ class PageTurnController(
         showBackFaceText: Boolean = true,
         density: Float = 2.75f,
         isDark: Boolean = false,
+        lightX: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_X,
+        lightY: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_Y,
+        lightZ: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_Z,
+        lightIntensity: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_INTENSITY,
+        lightWarmth: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_WARMTH,
     ): TurnRenderParams {
         val effectiveProgress =
             if (usesReversibleBackwardGeometry) {
@@ -456,12 +490,22 @@ class PageTurnController(
             showBackFaceText = showBackFaceText,
             density = density,
             isDark = isDark,
+            lightX = lightX,
+            lightY = lightY,
+            lightZ = lightZ,
+            lightIntensity = lightIntensity,
+            lightWarmth = lightWarmth,
         )
     }
 
     private fun effectiveAutoSpeedMultiplier(): Float =
         if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN) {
-            speedMultiplier.takeIf { it.isFinite() }?.coerceIn(0.4f, 2.5f) ?: 1.0f
+            speedMultiplier
+                .takeIf { it.isFinite() }
+                ?.coerceIn(
+                    com.linleon.reader.model.ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
+                    com.linleon.reader.model.ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+                ) ?: 1.0f
         } else {
             1.0f
         }
@@ -472,7 +516,7 @@ class PageTurnController(
     ): Float {
         val base =
             when (style) {
-                PageTurnStyle.BURN_THROUGH -> 0.85f
+                PageTurnStyle.BURN_THROUGH -> 1.58f
                 PageTurnStyle.FLUID_INK_WASH -> 0.80f
                 PageTurnStyle.RIDGE_PUSH -> 0.46f
                 PageTurnStyle.PHYSICAL_CURL -> 0.40f
@@ -480,7 +524,7 @@ class PageTurnController(
             }
         val safeSpeed = effectiveAutoSpeedMultiplier()
         val velocityBoost = 1f + (abs(velocityXPxPerSec) / 2600f).coerceIn(0f, 1.2f)
-        return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.12f, 1.4f)
+        return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.12f, 20.0f)
     }
 
     private fun computeSpringBackDurationSec(
@@ -496,19 +540,21 @@ class PageTurnController(
     private fun computeProgrammaticDurationSec(): Float {
         val base =
             when (style) {
-                PageTurnStyle.BURN_THROUGH -> 0.92f
+                PageTurnStyle.BURN_THROUGH -> 1.68f
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
                 PageTurnStyle.RIDGE_PUSH -> 0.58f
                 PageTurnStyle.PHYSICAL_CURL -> 0.52f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
             }
         val safeSpeed = effectiveAutoSpeedMultiplier()
-        return (base / safeSpeed).coerceIn(0.18f, 1.6f)
+        return (base / safeSpeed).coerceIn(0.18f, 20.0f)
     }
 
     companion object {
         const val FLING_COMMIT_VELOCITY_PX_PER_SEC = -950f
         const val RIDGE_TIP_DETENT_PROGRESS = 0.62f
+        const val BURN_THROUGH_INTERRUPT_PROGRESS = 0.78f
+        const val FLUID_INK_INTERRUPT_PROGRESS = 0.85f
         const val LEFT_SPINE_ZONE_FRACTION = 0.15f
         const val DRAG_CATCHUP_DURATION_SEC = 0.10f
 

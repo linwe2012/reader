@@ -260,6 +260,10 @@ impl MobiBook {
         for (idx, seg) in segments.into_iter().enumerate() {
             let href = format!("mobi:ch{idx}");
             let mut ch = parse_html_to_chapter_with_caps(&seg, idx as u32, &href, "", caps);
+            if ch.fallback_reason.requires_fallback() && overall_fallback == FallbackReason::None {
+                overall_fallback = ch.fallback_reason;
+                overall_fallback_detail = ch.fallback_detail.clone();
+            }
             if ch.blocks.is_empty() {
                 continue;
             }
@@ -269,10 +273,6 @@ impl MobiBook {
                 } else {
                     format!("Section {}", chapters.len() + 1)
                 };
-            }
-            if ch.fallback_reason.requires_fallback() && overall_fallback == FallbackReason::None {
-                overall_fallback = ch.fallback_reason;
-                overall_fallback_detail = ch.fallback_detail.clone();
             }
             let real_idx = chapters.len() as u32;
             ch.chapter_index = real_idx;
@@ -353,10 +353,15 @@ impl MobiBook {
     }
 
     pub fn load_resource(&self, resource_path: &str) -> Result<Vec<u8>, String> {
-        self.images
-            .get(resource_path)
-            .cloned()
-            .ok_or_else(|| format!("MOBI image not found: {resource_path}"))
+        if let Some(bytes) = self.images.get(resource_path) {
+            return Ok(bytes.clone());
+        }
+        if let Some(normalized) = super::html::normalize_kindle_embed_uri(resource_path) {
+            if let Some(bytes) = self.images.get(&normalized) {
+                return Ok(bytes.clone());
+            }
+        }
+        Err(format!("MOBI image not found: {resource_path}"))
     }
 }
 

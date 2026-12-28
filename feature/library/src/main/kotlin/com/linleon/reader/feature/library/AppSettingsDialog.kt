@@ -41,6 +41,7 @@ data class UpdateCheckUiState(
     val isDebugBuild: Boolean = false,
     val isChecking: Boolean = false,
     val autoCheckEnabled: Boolean = false,
+    val includeBetaUpdates: Boolean = false,
     val availableUpdate: AppUpdateInfo? = null,
     val recommendedAsset: AppReleaseAsset? = null,
     val statusMessage: String? = null,
@@ -52,6 +53,7 @@ fun AppSettingsDialog(
     updateState: UpdateCheckUiState,
     onSelectLanguage: (String) -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
+    onToggleIncludeBetaUpdates: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -99,6 +101,17 @@ fun AppSettingsDialog(
                         onCheckedChange = onToggleAutoCheckUpdates,
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(UiR.string.updates_include_beta), style = MaterialTheme.typography.bodyMedium)
+                    QuietSoftSwitch(
+                        checked = updateState.includeBetaUpdates,
+                        onCheckedChange = onToggleIncludeBetaUpdates,
+                    )
+                }
                 OutlinedButton(
                     onClick = onCheckForUpdates,
                     enabled = !updateState.isChecking,
@@ -121,7 +134,7 @@ fun AppSettingsDialog(
                 val update = updateState.availableUpdate
                 if (update != null) {
                     Text(
-                        text = "${update.title} (v${update.version})",
+                        text = "${update.title} (v${update.displayVersion})",
                         style = MaterialTheme.typography.labelLarge,
                     )
                     if (update.notes.isNotBlank()) {

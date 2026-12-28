@@ -117,6 +117,8 @@
     <string name="about_installed_version">Version installée : v%1$s</string>
     <string name="about_auto_check">Vérifier au démarrage</string>
     <string name="about_auto_check_sub">Vérifie uniquement GitHub Releases</string>
+    <string name="about_include_beta_updates">Inclure les versions bêta</string>
+    <string name="about_include_beta_updates_sub">Recevoir les versions préliminaires bêta depuis GitHub Releases</string>
     <string name="about_checking">Vérification…</string>
     <string name="about_new_version">Nouvelle version : %1$s (v%2$s)</string>
     <string name="action_close">Fermer</string>
@@ -388,6 +390,7 @@
     <string name="label_status">État</string>
     <string name="updates_section_installed">Mises à jour (installée v%1$s)</string>
     <string name="updates_auto_check">Vérifier automatiquement au démarrage</string>
+    <string name="updates_include_beta">Inclure les versions bêta</string>
     <string name="updates_download_apk">Télécharger l\'APK</string>
     <string name="scan_starting">Démarrage de l\'analyse</string>
     <string name="scan_autostart">Démarrage automatique</string>
@@ -1088,6 +1091,7 @@
     <string name="tts_overlay_blur_sub">Appliquer un flou gaussien translucide uniquement au mini-lecteur et aux contrôles vocaux</string>
     <string name="tts_player_style">Style du lecteur</string>
     <string name="tts_player_dimness">Atténuation</string>
+    <string name="tts_player_corner_radius">Rayon des coins</string>
     <string name="tts_player_transparency">Transparence</string>
     <string name="tts_player_blur_radius">Rayon de flou</string>
     <string name="tts_player_depth">Relief 3D</string>
@@ -1292,5 +1296,8 @@
     <string name="reader_switch_to_compat_mode">Passer en mode compatibilité</string>
     <string name="reader_switch_to_fast_mode">Passer en mode natif rapide</string>
     <string name="reader_engine_fast_active">Mode rapide actif (IR natif)</string>
+    <string name="reader_ir_native_math_title">Rendu mathématique natif (V1)</string>
+    <string name="reader_ir_native_math_on">Activé · Rendu natif MathML et LaTeX</string>
+    <string name="reader_ir_native_math_off">Désactivé · Bascule WebView pour les maths</string>
     <string name="reader_engine_compat_active">Mode compatibilité actif (WebView)</string>
 </resources>

@@ -1,15 +1,19 @@
 package com.linleon.reader.feature.reader.pageturn
 
 import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.RectF
 import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -19,9 +23,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -31,18 +40,93 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.pageLeft
 import androidx.compose.ui.semantics.pageRight
 import androidx.compose.ui.semantics.semantics
-import com.linleon.reader.feature.reader.TextInlineAnnotation
 import com.linleon.reader.feature.reader.style.PaperMaterialMaps
 import com.linleon.reader.feature.reader.style.resolvePaperMaterialMaps
-import com.linleon.reader.feature.reader.text.RenderedPage
+import com.linleon.reader.model.BackgroundTexture
+import com.linleon.reader.model.CoverLightConfig
 import com.linleon.reader.model.PageTurnStyle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+
+/** Paper surface styling needed by procedural 2.5D page-turn shaders (backface fill and paper normal maps). */
+internal data class PagePaperStyleConfig(
+    val backgroundArgb: Int,
+    val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
+    val textureIntensity: Float = 0.45f,
+    val isDark: Boolean = false,
+    val customTexturePath: String? = null,
+    val customTextureTileRepeat: Boolean = true,
+)
+
+/**
+ * Generation-guarded LRU bitmap cache for single-engine Compose [GraphicsLayer] page captures.
+ * Invalidates automatically whenever viewport dimensions, visual capture signature, or page list identity changes.
+ */
+internal class ComposePageBitmapCache<T : Any>(
+    private val maxEntries: Int = 5,
+) {
+    private val cache = LinkedHashMap<Int, T>(maxEntries + 1, 0.75f, true)
+    private var widthPx: Int = 0
+    private var heightPx: Int = 0
+    private var activeSignature: Any? = null
+    private var activePagesRef: Any? = null
+
+    @Volatile
+    var renderGeneration: Long = 0L
+        private set
+
+    @Synchronized
+    fun configure(
+        width: Int,
+        height: Int,
+        captureSignature: Any,
+        pagesRef: Any,
+    ): Long {
+        if (width <= 0 || height <= 0) return renderGeneration
+        if (width != widthPx || height != heightPx || captureSignature != activeSignature || pagesRef !== activePagesRef) {
+            widthPx = width
+            heightPx = height
+            activeSignature = captureSignature
+            activePagesRef = pagesRef
+            cache.clear()
+            renderGeneration++
+        }
+        return renderGeneration
+    }
+
+    @Synchronized
+    fun getCached(pageIndex: Int): T? = cache[pageIndex]
+
+    @Synchronized
+    fun put(
+        pageIndex: Int,
+        generation: Long,
+        bitmap: T,
+    ): Boolean {
+        if (generation != renderGeneration) return false
+        cache[pageIndex] = bitmap
+        while (cache.size > maxEntries) {
+            val eldestKey =
+                cache.entries
+                    .iterator()
+                    .next()
+                    .key
+            cache.remove(eldestKey)
+        }
+        return true
+    }
+
+    @Synchronized
+    fun evictAll() {
+        cache.clear()
+        renderGeneration++
+    }
+}
 
 /** Pinned page bitmap reference decoupled from invalidatable LRU cache slots. */
 internal data class PinnedPageBitmap<T : Any>(
@@ -165,29 +249,34 @@ internal class PageTurnBitmapPinStore<T : Any>(
 }
 
 /**
- * Hardware-accelerated Compose [Canvas] host for the four procedural page-turn engines
+ * Single-engine host for the four procedural 2.5D page-turn styles
  * ([PageTurnStyle.PHYSICAL_CURL], [PageTurnStyle.RIDGE_PUSH],
  * [PageTurnStyle.BURN_THROUGH], and [PageTurnStyle.FLUID_INK_WASH]).
  *
- * Pre-warms adjacent offscreen `ARGB_8888` page bitmaps on [Dispatchers.Default], drives
- * 60–120 FPS VSync frame stepping via [withFrameNanos], and exposes TalkBack page semantics.
+ * At rest, renders the live Compose [pageContent] directly (preserving identical typography,
+ * layout, text selection, and TTS tap-to-jump with Slide/None modes, with zero GPU shader cost).
+ * Pre-captures `current` and `current ± 1` pages via Compose [GraphicsLayer] into a 5-slot LRU
+ * cache and renders the 2.5D GPU shader overlay only during active turns and the 1-frame commit
+ * handoff.
  */
 @Composable
 internal fun PageTurnStage(
-    pages: List<RenderedPage>,
+    pageCount: Int,
+    pagesIdentity: Any,
     currentPage: Int,
     style: PageTurnStyle,
     speedMultiplier: Float,
     soundEnabled: Boolean,
     showBackFaceText: Boolean,
-    renderConfig: PageBitmapRenderConfig,
-    chapterTitleProvider: (Int) -> String,
-    footerRightProvider: (Int) -> String,
-    annotationsByLine: Map<Int, List<TextInlineAnnotation>>,
+    paperStyle: PagePaperStyleConfig,
+    captureSignature: Any,
+    pageContent: @Composable (pageIndex: Int, interactive: Boolean) -> Unit,
     onPageCommitted: (Int) -> Unit,
     controllerRef: (PageTurnController?) -> Unit,
+    lightConfig: CoverLightConfig = CoverLightConfig(),
     modifier: Modifier = Modifier,
 ) {
+    val safePageCount = pageCount.coerceAtLeast(1)
     val haptic = LocalHapticFeedback.current
     val viewConfig = LocalViewConfiguration.current
     val density = LocalDensity.current.density
@@ -195,16 +284,13 @@ internal fun PageTurnStage(
 
     val latestOnPageCommitted by rememberUpdatedState(onPageCommitted)
     val latestSoundEnabled by rememberUpdatedState(soundEnabled)
-    val latestChapterProvider by rememberUpdatedState(chapterTitleProvider)
-    val latestFooterProvider by rememberUpdatedState(footerRightProvider)
-    val latestAnnotations by rememberUpdatedState(annotationsByLine)
 
     val soundSynth = remember { PageSoundSynthesizer() }
     DisposableEffect(Unit) {
         onDispose { soundSynth.release() }
     }
 
-    val bitmapCache = remember { TextPageBitmapCache() }
+    val bitmapCache = remember { ComposePageBitmapCache<Bitmap>(maxEntries = 5) }
     val bitmapPinStore = remember { PageTurnBitmapPinStore<Bitmap>(isValid = { !it.isRecycled }) }
     val physicalCurlRenderer = remember { PhysicalCurlRenderer() }
     val ridgePushRenderer = remember { RidgePushRenderer() }
@@ -213,20 +299,20 @@ internal fun PageTurnStage(
 
     val paperMaterial by produceState<PaperMaterialMaps?>(
         null,
-        renderConfig.backgroundTexture,
-        renderConfig.textureIntensity,
-        renderConfig.isDark,
-        renderConfig.customTexturePath,
-        renderConfig.customTextureTileRepeat,
+        paperStyle.backgroundTexture,
+        paperStyle.textureIntensity,
+        paperStyle.isDark,
+        paperStyle.customTexturePath,
+        paperStyle.customTextureTileRepeat,
     ) {
         value =
             withContext(Dispatchers.Default) {
                 resolvePaperMaterialMaps(
-                    texture = renderConfig.backgroundTexture,
-                    intensity = renderConfig.textureIntensity,
-                    isDark = renderConfig.isDark,
-                    customTexturePath = renderConfig.customTexturePath,
-                    customTextureTileRepeat = renderConfig.customTextureTileRepeat,
+                    texture = paperStyle.backgroundTexture,
+                    intensity = paperStyle.textureIntensity,
+                    isDark = paperStyle.isDark,
+                    customTexturePath = paperStyle.customTexturePath,
+                    customTextureTileRepeat = paperStyle.customTextureTileRepeat,
                 )
             }
     }
@@ -238,11 +324,16 @@ internal fun PageTurnStage(
     var bitmapVersion by remember { mutableIntStateOf(0) }
     var lastFrameDeltaSec by remember { mutableFloatStateOf(1f / 120f) }
 
+    val captureGeneration =
+        remember(viewportWidthPx, viewportHeightPx, captureSignature, pagesIdentity) {
+            bitmapCache.configure(viewportWidthPx, viewportHeightPx, captureSignature, pagesIdentity)
+        }
+
     val controller =
         remember {
             PageTurnController(
                 initialPage = currentPage,
-                totalPages = pages.size.coerceAtLeast(1),
+                totalPages = safePageCount,
                 initialStyle = style,
                 onPageCommitted = { committed ->
                     bitmapPinStore.onPageCommitted(committed, bitmapCache.renderGeneration)
@@ -277,51 +368,9 @@ internal fun PageTurnStage(
         controller.speedMultiplier = speedMultiplier
     }
 
-    LaunchedEffect(currentPage, pages.size) {
-        controller.syncExternalState(currentPage, pages.size.coerceAtLeast(1))
+    LaunchedEffect(currentPage, safePageCount) {
+        controller.syncExternalState(currentPage, safePageCount)
         frameTick++
-    }
-
-    // Configure exact-viewport bitmap cache and pre-warm current +/- 1 pages.
-    LaunchedEffect(viewportWidthPx, viewportHeightPx, renderConfig, pages, controller.currentPage) {
-        if (viewportWidthPx <= 0 || viewportHeightPx <= 0 || pages.isEmpty()) return@LaunchedEffect
-        bitmapCache.configure(viewportWidthPx, viewportHeightPx, renderConfig, pages)
-        val center = controller.currentPage.coerceIn(0, pages.lastIndex)
-        bitmapCache.ensurePage(
-            pageIndex = center,
-            pages = pages,
-            config = renderConfig,
-            chapterTitleProvider = latestChapterProvider,
-            footerRightProvider = latestFooterProvider,
-            annotationsByLine = latestAnnotations,
-        )
-        bitmapVersion++
-        launch {
-            if (center + 1 <= pages.lastIndex) {
-                bitmapCache.ensurePage(
-                    pageIndex = center + 1,
-                    pages = pages,
-                    config = renderConfig,
-                    chapterTitleProvider = latestChapterProvider,
-                    footerRightProvider = latestFooterProvider,
-                    annotationsByLine = latestAnnotations,
-                )
-                bitmapVersion++
-            }
-        }
-        launch {
-            if (center - 1 >= 0) {
-                bitmapCache.ensurePage(
-                    pageIndex = center - 1,
-                    pages = pages,
-                    config = renderConfig,
-                    chapterTitleProvider = latestChapterProvider,
-                    footerRightProvider = latestFooterProvider,
-                    annotationsByLine = latestAnnotations,
-                )
-                bitmapVersion++
-            }
-        }
     }
 
     // VSync frame loop for release animations and the 0.10s edge-to-finger drag catch-up.
@@ -355,7 +404,13 @@ internal fun PageTurnStage(
             PageTurnStyle.SLIDE, PageTurnStyle.NONE -> physicalCurlRenderer
         }
 
-    Canvas(
+    val displayedCenterPage = currentPage.coerceIn(0, safePageCount - 1)
+    val prevPage = (displayedCenterPage - 1).takeIf { it >= 0 }
+    val nextPage = (displayedCenterPage + 1).takeIf { it < safePageCount }
+    val commitSrcRect = remember { Rect() }
+    val commitDstRect = remember { RectF() }
+
+    Box(
         modifier =
             modifier
                 .fillMaxSize()
@@ -410,6 +465,9 @@ internal fun PageTurnStage(
                             val totalDy = change.position.y - startPos.y
 
                             if (!touchSlopExceeded) {
+                                if (change.isConsumed) {
+                                    break
+                                }
                                 if (abs(totalDx) > viewConfig.touchSlop && abs(totalDx) > abs(totalDy) * 1.1f) {
                                     touchSlopExceeded = true
                                     if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN) {
@@ -445,57 +503,181 @@ internal fun PageTurnStage(
                     }
                 },
     ) {
-        // Read reactive ticks so Compose invalidates the draw phase cleanly at 60–120 FPS.
-        @Suppress("UNUSED_VARIABLE")
-        val tick = frameTick
+        // Offscreen capture slots for adjacent pages (records GraphicsLayer without drawing pixels).
+        if (prevPage != null) {
+            key(prevPage) {
+                PageCaptureSlot(
+                    pageIndex = prevPage,
+                    drawOnScreen = false,
+                    viewportWidthPx = viewportWidthPx,
+                    viewportHeightPx = viewportHeightPx,
+                    captureGeneration = captureGeneration,
+                    bitmapCache = bitmapCache,
+                    onCaptured = { bitmapVersion++ },
+                    pageContent = pageContent,
+                )
+            }
+        }
+        if (nextPage != null) {
+            key(nextPage) {
+                PageCaptureSlot(
+                    pageIndex = nextPage,
+                    drawOnScreen = false,
+                    viewportWidthPx = viewportWidthPx,
+                    viewportHeightPx = viewportHeightPx,
+                    captureGeneration = captureGeneration,
+                    bitmapCache = bitmapCache,
+                    onCaptured = { bitmapVersion++ },
+                    pageContent = pageContent,
+                )
+            }
+        }
 
-        @Suppress("UNUSED_VARIABLE")
-        val bmpTick = bitmapVersion
-
-        val curIdx = controller.currentPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-        val targetIdx = controller.targetPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-
-        val resolved =
-            bitmapPinStore.resolve(
-                currentPage = curIdx,
-                targetPage = targetIdx,
-                isActive = controller.isActive,
-                isSpringBack = controller.animMode == PageTurnAnimMode.SPRING_BACK,
-                usesReversibleBackward = controller.usesReversibleBackwardGeometry,
-                renderGeneration = bitmapCache.renderGeneration,
-                cacheLookup = { idx -> bitmapCache.getCached(idx) },
-            ) ?: return@Canvas
-
-        val material = paperMaterial
-        val rawParams =
-            controller.buildRenderParams(
-                deltaSec = lastFrameDeltaSec,
-                paperBackColor = renderConfig.backgroundArgb,
-                paperTextureBitmap = material?.textureBitmap,
-                paperNormalBitmap = material?.normalBitmap,
-                paperTextureTileRepeat = material?.tileRepeat ?: true,
-                paperTextureAlpha = material?.textureAlpha ?: 0f,
-                paperNormalStrength = material?.normalStrength ?: 0f,
-                showBackFaceText = showBackFaceText,
-                density = density,
-                isDark = renderConfig.isDark,
+        // Live resting page: rendered directly by Compose for identical typography & full interactivity.
+        key(displayedCenterPage) {
+            PageCaptureSlot(
+                pageIndex = displayedCenterPage,
+                drawOnScreen = true,
+                viewportWidthPx = viewportWidthPx,
+                viewportHeightPx = viewportHeightPx,
+                captureGeneration = captureGeneration,
+                bitmapCache = bitmapCache,
+                onCaptured = { bitmapVersion++ },
+                pageContent = pageContent,
             )
-        val params =
-            if (resolved.targetReady) {
-                rawParams
-            } else {
-                rawParams.copy(progress = 0f, isDragging = false, animMode = PageTurnAnimMode.IDLE)
+        }
+
+        // 2.5D GPU turn overlay: draws only during active turns or the 1-frame post-commit handoff.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            @Suppress("UNUSED_VARIABLE")
+            val tick = frameTick
+
+            @Suppress("UNUSED_VARIABLE")
+            val bmpTick = bitmapVersion
+
+            val curIdx = controller.currentPage.coerceIn(0, safePageCount - 1)
+            val isTurnActive = controller.isActive
+            val awaitingCommitSync = !isTurnActive && curIdx != displayedCenterPage
+            if (!isTurnActive && !awaitingCommitSync) {
+                return@Canvas
             }
 
-        drawIntoCanvas { composeCanvas ->
-            activeRenderer.draw(
-                canvas = composeCanvas.nativeCanvas,
-                width = size.width,
-                height = size.height,
-                fromPage = resolved.fromBitmap,
-                toPage = resolved.toBitmap,
-                params = params,
-            )
+            val targetIdx = controller.targetPage.coerceIn(0, safePageCount - 1)
+            val resolved =
+                bitmapPinStore.resolve(
+                    currentPage = curIdx,
+                    targetPage = targetIdx,
+                    isActive = isTurnActive,
+                    isSpringBack = controller.animMode == PageTurnAnimMode.SPRING_BACK,
+                    usesReversibleBackward = controller.usesReversibleBackwardGeometry,
+                    renderGeneration = bitmapCache.renderGeneration,
+                    cacheLookup = { idx -> bitmapCache.getCached(idx) },
+                ) ?: return@Canvas
+
+            if (awaitingCommitSync) {
+                drawIntoCanvas { composeCanvas ->
+                    commitSrcRect.set(0, 0, resolved.fromBitmap.width, resolved.fromBitmap.height)
+                    commitDstRect.set(0f, 0f, size.width, size.height)
+                    composeCanvas.nativeCanvas.drawBitmap(resolved.fromBitmap, commitSrcRect, commitDstRect, null)
+                }
+                return@Canvas
+            }
+
+            val material = paperMaterial
+            val rawParams =
+                controller.buildRenderParams(
+                    deltaSec = lastFrameDeltaSec,
+                    paperBackColor = paperStyle.backgroundArgb,
+                    paperTextureBitmap = material?.textureBitmap,
+                    paperNormalBitmap = material?.normalBitmap,
+                    paperTextureTileRepeat = material?.tileRepeat ?: true,
+                    paperTextureAlpha = material?.textureAlpha ?: 0f,
+                    paperNormalStrength = material?.normalStrength ?: 0f,
+                    showBackFaceText = showBackFaceText,
+                    density = density,
+                    isDark = paperStyle.isDark,
+                    lightX = lightConfig.x,
+                    lightY = lightConfig.y,
+                    lightZ = lightConfig.z,
+                    lightIntensity = lightConfig.intensity,
+                    lightWarmth = lightConfig.warmth,
+                )
+            val params =
+                if (resolved.targetReady) {
+                    rawParams
+                } else {
+                    rawParams.copy(progress = 0f, isDragging = false, animMode = PageTurnAnimMode.IDLE)
+                }
+
+            drawIntoCanvas { composeCanvas ->
+                activeRenderer.draw(
+                    canvas = composeCanvas.nativeCanvas,
+                    width = size.width,
+                    height = size.height,
+                    fromPage = resolved.fromBitmap,
+                    toPage = resolved.toBitmap,
+                    params = params,
+                )
+            }
         }
     }
 }
+
+@Composable
+private fun PageCaptureSlot(
+    pageIndex: Int,
+    drawOnScreen: Boolean,
+    viewportWidthPx: Int,
+    viewportHeightPx: Int,
+    captureGeneration: Long,
+    bitmapCache: ComposePageBitmapCache<Bitmap>,
+    onCaptured: () -> Unit,
+    pageContent: @Composable (pageIndex: Int, interactive: Boolean) -> Unit,
+) {
+    val captureLayer: GraphicsLayer = rememberGraphicsLayer()
+    val recordedFlag = remember(pageIndex, captureGeneration) { booleanArrayOf(false) }
+    val latestOnCaptured by rememberUpdatedState(onCaptured)
+
+    LaunchedEffect(pageIndex, captureGeneration, viewportWidthPx, viewportHeightPx) {
+        if (viewportWidthPx <= 0 || viewportHeightPx <= 0) return@LaunchedEffect
+        if (bitmapCache.getCached(pageIndex)?.let { !it.isRecycled } == true) return@LaunchedEffect
+        var waitFrames = 0
+        while (!recordedFlag[0] && waitFrames < MAX_CAPTURE_WAIT_FRAMES) {
+            withFrameNanos { }
+            waitFrames++
+        }
+        if (!recordedFlag[0]) return@LaunchedEffect
+        // Wait one frame after record() so the render thread commits the display list before snapshot.
+        withFrameNanos { }
+        val captured = runCatching { captureLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+        if (captured != null && captured.width > 0 && captured.height > 0 && !captured.isRecycled) {
+            if (bitmapCache.put(pageIndex, captureGeneration, captured)) {
+                latestOnCaptured()
+            }
+        }
+    }
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .then(if (drawOnScreen) Modifier else Modifier.clearAndSetSemantics {})
+                .drawWithContent {
+                    if (size.width > 0f && size.height > 0f) {
+                        captureLayer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                        recordedFlag[0] = true
+                        if (drawOnScreen) {
+                            drawLayer(captureLayer)
+                        }
+                    } else if (drawOnScreen) {
+                        drawContent()
+                    }
+                },
+    ) {
+        pageContent(pageIndex, drawOnScreen)
+    }
+}
+
+private const val MAX_CAPTURE_WAIT_FRAMES = 12

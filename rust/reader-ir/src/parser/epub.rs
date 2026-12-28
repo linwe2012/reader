@@ -75,10 +75,21 @@ impl EpubBook {
             if let Some(item) = parsed_opf.items.get(idref) {
                 let resolved = resolve_relative_path(&opf_path, &item.href);
                 let idx = spine_hrefs.len() as u32;
-                let est_chars = archive
-                    .by_name(&resolved)
-                    .ok()
-                    .map(|entry| (entry.size() / 2).min(u32::MAX as u64) as u32)
+                let decoded_resolved = percent_decode(&resolved);
+                let first_size = archive.by_name(&resolved).ok().map(|entry| entry.size());
+                let entry_size = if first_size.is_some() {
+                    first_size
+                } else if decoded_resolved != resolved {
+                    archive.by_name(&decoded_resolved).ok().map(|entry| entry.size())
+                } else {
+                    None
+                };
+                if entry_size.is_none() && fallback_reason == FallbackReason::None {
+                    fallback_reason = FallbackReason::ParseError;
+                    fallback_detail = format!("Missing EPUB spine resource: {resolved}");
+                }
+                let est_chars = entry_size
+                    .map(|sz| (sz / 2).min(u32::MAX as u64) as u32)
                     .unwrap_or(0);
                 href_to_chapter_idx.insert(resolved.clone(), idx as i32);
                 spine_hrefs.push(resolved.clone());
@@ -88,6 +99,9 @@ impl EpubBook {
                     title: String::new(),
                     estimated_chars: est_chars,
                 });
+            } else if fallback_reason == FallbackReason::None {
+                fallback_reason = FallbackReason::ParseError;
+                fallback_detail = format!("EPUB spine references unknown manifest item: {idref}");
             }
         }
 
@@ -202,12 +216,20 @@ impl EpubBook {
     }
 }
 
+fn decode_xml_bytes(buf: &[u8]) -> String {
+    if let Some((enc, bom_len)) = encoding_rs::Encoding::for_bom(buf) {
+        let (decoded, _, _) = enc.decode(&buf[bom_len..]);
+        return decoded.into_owned();
+    }
+    String::from_utf8_lossy(buf).into_owned()
+}
+
 fn read_zip_string(archive: &mut ZipArchive<File>, name: &str) -> Option<String> {
     let clean = name.trim_start_matches('/');
     let mut buf = Vec::new();
     if let Ok(mut entry) = archive.by_name(clean) {
         if entry.read_to_end(&mut buf).is_ok() {
-            return Some(String::from_utf8_lossy(&buf).into_owned());
+            return Some(decode_xml_bytes(&buf));
         }
     }
     let decoded = percent_decode(clean);
@@ -215,7 +237,7 @@ fn read_zip_string(archive: &mut ZipArchive<File>, name: &str) -> Option<String>
         if let Ok(mut entry) = archive.by_name(&decoded) {
             buf.clear();
             if entry.read_to_end(&mut buf).is_ok() {
-                return Some(String::from_utf8_lossy(&buf).into_owned());
+                return Some(decode_xml_bytes(&buf));
             }
         }
     }
@@ -580,8 +602,9 @@ fn parse_epub3_nav_toc(
 ) -> Vec<TocNode> {
     let mut reader = XmlReader::from_str(html);
     let mut buf = Vec::new();
-    let mut out = Vec::new();
-    let mut in_toc_nav = false;
+    let mut explicit_toc: Vec<TocNode> = Vec::new();
+    let mut fallback_nav: Vec<TocNode> = Vec::new();
+    let mut nav_mode: u8 = 0; // 0 = outside, 1 = explicit toc, 2 = untyped fallback
     let mut ol_depth: u8 = 0;
     let mut cur_href: Option<String> = None;
     let mut cur_label = String::new();
@@ -592,15 +615,24 @@ fn parse_epub3_nav_toc(
                 let tag = local_name(e.name().as_ref()).to_ascii_lowercase();
                 match tag.as_str() {
                     "nav" => {
-                        let epub_type = find_attr(e, "type").unwrap_or_default();
-                        if epub_type.eq_ignore_ascii_case("toc") || out.is_empty() {
-                            in_toc_nav = true;
+                        let epub_type = find_attr(e, "type").unwrap_or_default().to_ascii_lowercase();
+                        let role = find_attr(e, "role").unwrap_or_default().to_ascii_lowercase();
+                        let is_explicit_toc = epub_type.split_whitespace().any(|t| t == "toc")
+                            || role.split_whitespace().any(|r| r == "doc-toc");
+                        if is_explicit_toc {
+                            nav_mode = 1;
+                            ol_depth = 0;
+                        } else if epub_type.is_empty() && fallback_nav.is_empty() {
+                            nav_mode = 2;
+                            ol_depth = 0;
+                        } else {
+                            nav_mode = 0;
                         }
                     }
-                    "ol" if in_toc_nav => {
+                    "ol" if nav_mode != 0 => {
                         ol_depth = ol_depth.saturating_add(1);
                     }
-                    "a" if in_toc_nav => {
+                    "a" if nav_mode != 0 => {
                         cur_href = find_attr(e, "href");
                         cur_label.clear();
                     }
@@ -608,7 +640,7 @@ fn parse_epub3_nav_toc(
                 }
             }
             Ok(Event::Text(e)) => {
-                if in_toc_nav && cur_href.is_some() {
+                if nav_mode != 0 && cur_href.is_some() {
                     if let Ok(t) = e.unescape() {
                         cur_label.push_str(&t);
                     }
@@ -617,19 +649,28 @@ fn parse_epub3_nav_toc(
             Ok(Event::End(ref e)) => {
                 let tag = local_name(e.name().as_ref()).to_ascii_lowercase();
                 match tag.as_str() {
-                    "nav" if in_toc_nav => {
-                        if !out.is_empty() {
+                    "nav" if nav_mode != 0 => {
+                        let finished_explicit = nav_mode == 1 && !explicit_toc.is_empty();
+                        nav_mode = 0;
+                        ol_depth = 0;
+                        cur_href = None;
+                        cur_label.clear();
+                        if finished_explicit {
                             break;
                         }
-                        in_toc_nav = false;
                     }
-                    "ol" if in_toc_nav => {
+                    "ol" if nav_mode != 0 => {
                         ol_depth = ol_depth.saturating_sub(1);
                     }
-                    "a" if in_toc_nav => {
+                    "a" if nav_mode != 0 => {
                         if let Some(href) = cur_href.take() {
+                            let target = if nav_mode == 1 {
+                                &mut explicit_toc
+                            } else {
+                                &mut fallback_nav
+                            };
                             push_toc_node(
-                                &mut out,
+                                target,
                                 cur_label.trim(),
                                 &href,
                                 nav_path,
@@ -647,7 +688,11 @@ fn parse_epub3_nav_toc(
         }
         buf.clear();
     }
-    out
+    if !explicit_toc.is_empty() {
+        explicit_toc
+    } else {
+        fallback_nav
+    }
 }
 
 fn push_toc_node(

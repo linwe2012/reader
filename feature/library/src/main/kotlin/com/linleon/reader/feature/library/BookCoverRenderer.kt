@@ -516,8 +516,8 @@ internal object BookCoverRenderer {
         val stroke =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = if (forMask) Color.WHITE else withAlpha(gold, 0.68f)
-                strokeWidth = (w * 0.005f).coerceAtLeast(1.2f)
+                color = if (forMask) Color.WHITE else withAlpha(gold, 0.72f)
+                strokeWidth = (w * 0.0062f).coerceAtLeast(1.5f)
             }
         val m = w * 0.045f
         val outer = RectF(edgeLeft, m, w - m, h - m)

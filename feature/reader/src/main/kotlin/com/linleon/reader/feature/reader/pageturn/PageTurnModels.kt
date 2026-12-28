@@ -69,6 +69,11 @@ data class TurnRenderParams(
     val showBackFaceText: Boolean = true,
     val density: Float = 2.75f,
     val isDark: Boolean = false,
+    val lightX: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_X,
+    val lightY: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_Y,
+    val lightZ: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_Z,
+    val lightIntensity: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_INTENSITY,
+    val lightWarmth: Float = com.linleon.reader.model.CoverLightConfig.DEFAULT_WARMTH,
 )
 
 /** Common contract implemented by all four procedural page-turn renderers. */

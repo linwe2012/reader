@@ -13,12 +13,15 @@ import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.HeadingSource
 import com.linleon.reader.model.IrBlock
 import com.linleon.reader.model.IrFallbackReason
+import com.linleon.reader.model.IrMathFormat
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.flattenIrInlines
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.Closeable
+import java.nio.charset.StandardCharsets
 
 /** Result of opening a book via the Rust Book IR engine. */
 sealed interface NativeIrOpenOutcome {
@@ -36,7 +39,8 @@ sealed interface NativeIrOpenOutcome {
 
 /**
  * Manages a live Rust book handle (`libreader_ir.so`), decodes RBIR chapters into the native
- * Compose/Canvas `AnalyzedTextBook` pipeline, and lazily decodes/caches embedded images.
+ * Compose/Canvas `AnalyzedTextBook` pipeline, and lazily decodes/caches embedded images,
+ * `resvg`-rasterized SVGs, and themed MathML/LaTeX equation bitmaps.
  */
 class NativeBookIrSession private constructor(
     private var handle: Long,
@@ -54,24 +58,108 @@ class NativeBookIrSession private constructor(
     @Volatile
     private var closed = false
 
-    /** Loads and decodes an embedded book image (EPUB/AZW3/MOBI) with bounded LRU caching. */
-    suspend fun loadBitmap(resourcePath: String): Bitmap? {
+    /** Loads and decodes an embedded book image (including `.svg` via `resvg`) with LRU caching. */
+    suspend fun loadBitmap(
+        resourcePath: String,
+        inkColorArgb: Int = DEFAULT_INK_ARGB,
+    ): Bitmap? {
         if (closed || resourcePath.isBlank()) return null
-        imageCache.get(resourcePath)?.let { return it }
+        val isSvgExt = resourcePath.endsWith(".svg", ignoreCase = true)
+        val cacheKey = if (isSvgExt) "$resourcePath#$inkColorArgb" else resourcePath
+        imageCache.get(cacheKey)?.let { return it }
         return withContext(Dispatchers.IO) {
             if (closed) return@withContext null
             val bytes =
                 synchronized(this@NativeBookIrSession) {
                     if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
                 } ?: return@withContext null
-            val decoded = decodeSampledBitmap(bytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
-            imageCache.put(resourcePath, decoded)
+            val effectiveBytes =
+                if (isSvgExt || looksLikeSvg(bytes)) {
+                    val svgXml = String(bytes, StandardCharsets.UTF_8)
+                    NativeBookIrBridge.nativeRenderSvg(svgXml, MAX_IMAGE_DIM_PX, inkColorArgb)
+                        ?: return@withContext null
+                } else {
+                    bytes
+                }
+            val decoded = decodeSampledBitmap(effectiveBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+            imageCache.put(cacheKey, decoded)
+            decoded
+        }
+    }
+
+    /** Rasterizes an inline `<svg>` XML block to a themed Bitmap via Rust `resvg`. */
+    suspend fun renderSvgBitmap(
+        svgXml: String,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): Bitmap? {
+        if (closed || svgXml.isBlank() || !NativeBookIrBridge.isAvailable) return null
+        val key = svgCacheKey(svgXml, maxWidthPx, inkColorArgb)
+        imageCache.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            if (closed) return@withContext null
+            val pngBytes =
+                NativeBookIrBridge.nativeRenderSvg(svgXml, maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX), inkColorArgb)
+                    ?: return@withContext null
+            val decoded = decodeSampledBitmap(pngBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+            imageCache.put(key, decoded)
+            decoded
+        }
+    }
+
+    /** Rasterizes a MathML or LaTeX equation to a themed Bitmap via Rust SVG + `resvg`. */
+    suspend fun renderMathBitmap(
+        source: String,
+        format: IrMathFormat,
+        display: Boolean,
+        fontSizePx: Float,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): Bitmap? {
+        if (closed || source.isBlank() || !NativeBookIrBridge.isAvailable) return null
+        val key = mathCacheKey(source, format, display, fontSizePx, maxWidthPx, inkColorArgb)
+        imageCache.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            if (closed) return@withContext null
+            val pngBytes =
+                NativeBookIrBridge.nativeRenderMath(
+                    source = source,
+                    formatCode = format.code,
+                    display = display,
+                    fontSizePx = fontSizePx.coerceIn(14f, 96f),
+                    maxWidthPx = maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX),
+                    inkColorArgb = inkColorArgb,
+                ) ?: return@withContext null
+            val decoded = decodeSampledBitmap(pngBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+            imageCache.put(key, decoded)
             decoded
         }
     }
 
     /** Synchronous cache lookup for procedural Canvas/Bitmap page-turn renderers. */
     fun getCachedBitmap(resourcePath: String): Bitmap? = if (closed || resourcePath.isBlank()) null else imageCache.get(resourcePath)
+
+    fun getCachedSvgBitmap(
+        svgXml: String,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): Bitmap? = if (closed || svgXml.isBlank()) null else imageCache.get(svgCacheKey(svgXml, maxWidthPx, inkColorArgb))
+
+    fun getCachedMathBitmap(
+        source: String,
+        format: IrMathFormat,
+        display: Boolean,
+        fontSizePx: Float,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): Bitmap? =
+        if (closed ||
+            source.isBlank()
+        ) {
+            null
+        } else {
+            imageCache.get(mathCacheKey(source, format, display, fontSizePx, maxWidthPx, inkColorArgb))
+        }
 
     override fun close() {
         synchronized(this) {
@@ -90,16 +178,44 @@ class NativeBookIrSession private constructor(
         private const val IMAGE_CACHE_BYTES = 24 * 1024 * 1024 // 24 MB LRU
         private const val MAX_IMAGE_DIM_PX = 1600
         private const val MAX_PARAGRAPH_CHARS = 1200
+        private const val DEFAULT_INK_ARGB = 0xFF1A1A1A.toInt()
+        private const val DEFAULT_MAX_TABLE_COLUMNS = 5
+
+        private fun svgCacheKey(
+            svgXml: String,
+            maxWidthPx: Int,
+            inkColorArgb: Int,
+        ): String = "svg:${svgXml.hashCode()}:${svgXml.length}:$maxWidthPx:$inkColorArgb"
+
+        private fun mathCacheKey(
+            source: String,
+            format: IrMathFormat,
+            display: Boolean,
+            fontSizePx: Float,
+            maxWidthPx: Int,
+            inkColorArgb: Int,
+        ): String = "math:${format.code}:$display:${fontSizePx.toInt()}:$maxWidthPx:$inkColorArgb:${source.hashCode()}:${source.length}"
+
+        private fun looksLikeSvg(bytes: ByteArray): Boolean {
+            if (bytes.size < 8) return false
+            val head = String(bytes, 0, minOf(bytes.size, 256), StandardCharsets.UTF_8).trimStart()
+            return head.startsWith("<svg", ignoreCase = true) ||
+                (head.startsWith("<?xml", ignoreCase = true) && head.contains("<svg", ignoreCase = true))
+        }
 
         /**
-         * Opens [filePath] in the Rust IR engine and builds a ready-to-render [AnalyzedTextBook].
+         * Opens [filePath] in the Rust IR engine with capability negotiation and builds a
+         * ready-to-render [AnalyzedTextBook].
          * In [BookRenderEngineMode.AUTO], returns [NativeIrOpenOutcome.FallbackToWebView] whenever
-         * the Rust parser flags a complex layout (FixedLayout, MathML, ComplexSvg, ComplexTable, DRM).
+         * the Rust parser flags a layout unsupported by the negotiated capabilities.
          */
         suspend fun open(
             filePath: String,
             format: BookFormat,
             mode: BookRenderEngineMode,
+            supportsSvg: Boolean = true,
+            supportsMath: Boolean = true,
+            maxTableColumns: Int = DEFAULT_MAX_TABLE_COLUMNS,
         ): NativeIrOpenOutcome =
             withContext(Dispatchers.IO) {
                 if (mode == BookRenderEngineMode.COMPATIBILITY_WEBVIEW) {
@@ -115,7 +231,14 @@ class NativeBookIrSession private constructor(
                     )
                 }
 
-                val handle = NativeBookIrBridge.nativeOpenBook(filePath, format.extension)
+                val handle =
+                    NativeBookIrBridge.nativeOpenBookWithCaps(
+                        path = filePath,
+                        formatHint = format.extension,
+                        supportsSvg = supportsSvg,
+                        supportsMath = supportsMath,
+                        maxTableColumns = maxTableColumns,
+                    )
                 if (handle == 0L) {
                     val err = NativeBookIrBridge.nativeLastError().ifBlank { "Rust parser failed to open file" }
                     return@withContext NativeIrOpenOutcome.FallbackToWebView(
@@ -124,65 +247,81 @@ class NativeBookIrSession private constructor(
                     )
                 }
 
-                val manifestBytes = NativeBookIrBridge.nativeGetManifest(handle)
-                val manifest =
-                    manifestBytes
-                        ?.let { BookIrBinaryCodec.decodeManifest(it).getOrNull() }
-                if (manifest == null) {
-                    NativeBookIrBridge.nativeCloseBook(handle)
-                    return@withContext NativeIrOpenOutcome.FallbackToWebView(
-                        reason = IrFallbackReason.PARSE_ERROR,
-                        detail = "Failed to decode RBIR manifest",
-                    )
-                }
-
-                if (manifest.fallbackReason.requiresFallback &&
-                    (mode == BookRenderEngineMode.AUTO || manifest.fallbackReason == IrFallbackReason.DRM_ENCRYPTED)
-                ) {
-                    NativeBookIrBridge.nativeCloseBook(handle)
-                    return@withContext NativeIrOpenOutcome.FallbackToWebView(
-                        reason = manifest.fallbackReason,
-                        detail = manifest.fallbackDetail,
-                    )
-                }
-
-                if (manifest.chapters.isEmpty()) {
-                    NativeBookIrBridge.nativeCloseBook(handle)
-                    return@withContext NativeIrOpenOutcome.FallbackToWebView(
-                        reason = IrFallbackReason.PARSE_ERROR,
-                        detail = "No readable chapters found in IR manifest",
-                    )
-                }
-
-                val decodedChapters = ArrayList<BookIrChapter>(manifest.chapters.size)
-                for (chRef in manifest.chapters) {
-                    val chBytes = NativeBookIrBridge.nativeLoadChapter(handle, chRef.index) ?: continue
-                    val ch = BookIrBinaryCodec.decodeChapter(chBytes).getOrNull() ?: continue
-                    if (ch.fallbackReason.requiresFallback && mode == BookRenderEngineMode.AUTO) {
-                        NativeBookIrBridge.nativeCloseBook(handle)
+                var committed = false
+                try {
+                    val manifestBytes = NativeBookIrBridge.nativeGetManifest(handle)
+                    val manifest =
+                        manifestBytes
+                            ?.let { BookIrBinaryCodec.decodeManifest(it).getOrNull() }
+                    if (manifest == null) {
                         return@withContext NativeIrOpenOutcome.FallbackToWebView(
-                            reason = ch.fallbackReason,
-                            detail = ch.fallbackDetail.ifBlank { "Complex chapter layout detected" },
+                            reason = IrFallbackReason.PARSE_ERROR,
+                            detail = "Failed to decode RBIR manifest",
                         )
                     }
-                    decodedChapters += ch
-                }
 
-                val analyzed = buildAnalyzedTextBook(manifest, decodedChapters)
-                if (analyzed.blocks.isEmpty()) {
-                    NativeBookIrBridge.nativeCloseBook(handle)
-                    return@withContext NativeIrOpenOutcome.FallbackToWebView(
-                        reason = IrFallbackReason.PARSE_ERROR,
-                        detail = "No renderable blocks extracted",
+                    if (manifest.fallbackReason.requiresFallback &&
+                        (mode == BookRenderEngineMode.AUTO || manifest.fallbackReason == IrFallbackReason.DRM_ENCRYPTED)
+                    ) {
+                        return@withContext NativeIrOpenOutcome.FallbackToWebView(
+                            reason = manifest.fallbackReason,
+                            detail = manifest.fallbackDetail,
+                        )
+                    }
+
+                    if (manifest.chapters.isEmpty()) {
+                        return@withContext NativeIrOpenOutcome.FallbackToWebView(
+                            reason = IrFallbackReason.PARSE_ERROR,
+                            detail = "No readable chapters found in IR manifest",
+                        )
+                    }
+
+                    val decodedChapters = ArrayList<BookIrChapter>(manifest.chapters.size)
+                    for (chRef in manifest.chapters) {
+                        coroutineContext.ensureActive()
+                        val chBytes = NativeBookIrBridge.nativeLoadChapter(handle, chRef.index)
+                        if (chBytes == null) {
+                            return@withContext NativeIrOpenOutcome.FallbackToWebView(
+                                reason = IrFallbackReason.PARSE_ERROR,
+                                detail = "Failed to load chapter ${chRef.index} (${chRef.href})",
+                            )
+                        }
+                        val ch = BookIrBinaryCodec.decodeChapter(chBytes).getOrNull()
+                        if (ch == null) {
+                            return@withContext NativeIrOpenOutcome.FallbackToWebView(
+                                reason = IrFallbackReason.PARSE_ERROR,
+                                detail = "Failed to decode chapter ${chRef.index} (${chRef.href})",
+                            )
+                        }
+                        if (ch.fallbackReason.requiresFallback && mode == BookRenderEngineMode.AUTO) {
+                            return@withContext NativeIrOpenOutcome.FallbackToWebView(
+                                reason = ch.fallbackReason,
+                                detail = ch.fallbackDetail.ifBlank { "Complex chapter layout detected" },
+                            )
+                        }
+                        decodedChapters += ch
+                    }
+
+                    val analyzed = buildAnalyzedTextBook(manifest, decodedChapters)
+                    if (analyzed.blocks.isEmpty()) {
+                        return@withContext NativeIrOpenOutcome.FallbackToWebView(
+                            reason = IrFallbackReason.PARSE_ERROR,
+                            detail = "No renderable blocks extracted",
+                        )
+                    }
+
+                    val session = NativeBookIrSession(handle, manifest, format)
+                    committed = true
+                    NativeIrOpenOutcome.Ready(
+                        session = session,
+                        analyzedBook = analyzed,
+                        manifest = manifest,
                     )
+                } finally {
+                    if (!committed) {
+                        NativeBookIrBridge.nativeCloseBook(handle)
+                    }
                 }
-
-                val session = NativeBookIrSession(handle, manifest, format)
-                NativeIrOpenOutcome.Ready(
-                    session = session,
-                    analyzedBook = analyzed,
-                    manifest = manifest,
-                )
             }
 
         internal fun buildAnalyzedTextBook(
@@ -192,6 +331,7 @@ class NativeBookIrSession private constructor(
             val rawBlocks = mutableListOf<TextBlock>()
             val headings = mutableListOf<DetectedHeading>()
             val chapterStartLine = HashMap<Int, Int>(chapters.size)
+            val anchorToLine = HashMap<Pair<Int, String>, Int>()
 
             var blockIndex = 0
             var lineIndex = 0
@@ -220,6 +360,22 @@ class NativeBookIrSession private constructor(
                 }
 
                 for (irBlock in chapter.blocks) {
+                    val blockAnchorId =
+                        when (irBlock) {
+                            is IrBlock.Heading -> irBlock.id
+                            is IrBlock.Paragraph -> irBlock.id
+                            is IrBlock.BlockQuote -> irBlock.id
+                            is IrBlock.ListItem -> irBlock.id
+                            is IrBlock.CodeBlock -> irBlock.id
+                            is IrBlock.Image -> irBlock.id
+                            is IrBlock.Table -> irBlock.id
+                            is IrBlock.Svg -> irBlock.id
+                            is IrBlock.Math -> irBlock.id
+                            IrBlock.ThematicBreak, IrBlock.PageBreak -> ""
+                        }
+                    if (blockAnchorId.isNotBlank()) {
+                        anchorToLine.putIfAbsent(chapter.chapterIndex to blockAnchorId, lineIndex)
+                    }
                     when (irBlock) {
                         is IrBlock.Heading -> {
                             val (text, spans) = flattenIrInlines(irBlock.inlines)
@@ -340,6 +496,33 @@ class NativeBookIrSession private constructor(
                                     )
                             }
                         }
+                        is IrBlock.Svg -> {
+                            if (irBlock.svgXml.isNotBlank()) {
+                                rawBlocks +=
+                                    TextBlock.Svg(
+                                        index = blockIndex++,
+                                        lineIndex = lineIndex++,
+                                        progression = 0.0,
+                                        svgXml = irBlock.svgXml,
+                                        widthPx = irBlock.widthPx,
+                                        heightPx = irBlock.heightPx,
+                                        alt = irBlock.alt,
+                                    )
+                            }
+                        }
+                        is IrBlock.Math -> {
+                            if (irBlock.source.isNotBlank()) {
+                                rawBlocks +=
+                                    TextBlock.Math(
+                                        index = blockIndex++,
+                                        lineIndex = lineIndex++,
+                                        progression = 0.0,
+                                        format = irBlock.format,
+                                        display = irBlock.display,
+                                        source = irBlock.source,
+                                    )
+                            }
+                        }
                         IrBlock.ThematicBreak, IrBlock.PageBreak -> {
                             rawBlocks +=
                                 TextBlock.ThematicBreak(
@@ -364,6 +547,8 @@ class NativeBookIrSession private constructor(
                         is TextBlock.BlockQuote -> block.copy(progression = prog)
                         is TextBlock.Image -> block.copy(progression = prog)
                         is TextBlock.Table -> block.copy(progression = prog)
+                        is TextBlock.Svg -> block.copy(progression = prog)
+                        is TextBlock.Math -> block.copy(progression = prog)
                         is TextBlock.ThematicBreak -> block.copy(progression = prog)
                     }
                 }
@@ -371,7 +556,11 @@ class NativeBookIrSession private constructor(
             val tocItems =
                 if (manifest.toc.isNotEmpty()) {
                     manifest.toc.mapNotNull { node ->
-                        val startLine = chapterStartLine[node.chapterIndex] ?: return@mapNotNull null
+                        val anchorLine =
+                            node.anchorId
+                                .takeIf { it.isNotBlank() }
+                                ?.let { anchorToLine[node.chapterIndex to it] }
+                        val startLine = anchorLine ?: chapterStartLine[node.chapterIndex] ?: return@mapNotNull null
                         TocItem(
                             href = "line:$startLine",
                             title = node.title,

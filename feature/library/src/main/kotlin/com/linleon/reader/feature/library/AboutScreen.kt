@@ -68,6 +68,7 @@ fun AboutScreen(
     onCheckForUpdates: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onToggleIncludeBetaUpdates: (Boolean) -> Unit = {},
     developerOptionsEnabled: Boolean = false,
     onToggleDeveloperOptions: (Boolean) -> Unit = {},
     appIconPreview: (@Composable (aliasSuffix: String, modifier: Modifier) -> Unit)? = null,
@@ -205,7 +206,7 @@ fun AboutScreen(
                         Text(
                             text =
                                 if (hasUpdate) {
-                                    stringResource(UiR.string.settings_update_available, update.version)
+                                    stringResource(UiR.string.settings_update_available, update.displayVersion)
                                 } else {
                                     stringResource(UiR.string.about_up_to_date)
                                 },
@@ -231,6 +232,16 @@ fun AboutScreen(
                     subtitle = stringResource(UiR.string.about_auto_check_sub),
                     checked = updateState.autoCheckEnabled,
                     onCheckedChange = onToggleAutoCheckUpdates,
+                    chrome = chrome,
+                )
+
+                QuietHairlineDivider(chrome)
+
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.about_include_beta_updates),
+                    subtitle = stringResource(UiR.string.about_include_beta_updates_sub),
+                    checked = updateState.includeBetaUpdates,
+                    onCheckedChange = onToggleIncludeBetaUpdates,
                     chrome = chrome,
                 )
 
@@ -328,7 +339,7 @@ fun AboutScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(UiR.string.about_install_latest_update, update.version))
+                                Text(stringResource(UiR.string.about_install_latest_update, update.displayVersion))
                             }
                         }
                         if (update.htmlUrl.isNotBlank()) {

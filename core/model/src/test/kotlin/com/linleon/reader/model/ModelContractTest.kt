@@ -125,6 +125,12 @@ class ModelContractTest {
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP, defaults.sanitizedTtsPlayerBlurRadiusDp, 0.001f)
         assertEquals(0f, defaults.sanitizedTtsPlayerDepth, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW, defaults.sanitizedTtsPlayerShadow, 0.001f)
+        assertEquals(ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL, defaults.sanitizedTtsLiquidGlassDimLevel, 0.001f)
+        assertEquals(
+            ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+            defaults.sanitizedTtsLiquidGlassCornerRadiusDp,
+            0.001f,
+        )
         assertFalse(defaults.nightWarmthEnabled)
         assertEquals(ReaderSettings.DEFAULT_NIGHT_WARMTH_LEVEL, defaults.sanitizedNightWarmthLevel, 0.001f)
 
@@ -135,12 +141,25 @@ class ModelContractTest {
                 ttsPlayerBlurRadiusDp = 99f,
                 ttsPlayerDepth = 2f,
                 ttsPlayerShadow = -2f,
+                ttsLiquidGlassDimLevel = 3f,
+                ttsLiquidGlassCornerRadiusDp = 99f,
             )
         assertEquals(ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL, clamped.sanitizedTtsPlayerDimLevel, 0.001f)
         assertEquals(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, clamped.sanitizedTtsPlayerTransparency, 0.001f)
         assertEquals(ReaderSettings.MAX_TTS_PLAYER_BLUR_RADIUS_DP, clamped.sanitizedTtsPlayerBlurRadiusDp, 0.001f)
         assertEquals(ReaderSettings.MAX_TTS_PLAYER_DEPTH, clamped.sanitizedTtsPlayerDepth, 0.001f)
         assertEquals(ReaderSettings.MIN_TTS_PLAYER_SHADOW, clamped.sanitizedTtsPlayerShadow, 0.001f)
+        assertEquals(ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL, clamped.sanitizedTtsLiquidGlassDimLevel, 0.001f)
+        assertEquals(
+            ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+            clamped.sanitizedTtsLiquidGlassCornerRadiusDp,
+            0.001f,
+        )
+        assertEquals(
+            ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+            ReaderSettings(ttsLiquidGlassCornerRadiusDp = 1f).sanitizedTtsLiquidGlassCornerRadiusDp,
+            0.001f,
+        )
         assertEquals(
             ReaderSettings.MIN_TTS_PLAYER_BLUR_RADIUS_DP,
             ReaderSettings(ttsPlayerBlurRadiusDp = -5f).sanitizedTtsPlayerBlurRadiusDp,

@@ -69,7 +69,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -151,15 +150,12 @@ import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.VolumeKeyAction
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
 import com.linleon.reader.core.ui.R as UiR
-
-private var epubEngineWarmedUp: Boolean = false
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -229,7 +225,6 @@ class MainActivity : AppCompatActivity() {
     private var isTtsAudioActive: Boolean = false
     private val warmEpubPool = WarmEpubFragmentPool()
     private val pageSnapshotCache by lazy { EpubPageSnapshotCache(applicationContext) }
-    private var coldPreloadScheduled = false
 
     private fun captureActiveEpubSnapshot() {
         val vm = activeReaderViewModel ?: return
@@ -263,30 +258,9 @@ class MainActivity : AppCompatActivity() {
         pageSnapshotCache.captureAndSave(book.id.value, webView, sig)
     }
 
-    private fun scheduleEpubEngineWarmUp() {
-        if (epubEngineWarmedUp) return
-        android.os.Looper.myQueue().addIdleHandler {
-            if (!epubEngineWarmedUp) {
-                epubEngineWarmedUp = true
-                // Pre-initialize Chromium WebView once on app idle so first EPUB open doesn't stall
-                // ~350-600ms loading native WebView libraries during the book-open animation.
-                runCatching {
-                    android.webkit.WebView(applicationContext).destroy()
-                }
-                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    publicationSession.warmUp()
-                }
-            }
-            false
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        applyHighestSupportedRefreshRate()
-        scheduleEpubEngineWarmUp()
-        window.decorView.post { warmEpubPool.attachToActivity(this) }
         setContent {
             val appSettings by settingsRepository.settings.collectAsStateWithLifecycle(
                 initialValue =
@@ -757,62 +731,6 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 }
 
-                                // Cold-launch idle pre-mount of the most recently read local EPUB.
-                                LaunchedEffect(
-                                    uiState.isLoading,
-                                    uiState.readerSettings.epubBackgroundPreloadEnabled,
-                                    uiState.books,
-                                    bookStageController.isBookMounted,
-                                ) {
-                                    if (
-                                        coldPreloadScheduled ||
-                                        uiState.isLoading ||
-                                        !uiState.readerSettings.epubBackgroundPreloadEnabled ||
-                                        bookStageController.isBookMounted
-                                    ) {
-                                        return@LaunchedEffect
-                                    }
-                                    val lastEpub =
-                                        uiState.books
-                                            .filter {
-                                                it.downloadState == com.linleon.reader.model.DownloadState.LOCAL &&
-                                                    (
-                                                        it.format == BookFormat.EPUB ||
-                                                            it.format == BookFormat.MOBI ||
-                                                            it.format == BookFormat.AZW3
-                                                    ) &&
-                                                    it.lastOpenedAtEpochMs != null
-                                            }.maxByOrNull { it.lastOpenedAtEpochMs ?: 0L }
-                                            ?: return@LaunchedEffect
-                                    coldPreloadScheduled = true
-                                    delay(700L)
-                                    if (bookStageController.isBookMounted || !uiState.readerSettings.epubBackgroundPreloadEnabled) {
-                                        return@LaunchedEffect
-                                    }
-                                    val opened =
-                                        withContext(Dispatchers.IO) {
-                                            publicationSession.openBook(lastEpub).getOrNull()
-                                        } ?: return@LaunchedEffect
-                                    val savedProgress =
-                                        withContext(Dispatchers.IO) {
-                                            progressRepository.getProgress(lastEpub.id)
-                                        }
-                                    val isLandscape =
-                                        resources.configuration.orientation ==
-                                            android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                                    if (!bookStageController.isBookMounted) {
-                                        warmEpubPool.preloadFromSavedState(
-                                            activity = this@MainActivity,
-                                            bookId = lastEpub.id.value,
-                                            openedPublication = opened,
-                                            locatorJson = savedProgress?.locatorJson,
-                                            settings = uiState.readerSettings,
-                                            isLandscape = isLandscape,
-                                            systemIsDark = isAppDark,
-                                        )
-                                    }
-                                }
-
                                 val filePicker =
                                     rememberLauncherForActivityResult(
                                         contract = ActivityResultContracts.OpenDocument(),
@@ -877,6 +795,7 @@ class MainActivity : AppCompatActivity() {
                                             AppCompatDelegate.setApplicationLocales(locales)
                                         },
                                         onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
+                                        onToggleIncludeBetaUpdates = libraryViewModel::onToggleIncludeBetaUpdates,
                                         onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
                                         onOpenUpdateUrl = { url ->
                                             runCatching {
@@ -1685,6 +1604,7 @@ class MainActivity : AppCompatActivity() {
                                     updateState = uiState.updateState,
                                     onBack = { navController.popBackStack() },
                                     onToggleAutoCheckUpdates = libraryViewModel::onToggleAutoCheckUpdates,
+                                    onToggleIncludeBetaUpdates = libraryViewModel::onToggleIncludeBetaUpdates,
                                     onCheckForUpdates = { libraryViewModel.onCheckForUpdates(silentIfUpToDate = false) },
                                     onOpenUpdateUrl = { url ->
                                         runCatching {
@@ -1999,6 +1919,18 @@ class MainActivity : AppCompatActivity() {
                                     onSetTtsPlayerDimLevel = { dim ->
                                         scope.launch {
                                             settingsRepository.update { it.copy(ttsPlayerDimLevel = dim) }
+                                        }
+                                    },
+                                    ttsLiquidGlassDimLevel = appSettings.sanitizedTtsLiquidGlassDimLevel,
+                                    onSetTtsLiquidGlassDimLevel = { dim ->
+                                        scope.launch {
+                                            settingsRepository.update { it.copy(ttsLiquidGlassDimLevel = dim) }
+                                        }
+                                    },
+                                    ttsLiquidGlassCornerRadiusDp = appSettings.sanitizedTtsLiquidGlassCornerRadiusDp,
+                                    onSetTtsLiquidGlassCornerRadiusDp = { radius ->
+                                        scope.launch {
+                                            settingsRepository.update { it.copy(ttsLiquidGlassCornerRadiusDp = radius) }
                                         }
                                     },
                                     ttsPlayerTransparency = appSettings.sanitizedTtsPlayerTransparency,
@@ -2673,6 +2605,14 @@ class MainActivity : AppCompatActivity() {
                         onSetTtsPlayerDimLevel = { dim ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerDimLevel = dim) }
                         },
+                        ttsLiquidGlassDimLevel = state.settings.sanitizedTtsLiquidGlassDimLevel,
+                        onSetTtsLiquidGlassDimLevel = { dim ->
+                            readerViewModel.updateSettings { it.copy(ttsLiquidGlassDimLevel = dim) }
+                        },
+                        ttsLiquidGlassCornerRadiusDp = state.settings.sanitizedTtsLiquidGlassCornerRadiusDp,
+                        onSetTtsLiquidGlassCornerRadiusDp = { radius ->
+                            readerViewModel.updateSettings { it.copy(ttsLiquidGlassCornerRadiusDp = radius) }
+                        },
                         ttsPlayerTransparency = state.settings.sanitizedTtsPlayerTransparency,
                         onSetTtsPlayerTransparency = { transparency ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerTransparency = transparency) }
@@ -2783,7 +2723,10 @@ class MainActivity : AppCompatActivity() {
                         onSearchQueryChanged = readerViewModel::onSearchQueryChanged,
                         onClearSearch = readerViewModel::clearBookSearch,
                         onSwitchRenderEngineMode = readerViewModel::switchRenderEngineMode,
+                        onToggleIrNativeMath = readerViewModel::toggleIrNativeMath,
                         onLoadIrImage = readerViewModel::loadIrImage,
+                        onRenderIrSvg = readerViewModel::renderIrSvg,
+                        onRenderIrMath = readerViewModel::renderIrMath,
                     ),
             )
 
@@ -2878,6 +2821,14 @@ class MainActivity : AppCompatActivity() {
                         onSetTtsPlayerDimLevel = { dim ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerDimLevel = dim) }
                         },
+                        ttsLiquidGlassDimLevel = state.settings.sanitizedTtsLiquidGlassDimLevel,
+                        onSetTtsLiquidGlassDimLevel = { dim ->
+                            readerViewModel.updateSettings { it.copy(ttsLiquidGlassDimLevel = dim) }
+                        },
+                        ttsLiquidGlassCornerRadiusDp = state.settings.sanitizedTtsLiquidGlassCornerRadiusDp,
+                        onSetTtsLiquidGlassCornerRadiusDp = { radius ->
+                            readerViewModel.updateSettings { it.copy(ttsLiquidGlassCornerRadiusDp = radius) }
+                        },
                         ttsPlayerTransparency = state.settings.sanitizedTtsPlayerTransparency,
                         onSetTtsPlayerTransparency = { transparency ->
                             readerViewModel.updateSettings { it.copy(ttsPlayerTransparency = transparency) }
@@ -2913,48 +2864,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyHighestSupportedRefreshRate()
         activeReaderViewModel?.setForegroundActive(true)
-    }
-
-    /**
-     * Requests the highest refresh-rate display mode matching the current physical resolution
-     * so scrolling, WebView rendering, and page/book animations run at 90/120/144Hz whenever
-     * the panel supports it.
-     */
-    private fun applyHighestSupportedRefreshRate() {
-        val currentDisplay =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                display
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay
-            } ?: return
-
-        val activeMode = currentDisplay.mode
-        val bestMode =
-            currentDisplay.supportedModes
-                .filter {
-                    it.physicalWidth == activeMode.physicalWidth &&
-                        it.physicalHeight == activeMode.physicalHeight
-                }.maxByOrNull { it.refreshRate }
-                ?: currentDisplay.supportedModes.maxByOrNull { it.refreshRate }
-
-        if (bestMode != null) {
-            val attrs = window.attributes
-            if (attrs.preferredDisplayModeId != bestMode.modeId ||
-                attrs.preferredRefreshRate != bestMode.refreshRate
-            ) {
-                attrs.preferredDisplayModeId = bestMode.modeId
-                attrs.preferredRefreshRate = bestMode.refreshRate
-                window.attributes = attrs
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            window.frameRateBoostOnTouchEnabled = true
-            window.decorView.requestedFrameRate = android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
-        }
     }
 
     override fun onPause() {

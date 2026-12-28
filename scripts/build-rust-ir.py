@@ -2,6 +2,7 @@
 """Run Rust unit tests (across feature sets), verify crates.io packaging, and cross-compile libreader_ir.so."""
 
 import os
+import platform
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,11 +24,20 @@ def main():
     cargo_bin = str(Path.home() / ".cargo" / "bin")
     env["PATH"] = f"{cargo_bin}:{TOOLCHAIN_BIN}:{env.get('PATH', '')}"
 
-    # 1. Host unit tests across reader-ir feature configurations + reader-jni
+    is_ci = env.get("CI", "").lower() == "true"
+    target_dir_env = env.get("CARGO_TARGET_DIR", "").strip()
+    if target_dir_env:
+        target_dir = Path(os.path.expanduser(target_dir_env))
+    elif platform.system() == "Darwin" and not is_ci:
+        target_dir = Path.home() / "Library" / "Caches" / "reader" / "cargo-target"
+        env["CARGO_TARGET_DIR"] = str(target_dir)
+    else:
+        target_dir = RUST_DIR / "target"
+
+    # 1. Host unit & integration tests across workspace and feature configurations
+    run(["cargo", "test", "--workspace"], env=env)
     run(["cargo", "test", "-p", "reader-ir", "--no-default-features", "--lib"], env=env)
-    run(["cargo", "test", "-p", "reader-ir", "--lib"], env=env)
     run(["cargo", "test", "-p", "reader-ir", "--all-features", "--lib"], env=env)
-    run(["cargo", "test", "-p", "reader-jni", "--lib"], env=env)
 
     # 2. Verify crates.io package build (dry-run packaging check)
     run(["cargo", "package", "-p", "reader-ir", "--allow-dirty"], env=env)
@@ -62,7 +72,7 @@ def main():
         env=env,
     )
 
-    built_so = RUST_DIR / "target" / "aarch64-linux-android" / "release" / "libreader_ir.so"
+    built_so = target_dir / "aarch64-linux-android" / "release" / "libreader_ir.so"
     if not built_so.exists():
         raise FileNotFoundError(f"Expected .so not found at {built_so}")
 

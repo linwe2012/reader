@@ -170,6 +170,7 @@ import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
 import com.linleon.reader.core.ui.components.QuietGlassSurface
@@ -210,6 +211,7 @@ import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.HeadingRuleConfig
+import com.linleon.reader.model.IrMathFormat
 import com.linleon.reader.model.LocalAiTranslationResult
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
@@ -295,7 +297,10 @@ data class ReaderScreenCallbacks(
     val onSearchQueryChanged: (String) -> Unit = {},
     val onClearSearch: () -> Unit = {},
     val onSwitchRenderEngineMode: (BookRenderEngineMode) -> Unit = {},
+    val onToggleIrNativeMath: () -> Unit = {},
     val onLoadIrImage: (suspend (String) -> android.graphics.Bitmap?)? = null,
+    val onRenderIrSvg: (suspend (String, Int, Int) -> android.graphics.Bitmap?)? = null,
+    val onRenderIrMath: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> android.graphics.Bitmap?)? = null,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -358,7 +363,7 @@ fun ReaderScreen(
         val sentenceLocator = activeTtsSentence?.locator ?: return
         ttsAutoFollow = true
         lastProgrammaticTtsJumpMs = System.currentTimeMillis()
-        if (state.book?.format?.isPlainOrMarkdown == true) {
+        if (state.analyzedTextBook != null) {
             val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
             if (line != null) {
                 textNavigatorController.goToLine(line)
@@ -367,11 +372,11 @@ fun ReaderScreen(
             navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
         }
     }
-    LaunchedEffect(activeTtsSentence?.locator, isTtsPlayerActive, ttsAutoFollow) {
+    LaunchedEffect(activeTtsSentence?.locator, isTtsPlayerActive, ttsAutoFollow, state.analyzedTextBook != null) {
         if (!isTtsPlayerActive || !ttsAutoFollow) return@LaunchedEffect
         val sentenceLocator = activeTtsSentence?.locator ?: return@LaunchedEffect
         lastProgrammaticTtsJumpMs = System.currentTimeMillis()
-        if (state.book.format.isPlainOrMarkdown) {
+        if (state.analyzedTextBook != null) {
             val line = sentenceLocator.href.removePrefix("line:").toIntOrNull()
             if (line != null) {
                 textNavigatorController.goToLine(line, onlyIfOffscreen = true)
@@ -387,7 +392,7 @@ fun ReaderScreen(
             val sentenceLoc = activeTtsSentence?.locator
             if (sentenceLoc != null) {
                 val movedAway =
-                    if (state.book.format.isPlainOrMarkdown) {
+                    if (state.analyzedTextBook != null) {
                         val curLine = locator.href.removePrefix("line:").toIntOrNull()
                         val ttsLine = sentenceLoc.href.removePrefix("line:").toIntOrNull()
                         curLine != null && ttsLine != null && kotlin.math.abs(curLine - ttsLine) > 6
@@ -443,6 +448,7 @@ fun ReaderScreen(
     var activeSearchIdx by remember { mutableIntStateOf(0) }
     var topOverlayHeightPx by remember { mutableFloatStateOf(0f) }
     var bottomDrawerHeightPx by remember { mutableFloatStateOf(0f) }
+    var miniPlayerHeightPx by remember { mutableFloatStateOf(0f) }
     var searchReturnState by remember(state.book?.id) { mutableStateOf(SearchReturnState()) }
     val book = state.book
     val analyzedTextBook = state.analyzedTextBook
@@ -919,9 +925,16 @@ fun ReaderScreen(
         val ttsGlassStyle = state.settings.ttsPlayerGlassStyle
         val ttsGlassEnabled = ttsGlassStyle != TtsPlayerGlassStyle.SOLID
         val ttsLiquidGlass = ttsGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+        val effectiveTtsDimLevel =
+            if (ttsLiquidGlass) {
+                state.settings.sanitizedTtsLiquidGlassDimLevel
+            } else {
+                state.settings.sanitizedTtsPlayerDimLevel
+            }
+        val ttsLiquidCornerRadius = state.settings.sanitizedTtsLiquidGlassCornerRadiusDp.dp
         val ttsBackdropDimAlpha =
             if (ttsGlassEnabled) {
-                state.settings.sanitizedTtsPlayerDimLevel * TTS_PLAYER_BACKDROP_DIM_FACTOR
+                effectiveTtsDimLevel * TTS_PLAYER_BACKDROP_DIM_FACTOR
             } else {
                 0f
             }
@@ -933,11 +946,11 @@ fun ReaderScreen(
                         palette.backgroundHex.equals("#000000", ignoreCase = true)
                 )
         val ttsPlayerChrome =
-            remember(chrome, isOledDark, state.settings.sanitizedTtsPlayerDimLevel) {
+            remember(chrome, isOledDark, effectiveTtsDimLevel) {
                 resolveTtsPlayerChrome(
                     chrome = chrome,
                     isOledDark = isOledDark,
-                    dimLevel = state.settings.sanitizedTtsPlayerDimLevel,
+                    dimLevel = effectiveTtsDimLevel,
                 )
             }
         val ttsSurfaceAlpha =
@@ -946,6 +959,15 @@ fun ReaderScreen(
         val ttsBlurRadius = state.settings.sanitizedTtsPlayerBlurRadiusDp.dp
         val ttsDepth = state.settings.sanitizedTtsPlayerDepth
         val ttsShadow = state.settings.sanitizedTtsPlayerShadow
+        val isTtsGlassSurfaceVisible =
+            isTtsPlayerActive ||
+                (state.showOverlay && activeDrawerTab == ReaderDrawerTab.VOICE) ||
+                activePopover == ReaderDrawerTab.VOICE
+        val captureVitroBackdrop = ttsLiquidGlass && isTtsGlassSurfaceVisible
+        val captureFrostedBackdrop =
+            (readerGlassEnabled && (state.showOverlay || activePopover != null || searchReturnState.canReturn)) ||
+                (ttsGlassEnabled && !ttsLiquidGlass && isTtsGlassSurfaceVisible)
+        val shouldCaptureGlassBackdrop = captureVitroBackdrop || captureFrostedBackdrop
         CompositionLocalProvider(
             LocalQuietGlassEnabled provides readerGlassEnabled,
             LocalQuietGlassBackdrop provides backdropState,
@@ -957,8 +979,11 @@ fun ReaderScreen(
                             .fillMaxSize()
                             .captureQuietGlassBackdrop(
                                 state = backdropState,
-                                enabled = readerGlassEnabled || ttsGlassEnabled,
-                            ),
+                                enabled = shouldCaptureGlassBackdrop,
+                                captureVitro = captureVitroBackdrop,
+                                captureFrosted = captureFrostedBackdrop,
+                            )
+                            .background(palette.backgroundColor),
                 ) {
                     when {
                         state.isLoading && isOpeningTransition && snapshotBitmap == null ->
@@ -1071,6 +1096,8 @@ fun ReaderScreen(
                                 isLayoutDragging = isGhostingLayout,
                                 onLiveGuideGeometryChanged = { liveGuideGeometry = it },
                                 irImageLoader = callbacks.onLoadIrImage,
+                                irSvgRenderer = callbacks.onRenderIrSvg,
+                                irMathRenderer = callbacks.onRenderIrMath,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1406,7 +1433,9 @@ fun ReaderScreen(
                             book?.format == BookFormat.AZW3 ||
                             book?.format == BookFormat.MOBI,
                     isUsingNativeIrEngine = state.isUsingNativeIrEngine,
+                    irNativeMathEnabled = state.settings.irNativeMathEnabled,
                     onSwitchRenderEngineMode = callbacks.onSwitchRenderEngineMode,
+                    onToggleIrNativeMath = callbacks.onToggleIrNativeMath,
                     onRedownload = callbacks.onDownloadBook,
                     onOpenSettings = callbacks.onOpenSettings,
                     onOpenNotes = callbacks.onOpenNotes,
@@ -1557,6 +1586,7 @@ fun ReaderScreen(
                         shadow = if (isVoiceDrawer) ttsShadow else null,
                         liquidGlass = isVoiceDrawer && ttsLiquidGlass,
                         backdropDimAlpha = if (isVoiceDrawer) ttsBackdropDimAlpha else 0f,
+                        topCornerRadius = if (isVoiceDrawer && ttsLiquidGlass) ttsLiquidCornerRadius else 26.dp,
                         onTotalDrawerHeightPxChanged = { bottomDrawerHeightPx = it },
                     )
                 }
@@ -1604,12 +1634,13 @@ fun ReaderScreen(
                         ttsState = ttsState,
                         chrome = chrome,
                         isOledDark = isOledDark,
-                        dimLevel = state.settings.sanitizedTtsPlayerDimLevel,
+                        dimLevel = effectiveTtsDimLevel,
                         transparency = state.settings.sanitizedTtsPlayerTransparency,
                         blurRadius = ttsBlurRadius,
                         depth = ttsDepth,
                         glassStyle = ttsGlassStyle,
                         shadow = ttsShadow,
+                        cornerRadius = if (ttsLiquidGlass) ttsLiquidCornerRadius else 24.dp,
                         chapterLabel = miniChapterLabel,
                         progressLabel = "$miniPercent%",
                         progressionFraction = state.currentProgression.toFloat().coerceIn(0f, 1f),
@@ -1627,6 +1658,7 @@ fun ReaderScreen(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .onGloballyPositioned { coords -> miniPlayerHeightPx = coords.size.height.toFloat() }
                                 .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
@@ -1656,6 +1688,7 @@ fun ReaderScreen(
                         chromeAlpha = hudGhostAlpha,
                         liquidGlass = isVoicePopover && ttsLiquidGlass,
                         backdropDimAlpha = if (isVoicePopover) ttsBackdropDimAlpha else 0f,
+                        cornerRadius = if (isVoicePopover && ttsLiquidGlass) ttsLiquidCornerRadius else 22.dp,
                         shadowElevation = if (isVoicePopover) (ttsShadow * 22f).dp else 18.dp,
                         sheenStrength = if (isVoicePopover) ttsDepth * 1.4f else 1f,
                         maxHeight = (screenHeight * POPOVER_MAX_HEIGHT_RATIO).coerceAtLeast(320.dp),
@@ -1738,8 +1771,15 @@ fun ReaderScreen(
                                 )
                             }
                             ReaderDrawerTab.VOICE -> {
+                                val adaptiveInk = LocalQuietGlassContentColor.current
+                                val adaptivePopoverChrome =
+                                    if (adaptiveInk != null) {
+                                        popoverChrome.copy(ink = adaptiveInk, inkMuted = adaptiveInk.copy(alpha = 0.72f))
+                                    } else {
+                                        popoverChrome
+                                    }
                                 Box(modifier = Modifier.fillMaxWidth().height((screenHeight * 0.54f).coerceIn(280.dp, 500.dp))) {
-                                    voiceDrawerContent?.invoke(popoverChrome)
+                                    voiceDrawerContent?.invoke(adaptivePopoverChrome)
                                 }
                             }
                         }
@@ -1753,6 +1793,13 @@ fun ReaderScreen(
                 hasReadableContent &&
                 !state.focusModeEnabled
             ) {
+                val lightingBottomObstructionPx =
+                    FloatingLightingPlacement.resolveBottomObstructionPx(
+                        drawerHeightPx = bottomDrawerHeightPx,
+                        miniPlayerVisible = showMiniPlayerBar,
+                        miniPlayerHeightPx = miniPlayerHeightPx,
+                        miniPlayerLiftPx = animatedMiniLiftPx,
+                    )
                 FloatingLightingControl(
                     settings = state.settings,
                     chrome = chrome,
@@ -1760,7 +1807,7 @@ fun ReaderScreen(
                     onExpandedChange = { floatingLightExpanded = it },
                     onUpdateSettings = callbacks.onUpdateSettings,
                     topObstructionPx = topOverlayHeightPx,
-                    bottomObstructionPx = bottomDrawerHeightPx,
+                    bottomObstructionPx = lightingBottomObstructionPx,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = hudGhostAlpha },
                 )
             }
@@ -1976,7 +2023,9 @@ private fun QuietReaderTopOverlayBar(
     onLookupSearchQuery: () -> Unit = {},
     canSwitchRenderEngine: Boolean = false,
     isUsingNativeIrEngine: Boolean = false,
+    irNativeMathEnabled: Boolean = true,
     onSwitchRenderEngineMode: (BookRenderEngineMode) -> Unit = {},
+    onToggleIrNativeMath: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val topInsets =
@@ -2401,6 +2450,24 @@ private fun QuietReaderTopOverlayBar(
                                         )
                                     },
                                 )
+                                QuietPopupMenuItem(
+                                    text = stringResource(UiR.string.reader_ir_native_math_title),
+                                    subtitle =
+                                        stringResource(
+                                            if (irNativeMathEnabled) {
+                                                UiR.string.reader_ir_native_math_on
+                                            } else {
+                                                UiR.string.reader_ir_native_math_off
+                                            },
+                                        ),
+                                    icon = Lucide.SlidersHorizontal,
+                                    iconTint = if (irNativeMathEnabled) chrome.accent else chrome.inkMuted,
+                                    chrome = chrome,
+                                    onClick = {
+                                        onShowOverflowChange(false)
+                                        onToggleIrNativeMath()
+                                    },
+                                )
                             }
                             if (needsUtf8Conversion && detectedTextCharset != null) {
                                 QuietPopupMenuItem(
@@ -2516,6 +2583,7 @@ private fun QuietReaderBottomDrawer(
     shadow: Float? = null,
     liquidGlass: Boolean = false,
     backdropDimAlpha: Float = 0f,
+    topCornerRadius: Dp = 26.dp,
     onTotalDrawerHeightPxChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -2643,7 +2711,7 @@ private fun QuietReaderBottomDrawer(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {},
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
         color = if (surfaceAlpha != null) chrome.surface.copy(alpha = surfaceAlpha) else chrome.surface,
         contentColor = chrome.ink,
         lightAlpha = surfaceAlpha ?: 0.72f,
@@ -2656,6 +2724,13 @@ private fun QuietReaderBottomDrawer(
         tonalElevation = 0.dp,
         shadowElevation = if (shadow != null) (shadow * 22f).dp else 14.dp,
     ) {
+        val adaptiveInk = LocalQuietGlassContentColor.current
+        val drawerChrome =
+            if (adaptiveInk != null) {
+                chrome.copy(ink = adaptiveInk, inkMuted = adaptiveInk.copy(alpha = 0.72f))
+            } else {
+                chrome
+            }
         Column(
             modifier =
                 Modifier
@@ -2692,7 +2767,7 @@ private fun QuietReaderBottomDrawer(
                             .width(40.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(chrome.inkMuted.copy(alpha = if (isDragging) 0.65f else 0.38f)),
+                            .background(drawerChrome.inkMuted.copy(alpha = if (isDragging) 0.65f else 0.38f)),
                 )
             }
 
@@ -2838,7 +2913,7 @@ private fun QuietReaderBottomDrawer(
                         }
                         ReaderDrawerTab.VOICE -> {
                             Box(modifier = Modifier.fillMaxSize().background(innerDrawerBg)) {
-                                voiceDrawerContent?.invoke(chrome)
+                                voiceDrawerContent?.invoke(drawerChrome)
                             }
                         }
                     }
@@ -4045,6 +4120,7 @@ private fun ReaderTtsMiniPlayerBar(
     depth: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DEPTH,
     glassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.FROSTED,
     shadow: Float = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
+    cornerRadius: Dp = 24.dp,
     chapterLabel: String,
     progressLabel: String,
     progressionFraction: Float,
@@ -4067,7 +4143,12 @@ private fun ReaderTtsMiniPlayerBar(
         }
     val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
     val isLiquid = glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
-    val clampedDim = dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+    val clampedDim =
+        if (isLiquid) {
+            dimLevel.coerceIn(ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL, ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL)
+        } else {
+            dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+        }
     val backdropDimAlpha = if (isGlass) clampedDim * TTS_PLAYER_BACKDROP_DIM_FACTOR else 0f
     val surfaceAlpha =
         (1f - transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY))
@@ -4148,6 +4229,7 @@ private fun ReaderTtsMiniPlayerBar(
                         liquidGlass = isLiquid,
                         backdropDimAlpha = backdropDimAlpha,
                     ) {
+                        val pillInk = LocalQuietGlassContentColor.current ?: playerChrome.ink
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -4161,7 +4243,7 @@ private fun ReaderTtsMiniPlayerBar(
                                 text = stringResource(UiR.string.tts_back_to_playing),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
-                                color = playerChrome.ink,
+                                color = pillInk,
                                 maxLines = 1,
                             )
                         }
@@ -4192,6 +4274,9 @@ private fun ReaderTtsMiniPlayerBar(
                         liquidGlass = isLiquid,
                         backdropDimAlpha = backdropDimAlpha,
                     ) {
+                        val adaptivePillInk = LocalQuietGlassContentColor.current
+                        val pillInk = adaptivePillInk ?: playerChrome.ink
+                        val pillInkMuted = adaptivePillInk?.copy(alpha = 0.72f) ?: playerChrome.inkMuted
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -4208,19 +4293,19 @@ private fun ReaderTtsMiniPlayerBar(
                                 text = "${(ttsFontScaleMultiplier * PERCENT_SCALE).roundToInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = playerChrome.ink,
+                                color = pillInk,
                                 maxLines = 1,
                             )
                             Text(
                                 text = "·", // i18n-ignore
                                 style = MaterialTheme.typography.labelMedium,
-                                color = playerChrome.inkMuted,
+                                color = pillInkMuted,
                                 maxLines = 1,
                             )
                             Text(
                                 text = stringResource(UiR.string.action_reset),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = playerChrome.inkMuted,
+                                color = pillInkMuted,
                                 maxLines = 1,
                             )
                         }
@@ -4230,9 +4315,10 @@ private fun ReaderTtsMiniPlayerBar(
         }
 
         // Media-player card with bottom-docked progress bar, dimmed palette, OLED adaptation, and soft elevation shadow
+        val cardShape = RoundedCornerShape(cornerRadius)
         QuietGlassSurface(
             chrome = playerChrome,
-            shape = RoundedCornerShape(24.dp),
+            shape = cardShape,
             color = playerChrome.surface.copy(alpha = surfaceAlpha),
             lightAlpha = surfaceAlpha,
             darkAlpha = surfaceAlpha,
@@ -4242,12 +4328,19 @@ private fun ReaderTtsMiniPlayerBar(
             sheenStrength = sheenStrength,
             liquidGlass = isLiquid,
             backdropDimAlpha = backdropDimAlpha,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onOpenControls),
+            modifier = Modifier.fillMaxWidth().clip(cardShape).clickable(onClick = onOpenControls),
         ) {
+            val adaptiveCardInk = LocalQuietGlassContentColor.current
+            val cardChrome =
+                if (adaptiveCardInk != null) {
+                    playerChrome.copy(ink = adaptiveCardInk, inkMuted = adaptiveCardInk.copy(alpha = 0.72f))
+                } else {
+                    playerChrome
+                }
             Column(modifier = Modifier.fillMaxWidth()) {
                 ReaderTtsCompactControlsRow(
                     ttsState = ttsState,
-                    chrome = playerChrome,
+                    chrome = cardChrome,
                     chapterLabel = chapterLabel,
                     progressLabel = progressLabel,
                     batteryPercent = batteryPercent,
@@ -4265,7 +4358,7 @@ private fun ReaderTtsMiniPlayerBar(
                             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
                             .height(3.dp)
                             .clip(CircleShape)
-                            .background(playerChrome.ink.copy(alpha = 0.14f)),
+                            .background(cardChrome.ink.copy(alpha = 0.14f)),
                 ) {
                     Box(
                         modifier =

@@ -134,12 +134,74 @@ class BookIrCodecTest {
         assertEquals(original, decoded)
     }
 
+    @Test
+    fun decodeV2ChapterSupportsSvgAndMathBlocksAndInlineMath() {
+        val out = BinaryWriter()
+        out.writeHeader(kind = 2, version = 2)
+        out.writeU32(0)
+        out.writeString("math.xhtml")
+        out.writeString("Equations")
+        out.writeU8(IrFallbackReason.NONE.code)
+        out.writeString("")
+        out.writeU32(3)
+
+        // Block 0: Paragraph with inline Math
+        out.writeU8(1)
+        out.writeString("p1")
+        out.writeBlockStyle(IrTextAlign.INHERIT.code, 0, 0, 0)
+        out.writeU32(2)
+        out.writeU8(0)
+        out.writeString("Energy: ")
+        out.writeStyle(0, 0, 100)
+        out.writeU8(5) // Inline::Math
+        out.writeU8(IrMathFormat.LATEX.code)
+        out.writeString("E=mc^2")
+
+        // Block 1: Svg (tag = 9)
+        out.writeU8(9)
+        out.writeString("svg1")
+        out.writeString("<svg width=\"100\" height=\"50\"><circle cx=\"25\" cy=\"25\" r=\"20\"/></svg>")
+        out.writeU32(100)
+        out.writeU32(50)
+        out.writeString("Circle")
+
+        // Block 2: Math (tag = 10)
+        out.writeU8(10)
+        out.writeString("m1")
+        out.writeU8(IrMathFormat.MATH_ML.code)
+        out.writeU8(1)
+        out.writeString("<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>")
+
+        val chapter = BookIrBinaryCodec.decodeChapter(out.toByteArray()).getOrThrow()
+        assertEquals(3, chapter.blocks.size)
+
+        val p = chapter.blocks[0] as IrBlock.Paragraph
+        val (pText, pSpans) = flattenIrInlines(p.inlines)
+        assertEquals("Energy: E=mc^2", pText)
+        assertEquals(1, pSpans.size)
+        assertTrue(pSpans[0].style.isItalic)
+
+        val svg = chapter.blocks[1] as IrBlock.Svg
+        assertEquals(100, svg.widthPx)
+        assertEquals(50, svg.heightPx)
+        assertEquals("Circle", svg.alt)
+        assertTrue(svg.svgXml.contains("<circle"))
+
+        val math = chapter.blocks[2] as IrBlock.Math
+        assertEquals(IrMathFormat.MATH_ML, math.format)
+        assertTrue(math.display)
+        assertTrue(math.source.contains("<mfrac>"))
+    }
+
     private class BinaryWriter {
         private val out = ByteArrayOutputStream()
 
-        fun writeHeader(kind: Int) {
+        fun writeHeader(
+            kind: Int,
+            version: Int = 1,
+        ) {
             out.write("RBIR".toByteArray(Charsets.US_ASCII))
-            writeU16(1)
+            writeU16(version)
             writeU8(kind)
         }
 

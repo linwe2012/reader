@@ -70,6 +70,7 @@ import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
+import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
@@ -125,6 +126,10 @@ fun TtsDrawerContent(
     onSetTtsPlayerDepth: ((Float) -> Unit)? = null,
     ttsPlayerShadow: Float = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
     onSetTtsPlayerShadow: ((Float) -> Unit)? = null,
+    ttsLiquidGlassDimLevel: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL,
+    onSetTtsLiquidGlassDimLevel: ((Float) -> Unit)? = null,
+    ttsLiquidGlassCornerRadiusDp: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+    onSetTtsLiquidGlassCornerRadiusDp: ((Float) -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
@@ -459,7 +464,9 @@ fun TtsDrawerContent(
             onSetTtsPlayerTransparency != null ||
             onSetTtsPlayerBlurRadiusDp != null ||
             onSetTtsPlayerDepth != null ||
-            onSetTtsPlayerShadow != null
+            onSetTtsPlayerShadow != null ||
+            onSetTtsLiquidGlassDimLevel != null ||
+            onSetTtsLiquidGlassCornerRadiusDp != null
         ) {
             QuietHairlineDivider(chrome)
             TtsDrawerPlayerStyleSection(
@@ -479,6 +486,10 @@ fun TtsDrawerContent(
                 onSetDepth = onSetTtsPlayerDepth,
                 shadow = ttsPlayerShadow,
                 onSetShadow = onSetTtsPlayerShadow,
+                liquidGlassDimLevel = ttsLiquidGlassDimLevel,
+                onSetLiquidGlassDimLevel = onSetTtsLiquidGlassDimLevel,
+                liquidGlassCornerRadiusDp = ttsLiquidGlassCornerRadiusDp,
+                onSetLiquidGlassCornerRadiusDp = onSetTtsLiquidGlassCornerRadiusDp,
                 chrome = chrome,
             )
         }
@@ -539,12 +550,33 @@ private fun TtsDrawerPlayerStyleSection(
     onSetDepth: ((Float) -> Unit)?,
     shadow: Float,
     onSetShadow: ((Float) -> Unit)?,
+    liquidGlassDimLevel: Float,
+    onSetLiquidGlassDimLevel: ((Float) -> Unit)?,
+    liquidGlassCornerRadiusDp: Float,
+    onSetLiquidGlassCornerRadiusDp: ((Float) -> Unit)?,
     chrome: QuietChromeTokens,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
+    val isLiquid = glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val clampedDim =
-        dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+        if (isLiquid) {
+            liquidGlassDimLevel.coerceIn(
+                ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL,
+                ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL,
+            )
+        } else {
+            dimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+        }
+    val activeDimCallback = if (isLiquid) onSetLiquidGlassDimLevel ?: onSetDimLevel else onSetDimLevel
+    val activeDimDefault =
+        if (isLiquid) ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL else ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL
+    val clampedCornerRadius =
+        liquidGlassCornerRadiusDp.coerceIn(
+            ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+            ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+        )
+    val cornerRadiusInt = clampedCornerRadius.roundToInt()
     val clampedTransparency =
         transparency.coerceIn(ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY, ReaderSettings.MAX_TTS_PLAYER_TRANSPARENCY)
     val clampedBlur =
@@ -656,17 +688,38 @@ private fun TtsDrawerPlayerStyleSection(
                         labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
                     )
                 }
-                if (onSetDimLevel != null) {
+                if (isLiquid && onSetLiquidGlassCornerRadiusDp != null) {
+                    TtsInlineSliderRow(
+                        label = stringResource(UiR.string.tts_player_corner_radius),
+                        value = clampedCornerRadius,
+                        valueText = "${cornerRadiusInt}dp",
+                        valueRange =
+                            ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP..ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+                        step = CORNER_RADIUS_STEP,
+                        ticks = CORNER_RADIUS_TICKS,
+                        highlightValue =
+                            abs(clampedCornerRadius - ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP) > 0.5f,
+                        chrome = chrome,
+                        onValueChange = onSetLiquidGlassCornerRadiusDp,
+                        labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
+                    )
+                }
+                if (activeDimCallback != null) {
                     TtsInlineSliderRow(
                         label = stringResource(UiR.string.tts_player_dimness),
                         value = clampedDim,
                         valueText = "$dimPercent%",
-                        valueRange = ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL,
+                        valueRange =
+                            if (isLiquid) {
+                                ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL..ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL
+                            } else {
+                                ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL..ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL
+                            },
                         step = SLIDER_STEP,
                         ticks = DIM_TICKS,
-                        highlightValue = abs(clampedDim - ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL) > 0.01f,
+                        highlightValue = abs(clampedDim - activeDimDefault) > 0.01f,
                         chrome = chrome,
-                        onValueChange = onSetDimLevel,
+                        onValueChange = activeDimCallback,
                         labelWidth = PLAYER_STYLE_LABEL_WIDTH_DP.dp,
                     )
                 }
@@ -966,6 +1019,10 @@ fun TtsControlsSheet(
     onSetTtsPlayerDepth: ((Float) -> Unit)? = null,
     ttsPlayerShadow: Float = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
     onSetTtsPlayerShadow: ((Float) -> Unit)? = null,
+    ttsLiquidGlassDimLevel: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL,
+    onSetTtsLiquidGlassDimLevel: ((Float) -> Unit)? = null,
+    ttsLiquidGlassCornerRadiusDp: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+    onSetTtsLiquidGlassCornerRadiusDp: ((Float) -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
@@ -979,7 +1036,19 @@ fun TtsControlsSheet(
     val isGlass = ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
     val isLiquid = ttsPlayerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val clampedDim =
-        ttsPlayerDimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+        if (isLiquid) {
+            ttsLiquidGlassDimLevel.coerceIn(
+                ReaderSettings.MIN_TTS_LIQUID_GLASS_DIM_LEVEL,
+                ReaderSettings.MAX_TTS_LIQUID_GLASS_DIM_LEVEL,
+            )
+        } else {
+            ttsPlayerDimLevel.coerceIn(ReaderSettings.MIN_TTS_PLAYER_DIM_LEVEL, ReaderSettings.MAX_TTS_PLAYER_DIM_LEVEL)
+        }
+    val clampedCornerRadius =
+        ttsLiquidGlassCornerRadiusDp.coerceIn(
+            ReaderSettings.MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+            ReaderSettings.MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
+        )
     val clampedTransparency =
         ttsPlayerTransparency.coerceIn(
             ReaderSettings.MIN_TTS_PLAYER_TRANSPARENCY,
@@ -1011,10 +1080,11 @@ fun TtsControlsSheet(
             border = lerp(baseChrome.border, dimmedSurface, clampedDim * 0.40f),
         )
     val surfaceAlpha = (1f - clampedTransparency).coerceIn(0.18f, 1f)
+    val topCorner = if (isLiquid) clampedCornerRadius.dp else 26.dp
     QuietGlassSurface(
         chrome = playerChrome,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        shape = RoundedCornerShape(topStart = topCorner, topEnd = topCorner),
         color = playerChrome.surface.copy(alpha = surfaceAlpha),
         contentColor = playerChrome.ink,
         lightAlpha = surfaceAlpha,
@@ -1026,6 +1096,13 @@ fun TtsControlsSheet(
         tonalElevation = 0.dp,
         shadowElevation = (clampedShadow * 22f).dp,
     ) {
+        val adaptiveInk = LocalQuietGlassContentColor.current
+        val effectiveChrome =
+            if (adaptiveInk != null) {
+                playerChrome.copy(ink = adaptiveInk, inkMuted = adaptiveInk.copy(alpha = 0.72f))
+            } else {
+                playerChrome
+            }
         Column(
             modifier =
                 Modifier
@@ -1041,11 +1118,11 @@ fun TtsControlsSheet(
                         .width(40.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(playerChrome.inkMuted.copy(alpha = 0.36f)),
+                        .background(effectiveChrome.inkMuted.copy(alpha = 0.36f)),
             )
             TtsDrawerContent(
                 state = state,
-                chrome = playerChrome,
+                chrome = effectiveChrome,
                 chapterTitle = chapterTitle,
                 onPlay = onPlay,
                 onPause = onPause,
@@ -1073,6 +1150,10 @@ fun TtsControlsSheet(
                 onSetTtsPlayerDepth = onSetTtsPlayerDepth,
                 ttsPlayerShadow = ttsPlayerShadow,
                 onSetTtsPlayerShadow = onSetTtsPlayerShadow,
+                ttsLiquidGlassDimLevel = ttsLiquidGlassDimLevel,
+                onSetTtsLiquidGlassDimLevel = onSetTtsLiquidGlassDimLevel,
+                ttsLiquidGlassCornerRadiusDp = ttsLiquidGlassCornerRadiusDp,
+                onSetTtsLiquidGlassCornerRadiusDp = onSetTtsLiquidGlassCornerRadiusDp,
                 onSetAndroidEngine = onSetAndroidEngine,
                 onPreviewVoice = onPreviewVoice,
                 onStopPreview = onStopPreview,
@@ -1088,10 +1169,12 @@ private const val VALUE_WIDTH_DP = 44
 private const val PERCENT_SCALE = 100f
 private const val SLIDER_STEP = 0.05f
 private const val BLUR_RADIUS_STEP = 2f
+private const val CORNER_RADIUS_STEP = 2f
 private val SPEED_TICKS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f)
 private val PITCH_TICKS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val DIM_TICKS = listOf(0.0f, 0.25f, 0.50f, 0.75f)
 private val TRANSPARENCY_TICKS = listOf(0.0f, 0.20f, 0.40f, 0.60f, 0.80f)
 private val BLUR_RADIUS_TICKS = listOf(0f, 10f, 20f, 30f, 40f)
+private val CORNER_RADIUS_TICKS = listOf(8f, 16f, 24f, 32f)
 private val DEPTH_TICKS = listOf(0.0f, 0.25f, 0.50f, 0.75f, 1.0f)
 private val SHADOW_TICKS = listOf(0.0f, 0.25f, 0.35f, 0.50f, 0.75f, 1.0f)

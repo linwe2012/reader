@@ -322,6 +322,8 @@ data class ReaderSettings(
     val ttsPlayerBlurRadiusDp: Float = DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
     val ttsPlayerDepth: Float = DEFAULT_TTS_PLAYER_DEPTH,
     val ttsPlayerShadow: Float = DEFAULT_TTS_PLAYER_SHADOW,
+    val ttsLiquidGlassDimLevel: Float = DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL,
+    val ttsLiquidGlassCornerRadiusDp: Float = DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
     val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
     val readerMenuOrder: List<String> = emptyList(),
@@ -355,11 +357,13 @@ data class ReaderSettings(
     val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),
+    val irNativeMathEnabled: Boolean = true,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val accentColorHex: String? = null,
     val autoCheckUpdates: Boolean = false,
+    val includeBetaUpdates: Boolean = false,
     val developerOptionsEnabled: Boolean = false,
     val coverLightX: Float = CoverLightConfig.DEFAULT_X,
     val coverLightY: Float = CoverLightConfig.DEFAULT_Y,
@@ -445,6 +449,12 @@ data class ReaderSettings(
 
     val sanitizedTtsPlayerShadow: Float
         get() = ttsPlayerShadow.coerceIn(MIN_TTS_PLAYER_SHADOW, MAX_TTS_PLAYER_SHADOW)
+
+    val sanitizedTtsLiquidGlassDimLevel: Float
+        get() = ttsLiquidGlassDimLevel.coerceIn(MIN_TTS_LIQUID_GLASS_DIM_LEVEL, MAX_TTS_LIQUID_GLASS_DIM_LEVEL)
+
+    val sanitizedTtsLiquidGlassCornerRadiusDp: Float
+        get() = ttsLiquidGlassCornerRadiusDp.coerceIn(MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP, MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP)
 
     fun toTtsDialogueConfig(): TtsDialogueConfig =
         TtsDialogueConfig(
@@ -544,7 +554,7 @@ data class ReaderSettings(
         get() = BookAnimationSpeed.pageFlipDurationFor(bookGridListDurationMs)
 
     companion object {
-        const val MIN_PAGE_TURN_SPEED_MULTIPLIER = 0.4f
+        const val MIN_PAGE_TURN_SPEED_MULTIPLIER = 0.1f
         const val MAX_PAGE_TURN_SPEED_MULTIPLIER = 2.5f
         const val DEFAULT_PAGE_TURN_SPEED_MULTIPLIER = 1.0f
 
@@ -607,6 +617,14 @@ data class ReaderSettings(
         const val MIN_TTS_PLAYER_SHADOW = 0.0f
         const val MAX_TTS_PLAYER_SHADOW = 1.0f
         const val DEFAULT_TTS_PLAYER_SHADOW = 0.35f
+
+        const val MIN_TTS_LIQUID_GLASS_DIM_LEVEL = 0.0f
+        const val MAX_TTS_LIQUID_GLASS_DIM_LEVEL = 0.75f
+        const val DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL = 0.18f
+
+        const val MIN_TTS_LIQUID_GLASS_CORNER_RADIUS_DP = 8f
+        const val MAX_TTS_LIQUID_GLASS_CORNER_RADIUS_DP = 32f
+        const val DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP = 24f
 
         const val MIN_LIBRARY_GRID_COLUMNS = 2
         const val MAX_LIBRARY_GRID_COLUMNS = 4

@@ -927,6 +927,10 @@ private fun GridOrListBook3DOverlay(
     }
 
     val motionFrame = MotionFrameMemo(::frame)
+    val baseLightConfig = LocalCoverLightConfig.current.sanitized()
+    val openLightProvider: () -> CoverLightConfig = {
+        computeBookOpenEffectiveLight(baseLightConfig, pbrSmoothstep(0f, 0.32f, openProgress()))
+    }
 
     Box(
         modifier = Modifier.fillMaxSize().graphicsLayer { clip = false },
@@ -945,6 +949,7 @@ private fun GridOrListBook3DOverlay(
                     Size(f.currW * 1.52f, f.currH * 1.40f)
                 },
                 densityPx = densityScale,
+                lightConfigProvider = openLightProvider,
             )
         }
 
@@ -1007,6 +1012,7 @@ private fun GridOrListBook3DOverlay(
                         InteriorCastShadowOverlay(
                             alphaProvider = { motionFrame.at(openProgress()).castShadowAlpha },
                             coverAngleProvider = { motionFrame.at(openProgress()).coverAngle },
+                            lightConfigProvider = openLightProvider,
                         )
                     }
                     // Catch taps on the shrinking book to reopen mid-close and block stray reader taps.
@@ -1132,6 +1138,7 @@ private fun GridOrListBook3DOverlay(
                                 pbrSmoothstep(0.02f, 0.14f, u)
                             }
                         },
+                        liveLightConfigProvider = openLightProvider,
                         onPbrShaderActive = { pbrShaderActive = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -1283,6 +1290,10 @@ private fun SpineBook3DOverlay(
     }
 
     val motionFrame = MotionFrameMemo(::frameKinematics)
+    val baseLightConfig = LocalCoverLightConfig.current.sanitized()
+    val openLightProvider: () -> CoverLightConfig = {
+        computeBookOpenEffectiveLight(baseLightConfig, pbrSmoothstep(0f, 0.36f, openProgress()))
+    }
 
     Box(
         modifier = Modifier.fillMaxSize().graphicsLayer { clip = false },
@@ -1306,6 +1317,7 @@ private fun SpineBook3DOverlay(
                     Size(projW * 1.56f, f.currH * 1.38f)
                 },
                 densityPx = densityScale,
+                lightConfigProvider = openLightProvider,
             )
 
             // SIBLING 1: 3D Spine Face (including silk bookmark ribbon!) anchored at its right edge (hingeX).
@@ -1432,6 +1444,7 @@ private fun SpineBook3DOverlay(
                         InteriorCastShadowOverlay(
                             alphaProvider = { motionFrame.at(openProgress()).castShadowAlpha },
                             coverAngleProvider = { motionFrame.at(openProgress()).coverAngle },
+                            lightConfigProvider = openLightProvider,
                         )
                     }
                     // Catch taps on the shrinking book to reopen mid-close and block stray reader taps.
@@ -1581,6 +1594,7 @@ private fun SpineBook3DOverlay(
                                 pbrSmoothstep(0.02f, 0.14f, u)
                             }
                         },
+                        liveLightConfigProvider = openLightProvider,
                         onPbrShaderActive = { spinePbrActive = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -2194,12 +2208,14 @@ private fun InteriorCastShadowOverlay(
     alphaProvider: () -> Float,
     coverAngleProvider: () -> Float,
     lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
+    lightConfigProvider: (() -> CoverLightConfig)? = null,
 ) {
-    val light = remember(lightConfig) { lightConfig.sanitized() }
+    val fallbackLight = remember(lightConfig) { lightConfig.sanitized() }
     val shadowPath = remember { Path() }
     Canvas(modifier = Modifier.fillMaxSize()) {
         val baseAlpha = alphaProvider().coerceIn(0f, 1f)
         if (baseAlpha <= 0.005f) return@Canvas
+        val light = (lightConfigProvider?.invoke() ?: fallbackLight).sanitized()
         val w = size.width
         val h = size.height
         val angleDeg = coverAngleProvider().coerceIn(-175f, 0f)
@@ -2286,8 +2302,9 @@ private fun EllipticalDropShadow(
     radiiProvider: () -> Size,
     densityPx: Float,
     lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
+    lightConfigProvider: (() -> CoverLightConfig)? = null,
 ) {
-    val light = remember(lightConfig) { lightConfig.sanitized() }
+    val fallbackLight = remember(lightConfig) { lightConfig.sanitized() }
     val blurModifier =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val blurEffect =
@@ -2302,6 +2319,7 @@ private fun EllipticalDropShadow(
             Modifier
         }
     Canvas(modifier = Modifier.fillMaxSize().then(blurModifier)) {
+        val light = (lightConfigProvider?.invoke() ?: fallbackLight).sanitized()
         val intensityNorm = (light.intensity / CoverLightConfig.DEFAULT.intensity.coerceAtLeast(0.1f)).coerceIn(0.35f, 1.45f)
         val alpha = (alphaProvider() * intensityNorm).coerceIn(0f, 1f)
         if (alpha <= 0.005f) return@Canvas
@@ -2652,6 +2670,42 @@ internal fun computeCoverScale(
         rawSy to rawSy
     }
 }
+
+/**
+ * Simulates the physical book lifting closer to the reading lamp as it opens off the shelf.
+ * At `openLift == 0`, returns the exact resting [baseLight] so frame 0 matches the shelf cover.
+ * As `openLift` approaches 1, effective Z decreases toward the book and dim lights gently gain
+ * proximity prominence (while keeping `intensity == 0` off) so cover speculars and cast shadows
+ * stay clearly legible even when resting lighting uses a high Z and low intensity.
+ */
+internal fun computeBookOpenEffectiveLight(
+    baseLight: CoverLightConfig,
+    openLift: Float,
+): CoverLightConfig {
+    val base = baseLight.sanitized()
+    val lift = openLift.coerceIn(0f, 1f)
+    if (lift <= 0.0005f) return base
+    val targetZ = (base.z * BOOK_OPEN_LIGHT_Z_FACTOR).coerceIn(CoverLightConfig.MIN_Z, BOOK_OPEN_LIGHT_MAX_Z)
+    val effectiveZ = lerp(base.z, targetZ, lift)
+    val effectiveIntensity =
+        if (base.intensity <= 0.01f) {
+            base.intensity
+        } else {
+            val targetIntensity =
+                maxOf(
+                    base.intensity * BOOK_OPEN_LIGHT_INTENSITY_BOOST,
+                    minOf(BOOK_OPEN_LIGHT_PROXIMITY_FLOOR, base.intensity + BOOK_OPEN_LIGHT_INTENSITY_ADD),
+                ).coerceAtMost(CoverLightConfig.MAX_INTENSITY)
+            lerp(base.intensity, targetIntensity, lift)
+        }
+    return base.copy(z = effectiveZ, intensity = effectiveIntensity).sanitized()
+}
+
+private const val BOOK_OPEN_LIGHT_Z_FACTOR = 0.40f
+private const val BOOK_OPEN_LIGHT_MAX_Z = 0.95f
+private const val BOOK_OPEN_LIGHT_INTENSITY_BOOST = 1.45f
+private const val BOOK_OPEN_LIGHT_PROXIMITY_FLOOR = 1.15f
+private const val BOOK_OPEN_LIGHT_INTENSITY_ADD = 0.55f
 
 private const val SHELF_RECEDE_SCALE = 0.935f
 private const val SHELF_MAX_BLUR_DP = 1.5f

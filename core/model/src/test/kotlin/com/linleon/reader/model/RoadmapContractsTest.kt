@@ -189,6 +189,26 @@ class RoadmapContractsTest {
         assertTrue(VersionComparator.compare("preview-v0.2.9", "v0.2.18-preview") > 0)
         assertTrue(VersionComparator.compare("0.2.18", "v0.2.19-preview") > 0)
         assertTrue(VersionComparator.compare("0.2.0", "v0.1.9") < 0)
+        assertTrue(VersionComparator.compare("0.2.106-beta.1", "v0.2.106-beta.2") > 0)
+        assertTrue(VersionComparator.compare("0.2.106-beta.2", "v0.2.106") > 0)
+        assertTrue(VersionComparator.compare("0.2.106", "v0.2.106-beta.2") < 0)
+        assertTrue(VersionComparator.compare("0.2.106", "v0.2.107-beta.1") > 0)
+        assertTrue(VersionComparator.compare("v0.2.106-alpha.1", "v0.2.106-beta.1") > 0)
+        assertTrue(VersionComparator.compare("v0.2.106-beta.3", "v0.2.106-rc.1") > 0)
+        assertEquals(0, VersionComparator.compare("0.2.106-beta.2", "v0.2.106-beta.2"))
+
+        val betaInfo =
+            AppUpdateInfo(
+                tagName = "v0.2.106-beta.2",
+                version = "0.2.106",
+                title = "Reader v0.2.106-beta.2 (Beta)",
+                notes = "",
+                htmlUrl = "",
+                isPrerelease = true,
+                assets = emptyList(),
+            )
+        assertEquals("0.2.106-beta.2", betaInfo.displayVersion)
+        assertEquals("0.2.106", betaInfo.copy(tagName = "v0.2.106", isPrerelease = false).displayVersion)
 
         val assets =
             listOf(

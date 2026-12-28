@@ -16,6 +16,29 @@ struct CssRule {
 }
 
 /// Resolve a relative href/src path against a base chapter path inside an archive.
+pub(crate) fn normalize_kindle_embed_uri(raw: &str) -> Option<String> {
+    let clean = raw
+        .trim()
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("");
+    let rest = clean
+        .strip_prefix("kindle:embed:")
+        .or_else(|| clean.strip_prefix("KINDLE:EMBED:"))?;
+    let id_token = rest.trim();
+    if id_token.is_empty() {
+        return None;
+    }
+    let idx = u32::from_str_radix(id_token, 32)
+        .or_else(|_| u32::from_str_radix(id_token, 16))
+        .or_else(|_| id_token.parse::<u32>())
+        .ok()?;
+    Some(format!("mobi-img:{idx}"))
+}
+
 pub fn resolve_relative_path(base_href: &str, rel: &str) -> String {
     let clean = rel
         .trim()
@@ -27,6 +50,9 @@ pub fn resolve_relative_path(base_href: &str, rel: &str) -> String {
         .unwrap_or("");
     if clean.is_empty() {
         return String::new();
+    }
+    if let Some(mobi_img) = normalize_kindle_embed_uri(clean) {
+        return mobi_img;
     }
     if clean.starts_with("http://")
         || clean.starts_with("https://")
@@ -149,7 +175,14 @@ fn parse_css_declarations(decls: &str) -> CssRule {
                 }
             }
             "display" => {
-                if val == "none" {
+                let v = val.split("!important").next().unwrap_or("").trim();
+                if v == "none" {
+                    rule.hidden = true;
+                }
+            }
+            "visibility" => {
+                let v = val.split("!important").next().unwrap_or("").trim();
+                if v == "hidden" {
                     rule.hidden = true;
                 }
             }
@@ -338,6 +371,7 @@ pub fn parse_html_to_chapter_with_caps(
     let mut link_stack: Vec<Option<String>> = vec![None];
     let mut list_stack: Vec<(bool, u32)> = Vec::new(); // (is_ordered, counter)
     let mut skip_depth: usize = 0;
+    let mut hidden_depth: usize = 0;
     let mut in_style = false;
     let mut style_buf = String::new();
     let mut in_title = false;
@@ -493,10 +527,21 @@ pub fn parse_html_to_chapter_with_caps(
             if tag_name.is_empty() {
                 continue;
             }
+            let local_tag = tag_name.rsplit(':').next().unwrap_or(tag_name.as_str());
+
+            // Inside hidden subtree (display:none / visibility:hidden / hidden attr)
+            if hidden_depth > 0 {
+                if is_closing {
+                    hidden_depth -= 1;
+                } else if !is_self_closing {
+                    hidden_depth += 1;
+                }
+                continue;
+            }
 
             // Inside <math> capture
             if math_depth > 0 {
-                if tag_name == "math" || tag_name.ends_with(":math") {
+                if local_tag == "math" {
                     if is_closing {
                         math_depth -= 1;
                         if math_depth == 0 {
@@ -541,7 +586,7 @@ pub fn parse_html_to_chapter_with_caps(
 
             // Inside <svg> capture
             if svg_depth > 0 {
-                if tag_name == "svg" || tag_name.ends_with(":svg") {
+                if local_tag == "svg" {
                     if is_closing {
                         svg_depth -= 1;
                         if svg_depth == 0 {
@@ -580,12 +625,10 @@ pub fn parse_html_to_chapter_with_caps(
                                     height_px: svg_height_px,
                                     alt: std::mem::take(&mut svg_alt),
                                 });
-                            } else if svg_shape_count >= 12
-                                && fallback_reason == FallbackReason::None
-                            {
+                            } else if fallback_reason == FallbackReason::None {
                                 fallback_reason = FallbackReason::ComplexSvg;
                                 fallback_detail = format!(
-                                    "Inline SVG diagram with {svg_shape_count} vector elements"
+                                    "Inline SVG diagram with {svg_shape_count} vector elements (SVG support disabled)"
                                 );
                             }
                             svg_id.clear();
@@ -597,7 +640,7 @@ pub fn parse_html_to_chapter_with_caps(
                         svg_depth += 1;
                     }
                 } else if !is_closing {
-                    if tag_name == "image" {
+                    if local_tag == "image" {
                         let src = attrs
                             .get("xlink:href")
                             .or_else(|| attrs.get("href"))
@@ -615,7 +658,7 @@ pub fn parse_html_to_chapter_with_caps(
                             });
                         }
                     } else if matches!(
-                        tag_name.as_str(),
+                        local_tag,
                         "path"
                             | "circle"
                             | "rect"
@@ -809,7 +852,22 @@ pub fn parse_html_to_chapter_with_caps(
                 }
                 continue;
             }
-            if matches!(tag_name.as_str(), "head" | "script" | "noscript") {
+            if local_tag == "script" {
+                let script_type = attrs
+                    .get("type")
+                    .map(|v| v.trim().to_ascii_lowercase())
+                    .unwrap_or_default();
+                let is_data_script = script_type.contains("json") || script_type == "text/template";
+                if !is_data_script && fallback_reason == FallbackReason::None {
+                    fallback_reason = FallbackReason::ScriptRequired;
+                    fallback_detail = "Chapter contains executable <script> content".to_string();
+                }
+                if !is_self_closing {
+                    skip_depth += 1;
+                }
+                continue;
+            }
+            if matches!(local_tag, "head" | "noscript") {
                 if !is_self_closing {
                     skip_depth += 1;
                 }
@@ -819,7 +877,27 @@ pub fn parse_html_to_chapter_with_caps(
                 continue;
             }
 
-            if tag_name == "math" || tag_name.ends_with(":math") {
+            // Compute CSS rule from class + inline style early so hidden subtrees are skipped
+            let mut css = CssRule::default();
+            if let Some(cls) = attrs.get("class") {
+                for name in cls.split_whitespace() {
+                    if let Some(r) = class_rules.get(name) {
+                        merge_css(&mut css, r);
+                    }
+                }
+            }
+            if let Some(st) = attrs.get("style") {
+                let r = parse_css_declarations(st);
+                merge_css(&mut css, &r);
+            }
+            if css.hidden || attrs.contains_key("hidden") {
+                if !is_self_closing {
+                    hidden_depth = 1;
+                }
+                continue;
+            }
+
+            if local_tag == "math" {
                 if is_self_closing {
                     if !caps.supports_math && fallback_reason == FallbackReason::None {
                         fallback_reason = FallbackReason::MathMl;
@@ -831,14 +909,13 @@ pub fn parse_html_to_chapter_with_caps(
                     math_id = attrs.get("id").cloned().unwrap_or_default();
                     math_display = attrs
                         .get("display")
-                        .map(|v| v.eq_ignore_ascii_case("block"))
-                        .unwrap_or(false)
-                        || cur_inlines.is_empty();
+                        .map(|v| v.trim().eq_ignore_ascii_case("block"))
+                        .unwrap_or(false);
                 }
                 continue;
             }
 
-            if tag_name == "svg" || tag_name.ends_with(":svg") {
+            if local_tag == "svg" {
                 if !is_self_closing {
                     svg_depth = 1;
                     svg_start_pos = tag_start_pos;
@@ -854,20 +931,6 @@ pub fn parse_html_to_chapter_with_caps(
                     svg_image_block = None;
                 }
                 continue;
-            }
-
-            // Compute CSS rule from class + inline style
-            let mut css = CssRule::default();
-            if let Some(cls) = attrs.get("class") {
-                for name in cls.split_whitespace() {
-                    if let Some(r) = class_rules.get(name) {
-                        merge_css(&mut css, r);
-                    }
-                }
-            }
-            if let Some(st) = attrs.get("style") {
-                let r = parse_css_declarations(st);
-                merge_css(&mut css, &r);
             }
 
             match tag_name.as_str() {
@@ -1148,7 +1211,7 @@ pub fn parse_html_to_chapter_with_caps(
             let raw_text = &html[pos..next_tag];
             pos = next_tag;
 
-            if math_depth > 0 || svg_depth > 0 {
+            if math_depth > 0 || svg_depth > 0 || hidden_depth > 0 {
                 continue;
             }
             if in_style {
