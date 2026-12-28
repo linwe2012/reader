@@ -1111,7 +1111,7 @@ private fun GridOrListBook3DOverlay(
                                     leftRadiusXPx = (cornerPx / sx) * spineCornerFactor,
                                     leftRadiusYPx = (cornerPx / sy) * spineCornerFactor,
                                 )
-                            clip = f.cornerDp > 0.25f
+                            clip = !atRest || f.cornerDp > 0.25f
                         }.readerBackgroundTexture(
                             baseColor = readerBackgroundColor,
                             texture = paperTexture.texture,
@@ -1120,7 +1120,25 @@ private fun GridOrListBook3DOverlay(
                             customTexture = paperTexture.customTexture,
                         ),
             ) {
-                readerContent(book)
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (atRest) return@graphicsLayer
+                                val u = openProgress()
+                                val f = motionFrame.at(u)
+                                val bounds = computeInsetPageBounds(f.leftPx, f.topPx, f.currW, f.currH, u, isSheet = sheet)
+                                val sx = (bounds.widthPx / stageWidthPx).coerceAtLeast(0.01f)
+                                val sy = (bounds.heightPx / stageHeightPx).coerceAtLeast(0.01f)
+                                val uniform = maxOf(sx, sy)
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = uniform / sx
+                                scaleY = uniform / sy
+                            },
+                ) {
+                    readerContent(book)
+                }
                 if (!atRest) {
                     if (!sheet) {
                         PageLightingAndShadowOverlay(
@@ -1595,7 +1613,7 @@ private fun SpineBook3DOverlay(
                                     leftRadiusXPx = (cornerPx / sx) * spineCornerFactor,
                                     leftRadiusYPx = (cornerPx / sy) * spineCornerFactor,
                                 )
-                            clip = f.cornerDp > 0.25f
+                            clip = !atRest || f.cornerDp > 0.25f
                         }.readerBackgroundTexture(
                             baseColor = readerBackgroundColor,
                             texture = paperTexture.texture,
@@ -1604,7 +1622,25 @@ private fun SpineBook3DOverlay(
                             customTexture = paperTexture.customTexture,
                         ),
             ) {
-                readerContent(book)
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (atRest) return@graphicsLayer
+                                val u = openProgress()
+                                val f = motionFrame.at(u)
+                                val bounds = computeInsetPageBounds(f.hingeX, f.topY, f.currW, f.currH, u, isSheet = sheet)
+                                val sx = ((bounds.widthPx / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
+                                val sy = ((bounds.heightPx / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
+                                val uniform = maxOf(sx, sy)
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = uniform / sx
+                                scaleY = uniform / sy
+                            },
+                ) {
+                    readerContent(book)
+                }
                 if (!atRest) {
                     if (!sheet) {
                         PageLightingAndShadowOverlay(
@@ -2005,9 +2041,9 @@ private fun Modifier.volumeUnderlay(
         val pastePath = Path()
         onDrawBehind {
             val angleAbs = abs(coverAngle()).coerceIn(0f, 180f)
-            // Reveal the rigid hardcover back board ("squares") immediately as the front cover lifts (0° -> 12°),
-            // while page-block shear progresses smoothly across the unfold (6° -> 150°).
-            val boardReveal = smoothUnit(angleAbs / 12f)
+            // Reveal the rigid hardcover back board immediately as the front cover lifts (0° -> 3°)
+            // so back and front boards stay aligned from the very start of the open motion.
+            val boardReveal = smoothUnit(angleAbs / 3f)
             if (boardReveal <= 0.001f) return@onDrawBehind
 
             val rawSlide = ((angleAbs - 6f) / 144f).coerceIn(0f, 1f)
@@ -2017,18 +2053,18 @@ private fun Modifier.volumeUnderlay(
             val d = this.density
             val remaining = (1f - progress).coerceIn(0f, 1f)
             val overhang = boardOverhangPx()
-            val minBoardLip = 6.5f * d * boardReveal
+            val minBoardLip = 3.5f * d * boardReveal
             val maxStackRight = (13f + 11f * remaining) * d
             val maxStackVert = (3.5f + 3.5f * remaining) * d
 
-            // Match the back board to the front cover's closed overhang so the leather lip visibly
-            // frames the inset page block on top, bottom, and right without protruding past the cover.
-            val rightBoardExtent = maxOf(overhang.x * boardReveal, (maxStackRight * slide) + minBoardLip)
-            val vertBoardExtent = maxOf(overhang.y * boardReveal, (maxStackVert * slide) + minBoardLip)
-            val rightLip = maxOf(minBoardLip, rightBoardExtent * 0.34f).coerceAtMost(rightBoardExtent)
-            val vertLip = maxOf(minBoardLip, vertBoardExtent * 0.42f).coerceAtMost(vertBoardExtent)
-            val stackRight = minOf(maxStackRight * slide, (rightBoardExtent - rightLip).coerceAtLeast(0f))
-            val stackVert = minOf(maxStackVert * slide, (vertBoardExtent - vertLip).coerceAtLeast(0f))
+            // Lock the back board to the exact closed front-cover footprint (`overhang`) while opening
+            // so back cover and front cover stay 1:1 in height, width, and uniform lip thickness.
+            val rightBoardExtent = if (overhang.x > 0.5f) overhang.x * boardReveal else (maxStackRight * slide) + minBoardLip
+            val vertBoardExtent = if (overhang.y > 0.5f) overhang.y * boardReveal else (maxStackVert * slide) + minBoardLip
+            val rightLip = (rightBoardExtent * 0.44f).coerceAtLeast(minBoardLip.coerceAtMost(rightBoardExtent))
+            val vertLip = (vertBoardExtent * 0.44f).coerceAtLeast(minBoardLip.coerceAtMost(vertBoardExtent))
+            val stackRight = (rightBoardExtent - rightLip).coerceAtLeast(0f) * slide
+            val stackVert = (vertBoardExtent - vertLip).coerceAtLeast(0f) * slide
 
             // 1. Hardcover Back Board ("squares") — flush with the left spine hinge (x = 0) with
             // flattened spine corners once the cover lifts and rounded fore-edge corners matching the cover.
@@ -2054,10 +2090,10 @@ private fun Modifier.volumeUnderlay(
             val warmPaperTint = Color(0xFFFFE6C8)
             val isDarkPaper = paper.luminance() < 0.42f
             val shadowInk = if (isDarkPaper) Color(0xFF040406) else Color(0xFF1A130D)
-            val boardBase = lerpColor(board, Color.Black, 0.14f)
-            val boardEdge = lerpColor(board, Color.Black, 0.32f)
-            val boardTopLit = lerpColor(boardBase, Color.White, (0.14f * edgeShading.topDiffuse).coerceIn(0f, 0.22f))
-            val boardBottomShadow = lerpColor(boardEdge, Color.Black, (0.28f * (1f - edgeShading.bottomDiffuse)).coerceIn(0f, 0.35f))
+            val boardBase = lerpColor(board, Color.Black, 0.22f)
+            val boardEdge = lerpColor(board, Color.Black, 0.38f)
+            val boardTopLit = lerpColor(boardBase, Color.White, (0.05f * edgeShading.topDiffuse).coerceIn(0f, 0.08f))
+            val boardBottomShadow = lerpColor(boardEdge, Color.Black, (0.24f * (1f - edgeShading.bottomDiffuse)).coerceIn(0f, 0.30f))
 
             boardClipPath.reset()
             boardClipPath.addRoundRect(
@@ -2085,9 +2121,9 @@ private fun Modifier.volumeUnderlay(
                     ),
             )
 
-            // Recessed endpaper / pastedown rim inside the cloth hardcover squares.
-            val pasteInset = 2.6f * d * boardReveal
-            val basePasteRadius = 2.0f * d * boardReveal
+            // Subtle recessed endpaper / pastedown rim inside the hardcover board.
+            val pasteInset = 2.0f * d * boardReveal
+            val basePasteRadius = 1.8f * d * boardReveal
             val outerPasteRadius =
                 CornerRadius(
                     x = maxOf(basePasteRadius, (outerBoardRadius.x - pasteInset).coerceAtLeast(0f)),
@@ -2111,20 +2147,20 @@ private fun Modifier.volumeUnderlay(
                     bottomLeftCornerRadius = spinePasteRadius,
                 ),
             )
-            val pasteColor = lerpColor(paper, boardBase, if (isDarkPaper) 0.56f else 0.34f)
-            drawPath(path = pastePath, color = pasteColor.copy(alpha = 0.65f * boardReveal))
+            val pasteColor = lerpColor(boardBase, paper, if (isDarkPaper) 0.16f else 0.24f)
+            drawPath(path = pastePath, color = pasteColor.copy(alpha = 0.55f * boardReveal))
             drawPath(
                 path = pastePath,
-                color = shadowInk.copy(alpha = (if (isDarkPaper) 0.32f else 0.18f) * boardReveal),
+                color = shadowInk.copy(alpha = (if (isDarkPaper) 0.36f else 0.20f) * boardReveal),
                 style = Stroke(width = (0.6f * d * boardReveal).coerceAtLeast(0.1f)),
             )
 
-            // Outer hardcover cloth bevel highlight modulated by directional light.
-            val bevelAlpha = (0.28f + 0.40f * ((edgeShading.topDiffuse + edgeShading.rightDiffuse) * 0.5f)) * boardReveal
+            // Subtle outer hardcover bevel matching the front cover finish.
+            val bevelAlpha = (0.12f + 0.16f * ((edgeShading.topDiffuse + edgeShading.rightDiffuse) * 0.5f)) * boardReveal
             drawPath(
                 path = boardClipPath,
-                color = lerpColor(board, Color.White, 0.26f).copy(alpha = bevelAlpha.coerceIn(0f, 0.72f)),
-                style = Stroke(width = (0.85f * d * boardReveal).coerceAtLeast(0.1f)),
+                color = lerpColor(board, Color.White, 0.16f).copy(alpha = bevelAlpha.coerceIn(0f, 0.30f)),
+                style = Stroke(width = (0.75f * d * boardReveal).coerceAtLeast(0.1f)),
             )
 
             clipPath(boardClipPath) {
@@ -3113,8 +3149,8 @@ private const val MIN_SPRING_STIFFNESS = 12f
 private const val MAX_SPRING_STIFFNESS = 2000f
 private const val SPRING_VISIBILITY_THRESHOLD = 0.002f
 private const val PREDICTIVE_BACK_MAX_SCRUB = 0.24f
-internal const val BOOK_STAGE_CAMERA_DISTANCE_MULT = 28f
-internal const val SPINE_STAGE_CAMERA_DISTANCE_MULT = 28f
+internal const val BOOK_STAGE_CAMERA_DISTANCE_MULT = 60f
+internal const val SPINE_STAGE_CAMERA_DISTANCE_MULT = 60f
 private const val COVER_OPEN_ANGLE_DEG = -168f
 private const val COVER_CORNER_RADIUS_DP = 10f
 private const val SPINE_COVER_ASPECT_RATIO = 0.71f
@@ -3124,8 +3160,7 @@ private const val SHELF_RIGHT_CLEARANCE_DP = 20f
 private const val EDGE_FADE_DEGREES = 7f
 private const val INNER_PAGE_REVEAL_DEGREES = 6f
 private const val SPINE_CORNER_FLATTEN_DEGREES = 14f
-private const val PAGE_BLOCK_RIGHT_INSET_FRAC = 0.042f
-private const val PAGE_BLOCK_VERT_INSET_FRAC = 0.036f
+private const val PAGE_BLOCK_LIP_FRAC = 0.022f
 private const val PAGE_BLOCK_INSET_EASE_START_U = 0.68f
 private const val SPINE_PART_COMPLETE_U = 0.28f
 private const val SPINE_TURN_END_U = 0.44f
@@ -3211,9 +3246,9 @@ internal data class InsetPageBounds(
 )
 
 /**
- * Insets the bound text block ~3.6% top/bottom and ~4.2% at the right fore-edge inside the hardcover
- * boards while opening, then eases smoothly to 0% inset over `u = 0.68..1.0` so the reading page lands
- * at exact 100% full screen with zero reflow.
+ * Insets the bound text block by a uniform physical lip (`~2.2%` of the shorter book side) on top,
+ * bottom, and right inside the hardcover boards while opening, then eases smoothly to 0% over
+ * `u = 0.68..1.0` so the reading page lands at exact 100% full screen with zero reflow.
  */
 internal fun computeInsetPageBounds(
     leftPx: Float,
@@ -3238,15 +3273,14 @@ internal fun computeInsetPageBounds(
         )
     }
     val insetWeight = (1f - pbrSmoothstep(PAGE_BLOCK_INSET_EASE_START_U, 1f, u)).coerceIn(0f, 1f)
-    val rightInsetPx = safeW * PAGE_BLOCK_RIGHT_INSET_FRAC * insetWeight
-    val vertInsetPx = safeH * PAGE_BLOCK_VERT_INSET_FRAC * insetWeight
+    val lipPx = minOf(safeW, safeH) * PAGE_BLOCK_LIP_FRAC * insetWeight
     return InsetPageBounds(
         leftPx = leftPx,
-        topPx = topPx + vertInsetPx,
-        widthPx = (safeW - rightInsetPx).coerceAtLeast(1f),
-        heightPx = (safeH - vertInsetPx * 2f).coerceAtLeast(1f),
-        rightInsetPx = rightInsetPx,
-        vertInsetPx = vertInsetPx,
+        topPx = topPx + lipPx,
+        widthPx = (safeW - lipPx).coerceAtLeast(1f),
+        heightPx = (safeH - lipPx * 2f).coerceAtLeast(1f),
+        rightInsetPx = lipPx,
+        vertInsetPx = lipPx,
         insetWeight = insetWeight,
     )
 }

@@ -279,14 +279,15 @@ class BookStageControllerTest {
 
     @Test
     fun bookStageCameraDistanceUsesNarrowFov() {
-        assertTrue(BOOK_STAGE_CAMERA_DISTANCE_MULT >= 28f)
-        assertTrue(SPINE_STAGE_CAMERA_DISTANCE_MULT >= 28f)
+        assertTrue(BOOK_STAGE_CAMERA_DISTANCE_MULT >= 60f)
+        assertTrue(SPINE_STAGE_CAMERA_DISTANCE_MULT >= 60f)
     }
 
     @Test
     fun computeInsetPageBoundsInsetsMidOpenAndLandsFullScreenAtRest() {
         val mid = computeInsetPageBounds(leftPx = 100f, topPx = 200f, currW = 600f, currH = 900f, openProgress = 0.35f, isSheet = false)
         assertEquals(100f, mid.leftPx, 0.01f)
+        assertEquals(mid.rightInsetPx, mid.vertInsetPx, 0.01f)
         assertTrue("Expected top inset while opening", mid.topPx > 200f)
         assertTrue("Expected page width smaller than cover while opening", mid.widthPx < 600f)
         assertTrue("Expected page height smaller than cover while opening", mid.heightPx < 900f)
