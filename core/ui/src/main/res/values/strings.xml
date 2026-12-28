@@ -977,6 +977,11 @@
     <string name="library_settings_speed_fast">2.5× Fast</string>
     <string name="library_settings_book_depth_blur">Background depth &amp; blur</string>
     <string name="library_settings_book_depth_blur_sub">Scale, dim, and softly blur the library behind the opening book</string>
+    <string name="library_settings_book_open_quality">Book open render quality</string>
+    <string name="library_settings_book_open_quality_sub">Auto reuses the cached standard cover when the open animation is faster than 780 ms</string>
+    <string name="library_settings_quality_auto">Auto</string>
+    <string name="library_settings_quality_standard">Standard</string>
+    <string name="library_settings_quality_high">High</string>
     <string name="reader_float_lighting_title">Float lighting on left edge</string>
     <string name="reader_float_lighting_sub">Show a vertical Auto / brightness / extra dim / night mode control with the reader UI</string>
     <string name="reader_hide_notification_bar">Hide notification bar</string>

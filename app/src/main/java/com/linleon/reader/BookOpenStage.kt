@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -59,22 +60,29 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -114,6 +122,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.ui.graphics.lerp as lerpColor
 
@@ -673,48 +682,90 @@ internal fun isBookStageOnTop(
     return stageHostRoute != libraryRoute || activeTab == stageHostTab
 }
 
+private class ShelfBlurSnapshotState {
+    var hasSnapshot: Boolean = false
+    var recordedSize: IntSize = IntSize.Zero
+}
+
 /**
  * GPU-only background depth effect applied to the Library layer with ZERO recompositions per frame:
- * - Scale: 1.000 -> 0.935 (center pivot)
- * - Blur (API 31+): 0.dp -> 1.5.dp via hardware RenderEffect (no-op below API 31; dim scrim preserves depth)
+ * - Scale: 1.000 -> 0.935 (center pivot) on the live shelf layer (no per-frame RenderEffect)
+ * - Blur (API 31+): records a single downsampled (0.5x = 25% pixels) fixed-radius BlurEffect snapshot
+ *   once when the transition begins and crossfades its alpha 0 -> 1 over the shrinking shelf.
  */
+@Composable
 fun Modifier.bookshelfRecedeEffect(
     recedeProgressProvider: () -> Float,
     depthEnabled: Boolean,
     densityPx: Float,
-): Modifier =
-    this.graphicsLayer {
-        if (!depthEnabled) {
-            scaleX = 1f
-            scaleY = 1f
+): Modifier {
+    val blurLayer = rememberGraphicsLayer()
+    val snapshotState = remember { ShelfBlurSnapshotState() }
+    val fixedBlurEffect =
+        remember(densityPx) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                renderEffect = null
+                val radiusPx = (SHELF_MAX_BLUR_DP * densityPx * SHELF_BLUR_DOWNSAMPLE_SCALE).coerceAtLeast(0.5f)
+                BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+            } else {
+                null
             }
-            return@graphicsLayer
         }
-        val p = recedeProgressProvider().coerceIn(0f, 1f)
-        if (p <= 0.0005f) {
-            scaleX = 1f
-            scaleY = 1f
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                renderEffect = null
+    return this
+        .graphicsLayer {
+            if (!depthEnabled) {
+                scaleX = 1f
+                scaleY = 1f
+                return@graphicsLayer
             }
-            return@graphicsLayer
-        }
-        transformOrigin = TransformOrigin(0.5f, 0.5f)
-        val scale = lerp(1f, SHELF_RECEDE_SCALE, p)
-        scaleX = scale
-        scaleY = scale
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val radiusPx = SHELF_MAX_BLUR_DP * densityPx * p
-            renderEffect =
-                if (radiusPx > 0.4f) {
-                    BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
-                } else {
-                    null
+            val p = recedeProgressProvider().coerceIn(0f, 1f)
+            if (p <= 0.0005f) {
+                scaleX = 1f
+                scaleY = 1f
+                return@graphicsLayer
+            }
+            transformOrigin = TransformOrigin(0.5f, 0.5f)
+            val scaleFactor = lerp(1f, SHELF_RECEDE_SCALE, p)
+            scaleX = scaleFactor
+            scaleY = scaleFactor
+        }.drawWithContent {
+            drawContent()
+            if (!depthEnabled) {
+                snapshotState.hasSnapshot = false
+                return@drawWithContent
+            }
+            val p = recedeProgressProvider().coerceIn(0f, 1f)
+            if (p <= 0.0005f) {
+                snapshotState.hasSnapshot = false
+                return@drawWithContent
+            }
+            val blur = fixedBlurEffect ?: return@drawWithContent
+            val fullW = size.width.roundToInt()
+            val fullH = size.height.roundToInt()
+            if (fullW <= 0 || fullH <= 0) return@drawWithContent
+            val halfW = (fullW * SHELF_BLUR_DOWNSAMPLE_SCALE).roundToInt().coerceAtLeast(1)
+            val halfH = (fullH * SHELF_BLUR_DOWNSAMPLE_SCALE).roundToInt().coerceAtLeast(1)
+            val targetSize = IntSize(halfW, halfH)
+            if (!snapshotState.hasSnapshot || snapshotState.recordedSize != targetSize) {
+                snapshotState.hasSnapshot = true
+                snapshotState.recordedSize = targetSize
+                blurLayer.clip = true
+                blurLayer.renderEffect = blur
+                val downX = halfW.toFloat() / fullW.toFloat()
+                val downY = halfH.toFloat() / fullH.toFloat()
+                blurLayer.record(size = targetSize) {
+                    scale(scaleX = downX, scaleY = downY, pivot = Offset.Zero) {
+                        this@drawWithContent.drawContent()
+                    }
                 }
+            }
+            blurLayer.alpha = p
+            val upX = fullW.toFloat() / halfW.toFloat()
+            val upY = fullH.toFloat() / halfH.toFloat()
+            scale(scaleX = upX, scaleY = upY, pivot = Offset.Zero) {
+                drawLayer(blurLayer)
+            }
         }
-    }
+}
 
 /**
  * Unified shared overlay stage that animates a book opening in 3D directly from its shelf spine,
@@ -739,6 +790,7 @@ fun BookOpenStage(
     customBackgroundTexture: CustomBackgroundTexture? = null,
     readerIsDark: Boolean = appIsDark,
     coverStyle: BookCoverStyle = BookCoverStyle(),
+    useHighResCover: Boolean = true,
     onSeatDownHaptic: () -> Unit = {},
     onCatchClosingBook: (Book) -> Unit = {},
     readerContent: @Composable (Book) -> Unit,
@@ -860,6 +912,7 @@ fun BookOpenStage(
                 volumeProgress = normalizedProgress,
                 boardColor = boardColor,
                 coverStyle = coverStyle,
+                useHighResCover = useHighResCover,
                 onCatchClosing = catchClosingCallback,
                 readerContent = movableReaderContent,
             )
@@ -878,6 +931,7 @@ fun BookOpenStage(
                 volumeProgress = normalizedProgress,
                 boardColor = boardColor,
                 coverStyle = coverStyle,
+                useHighResCover = useHighResCover,
                 onCatchClosing = catchClosingCallback,
                 readerContent = movableReaderContent,
             )
@@ -906,6 +960,7 @@ private fun GridOrListBook3DOverlay(
     volumeProgress: Float,
     boardColor: Color,
     coverStyle: BookCoverStyle,
+    useHighResCover: Boolean,
     onCatchClosing: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
@@ -972,7 +1027,6 @@ private fun GridOrListBook3DOverlay(
                     val f = motionFrame.at(openProgress())
                     Size(f.currW * 1.52f, f.currH * 1.40f)
                 },
-                densityPx = densityScale,
                 lightConfigProvider = openLightProvider,
             )
         }
@@ -1150,7 +1204,7 @@ private fun GridOrListBook3DOverlay(
                         fgColor = ink,
                         coverStyle = coverStyle,
                         compact = false,
-                        highRes = true,
+                        highRes = useHighResCover,
                         progressBar = coverProgress,
                         pivotX = 0f,
                         rotationYDegProvider = { motionFrame.at(openProgress()).coverAngle },
@@ -1243,6 +1297,7 @@ private fun SpineBook3DOverlay(
     volumeProgress: Float,
     boardColor: Color,
     coverStyle: BookCoverStyle,
+    useHighResCover: Boolean,
     onCatchClosing: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
@@ -1340,7 +1395,6 @@ private fun SpineBook3DOverlay(
                     val projW = f.currW * cos(f.rotY * PI / 180.0).toFloat().coerceAtLeast(0.28f)
                     Size(projW * 1.56f, f.currH * 1.38f)
                 },
-                densityPx = densityScale,
                 lightConfigProvider = openLightProvider,
             )
 
@@ -1604,7 +1658,7 @@ private fun SpineBook3DOverlay(
                         fgColor = ink,
                         coverStyle = coverStyle,
                         compact = false,
-                        highRes = true,
+                        highRes = useHighResCover,
                         pivotX = 0f,
                         rotationYDegProvider = {
                             val f = motionFrame.at(openProgress())
@@ -2318,31 +2372,51 @@ private fun InteriorCastShadowOverlay(
     }
 }
 
-/** Layer 4: True aspect-scaled soft elliptical radial drop shadow shifted opposite the 3D reading light. */
+private object EllipticalShadowBitmapCache {
+    private const val SIZE_PX = 256
+
+    val imageBitmap: ImageBitmap by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val bmp = Bitmap.createBitmap(SIZE_PX, SIZE_PX, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val radius = SIZE_PX * 0.5f
+        val paint =
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader =
+                    android.graphics.RadialGradient(
+                        radius,
+                        radius,
+                        radius,
+                        intArrayOf(
+                            android.graphics.Color.argb(184, 0, 0, 0),
+                            android.graphics.Color.argb(115, 0, 0, 0),
+                            android.graphics.Color.argb(46, 0, 0, 0),
+                            android.graphics.Color.argb(12, 0, 0, 0),
+                            android.graphics.Color.TRANSPARENT,
+                        ),
+                        floatArrayOf(0.00f, 0.46f, 0.72f, 0.88f, 1.00f),
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+            }
+        canvas.drawCircle(radius, radius, radius, paint)
+        bmp.asImageBitmap()
+    }
+}
+
+/**
+ * Layer 4: Pre-baked 256x256 soft elliptical drop shadow shifted opposite the 3D reading light.
+ * Avoids the previous full-screen RenderEffect blur pass and per-frame radial gradient evaluation.
+ */
 @Composable
 private fun EllipticalDropShadow(
     alphaProvider: () -> Float,
     centerProvider: () -> Offset,
     radiiProvider: () -> Size,
-    densityPx: Float,
     lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
     lightConfigProvider: (() -> CoverLightConfig)? = null,
 ) {
     val fallbackLight = remember(lightConfig) { lightConfig.sanitized() }
-    val blurModifier =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blurEffect =
-                remember(densityPx) {
-                    val blurPx = DROP_SHADOW_BLUR_DP * densityPx
-                    RenderEffect
-                        .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                        .asComposeRenderEffect()
-                }
-            Modifier.graphicsLayer { renderEffect = blurEffect }
-        } else {
-            Modifier
-        }
-    Canvas(modifier = Modifier.fillMaxSize().then(blurModifier)) {
+    val shadowBitmap = remember { EllipticalShadowBitmapCache.imageBitmap }
+    Canvas(modifier = Modifier.fillMaxSize()) {
         val light = (lightConfigProvider?.invoke() ?: fallbackLight).sanitized()
         val intensityNorm = (light.intensity / CoverLightConfig.DEFAULT.intensity.coerceAtLeast(0.1f)).coerceIn(0.35f, 1.45f)
         val alpha = (alphaProvider() * intensityNorm).coerceIn(0f, 1f)
@@ -2354,28 +2428,15 @@ private fun EllipticalDropShadow(
         val rx = (radii.width * 0.5f * spread).coerceAtLeast(1f)
         val ry = (radii.height * 0.5f * spread).coerceAtLeast(1f)
         val shiftScale = lerp(0.12f, 0.04f, heightNorm)
-        val center =
-            Offset(
-                x = baseCenter.x - light.x * radii.width * shiftScale,
-                y = baseCenter.y - light.y * radii.height * shiftScale,
-            )
-        withTransform({
-            scale(scaleX = 1f, scaleY = ry / rx, pivot = center)
-        }) {
-            drawCircle(
-                brush =
-                    Brush.radialGradient(
-                        0.00f to Color.Black.copy(alpha = 0.72f * alpha),
-                        0.52f to Color.Black.copy(alpha = 0.42f * alpha),
-                        0.85f to Color.Black.copy(alpha = 0.14f * alpha),
-                        1.00f to Color.Transparent,
-                        center = center,
-                        radius = rx,
-                    ),
-                radius = rx,
-                center = center,
-            )
-        }
+        val centerX = baseCenter.x - light.x * radii.width * shiftScale
+        val centerY = baseCenter.y - light.y * radii.height * shiftScale
+        drawImage(
+            image = shadowBitmap,
+            dstOffset = IntOffset((centerX - rx).roundToInt(), (centerY - ry).roundToInt()),
+            dstSize = IntSize((rx * 2f).roundToInt().coerceAtLeast(1), (ry * 2f).roundToInt().coerceAtLeast(1)),
+            alpha = alpha,
+            filterQuality = FilterQuality.Low,
+        )
     }
 }
 
@@ -2733,7 +2794,7 @@ private const val BOOK_OPEN_LIGHT_INTENSITY_ADD = 0.55f
 
 private const val SHELF_RECEDE_SCALE = 0.935f
 private const val SHELF_MAX_BLUR_DP = 1.5f
-private const val DROP_SHADOW_BLUR_DP = 16f
+private const val SHELF_BLUR_DOWNSAMPLE_SCALE = 0.5f
 private const val FALLBACK_SCALE_MIN = 0.88f
 private const val MAX_COVER_RENDER_HEIGHT_PX = 1920f
 private const val STAGE_COVER_MAX_DIM_PX = 1080

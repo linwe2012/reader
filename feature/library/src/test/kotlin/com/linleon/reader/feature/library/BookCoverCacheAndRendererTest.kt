@@ -179,7 +179,6 @@ class BookCoverCacheAndRendererTest {
         assertEquals(ornate.widthPx, bundle.albedo.width)
         assertEquals(ornate.widthPx, bundle.normal.width)
         assertEquals(ornate.widthPx, bundle.orm.width)
-        assertEquals(ornate.widthPx, bundle.coat.width)
         assertEquals(ornate.widthPx, bundle.preview.width)
 
         var sawMetallic = false
@@ -190,13 +189,12 @@ class BookCoverCacheAndRendererTest {
         for (y in 0 until bundle.orm.height) {
             for (x in 0 until bundle.orm.width) {
                 val px = bundle.orm.getPixel(x, y)
-                val coatPx = bundle.coat.getPixel(x, y)
+                val normPx = bundle.normal.getPixel(x, y)
                 assertEquals(255, Color.alpha(px))
-                assertEquals(255, Color.alpha(coatPx))
                 val ao = Color.red(px)
                 val rough = Color.green(px)
                 val metal = Color.blue(px)
-                val clearcoat = Color.red(coatPx)
+                val clearcoat = Color.blue(normPx)
                 assertTrue("AO channel must remain nonzero", ao > 0)
                 if (metal > maxMetal) {
                     maxMetal = metal
@@ -227,13 +225,12 @@ class BookCoverCacheAndRendererTest {
         val bandX = obiReq.widthPx / 2
         val bandY = (obiReq.heightPx * 0.85f).toInt()
         val bandPx = obiBundle.orm.getPixel(bandX, bandY)
-        val bandCoatPx = obiBundle.coat.getPixel(bandX, bandY)
+        val bandNormPx = obiBundle.normal.getPixel(bandX, bandY)
         assertEquals(255, Color.alpha(bandPx))
         assertEquals(0, Color.blue(bandPx))
         assertTrue("Expected nonzero AO under Obi band", Color.red(bandPx) > 200)
         assertTrue("Expected matte paper roughness under Obi band", Color.green(bandPx) > 200)
-        assertEquals(255, Color.alpha(bandCoatPx))
-        assertEquals(0, Color.red(bandCoatPx))
+        assertEquals(0, Color.blue(bandNormPx))
     }
 
     @Test
@@ -255,19 +252,16 @@ class BookCoverCacheAndRendererTest {
         assertNotNull(restored)
         val orm = restored!!.orm
         val normal = restored.normal
-        val coat = restored.coat
         val sampleX = (matteReq.widthPx * 0.45f).toInt()
         val sampleY = (matteReq.heightPx * 0.40f).toInt()
         val ormPx = orm.getPixel(sampleX, sampleY)
         val normPx = normal.getPixel(sampleX, sampleY)
-        val coatPx = coat.getPixel(sampleX, sampleY)
 
         assertEquals(255, Color.alpha(ormPx))
-        assertEquals(255, Color.alpha(normPx))
-        assertEquals(255, Color.alpha(coatPx))
+        assertTrue("Matte patch height (normal.A) must stay near flush", Color.alpha(normPx) > 200)
         assertTrue("Matte patch AO must survive PNG disk reload", Color.red(ormPx) > 128)
         assertTrue("Matte patch roughness must survive PNG disk reload", Color.green(ormPx) > 128)
-        assertEquals("Matte patch clearcoat should be 0", 0, Color.red(coatPx))
+        assertEquals("Matte patch clearcoat (normal.B) should be 0", 0, Color.blue(normPx))
 
         val nx = (Color.red(normPx) / 255f) * 2f - 1f
         val ny = (Color.green(normPx) / 255f) * 2f - 1f
@@ -312,7 +306,6 @@ class BookCoverCacheAndRendererTest {
         assertEquals(req.widthPx, restored?.albedo?.width)
         assertEquals(req.widthPx, restored?.normal?.width)
         assertEquals(req.widthPx, restored?.orm?.width)
-        assertEquals(req.widthPx, restored?.coat?.width)
         assertEquals(req.widthPx, restored?.preview?.width)
         assertEquals(expectedFoilPixel, restored?.orm?.getPixel(foilX, foilY))
 

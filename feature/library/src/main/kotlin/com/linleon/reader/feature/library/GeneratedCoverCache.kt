@@ -37,7 +37,6 @@ internal class CachedPbrBundle(
     val albedo: Bitmap,
     val normal: Bitmap,
     val orm: Bitmap,
-    val coat: Bitmap,
     val preview: Bitmap,
 ) {
     val previewImage: ImageBitmap = preview.asImageBitmap()
@@ -52,7 +51,7 @@ internal class CachedPbrBundle(
  * [RENDER_VERSION], so any edit automatically invalidates without manual purging.
  */
 internal object GeneratedCoverCache {
-    private const val RENDER_VERSION = 6
+    private const val RENDER_VERSION = 7
     private const val DISK_DIR_NAME = "generated_covers"
     private const val PBR_DISK_DIR_NAME = "generated_covers/pbr"
     private const val MAX_MEMORY_BYTES = 16 * 1024 * 1024
@@ -86,7 +85,7 @@ internal object GeneratedCoverCache {
             override fun sizeOf(
                 key: String,
                 value: CachedPbrBundle,
-            ): Int = value.albedo.width * value.albedo.height * BYTES_PER_ARGB_PIXEL * 5
+            ): Int = value.albedo.width * value.albedo.height * BYTES_PER_ARGB_PIXEL * 4
         }
 
     private val diskLock = Any()
@@ -224,24 +223,22 @@ internal object GeneratedCoverCache {
         val aFile = File(dir, "${key}_albedo.png")
         val nFile = File(dir, "${key}_normal.png")
         val oFile = File(dir, "${key}_orm.png")
-        val cFile = File(dir, "${key}_coat.png")
         val pFile = File(dir, "${key}_preview.png")
-        if (listOf(aFile, nFile, oFile, cFile, pFile).any { !it.exists() }) return null
+        if (listOf(aFile, nFile, oFile, pFile).any { !it.exists() }) return null
         val loaded =
             synchronized(diskLock) {
                 runCatching {
                     val albedo = BitmapFactory.decodeFile(aFile.absolutePath) ?: return@runCatching null
-                    val normal = BitmapFactory.decodeFile(nFile.absolutePath) ?: return@runCatching null
+                    val rawOpts = BitmapFactory.Options().apply { inPremultiplied = false }
+                    val normal = BitmapFactory.decodeFile(nFile.absolutePath, rawOpts) ?: return@runCatching null
                     val orm = BitmapFactory.decodeFile(oFile.absolutePath) ?: return@runCatching null
-                    val coat = BitmapFactory.decodeFile(cFile.absolutePath) ?: return@runCatching null
                     val preview = BitmapFactory.decodeFile(pFile.absolutePath) ?: return@runCatching null
                     val now = System.currentTimeMillis()
                     aFile.setLastModified(now)
                     nFile.setLastModified(now)
                     oFile.setLastModified(now)
-                    cFile.setLastModified(now)
                     pFile.setLastModified(now)
-                    CachedPbrBundle(albedo, normal, orm, coat, preview)
+                    CachedPbrBundle(albedo, normal, orm, preview)
                 }.getOrNull()
             } ?: return null
         pbrMemoryCache.put(key, loaded)
@@ -255,7 +252,7 @@ internal object GeneratedCoverCache {
         bitmaps: PbrCoverBitmaps,
         persistToDisk: Boolean = true,
     ): CachedPbrBundle {
-        val bundle = CachedPbrBundle(bitmaps.albedo, bitmaps.normal, bitmaps.orm, bitmaps.coat, bitmaps.preview)
+        val bundle = CachedPbrBundle(bitmaps.albedo, bitmaps.normal, bitmaps.orm, bitmaps.preview)
         pbrMemoryCache.put(key, bundle)
         memoryCache.put(key, bundle.previewImage)
         if (persistToDisk) {
@@ -275,7 +272,6 @@ internal object GeneratedCoverCache {
             writePngAtomic(File(dir, "${key}_albedo.png"), bundle.albedo)
             writePngAtomic(File(dir, "${key}_normal.png"), bundle.normal)
             writePngAtomic(File(dir, "${key}_orm.png"), bundle.orm)
-            writePngAtomic(File(dir, "${key}_coat.png"), bundle.coat)
             writePngAtomic(File(dir, "${key}_preview.png"), bundle.preview)
             trimPbrDiskLocked(dir)
         }

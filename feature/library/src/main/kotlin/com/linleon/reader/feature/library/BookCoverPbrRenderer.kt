@@ -11,12 +11,11 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** Synchronized 5-map PBR bundle (`albedo`, `normal`, `orm`, `coat`, `preview`) matching the GPU AGSL shader. */
+/** Synchronized 4-map PBR bundle (`albedo`, `normal`, `orm`, `preview`) matching the GPU AGSL shader. */
 internal class PbrCoverBitmaps(
     val albedo: Bitmap,
     val normal: Bitmap,
     val orm: Bitmap,
-    val coat: Bitmap,
     val preview: Bitmap,
 )
 
@@ -25,7 +24,7 @@ internal class PbrCoverBitmaps(
  * - `albedo`: unlit base color modulated subtly by material micro-tone
  * - `normal`: tangent-space OpenGL normal for smooth material micro-grain and binding curvature
  * - `orm`: opaque packed RGB (`R = AO`, `G = Roughness`, `B = Metallic`, `A = 255`) to avoid alpha premultiplication
- * - `coat`: opaque packed RGB (`R = Clearcoat`, `G = Normalized Height/Depth [1=flush, 0=deepest carve]`, `B = 0`)
+ * - `normal`: unpremultiplied packed RGBA (`R = Nx`, `G = Ny`, `B = Clearcoat`, `A = Height/Depth [1=flush, 0=deepest carve]`)
  * - `preview`: CPU Cook-Torrance GGX evaluation at rest angle (`rotY = 0`) including carved bevel + recess shadow
  *
  * Also models Obi belly-band physics: the bottom 32% band resets to matte paper and flattens the
@@ -131,7 +130,6 @@ internal object BookCoverPbrRenderer {
         val outAlbedo = if (emitMaps) IntArray(count) else null
         val outNormal = if (emitMaps) IntArray(count) else null
         val outOrm = if (emitMaps) IntArray(count) else null
-        val outCoat = if (emitMaps) IntArray(count) else null
         val outPreview = IntArray(count)
 
         val tileSample = FloatArray(5)
@@ -265,16 +263,14 @@ internal object BookCoverPbrRenderer {
                     aB = aB * (1f - giltMask) + 0.47f * giltMask
                 }
 
-                // Export smooth material-grain normal to uNormal; GPU derives carved bevel from uCoat.g.
+                // Pack smooth material-grain normal (RG), clearcoat (B), and height (A) into uNormal.
                 val baseInvLen = 1f / sqrt(nx * nx + ny * ny + 1f)
                 if (emitMaps) {
                     val bnx = nx * baseInvLen
                     val bny = ny * baseInvLen
-                    val bnz = baseInvLen
                     outAlbedo!![idx] = rgbByte(aR, aG, aB)
-                    outNormal!![idx] = rgbByte(bnx * 0.5f + 0.5f, bny * 0.5f + 0.5f, bnz * 0.5f + 0.5f)
+                    outNormal!![idx] = argbByte(height01, bnx * 0.5f + 0.5f, bny * 0.5f + 0.5f, clearcoat)
                     outOrm!![idx] = rgbByte(ao, rough, metallic)
-                    outCoat!![idx] = rgbByte(clearcoat, height01, 0f)
                 }
 
                 // Physically carved-in (debossed) bevel slope for rest-angle preview matching GPU AGSL.
@@ -344,23 +340,22 @@ internal object BookCoverPbrRenderer {
                 albedo = previewOut,
                 normal = previewOut,
                 orm = previewOut,
-                coat = previewOut,
                 preview = previewOut,
             )
         }
         val albedoOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasMipMap(true) }
         albedoOut.setPixels(outAlbedo!!, 0, w, 0, 0, w, h)
-        val normalOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val normalOut =
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                isPremultiplied = false
+            }
         normalOut.setPixels(outNormal!!, 0, w, 0, 0, w, h)
         val ormOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         ormOut.setPixels(outOrm!!, 0, w, 0, 0, w, h)
-        val coatOut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        coatOut.setPixels(outCoat!!, 0, w, 0, 0, w, h)
         return PbrCoverBitmaps(
             albedo = albedoOut,
             normal = normalOut,
             orm = ormOut,
-            coat = coatOut,
             preview = previewOut,
         )
     }
@@ -636,6 +631,13 @@ internal object BookCoverPbrRenderer {
         g: Float,
         b: Float,
     ): Int = Color.rgb(toByte(r), toByte(g), toByte(b))
+
+    private fun argbByte(
+        a: Float,
+        r: Float,
+        g: Float,
+        b: Float,
+    ): Int = Color.argb(toByte(a), toByte(r), toByte(g), toByte(b))
 
     private fun toByte(value: Float): Int = (value.coerceIn(0f, 1f) * 255f).toInt()
 }

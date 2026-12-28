@@ -53,6 +53,26 @@ enum class LibrarySpineWidth(
     WIDE(1.22f),
 }
 
+/** Cover texture quality used during the 3D book-open transition. */
+enum class BookOpenRenderQuality {
+    AUTO,
+    STANDARD,
+    HIGH,
+    ;
+
+    fun useHighResCover(effectiveDurationMs: Int): Boolean =
+        when (this) {
+            AUTO -> effectiveDurationMs >= HIGH_RES_MIN_DURATION_MS
+            STANDARD -> false
+            HIGH -> true
+        }
+
+    companion object {
+        /** Auto skips fetching the 720px cover bundle when the transition is faster than 780 ms. */
+        const val HIGH_RES_MIN_DURATION_MS = 780
+    }
+}
+
 /** Global motion speed preset driving all 3D book-open/close and page-flip durations. */
 enum class BookAnimationSpeed(
     val baseDurationMs: Int,
@@ -284,6 +304,7 @@ data class ReaderSettings(
     val bookAnimationSpeed: BookAnimationSpeed = BookAnimationSpeed.STANDARD,
     val bookAnimationSpeedMultiplier: Float = DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER,
     val bookDepthEffectEnabled: Boolean = true,
+    val bookOpenRenderQuality: BookOpenRenderQuality = BookOpenRenderQuality.AUTO,
     val fullScreenMode: Boolean = true,
     val hideReaderStatusBar: Boolean = false,
     val hideReaderNavigationBar: Boolean = true,
@@ -615,6 +636,9 @@ data class ReaderSettings(
 
     val bookPageFlipDurationMs: Int
         get() = BookAnimationSpeed.pageFlipDurationFor(bookGridListDurationMs)
+
+    val useHighResBookOpenCover: Boolean
+        get() = bookOpenRenderQuality.useHighResCover(bookGridListDurationMs)
 
     companion object {
         const val MIN_PAGE_TURN_SPEED_MULTIPLIER = 0.1f

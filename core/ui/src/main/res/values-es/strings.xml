@@ -953,6 +953,11 @@
     <string name="library_settings_speed_fast">2.5× Rápido</string>
     <string name="library_settings_book_depth_blur">Profundidad y desenfoque de fondo</string>
     <string name="library_settings_book_depth_blur_sub">Escala, oscurece y desenfoca suavemente la biblioteca detrás del libro</string>
+    <string name="library_settings_book_open_quality">Calidad al abrir libros</string>
+    <string name="library_settings_book_open_quality_sub">Automático reutiliza la portada estándar en caché cuando la animación dura menos de 780 ms</string>
+    <string name="library_settings_quality_auto">Auto</string>
+    <string name="library_settings_quality_standard">Estándar</string>
+    <string name="library_settings_quality_high">Alta</string>
     <string name="reader_float_lighting_title">Iluminación flotante en el borde izquierdo</string>
     <string name="reader_float_lighting_sub">Muestra un control vertical (Auto, brillo, atenuación extra, modo noche) con la interfaz de lectura</string>
     <string name="reader_hide_notification_bar">Ocultar barra de notificaciones</string>

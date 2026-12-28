@@ -5,6 +5,7 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.BookOpenRenderQuality
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.CoverLightConfig
 import com.linleon.reader.model.LibraryViewMode
@@ -262,5 +263,17 @@ class BookStageControllerTest {
         assertTrue(mid.intensity > base.intensity && mid.intensity < full.intensity)
         assertTrue(mid.z in CoverLightConfig.MIN_Z..CoverLightConfig.MAX_Z)
         assertTrue(mid.intensity in CoverLightConfig.MIN_INTENSITY..CoverLightConfig.MAX_INTENSITY)
+    }
+
+    @Test
+    fun bookOpenRenderQualityAutoSkipsHighResBelow780Ms() {
+        assertFalse(BookOpenRenderQuality.AUTO.useHighResCover(304))
+        assertFalse(BookOpenRenderQuality.AUTO.useHighResCover(760))
+        assertFalse(BookOpenRenderQuality.AUTO.useHighResCover(779))
+        assertTrue(BookOpenRenderQuality.AUTO.useHighResCover(780))
+        assertTrue(BookOpenRenderQuality.AUTO.useHighResCover(1900))
+
+        assertFalse(BookOpenRenderQuality.STANDARD.useHighResCover(1900))
+        assertTrue(BookOpenRenderQuality.HIGH.useHighResCover(304))
     }
 }

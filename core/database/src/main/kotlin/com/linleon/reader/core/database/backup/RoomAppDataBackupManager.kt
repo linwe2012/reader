@@ -482,6 +482,7 @@ class RoomAppDataBackupManager(
             .put("bookAnimationSpeed", s.bookAnimationSpeed.name)
             .put("bookAnimationSpeedMultiplier", s.sanitizedBookAnimationSpeedMultiplier.toDouble())
             .put("bookDepthEffectEnabled", s.bookDepthEffectEnabled)
+            .put("bookOpenRenderQuality", s.bookOpenRenderQuality.name)
             .put("fullScreenMode", s.fullScreenMode)
             .put("hideReaderStatusBar", s.hideReaderStatusBar)
             .put("hideReaderNavigationBar", s.hideReaderNavigationBar)
@@ -705,6 +706,7 @@ class RoomAppDataBackupManager(
                     )
                 },
             bookDepthEffectEnabled = o.optBoolean("bookDepthEffectEnabled", base.bookDepthEffectEnabled),
+            bookOpenRenderQuality = o.optEnum("bookOpenRenderQuality", base.bookOpenRenderQuality),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
             hideReaderStatusBar = o.optBoolean("hideReaderStatusBar", base.hideReaderStatusBar),
             hideReaderNavigationBar = o.optBoolean("hideReaderNavigationBar", base.hideReaderNavigationBar),

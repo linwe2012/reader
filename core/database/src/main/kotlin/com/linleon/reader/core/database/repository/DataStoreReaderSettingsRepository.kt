@@ -15,6 +15,7 @@ import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.BookOpenRenderQuality
 import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.BookRenderEngineModeCodec
 import com.linleon.reader.model.ChineseScriptMode
@@ -221,6 +222,10 @@ class DataStoreReaderSettingsRepository(
                     ?: defaults.bookAnimationSpeedMultiplier,
             bookDepthEffectEnabled =
                 prefs[KEY_BOOK_DEPTH_EFFECT_ENABLED] ?: defaults.bookDepthEffectEnabled,
+            bookOpenRenderQuality =
+                prefs[KEY_BOOK_OPEN_RENDER_QUALITY]
+                    ?.let { runCatching { BookOpenRenderQuality.valueOf(it) }.getOrNull() }
+                    ?: defaults.bookOpenRenderQuality,
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
             hideReaderStatusBar = prefs[KEY_HIDE_READER_STATUS_BAR] ?: defaults.hideReaderStatusBar,
             hideReaderNavigationBar = prefs[KEY_HIDE_READER_NAV_BAR] ?: defaults.hideReaderNavigationBar,
@@ -594,6 +599,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_BOOK_ANIMATION_SPEED] = BookAnimationSpeed.forMultiplier(settings.sanitizedBookAnimationSpeedMultiplier).name
         prefs[KEY_BOOK_ANIMATION_SPEED_MULTIPLIER] = settings.sanitizedBookAnimationSpeedMultiplier
         prefs[KEY_BOOK_DEPTH_EFFECT_ENABLED] = settings.bookDepthEffectEnabled
+        prefs[KEY_BOOK_OPEN_RENDER_QUALITY] = settings.bookOpenRenderQuality.name
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
         prefs[KEY_HIDE_READER_STATUS_BAR] = settings.hideReaderStatusBar
         prefs[KEY_HIDE_READER_NAV_BAR] = settings.hideReaderNavigationBar
@@ -777,6 +783,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_BOOK_ANIMATION_SPEED = stringPreferencesKey("book_animation_speed")
         private val KEY_BOOK_ANIMATION_SPEED_MULTIPLIER = floatPreferencesKey("book_animation_speed_multiplier")
         private val KEY_BOOK_DEPTH_EFFECT_ENABLED = booleanPreferencesKey("book_depth_effect_enabled")
+        private val KEY_BOOK_OPEN_RENDER_QUALITY = stringPreferencesKey("book_open_render_quality")
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
         private val KEY_HIDE_READER_STATUS_BAR = booleanPreferencesKey("hide_reader_status_bar")
         private val KEY_HIDE_READER_NAV_BAR = booleanPreferencesKey("hide_reader_nav_bar")

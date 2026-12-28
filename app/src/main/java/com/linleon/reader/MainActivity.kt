@@ -575,11 +575,13 @@ class MainActivity : AppCompatActivity() {
                     var latestBookmarkCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
                     // Accept new anchors while reading if the recents order changes under the reader.
                     coverBoundsRegistry.freezeUpdates = bookStageController.isTransitioning
+                    val systemAnimatorDurationScale: () -> Float = {
+                        runCatching {
+                            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                        }.getOrDefault(1f).coerceAtLeast(0f)
+                    }
                     val shouldReduceMotion: () -> Boolean = {
-                        !appSettings.animateBookOpenTransition ||
-                            runCatching {
-                                Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-                            }.getOrDefault(1f) == 0f
+                        !appSettings.animateBookOpenTransition || systemAnimatorDurationScale() == 0f
                     }
                     val openBookOnStage: (Book, String) -> Unit = { book, hostRoute ->
                         val canOpen =
@@ -2550,6 +2552,10 @@ class MainActivity : AppCompatActivity() {
                                         ?.let(appSettings::coverStyleFor)
                                         ?: com.linleon.reader.model
                                             .BookCoverStyle(),
+                                useHighResCover =
+                                    appSettings.bookOpenRenderQuality.useHighResCover(
+                                        (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
+                                    ),
                                 onSeatDownHaptic = {
                                     hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 },

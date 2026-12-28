@@ -212,7 +212,6 @@ fun PbrBookCoverSurface(
                 rendered.albedo.recycle()
                 rendered.normal.recycle()
                 rendered.orm.recycle()
-                rendered.coat.recycle()
                 rendered.preview.recycle()
                 return@LaunchedEffect
             }
@@ -342,10 +341,6 @@ private fun AgslPbrCanvas(
         remember(bundle) {
             BitmapShader(bundle.orm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
-    val coatShader =
-        remember(bundle) {
-            BitmapShader(bundle.coat, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        }
     val basePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val livePaint = remember(shader) { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val matrix = remember { Matrix() }
@@ -396,7 +391,6 @@ private fun AgslPbrCanvas(
         albedoShader.setLocalMatrix(matrix)
         normalShader.setLocalMatrix(matrix)
         ormShader.setLocalMatrix(matrix)
-        coatShader.setLocalMatrix(matrix)
 
         val activeLight = (liveLightConfigProvider?.invoke() ?: lightConfig).sanitized()
 
@@ -404,7 +398,6 @@ private fun AgslPbrCanvas(
         shader.setInputShader("uAlbedo", albedoShader)
         shader.setInputBuffer("uNormal", normalShader)
         shader.setInputBuffer("uOrm", ormShader)
-        shader.setInputBuffer("uCoat", coatShader)
         shader.setFloatUniform("uResolution", w, h)
         shader.setFloatUniform("uRotYRad", (rotationYDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uTiltXRad", (tiltXDegProvider() * PI / 180.0).toFloat())
@@ -429,7 +422,6 @@ private const val COVER_PBR_AGSL = """
     uniform shader uAlbedo;
     uniform shader uNormal;
     uniform shader uOrm;
-    uniform shader uCoat;
     uniform float2 uResolution;
     uniform float uRotYRad;
     uniform float uTiltXRad;
@@ -500,7 +492,7 @@ private const val COVER_PBR_AGSL = """
         float3 P = rotX(rotY(rel, uRotYRad), uTiltXRad) + float3((uPivotX - 0.5) * aspect, 0.0, 0.0);
         float3 V = normalize(float3(0.0, 0.0, 2.8) - P);
 
-        // Lightweight 5-step Parallax Occlusion Mapping using height packed in uCoat.g (1 = flush, 0 = deepest carve).
+        // Lightweight 5-step Parallax Occlusion Mapping using height packed in uNormal.a (1 = flush, 0 = deepest carve).
         // Fade POM smoothly at steep grazing angles so ray steps never overshoot or blink across thin ornate lines.
         float3 Vt = normalize(rotY(rotX(V, -uTiltXRad), -uRotYRad));
         float grazingFade = smoothstep(0.22, 0.62, Vt.z);
@@ -511,7 +503,7 @@ private const val COVER_PBR_AGSL = """
             float layerStep = 0.2;
             float curLayer = 0.0;
             float2 curCoord = fragCoord;
-            float curDepth = 1.0 - float(uCoat.eval(curCoord).g);
+            float curDepth = 1.0 - float(uNormal.eval(curCoord).a);
             float2 prevCoord = curCoord;
             float prevDepth = curDepth;
             float prevLayer = curLayer;
@@ -522,7 +514,7 @@ private const val COVER_PBR_AGSL = """
                     prevLayer = curLayer;
                     curCoord += stepCoord;
                     curLayer += layerStep;
-                    curDepth = 1.0 - float(uCoat.eval(curCoord).g);
+                    curDepth = 1.0 - float(uNormal.eval(curCoord).a);
                 }
             }
             float afterD = curDepth - curLayer;
@@ -537,26 +529,25 @@ private const val COVER_PBR_AGSL = """
         float horizSpread = clamp((1.0 / max(absCosY, 0.14) - 1.0) * 0.45, 0.0, 2.2) * uTexelStep;
         half4 aS;
         half4 oS;
-        half4 cS;
+        half4 nS;
         if (horizSpread > 0.12) {
             float2 dx = float2(horizSpread, 0.0);
             aS = uAlbedo.eval(pCoord - dx) * half(0.25) + uAlbedo.eval(pCoord) * half(0.50) + uAlbedo.eval(pCoord + dx) * half(0.25);
             oS = uOrm.eval(pCoord - dx) * half(0.25) + uOrm.eval(pCoord) * half(0.50) + uOrm.eval(pCoord + dx) * half(0.25);
-            cS = uCoat.eval(pCoord - dx) * half(0.25) + uCoat.eval(pCoord) * half(0.50) + uCoat.eval(pCoord + dx) * half(0.25);
+            nS = uNormal.eval(pCoord - dx) * half(0.25) + uNormal.eval(pCoord) * half(0.50) + uNormal.eval(pCoord + dx) * half(0.25);
         } else {
             aS = uAlbedo.eval(pCoord);
             oS = uOrm.eval(pCoord);
-            cS = uCoat.eval(pCoord);
+            nS = uNormal.eval(pCoord);
         }
-        half4 nS = uNormal.eval(pCoord);
 
-        // Hybrid normal: combine smooth material grain (uNormal) with GPU-derived carved bevel from uCoat.g.
+        // Hybrid normal: combine smooth material grain (uNormal.rg) with GPU-derived carved bevel from uNormal.a.
         // Soften bevel slope at grazing rotation angles to prevent single-pixel metallic sparkle/flashing.
-        float hCenter = float(cS.g);
-        float hL = float(uCoat.eval(pCoord - float2(uTexelStep, 0.0)).g);
-        float hR = float(uCoat.eval(pCoord + float2(uTexelStep, 0.0)).g);
-        float hU = float(uCoat.eval(pCoord - float2(0.0, uTexelStep)).g);
-        float hD = float(uCoat.eval(pCoord + float2(0.0, uTexelStep)).g);
+        float hCenter = float(nS.a);
+        float hL = float(uNormal.eval(pCoord - float2(uTexelStep, 0.0)).a);
+        float hR = float(uNormal.eval(pCoord + float2(uTexelStep, 0.0)).a);
+        float hU = float(uNormal.eval(pCoord - float2(0.0, uTexelStep)).a);
+        float hD = float(uNormal.eval(pCoord + float2(0.0, uTexelStep)).a);
         float2 baseNxy = float2(nS.rg) * 2.0 - 1.0;
         float baseNz = sqrt(max(0.001, 1.0 - dot(baseNxy, baseNxy)));
         float bevelAtten = smoothstep(0.12, 0.55, absCosY);
@@ -587,8 +578,8 @@ private const val COVER_PBR_AGSL = """
             float xyLen = length(Lt.xy);
             if (xyLen > 0.001 && Lt.z > 0.0) {
                 float2 lDir2 = Lt.xy / xyLen;
-                float h1 = float(uCoat.eval(pCoord + lDir2 * (uTexelStep * 1.35)).g);
-                float h2 = float(uCoat.eval(pCoord + lDir2 * (uTexelStep * 2.85)).g);
+                float h1 = float(uNormal.eval(pCoord + lDir2 * (uTexelStep * 1.35)).a);
+                float h2 = float(uNormal.eval(pCoord + lDir2 * (uTexelStep * 2.85)).a);
                 float occ = max(max(h1 - hCenter, 0.0), max(h2 - hCenter, 0.0) * 0.85);
                 recessShadow = clamp(1.0 - occ * 1.45, 0.28, 1.0);
             }
@@ -602,7 +593,7 @@ private const val COVER_PBR_AGSL = """
         float baseRoughness = float(oS.g);
         float roughness = clamp(baseRoughness + (1.0 - absCosY) * 0.18, 0.08, 1.0);
         float metallic = float(oS.b);
-        float clearcoat = float(cS.r);
+        float clearcoat = float(nS.b);
 
         float3 F0 = mix(float3(0.04), albedoLin, metallic);
         float3 col = albedoLin * (0.22 * (1.0 - metallic)) * ao;

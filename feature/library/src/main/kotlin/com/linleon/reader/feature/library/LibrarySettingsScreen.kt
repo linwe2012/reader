@@ -46,6 +46,7 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
+import com.linleon.reader.model.BookOpenRenderQuality
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.LibraryCardDisplayMode
@@ -728,6 +729,33 @@ fun LibrarySettingsScreen(
                             onUpdateSettings { it.copy(bookDepthEffectEnabled = enabled) }
                         },
                         chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    val renderQualities =
+                        listOf(
+                            BookOpenRenderQuality.AUTO,
+                            BookOpenRenderQuality.STANDARD,
+                            BookOpenRenderQuality.HIGH,
+                        )
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.library_settings_book_open_quality),
+                        items =
+                            listOf(
+                                stringResource(UiR.string.library_settings_quality_auto),
+                                stringResource(UiR.string.library_settings_quality_standard),
+                                stringResource(UiR.string.library_settings_quality_high),
+                            ),
+                        selectedIndex = renderQualities.indexOf(settings.bookOpenRenderQuality).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            onUpdateSettings { it.copy(bookOpenRenderQuality = renderQualities[idx]) }
+                        },
+                        chrome = chrome,
+                    )
+                    Text(
+                        text = stringResource(UiR.string.library_settings_book_open_quality_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }

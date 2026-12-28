@@ -967,6 +967,11 @@
     <string name="library_settings_speed_fast">2.5× 快速</string>
     <string name="library_settings_book_depth_blur">背景景深与模糊</string>
     <string name="library_settings_book_depth_blur_sub">翻开书籍时缩放、压暗并柔和模糊后方书架</string>
+    <string name="library_settings_book_open_quality">翻开动画渲染画质</string>
+    <string name="library_settings_book_open_quality_sub">自动模式下，动画时长低于 780 毫秒时复用已缓存的标准封面</string>
+    <string name="library_settings_quality_auto">自动</string>
+    <string name="library_settings_quality_standard">标准</string>
+    <string name="library_settings_quality_high">高画质</string>
     <string name="reader_float_lighting_title">左侧边缘悬浮亮度条</string>
     <string name="reader_float_lighting_sub">随阅读界面显示竖向自动 / 亮度 / 极暗 / 护眼模式控制条</string>
     <string name="reader_hide_notification_bar">隐藏通知栏</string>
