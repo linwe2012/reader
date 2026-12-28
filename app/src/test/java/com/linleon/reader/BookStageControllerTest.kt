@@ -276,4 +276,55 @@ class BookStageControllerTest {
         assertFalse(BookOpenRenderQuality.STANDARD.useHighResCover(1900))
         assertTrue(BookOpenRenderQuality.HIGH.useHighResCover(304))
     }
+
+    @Test
+    fun bookStageCameraDistanceUsesNarrowFov() {
+        assertTrue(BOOK_STAGE_CAMERA_DISTANCE_MULT >= 28f)
+        assertTrue(SPINE_STAGE_CAMERA_DISTANCE_MULT >= 28f)
+    }
+
+    @Test
+    fun computeInsetPageBoundsInsetsMidOpenAndLandsFullScreenAtRest() {
+        val mid = computeInsetPageBounds(leftPx = 100f, topPx = 200f, currW = 600f, currH = 900f, openProgress = 0.35f, isSheet = false)
+        assertEquals(100f, mid.leftPx, 0.01f)
+        assertTrue("Expected top inset while opening", mid.topPx > 200f)
+        assertTrue("Expected page width smaller than cover while opening", mid.widthPx < 600f)
+        assertTrue("Expected page height smaller than cover while opening", mid.heightPx < 900f)
+        assertEquals(1f, mid.insetWeight, 0.001f)
+
+        val easeOut = computeInsetPageBounds(leftPx = 20f, topPx = 40f, currW = 900f, currH = 1600f, openProgress = 0.85f, isSheet = false)
+        assertTrue("Expected inset weight to ease toward zero near open", easeOut.insetWeight in 0.01f..0.99f)
+
+        val open = computeInsetPageBounds(leftPx = 0f, topPx = 0f, currW = 1080f, currH = 2400f, openProgress = 1f, isSheet = false)
+        assertEquals(0f, open.leftPx, 0.01f)
+        assertEquals(0f, open.topPx, 0.01f)
+        assertEquals(1080f, open.widthPx, 0.01f)
+        assertEquals(2400f, open.heightPx, 0.01f)
+        assertEquals(0f, open.insetWeight, 0.001f)
+
+        val pdf = computeInsetPageBounds(leftPx = 100f, topPx = 200f, currW = 600f, currH = 900f, openProgress = 0.35f, isSheet = true)
+        assertEquals(600f, pdf.widthPx, 0.01f)
+        assertEquals(900f, pdf.heightPx, 0.01f)
+        assertEquals(0f, pdf.insetWeight, 0.001f)
+    }
+
+    @Test
+    fun computeStackEdgeShadingDarkensBottomEdgeUnderTopDownLight() {
+        val defaultShading = computeStackEdgeShading(CoverLightConfig.DEFAULT)
+        assertTrue(
+            "Expected bottom edge (${defaultShading.bottomDiffuse}) darker than right edge (${defaultShading.rightDiffuse})",
+            defaultShading.bottomDiffuse < defaultShading.rightDiffuse,
+        )
+        assertTrue(
+            "Expected bottom edge (${defaultShading.bottomDiffuse}) darker than top edge (${defaultShading.topDiffuse})",
+            defaultShading.bottomDiffuse < defaultShading.topDiffuse,
+        )
+        assertEquals(CoverLightConfig.DEFAULT.warmth, defaultShading.warmTint, 0.001f)
+
+        val rightLit = computeStackEdgeShading(CoverLightConfig(x = 0.7f, y = -0.2f, z = 1.0f, intensity = 1.0f, warmth = 0.5f))
+        assertTrue("Right-side lamp should brighten fore-edge", rightLit.rightDiffuse > defaultShading.rightDiffuse)
+        assertTrue(rightLit.rightDiffuse in 0.12f..1f)
+        assertTrue(rightLit.bottomDiffuse in 0.12f..1f)
+        assertTrue(rightLit.topDiffuse in 0.12f..1f)
+    }
 }
