@@ -1316,6 +1316,10 @@
     <string name="glass_studio_highlight">Reflet spéculaire</string>
     <string name="glass_studio_reset_mode">Réinitialiser</string>
     <string name="glass_studio_preview_card_title">Aperçu du verre en direct</string>
+    <string name="glass_studio_preview_solid_title">Aperçu uni</string>
+    <string name="glass_studio_preview_solid_sub">Surfaces opaques au contraste net</string>
+    <string name="glass_studio_preview_frosted_title">Aperçu dépoli</string>
+    <string name="glass_studio_preview_frosted_sub">Flou translucide au-dessus du contenu</string>
     <string name="glass_studio_preview_card_sub">Touchez les onglets ci-dessous pour tester l\'animation et le contraste adaptatif</string>
     <string name="nav_scan">Scanner</string>
     <string name="settings_section_tools_ai">Outils et IA</string>

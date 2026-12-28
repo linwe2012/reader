@@ -534,16 +534,28 @@ private fun GlassStudioLivePreview(
                         tint = accentInk,
                         modifier = Modifier.size(18.dp),
                     )
+                    val previewTitleRes =
+                        when {
+                            !isGlass -> UiR.string.glass_studio_preview_solid_title
+                            isLiquid -> UiR.string.glass_studio_preview_card_title
+                            else -> UiR.string.glass_studio_preview_frosted_title
+                        }
+                    val previewSubRes =
+                        when {
+                            !isGlass -> UiR.string.glass_studio_preview_solid_sub
+                            isLiquid -> UiR.string.glass_studio_preview_card_sub
+                            else -> UiR.string.glass_studio_preview_frosted_sub
+                        }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(UiR.string.glass_studio_preview_card_title),
+                            text = stringResource(previewTitleRes),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = titleInk,
                             maxLines = 1,
                         )
                         Text(
-                            text = stringResource(UiR.string.glass_studio_preview_card_sub),
+                            text = stringResource(previewSubRes),
                             style = MaterialTheme.typography.labelSmall,
                             color = subInk,
                             maxLines = 1,
