@@ -1904,7 +1904,11 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         },
                                         appIconPreview = { aliasSuffix, tileModifier ->
-                                            AppIconPreviewTile(aliasSuffix = aliasSuffix, modifier = tileModifier)
+                                            AppIconPreviewTile(
+                                                aliasSuffix = aliasSuffix,
+                                                modifier = tileModifier,
+                                                splitAutoPreview = false,
+                                            )
                                         },
                                     )
                                 }
@@ -3431,19 +3435,34 @@ private fun DrawableBackground(resId: Int) {
 private fun AppIconPreviewTile(
     aliasSuffix: String,
     modifier: Modifier = Modifier,
+    splitAutoPreview: Boolean = true,
 ) {
     when (aliasSuffix) {
         ".LauncherClassic" -> {
-            Box(modifier = modifier) {
+            if (splitAutoPreview) {
+                Box(modifier = modifier) {
+                    AdaptiveIconLayers(
+                        bgContent = { DrawableBackground(R.drawable.ic_launcher_dark_background) },
+                        fgResId = R.drawable.ic_launcher_dark_foreground,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    AdaptiveIconLayers(
+                        bgContent = { DrawableBackground(R.drawable.ic_launcher_light_background) },
+                        fgResId = R.drawable.ic_launcher_light_foreground,
+                        modifier = Modifier.fillMaxSize().clip(TopLeftDiagonalShape),
+                    )
+                }
+            } else if (androidx.compose.foundation.isSystemInDarkTheme()) {
                 AdaptiveIconLayers(
                     bgContent = { DrawableBackground(R.drawable.ic_launcher_dark_background) },
                     fgResId = R.drawable.ic_launcher_dark_foreground,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = modifier,
                 )
+            } else {
                 AdaptiveIconLayers(
                     bgContent = { DrawableBackground(R.drawable.ic_launcher_light_background) },
                     fgResId = R.drawable.ic_launcher_light_foreground,
-                    modifier = Modifier.fillMaxSize().clip(TopLeftDiagonalShape),
+                    modifier = modifier,
                 )
             }
         }
