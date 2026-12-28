@@ -500,6 +500,22 @@ data class ReaderSettings(
     val sanitizedOverlayLiquidCornerRadiusDp: Float
         get() = overlayLiquidCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
 
+    val effectiveReaderOverlayGlassStyle: TtsPlayerGlassStyle
+        get() =
+            if (readerOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
+                TtsPlayerGlassStyle.FROSTED
+            } else {
+                readerOverlayGlassStyle
+            }
+
+    val effectiveTtsPlayerGlassStyle: TtsPlayerGlassStyle
+        get() =
+            if (ttsPlayerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
+                TtsPlayerGlassStyle.FROSTED
+            } else {
+                ttsPlayerGlassStyle
+            }
+
     fun toTtsDialogueConfig(): TtsDialogueConfig =
         TtsDialogueConfig(
             enabled = ttsAiDialogueEnabled,

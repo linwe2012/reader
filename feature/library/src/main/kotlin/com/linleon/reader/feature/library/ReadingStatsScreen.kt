@@ -54,6 +54,7 @@ import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Lucide
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.model.Book
@@ -269,9 +270,16 @@ fun ReadingStatsScreen(
             )
         },
     ) { innerPadding ->
+        val floatingBarClearance = LocalFloatingBottomBarClearance.current
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding =
+                PaddingValues(
+                    start = 16.dp,
+                    top = 12.dp,
+                    end = 16.dp,
+                    bottom = 12.dp + floatingBarClearance,
+                ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // Tracking Toggle & Idle Timeout

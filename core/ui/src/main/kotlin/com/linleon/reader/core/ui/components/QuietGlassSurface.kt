@@ -165,6 +165,13 @@ val LocalInsideQuietGlassSurface = compositionLocalOf { false }
 val LocalInsideLiquidGlass = compositionLocalOf { false }
 
 /**
+ * Extra bottom clearance reserved for a floating overlay bottom navigation bar so scrollable tab
+ * screens can scroll all the way past the floating pill while still rendering behind it for glass
+ * refraction.
+ */
+val LocalFloatingBottomBarClearance = compositionLocalOf { 0.dp }
+
+/**
  * Adapts [QuietChromeTokens] for controls nested inside an active Frosted or Liquid Glass surface,
  * keeping ink, accent, translucent wells, and glass rim borders crisp against live refracted backdrops.
  */

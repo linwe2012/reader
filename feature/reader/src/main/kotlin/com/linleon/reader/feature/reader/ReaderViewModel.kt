@@ -328,8 +328,9 @@ class ReaderViewModel(
 
     private fun loadBook() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val preloadedBook = initialBook?.takeIf { it.id == bookId }
+            ColdLaunchPerf.mark("vm_loadBook_start", "preloaded=${preloadedBook != null}")
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val bookDeferred = if (preloadedBook == null) async(Dispatchers.IO) { bookRepository.getBook(bookId) } else null
             val progressDeferred = async(Dispatchers.IO) { progressRepository.getProgress(bookId) }
             val book = preloadedBook ?: bookDeferred?.await()
@@ -347,7 +348,9 @@ class ReaderViewModel(
                 _uiState.update { it.copy(book = book, isLoading = false, errorMessage = null) }
                 return@launch
             }
-            openLocalPublication(book, preloadedProgress = progressDeferred.await())
+            val preloadedProgress = progressDeferred.await()
+            ColdLaunchPerf.mark("vm_book_progress_ready", "format=${book.format}")
+            openLocalPublication(book, preloadedProgress = preloadedProgress)
         }
     }
 
@@ -380,7 +383,9 @@ class ReaderViewModel(
             var fallbackDetail: String? = null
 
             if (isIrEligible && effectiveMode != BookRenderEngineMode.COMPATIBILITY_WEBVIEW) {
+                val tResolve = ColdLaunchPerf.nowMs()
                 val irFileResult = withContext(Dispatchers.IO) { resolveIrSourceFile(book) }
+                ColdLaunchPerf.mark("ir_resolve_file", "ms=${ColdLaunchPerf.nowMs() - tResolve}")
                 val irFile = irFileResult.getOrNull()
                 if (irFile != null) {
                     val nativeMathEnabled = _uiState.value.settings.irNativeMathEnabled
@@ -391,19 +396,23 @@ class ReaderViewModel(
                             ?.removePrefix(LINE_HREF_PREFIX)
                             ?.toIntOrNull()
                     val initialProgression = savedProgress?.progression ?: 0.0
-                    when (
-                        val outcome =
-                            NativeBookIrSession.open(
-                                filePath = irFile.absolutePath,
-                                format = book.format,
-                                mode = effectiveMode,
-                                supportsSvg = true,
-                                supportsMath = nativeMathEnabled,
-                                cacheDir = appContext?.cacheDir,
-                                initialLine = initialLine,
-                                initialProgression = initialProgression,
-                            )
-                    ) {
+                    val tIrOpen = ColdLaunchPerf.nowMs()
+                    val outcome =
+                        NativeBookIrSession.open(
+                            filePath = irFile.absolutePath,
+                            format = book.format,
+                            mode = effectiveMode,
+                            supportsSvg = true,
+                            supportsMath = nativeMathEnabled,
+                            cacheDir = appContext?.cacheDir,
+                            initialLine = initialLine,
+                            initialProgression = initialProgression,
+                        )
+                    ColdLaunchPerf.mark(
+                        "ir_open_done",
+                        "ms=${ColdLaunchPerf.nowMs() - tIrOpen} ready=${outcome is NativeIrOpenOutcome.Ready}",
+                    )
+                    when (outcome) {
                         is NativeIrOpenOutcome.Ready -> {
                             activeNativeIrSession?.close()
                             activeNativeIrSession = outcome.session
@@ -435,6 +444,7 @@ class ReaderViewModel(
                                     renderEngineFallbackDetail = null,
                                 )
                             }
+                            ColdLaunchPerf.mark("vm_isLoading_false", "engine=ir blocks=${outcome.analyzedBook.blocks.size}")
                             return
                         }
                         is NativeIrOpenOutcome.FallbackToWebView -> {
@@ -448,9 +458,11 @@ class ReaderViewModel(
                 }
             }
 
+            val tReadium = ColdLaunchPerf.nowMs()
             publicationSession
                 .openBook(book)
                 .onSuccess { opened ->
+                    ColdLaunchPerf.mark("readium_open_done", "ms=${ColdLaunchPerf.nowMs() - tReadium}")
                     activeNativeIrSession?.close()
                     activeNativeIrSession = null
                     openedLocalPath = book.localFilePath
@@ -471,6 +483,7 @@ class ReaderViewModel(
                             renderEngineFallbackDetail = fallbackDetail,
                         )
                     }
+                    ColdLaunchPerf.mark("vm_isLoading_false", "engine=readium")
                 }.onFailure { error ->
                     _uiState.update {
                         it.copy(
@@ -715,6 +728,7 @@ class ReaderViewModel(
             val source = openSeekableTxtSource(book) ?: return@withContext null
             runCatching {
                 val cacheFile = indexCacheFileFor(book.id)
+                val tIdx = ColdLaunchPerf.nowMs()
                 val index =
                     TextBookIndexer.loadOrBuildIndex(
                         source = source,
@@ -722,6 +736,7 @@ class ReaderViewModel(
                         fallbackFileName = book.title,
                         config = config,
                     )
+                ColdLaunchPerf.mark("txt_index_done", "ms=${ColdLaunchPerf.nowMs() - tIdx}")
                 val session = IndexedTextBookSession(source = source, index = index, format = book.format)
                 val restoredLine =
                     restoredLocator
@@ -729,6 +744,7 @@ class ReaderViewModel(
                         ?.takeIf { it.startsWith("line:") }
                         ?.removePrefix("line:")
                         ?.toIntOrNull()
+                val tWin = ColdLaunchPerf.nowMs()
                 val window =
                     when {
                         restoredLine != null -> session.openWindowForLine(restoredLine)
@@ -736,6 +752,7 @@ class ReaderViewModel(
                             session.openWindowForProgression(savedProgress?.progression ?: 0.0)
                         else -> session.openWindowForChunk(0)
                     }
+                ColdLaunchPerf.mark("txt_window_done", "ms=${ColdLaunchPerf.nowMs() - tWin}")
                 session to window
             }.onFailure {
                 runCatching { source.close() }

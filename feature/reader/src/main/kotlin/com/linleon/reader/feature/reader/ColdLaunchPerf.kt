@@ -18,7 +18,10 @@ object ColdLaunchPerf {
         Log.i(TAG, "t=+0ms stage=launch_start $detail".trim())
     }
 
-    fun mark(stage: String, detail: String = "") {
+    fun mark(
+        stage: String,
+        detail: String = "",
+    ) {
         val anchor = anchorElapsedMs
         val dt = if (anchor > 0L) SystemClock.elapsedRealtime() - anchor else -1L
         val msg =

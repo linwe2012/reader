@@ -60,6 +60,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Trash2
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -164,13 +165,19 @@ fun FileScanScreen(
             )
         },
     ) { innerPadding ->
+        val floatingBarClearance = LocalFloatingBottomBarClearance.current
         Column(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                    .padding(
+                        start = spacing.md,
+                        top = spacing.xs,
+                        end = spacing.md,
+                        bottom = spacing.xs + floatingBarClearance,
+                    ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FileScanOverviewCard(

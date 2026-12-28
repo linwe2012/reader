@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -72,6 +73,7 @@ import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.ToolCase
 import com.composables.icons.lucide.Volume2
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -160,7 +162,7 @@ fun SettingsScreen(
             LibraryCardDisplayMode.COVER_ONLY -> stringResource(UiR.string.settings_library_display_cover_only)
         }
     val glassStyleLabel =
-        when (settings.readerOverlayGlassStyle) {
+        when (settings.effectiveReaderOverlayGlassStyle) {
             TtsPlayerGlassStyle.SOLID -> stringResource(UiR.string.tts_player_style_solid_short)
             TtsPlayerGlassStyle.FROSTED -> stringResource(UiR.string.tts_player_style_frosted_short)
             TtsPlayerGlassStyle.LIQUID_GLASS -> stringResource(UiR.string.tts_player_style_liquid_short)
@@ -188,13 +190,19 @@ fun SettingsScreen(
             )
         },
     ) { innerPadding ->
+        val floatingBarClearance = LocalFloatingBottomBarClearance.current
         Column(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = spacing.md, end = spacing.md, top = spacing.xs, bottom = spacing.md),
+                    .padding(
+                        start = spacing.md,
+                        end = spacing.md,
+                        top = spacing.xs,
+                        bottom = spacing.md + floatingBarClearance,
+                    ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Top quick-access destinations shared with the navigation bar
@@ -393,7 +401,7 @@ private fun SettingsQuickAccessCard(
     QuietGroupCard(chrome = chrome) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             QuickAccessTile(
                 icon = Lucide.Pencil,
@@ -402,6 +410,7 @@ private fun SettingsQuickAccessCard(
                 onClick = onOpenNotes,
                 modifier = Modifier.weight(1f),
             )
+            QuickAccessVerticalDivider(chrome)
             QuickAccessTile(
                 icon = Lucide.Clock,
                 label = stringResource(UiR.string.nav_stats),
@@ -409,6 +418,7 @@ private fun SettingsQuickAccessCard(
                 onClick = onOpenReadingStats,
                 modifier = Modifier.weight(1f),
             )
+            QuickAccessVerticalDivider(chrome)
             QuickAccessTile(
                 icon = Lucide.ToolCase,
                 label = stringResource(UiR.string.nav_toolbox),
@@ -416,6 +426,7 @@ private fun SettingsQuickAccessCard(
                 onClick = onOpenToolbox,
                 modifier = Modifier.weight(1f),
             )
+            QuickAccessVerticalDivider(chrome)
             QuickAccessTile(
                 icon = Lucide.FolderOpen,
                 label = stringResource(UiR.string.nav_scan),
@@ -425,6 +436,17 @@ private fun SettingsQuickAccessCard(
             )
         }
     }
+}
+
+@Composable
+private fun QuickAccessVerticalDivider(chrome: QuietChromeTokens) {
+    Box(
+        modifier =
+            Modifier
+                .width(1.dp)
+                .height(28.dp)
+                .background(chrome.border),
+    )
 }
 
 @Composable
@@ -438,27 +460,18 @@ private fun QuickAccessTile(
     Column(
         modifier =
             modifier
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onClick)
-                .padding(vertical = 6.dp, horizontal = 4.dp),
+                .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(chrome.card),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                modifier = Modifier.size(18.dp),
-                tint = chrome.accent,
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            modifier = Modifier.size(20.dp),
+            tint = chrome.accent,
+        )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

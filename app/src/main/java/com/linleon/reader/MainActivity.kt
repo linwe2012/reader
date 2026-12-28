@@ -55,11 +55,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
@@ -77,6 +79,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
@@ -106,6 +109,7 @@ import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.StorageCacheSettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
+import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.feature.reader.EpubPageSnapshotCache
 import com.linleon.reader.feature.reader.GestureStudioScreen
 import com.linleon.reader.feature.reader.PageSnapshotSignature
@@ -241,6 +245,10 @@ class MainActivity : AppCompatActivity() {
         val ui = vm.uiState.value
         val book = ui.book ?: return
         if (!ui.settings.epubLastPageSnapshotEnabled) return
+        if (ui.analyzedTextBook != null) {
+            activeTextNavigatorController?.capturePageSnapshot()
+            return
+        }
         val isEpub =
             book.format == BookFormat.EPUB ||
                 book.format == BookFormat.MOBI ||
@@ -270,6 +278,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ColdLaunchPerf.markLaunchStart()
         enableEdgeToEdge()
         setContent {
             val appSettings by settingsRepository.settings.collectAsStateWithLifecycle(
@@ -477,10 +486,41 @@ class MainActivity : AppCompatActivity() {
                     LaunchedEffect(Unit) {
                         if (!autoOpenedLastBook) {
                             val initialSettings = settingsRepository.settings.first()
+                            ColdLaunchPerf.mark("settings_first")
                             var openedDirectly = false
                             if (initialSettings.openLastBookOnLaunch && !bookStageController.isBookMounted) {
                                 val lastBook = withContext(Dispatchers.IO) { bookRepository.getLastOpenedLocalBook() }
+                                ColdLaunchPerf.mark("getLastOpenedLocalBook", "format=${lastBook?.format}")
                                 if (lastBook != null) {
+                                    if (
+                                        initialSettings.epubLastPageSnapshotEnabled &&
+                                        lastBook.format in
+                                        setOf(BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3, BookFormat.TXT, BookFormat.MARKDOWN)
+                                    ) {
+                                        val uiNightMask =
+                                            resources.configuration.uiMode and
+                                                android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                                        val isAppDarkNow =
+                                            when (initialSettings.appThemeMode) {
+                                                com.linleon.reader.model.AppThemeMode.SYSTEM ->
+                                                    uiNightMask ==
+                                                        android.content.res.Configuration.UI_MODE_NIGHT_YES
+                                                com.linleon.reader.model.AppThemeMode.LIGHT -> false
+                                                com.linleon.reader.model.AppThemeMode.DARK -> true
+                                            }
+                                        val palette = ReaderThemeResolver.resolve(initialSettings, systemIsDark = isAppDarkNow)
+                                        val isLandscapeNow =
+                                            resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                                        val sig =
+                                            PageSnapshotSignature.from(
+                                                settings = initialSettings,
+                                                isDark = palette.isDark,
+                                                isLandscape = isLandscapeNow,
+                                                locator = null,
+                                            )
+                                        val prewarmed = withContext(Dispatchers.IO) { pageSnapshotCache.load(lastBook.id.value, sig) }
+                                        ColdLaunchPerf.mark("prewarm_snapshot", "hit=${prewarmed != null}")
+                                    }
                                     stageHostRoute = ROUTE_LIBRARY
                                     stageHostTab = "library"
                                     scope.launch(Dispatchers.IO) {
@@ -491,6 +531,7 @@ class MainActivity : AppCompatActivity() {
                                         speed = initialSettings.bookAnimationSpeed,
                                         scope = scope,
                                     )
+                                    ColdLaunchPerf.mark("openImmediately")
                                     openedDirectly = true
                                 }
                             }
@@ -507,6 +548,7 @@ class MainActivity : AppCompatActivity() {
                                 mountLibraryHost = true
                             } else if (readerFirstLoadDone) {
                                 delay(150L)
+                                ColdLaunchPerf.mark("mountLibraryHost")
                                 mountLibraryHost = true
                             }
                         }
@@ -642,7 +684,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    val appGlassStyle = appSettings.readerOverlayGlassStyle
+                    val appGlassStyle = appSettings.effectiveReaderOverlayGlassStyle
                     val appGlassEnabled = appGlassStyle != TtsPlayerGlassStyle.SOLID
                     val appLiquidGlass = appGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
                     val tabBackdropState = rememberQuietGlassBackdropState()
@@ -1245,6 +1287,19 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         }
                                         if (isFloatingBar) {
+                                            var floatingBarHeightPx by remember { mutableStateOf(0) }
+                                            val floatingBarClearance =
+                                                if (showBottomNav) {
+                                                    if (floatingBarHeightPx > 0) {
+                                                        with(androidx.compose.ui.platform.LocalDensity.current) {
+                                                            floatingBarHeightPx.toDp()
+                                                        }
+                                                    } else {
+                                                        FLOATING_BOTTOM_BAR_FALLBACK_CLEARANCE_DP.dp
+                                                    }
+                                                } else {
+                                                    0.dp
+                                                }
                                             Box(modifier = Modifier.fillMaxSize()) {
                                                 Box(
                                                     modifier =
@@ -1257,7 +1312,11 @@ class MainActivity : AppCompatActivity() {
                                                                 captureFrosted = appGlassEnabled && !appLiquidGlass && showBottomNav,
                                                             ).background(androidx.compose.material3.MaterialTheme.colorScheme.background),
                                                 ) {
-                                                    renderTabContent()
+                                                    CompositionLocalProvider(
+                                                        LocalFloatingBottomBarClearance provides floatingBarClearance,
+                                                    ) {
+                                                        renderTabContent()
+                                                    }
                                                 }
                                                 if (showBottomNav) {
                                                     CompositionLocalProvider(
@@ -1276,7 +1335,10 @@ class MainActivity : AppCompatActivity() {
                                                             onToolbox = { switchTab("toolbox") },
                                                             onStats = { switchTab("stats") },
                                                             onSettings = { switchTab("settings") },
-                                                            modifier = Modifier.align(Alignment.BottomCenter),
+                                                            modifier =
+                                                                Modifier
+                                                                    .align(Alignment.BottomCenter)
+                                                                    .onSizeChanged { floatingBarHeightPx = it.height },
                                                         )
                                                     }
                                                 }
@@ -2114,7 +2176,8 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                         },
-                                        ttsPlayerGlassStyle = appSettings.ttsPlayerGlassStyle,
+                                        ttsPlayerGlassStyle = appSettings.effectiveTtsPlayerGlassStyle,
+                                        developerOptionsEnabled = appSettings.developerOptionsEnabled,
                                         onSetTtsPlayerGlassStyle = { style ->
                                             scope.launch {
                                                 settingsRepository.update {
@@ -2852,7 +2915,8 @@ class MainActivity : AppCompatActivity() {
                                 )
                             }
                         },
-                        ttsPlayerGlassStyle = state.settings.ttsPlayerGlassStyle,
+                        ttsPlayerGlassStyle = state.settings.effectiveTtsPlayerGlassStyle,
+                        developerOptionsEnabled = state.settings.developerOptionsEnabled,
                         onSetTtsPlayerGlassStyle = { style ->
                             readerViewModel.updateSettings {
                                 it.copy(
@@ -3007,11 +3071,12 @@ class MainActivity : AppCompatActivity() {
                                 indication = null,
                             ) { showTtsSheet = false },
                 )
+                val effectiveTtsGlassStyle = state.settings.effectiveTtsPlayerGlassStyle
                 CompositionLocalProvider(
                     LocalQuietGlassEnabled provides
-                        (state.settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID),
+                        (effectiveTtsGlassStyle != TtsPlayerGlassStyle.SOLID),
                     LocalQuietGlassLiquid provides
-                        (state.settings.ttsPlayerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS),
+                        (effectiveTtsGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS),
                 ) {
                     TtsControlsSheet(
                         state = ttsState,
@@ -3070,7 +3135,8 @@ class MainActivity : AppCompatActivity() {
                                 )
                             }
                         },
-                        ttsPlayerGlassStyle = state.settings.ttsPlayerGlassStyle,
+                        ttsPlayerGlassStyle = effectiveTtsGlassStyle,
+                        developerOptionsEnabled = state.settings.developerOptionsEnabled,
                         onSetTtsPlayerGlassStyle = { style ->
                             readerViewModel.updateSettings {
                                 it.copy(
@@ -3284,6 +3350,7 @@ class MainActivity : AppCompatActivity() {
             )
 
         private const val ROUTE_READER = "reader/{$ARG_BOOK_ID}"
+        private const val FLOATING_BOTTOM_BAR_FALLBACK_CLEARANCE_DP = 104
         private const val VOLUME_BRIGHTNESS_STEP = 0.08f
         private const val DEFAULT_VOLUME_BRIGHTNESS = 0.5f
         private const val MIN_VOLUME_BRIGHTNESS = 0.01f

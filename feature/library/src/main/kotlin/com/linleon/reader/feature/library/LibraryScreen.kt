@@ -140,6 +140,7 @@ import com.linleon.reader.core.ui.components.BookFormatBadge
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
@@ -1028,10 +1029,17 @@ private fun LibraryContentBody(
                     gridState.requestScrollToItem(0, gridState.firstVisibleItemScrollOffset)
                 }
             }
+            val floatingBarClearance = LocalFloatingBottomBarClearance.current
             LazyVerticalGrid(
                 state = gridState,
                 columns = gridCells,
-                contentPadding = PaddingValues(spacing.md),
+                contentPadding =
+                    PaddingValues(
+                        start = spacing.md,
+                        top = spacing.md,
+                        end = spacing.md,
+                        bottom = spacing.md + floatingBarClearance,
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(gridGap),
                 verticalArrangement = Arrangement.spacedBy(gridGap),
             ) {
@@ -1137,9 +1145,16 @@ private fun LibraryContentBody(
                     listState.requestScrollToItem(0, listState.firstVisibleItemScrollOffset)
                 }
             }
+            val floatingBarClearance = LocalFloatingBottomBarClearance.current
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(spacing.md),
+                contentPadding =
+                    PaddingValues(
+                        start = spacing.md,
+                        top = spacing.md,
+                        end = spacing.md,
+                        bottom = spacing.md + floatingBarClearance,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 items(presentedBooks, key = { it.id.value }, contentType = { it.format }) { book ->
@@ -2498,9 +2513,16 @@ fun CollectionsTabScreen(
             )
         },
     ) { innerPadding ->
+        val floatingBarClearance = LocalFloatingBottomBarClearance.current
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
+            contentPadding =
+                PaddingValues(
+                    start = spacing.md,
+                    top = spacing.xs,
+                    end = spacing.md,
+                    bottom = spacing.xs + floatingBarClearance,
+                ),
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             item {

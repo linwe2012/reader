@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.CustomBackgroundTexture
 import kotlinx.coroutines.Dispatchers
@@ -420,6 +421,7 @@ private fun createNormalMapFromBitmap(
     isProceduralTile: Boolean,
     sobelScale: Float,
 ): Bitmap {
+    val t0 = ColdLaunchPerf.nowMs()
     val maxDim = max(source.width, source.height)
     val sampled =
         if (maxDim > MAX_NORMAL_MAP_SIZE) {
@@ -452,7 +454,12 @@ private fun createNormalMapFromBitmap(
             }
     }
     val normalPixels = computeSobelNormalPixels(heights, w, h, sobelScale)
-    return Bitmap.createBitmap(normalPixels, w, h, Bitmap.Config.ARGB_8888)
+    val result = Bitmap.createBitmap(normalPixels, w, h, Bitmap.Config.ARGB_8888)
+    ColdLaunchPerf.mark(
+        "texture_normal_map",
+        "ms=${ColdLaunchPerf.nowMs() - t0} size=${w}x$h thread=${Thread.currentThread().name}",
+    )
+    return result
 }
 
 private fun loadCachedCustomBrush(path: String): CachedCustomBrush? {
@@ -582,6 +589,7 @@ private fun createTextureTile(
     intensity: Float,
     isDark: Boolean,
 ): Bitmap {
+    val t0 = ColdLaunchPerf.nowMs()
     val bitmap = Bitmap.createBitmap(TILE_SIZE, TILE_SIZE, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
@@ -602,6 +610,10 @@ private fun createTextureTile(
         BackgroundTexture.DOT_GRID -> drawDotGrid(canvas, paint, random, scale, palette)
         BackgroundTexture.PARCHMENT_VIGNETTE -> drawParchment(bitmap, canvas, paint, random, scale, isDark)
     }
+    ColdLaunchPerf.mark(
+        "texture_tile",
+        "ms=${ColdLaunchPerf.nowMs() - t0} texture=${texture.name} dark=$isDark thread=${Thread.currentThread().name}",
+    )
     return bitmap
 }
 

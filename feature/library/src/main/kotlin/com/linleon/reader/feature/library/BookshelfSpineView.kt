@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
@@ -192,9 +193,10 @@ fun BookshelfSpineView(
             }
         }
 
+        val floatingBarClearance = LocalFloatingBottomBarClearance.current
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = spacing.md),
+            contentPadding = PaddingValues(top = spacing.md, bottom = spacing.md + floatingBarClearance),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             itemsIndexed(

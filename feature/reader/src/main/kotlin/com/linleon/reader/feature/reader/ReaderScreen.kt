@@ -1,6 +1,8 @@
 package com.linleon.reader.feature.reader
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -91,6 +93,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -107,6 +110,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -114,11 +118,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -239,7 +246,7 @@ internal inline fun pageSnapshotSignatureFor(
     create: () -> PageSnapshotSignature,
 ): PageSnapshotSignature? =
     when (format) {
-        null, BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3 -> create()
+        null, BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3, BookFormat.TXT, BookFormat.MARKDOWN -> create()
         else -> null
     }
 
@@ -484,32 +491,41 @@ fun ReaderScreen(
             effectiveBookId.isNotBlank() && warmEpubPool?.hasWarmFragmentFor(effectiveBookId) == true,
         )
     }
+    var nativeFirstPaintReady by remember(effectiveBookId) { mutableStateOf(false) }
     var snapshotBitmap by remember(effectiveBookId, snapshotSignature != null) {
-        mutableStateOf(
+        val bmp =
             if (
                 state.settings.epubLastPageSnapshotEnabled &&
                 snapshotSignature != null &&
                 !epubFirstPaintReady &&
+                !nativeFirstPaintReady &&
                 effectiveBookId.isNotBlank()
             ) {
                 pageSnapshotCache?.getInMemory(effectiveBookId, snapshotSignature)
             } else {
                 null
-            },
-        )
+            }
+        if (effectiveBookId.isNotBlank()) {
+            ColdLaunchPerf.mark("snapshot_in_memory_hit", "hit=${bmp != null}")
+        }
+        mutableStateOf(bmp)
     }
     if (snapshotSignature != null) {
         LaunchedEffect(effectiveBookId, snapshotSignature, state.settings.epubLastPageSnapshotEnabled) {
             if (
                 !state.settings.epubLastPageSnapshotEnabled ||
                 epubFirstPaintReady ||
+                nativeFirstPaintReady ||
                 effectiveBookId.isBlank() ||
                 pageSnapshotCache == null
             ) {
                 return@LaunchedEffect
             }
             if (snapshotBitmap == null) {
-                snapshotBitmap = pageSnapshotCache.load(effectiveBookId, snapshotSignature)
+                val t0 = ColdLaunchPerf.nowMs()
+                val loaded = pageSnapshotCache.load(effectiveBookId, snapshotSignature)
+                ColdLaunchPerf.mark("snapshot_disk_load", "ms=${ColdLaunchPerf.nowMs() - t0} hit=${loaded != null}")
+                snapshotBitmap = loaded
             }
         }
     }
@@ -523,14 +539,83 @@ fun ReaderScreen(
         snapshotBitmap != null &&
             snapshotSignature != null &&
             state.settings.epubLastPageSnapshotEnabled &&
-            !isNativeTextRender &&
             !isComicBook &&
-            (state.isLoading || !epubFirstPaintReady)
+            (state.isLoading || (isNativeTextRender && !nativeFirstPaintReady) || (!isNativeTextRender && !epubFirstPaintReady))
+    LaunchedEffect(showSnapshotOverlay) {
+        if (snapshotBitmap != null && !showSnapshotOverlay) {
+            ColdLaunchPerf.mark("snapshot_overlay_hidden")
+        }
+    }
     val snapshotAlpha by animateFloatAsState(
         targetValue = if (showSnapshotOverlay) 1f else 0f,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "epub_snapshot_fade",
     )
+    val nativeCaptureLayer = rememberGraphicsLayer()
+    val snapshotCaptureScope = rememberCoroutineScope()
+    val captureNativeSnapshot: () -> Unit = {
+        val sig = snapshotSignature
+        if (
+            state.settings.epubLastPageSnapshotEnabled &&
+            isNativeTextRender &&
+            nativeFirstPaintReady &&
+            !state.isLoading &&
+            effectiveBookId.isNotBlank() &&
+            sig != null &&
+            pageSnapshotCache != null
+        ) {
+            snapshotCaptureScope.launch {
+                runCatching {
+                    val raw = nativeCaptureLayer.toImageBitmap().asAndroidBitmap()
+                    val softwareBmp =
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && raw.config == Bitmap.Config.HARDWARE) {
+                            raw.copy(Bitmap.Config.ARGB_8888, false)
+                        } else {
+                            raw
+                        }
+                    if (softwareBmp != null) {
+                        pageSnapshotCache.saveAsync(effectiveBookId, softwareBmp, sig)
+                    }
+                }
+            }
+        }
+    }
+    DisposableEffect(
+        textNavigatorController,
+        effectiveBookId,
+        snapshotSignature,
+        isNativeTextRender,
+        nativeFirstPaintReady,
+        state.isLoading,
+    ) {
+        textNavigatorController.captureSnapshot = captureNativeSnapshot
+        onDispose {
+            if (textNavigatorController.captureSnapshot === captureNativeSnapshot) {
+                textNavigatorController.captureSnapshot = null
+            }
+        }
+    }
+    LaunchedEffect(
+        effectiveBookId,
+        isNativeTextRender,
+        nativeFirstPaintReady,
+        state.isLoading,
+        state.showOverlay,
+        state.currentLocator,
+        snapshotSignature,
+        state.settings.epubLastPageSnapshotEnabled,
+    ) {
+        if (
+            isNativeTextRender &&
+            nativeFirstPaintReady &&
+            !state.isLoading &&
+            !state.showOverlay &&
+            state.settings.epubLastPageSnapshotEnabled
+        ) {
+            delay(900L)
+            captureNativeSnapshot()
+        }
+    }
     val currentChapterTitle = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: ""
     var comicRtl by rememberSaveable(book?.id?.value) { mutableStateOf(false) }
     val inlineAnnotations =
@@ -924,10 +1009,10 @@ fun ReaderScreen(
     ) {
         val screenHeight = maxHeight
         val backdropState = rememberQuietGlassBackdropState()
-        val readerGlassStyle = state.settings.readerOverlayGlassStyle
+        val readerGlassStyle = state.settings.effectiveReaderOverlayGlassStyle
         val readerGlassEnabled = readerGlassStyle != TtsPlayerGlassStyle.SOLID
         val readerLiquidGlass = readerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
-        val ttsGlassStyle = state.settings.ttsPlayerGlassStyle
+        val ttsGlassStyle = state.settings.effectiveTtsPlayerGlassStyle
         val ttsGlassEnabled = ttsGlassStyle != TtsPlayerGlassStyle.SOLID
         val ttsLiquidGlass = ttsGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
         val effectiveTtsDimLevel =
@@ -1044,73 +1129,91 @@ fun ReaderScreen(
                             )
                         }
                         isNativeTextRender && book != null -> {
-                            TextBookReaderView(
-                                analyzedBook = analyzedTextBook,
-                                format = book.format,
-                                settings = state.settings,
-                                initialLocator = state.currentLocator,
-                                controller = textNavigatorController,
-                                isStageSettled = isStageSettled,
-                                onLocatorChanged = ::handleReaderLocatorChanged,
-                                onToggleOverlay = callbacks.onToggleOverlay,
-                                onBrightnessDelta = { delta ->
-                                    callbacks.onUpdateSettings { current ->
-                                        val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
-                                        current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
-                                    }
-                                },
-                                onSelectionLookup = callbacks.onOpenLookup,
-                                textWindow = state.textWindow,
-                                onRequestWindowForLine = callbacks.onRequestWindowForLine,
-                                onRequestWindowForProgression = callbacks.onRequestWindowForProgression,
-                                onRequestWindowShift = callbacks.onRequestWindowShift,
-                                focusModeEnabled = state.focusModeEnabled,
-                                onExitFocusMode = { callbacks.onSetFocusMode(false) },
-                                bookmarkRibbonActive =
-                                    !state.showOverlay &&
-                                        !state.focusModeEnabled &&
-                                        (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
-                                annotations = inlineAnnotations,
-                                onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
-                                onVisibleTextPageRangeChanged = callbacks.onVisibleTextPageRangeChanged,
-                                onAddAnnotation = { kind, line, text ->
-                                    callbacks.onAddTextAnnotation(kind, line, text, "")
-                                },
-                                onOpenNoteForSelection = { line, text ->
-                                    pendingNoteLocator = null
-                                    noteDraft =
-                                        NoteEditorDraft(
-                                            selectedText = text,
-                                            lineIndex = line,
-                                            initialKind = AnnotationKind.HIGHLIGHT,
-                                        )
-                                },
-                                onReaderAction = ::executeReaderAction,
-                                onEdgeDragDelta = ::handleEdgeDragDelta,
-                                isTtsPlayerActive = isTtsPlayerActive,
-                                activeTtsSentence = activeTtsSentence,
-                                onTtsTapSentence = { lineIdx, text ->
-                                    if (!isTtsPlayerActive) return@TextBookReaderView
-                                    ttsAutoFollow = true
-                                    callbacks.onTtsTapSentence(lineIdx, null, text)
-                                },
-                                ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
-                                ttsFontScaleMultiplier = animatedTtsFontScale,
-                                onTtsPinchFontScale = { factor ->
-                                    ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
-                                },
-                                onUserScrollDuringTts = {
-                                    if (ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 400L) {
-                                        ttsAutoFollow = false
-                                    }
-                                },
-                                isLayoutDragging = isGhostingLayout,
-                                onLiveGuideGeometryChanged = { liveGuideGeometry = it },
-                                irImageLoader = callbacks.onLoadIrImage,
-                                irSvgRenderer = callbacks.onRenderIrSvg,
-                                irMathRenderer = callbacks.onRenderIrMath,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .drawWithContent {
+                                            nativeCaptureLayer.record {
+                                                this@drawWithContent.drawContent()
+                                            }
+                                            drawLayer(nativeCaptureLayer)
+                                        },
+                            ) {
+                                TextBookReaderView(
+                                    analyzedBook = analyzedTextBook,
+                                    format = book.format,
+                                    settings = state.settings,
+                                    initialLocator = state.currentLocator,
+                                    controller = textNavigatorController,
+                                    isStageSettled = isStageSettled,
+                                    onLocatorChanged = ::handleReaderLocatorChanged,
+                                    onToggleOverlay = callbacks.onToggleOverlay,
+                                    onBrightnessDelta = { delta ->
+                                        callbacks.onUpdateSettings { current ->
+                                            val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
+                                            current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
+                                        }
+                                    },
+                                    onSelectionLookup = callbacks.onOpenLookup,
+                                    textWindow = state.textWindow,
+                                    onRequestWindowForLine = callbacks.onRequestWindowForLine,
+                                    onRequestWindowForProgression = callbacks.onRequestWindowForProgression,
+                                    onRequestWindowShift = callbacks.onRequestWindowShift,
+                                    focusModeEnabled = state.focusModeEnabled,
+                                    onExitFocusMode = { callbacks.onSetFocusMode(false) },
+                                    bookmarkRibbonActive =
+                                        !state.showOverlay &&
+                                            !state.focusModeEnabled &&
+                                            (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
+                                    annotations = inlineAnnotations,
+                                    onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
+                                    onVisibleTextPageRangeChanged = callbacks.onVisibleTextPageRangeChanged,
+                                    onAddAnnotation = { kind, line, text ->
+                                        callbacks.onAddTextAnnotation(kind, line, text, "")
+                                    },
+                                    onOpenNoteForSelection = { line, text ->
+                                        pendingNoteLocator = null
+                                        noteDraft =
+                                            NoteEditorDraft(
+                                                selectedText = text,
+                                                lineIndex = line,
+                                                initialKind = AnnotationKind.HIGHLIGHT,
+                                            )
+                                    },
+                                    onReaderAction = ::executeReaderAction,
+                                    onEdgeDragDelta = ::handleEdgeDragDelta,
+                                    isTtsPlayerActive = isTtsPlayerActive,
+                                    activeTtsSentence = activeTtsSentence,
+                                    onTtsTapSentence = { lineIdx, text ->
+                                        if (!isTtsPlayerActive) return@TextBookReaderView
+                                        ttsAutoFollow = true
+                                        callbacks.onTtsTapSentence(lineIdx, null, text)
+                                    },
+                                    ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
+                                    ttsFontScaleMultiplier = animatedTtsFontScale,
+                                    onTtsPinchFontScale = { factor ->
+                                        ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
+                                    },
+                                    onUserScrollDuringTts = {
+                                        if (ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 400L) {
+                                            ttsAutoFollow = false
+                                        }
+                                    },
+                                    isLayoutDragging = isGhostingLayout,
+                                    onLiveGuideGeometryChanged = { liveGuideGeometry = it },
+                                    onFirstVisualPaint = {
+                                        if (!nativeFirstPaintReady) {
+                                            nativeFirstPaintReady = true
+                                            ColdLaunchPerf.mark("native_first_paint_ready")
+                                        }
+                                    },
+                                    irImageLoader = callbacks.onLoadIrImage,
+                                    irSvgRenderer = callbacks.onRenderIrSvg,
+                                    irMathRenderer = callbacks.onRenderIrMath,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                         openedPublication != null && book != null -> {
                             ReaderNavigatorHost(

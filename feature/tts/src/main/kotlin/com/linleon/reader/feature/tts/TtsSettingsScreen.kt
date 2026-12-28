@@ -126,6 +126,7 @@ fun TtsSettingsScreen(
     onSetTtsPlayerGlassStyle: (TtsPlayerGlassStyle) -> Unit = { style ->
         onSetTtsOverlayBlurEnabled(style != TtsPlayerGlassStyle.SOLID)
     },
+    developerOptionsEnabled: Boolean = false,
     ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
     onSetTtsPlayerDimLevel: (Float) -> Unit = {},
     ttsLiquidGlassDimLevel: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_DIM_LEVEL,
@@ -437,6 +438,7 @@ fun TtsSettingsScreen(
             TtsPlayerStyleCard(
                 glassStyle = ttsPlayerGlassStyle,
                 onSetGlassStyle = onSetTtsPlayerGlassStyle,
+                developerOptionsEnabled = developerOptionsEnabled,
                 dimLevel = ttsPlayerDimLevel,
                 onSetDimLevel = onSetTtsPlayerDimLevel,
                 liquidGlassDimLevel = ttsLiquidGlassDimLevel,
@@ -902,6 +904,7 @@ private fun EngineOptionRow(
 private fun TtsPlayerStyleCard(
     glassStyle: TtsPlayerGlassStyle,
     onSetGlassStyle: (TtsPlayerGlassStyle) -> Unit,
+    developerOptionsEnabled: Boolean = false,
     dimLevel: Float,
     onSetDimLevel: (Float) -> Unit,
     liquidGlassDimLevel: Float,
@@ -918,8 +921,14 @@ private fun TtsPlayerStyleCard(
     onSetShadow: (Float) -> Unit,
     chrome: QuietChromeTokens,
 ) {
-    val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
-    val isLiquid = glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+    val effectiveGlassStyle =
+        if (glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
+            TtsPlayerGlassStyle.FROSTED
+        } else {
+            glassStyle
+        }
+    val isGlass = effectiveGlassStyle != TtsPlayerGlassStyle.SOLID
+    val isLiquid = effectiveGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val activeDim =
         if (isLiquid) {
             liquidGlassDimLevel.coerceIn(
@@ -969,20 +978,34 @@ private fun TtsPlayerStyleCard(
             compactValueStyle,
         )
     val glassStyles =
-        listOf(
-            TtsPlayerGlassStyle.SOLID,
-            TtsPlayerGlassStyle.FROSTED,
-            TtsPlayerGlassStyle.LIQUID_GLASS,
-        )
+        if (developerOptionsEnabled) {
+            listOf(
+                TtsPlayerGlassStyle.SOLID,
+                TtsPlayerGlassStyle.FROSTED,
+                TtsPlayerGlassStyle.LIQUID_GLASS,
+            )
+        } else {
+            listOf(
+                TtsPlayerGlassStyle.SOLID,
+                TtsPlayerGlassStyle.FROSTED,
+            )
+        }
     val glassStyleLabels =
-        listOf(
-            stringResource(UiR.string.tts_player_style_solid_short),
-            stringResource(UiR.string.tts_player_style_frosted_short),
-            stringResource(UiR.string.tts_player_style_liquid_short),
-        )
+        if (developerOptionsEnabled) {
+            listOf(
+                stringResource(UiR.string.tts_player_style_solid_short),
+                stringResource(UiR.string.tts_player_style_frosted_short),
+                stringResource(UiR.string.tts_player_style_liquid_short),
+            )
+        } else {
+            listOf(
+                stringResource(UiR.string.tts_player_style_solid_short),
+                stringResource(UiR.string.tts_player_style_frosted_short),
+            )
+        }
     QuietGroupCard(chrome = chrome) {
         TtsPlayerStylePreview(
-            glassStyle = glassStyle,
+            glassStyle = effectiveGlassStyle,
             dimLevel = activeDim,
             cornerRadiusDp = if (isLiquid) clampedCornerRadius else 18f,
             transparency = clampedTransparency,
@@ -1004,7 +1027,7 @@ private fun TtsPlayerStyleCard(
             )
             QuietSegmentedControl(
                 items = glassStyleLabels,
-                selectedIndex = glassStyles.indexOf(glassStyle).coerceAtLeast(0),
+                selectedIndex = glassStyles.indexOf(effectiveGlassStyle).coerceAtLeast(0),
                 onSelect = { idx -> onSetGlassStyle(glassStyles[idx]) },
                 chrome = chrome,
             )

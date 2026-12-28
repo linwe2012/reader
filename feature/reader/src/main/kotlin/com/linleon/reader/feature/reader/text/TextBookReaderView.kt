@@ -70,6 +70,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -117,6 +118,7 @@ import androidx.compose.ui.zIndex
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.AnnotationKind
 import com.linleon.reader.feature.reader.BatteryLevelIcon
+import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.feature.reader.LiveGuideBand
 import com.linleon.reader.feature.reader.ReaderLiveGuideGeometry
 import com.linleon.reader.feature.reader.TextInlineAnnotation
@@ -161,6 +163,11 @@ class TextReaderNavigatorController {
     internal var jumpToLine: ((Int, Int, Boolean) -> Unit)? = null
     internal var jumpToProgression: ((Double) -> Unit)? = null
     internal var stepPage: ((Int) -> Unit)? = null
+    internal var captureSnapshot: (() -> Unit)? = null
+
+    fun capturePageSnapshot() {
+        captureSnapshot?.invoke()
+    }
 
     fun goToLine(
         lineIndex: Int,
@@ -546,12 +553,15 @@ fun TextBookReaderView(
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
     onLiveGuideGeometryChanged: ((ReaderLiveGuideGeometry) -> Unit)? = null,
+    onFirstVisualPaint: (() -> Unit)? = null,
 ) {
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
     SideEffect {
         if (isStageSettled) stageHasSettled[0] = true
     }
     val adjacentPagesEnabled = isStageSettled || stageHasSettled[0]
+    val latestOnFirstVisualPaint by rememberUpdatedState(onFirstVisualPaint)
+    var firstVisualPaintNotified by remember(controller) { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(context, settings.chineseScriptMode) {
         if (settings.chineseScriptMode != com.linleon.reader.model.ChineseScriptMode.ORIGINAL) {
@@ -1088,7 +1098,13 @@ fun TextBookReaderView(
                                 pages
                             } else {
                                 withContext(Dispatchers.Default) {
-                                    paginateBlocksForViewport(analyzedBook.blocks, metrics)
+                                    val t0 = ColdLaunchPerf.nowMs()
+                                    val res = paginateBlocksForViewport(analyzedBook.blocks, metrics)
+                                    ColdLaunchPerf.mark(
+                                        "paginate_done",
+                                        "ms=${ColdLaunchPerf.nowMs() - t0} blocks=${analyzedBook.blocks.size} pages=${res.size}",
+                                    )
+                                    res
                                 }
                             }
                         val requestedProgression = pendingJumpProgression
@@ -1192,6 +1208,15 @@ fun TextBookReaderView(
                             pendingJumpProgression = null
                         }
                         pageLayoutReady = true
+                    }
+
+                    LaunchedEffect(pageLayoutReady, pages.isNotEmpty()) {
+                        if (pageLayoutReady && pages.isNotEmpty() && !firstVisualPaintNotified) {
+                            withFrameNanos {}
+                            firstVisualPaintNotified = true
+                            ColdLaunchPerf.mark("text_first_visual_paint", "mode=paginated pages=${pages.size}")
+                            latestOnFirstVisualPaint?.invoke()
+                        }
                     }
 
                     var proceduralController by remember { mutableStateOf<PageTurnController?>(null) }
@@ -1759,6 +1784,15 @@ fun TextBookReaderView(
 
                 LaunchedEffect(listState, restoreAtDocumentEnd) {
                     if (restoreAtDocumentEnd) listState.scrollToDocumentEnd(start + blocks.lastIndex)
+                }
+
+                LaunchedEffect(blocks.isNotEmpty()) {
+                    if (blocks.isNotEmpty() && !firstVisualPaintNotified) {
+                        withFrameNanos {}
+                        firstVisualPaintNotified = true
+                        ColdLaunchPerf.mark("text_first_visual_paint", "mode=continuous blocks=${blocks.size}")
+                        latestOnFirstVisualPaint?.invoke()
+                    }
                 }
 
                 // Keep exact reading position when sliding chunk windows or jumping to distant lines.

@@ -181,4 +181,34 @@ class ModelContractTest {
             0.001f,
         )
     }
+
+    @Test
+    fun liquidGlassRequiresDeveloperOptions() {
+        val devOffLiquid =
+            ReaderSettings(
+                developerOptionsEnabled = false,
+                readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
+                ttsPlayerGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
+            )
+        assertEquals(TtsPlayerGlassStyle.FROSTED, devOffLiquid.effectiveReaderOverlayGlassStyle)
+        assertEquals(TtsPlayerGlassStyle.FROSTED, devOffLiquid.effectiveTtsPlayerGlassStyle)
+
+        val devOnLiquid =
+            ReaderSettings(
+                developerOptionsEnabled = true,
+                readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
+                ttsPlayerGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
+            )
+        assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, devOnLiquid.effectiveReaderOverlayGlassStyle)
+        assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, devOnLiquid.effectiveTtsPlayerGlassStyle)
+
+        val devOffStandard =
+            ReaderSettings(
+                developerOptionsEnabled = false,
+                readerOverlayGlassStyle = TtsPlayerGlassStyle.SOLID,
+                ttsPlayerGlassStyle = TtsPlayerGlassStyle.FROSTED,
+            )
+        assertEquals(TtsPlayerGlassStyle.SOLID, devOffStandard.effectiveReaderOverlayGlassStyle)
+        assertEquals(TtsPlayerGlassStyle.FROSTED, devOffStandard.effectiveTtsPlayerGlassStyle)
+    }
 }

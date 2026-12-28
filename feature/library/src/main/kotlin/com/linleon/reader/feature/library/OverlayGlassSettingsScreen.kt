@@ -90,7 +90,7 @@ fun OverlayGlassSettingsScreen(
             ink = MaterialTheme.colorScheme.onBackground,
             accent = MaterialTheme.colorScheme.primary,
         )
-    val activeStyle = settings.readerOverlayGlassStyle
+    val activeStyle = settings.effectiveReaderOverlayGlassStyle
     val isGlass = activeStyle != TtsPlayerGlassStyle.SOLID
     val isLiquid = activeStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val previewConfig =
@@ -110,17 +110,31 @@ fun OverlayGlassSettingsScreen(
             )
         }
     val glassStyles =
-        listOf(
-            TtsPlayerGlassStyle.SOLID,
-            TtsPlayerGlassStyle.FROSTED,
-            TtsPlayerGlassStyle.LIQUID_GLASS,
-        )
+        if (settings.developerOptionsEnabled) {
+            listOf(
+                TtsPlayerGlassStyle.SOLID,
+                TtsPlayerGlassStyle.FROSTED,
+                TtsPlayerGlassStyle.LIQUID_GLASS,
+            )
+        } else {
+            listOf(
+                TtsPlayerGlassStyle.SOLID,
+                TtsPlayerGlassStyle.FROSTED,
+            )
+        }
     val glassStyleLabels =
-        listOf(
-            stringResource(UiR.string.tts_player_style_solid_short),
-            stringResource(UiR.string.tts_player_style_frosted_short),
-            stringResource(UiR.string.tts_player_style_liquid_short),
-        )
+        if (settings.developerOptionsEnabled) {
+            listOf(
+                stringResource(UiR.string.tts_player_style_solid_short),
+                stringResource(UiR.string.tts_player_style_frosted_short),
+                stringResource(UiR.string.tts_player_style_liquid_short),
+            )
+        } else {
+            listOf(
+                stringResource(UiR.string.tts_player_style_solid_short),
+                stringResource(UiR.string.tts_player_style_frosted_short),
+            )
+        }
 
     Scaffold(
         modifier = modifier,

@@ -59,6 +59,7 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
@@ -152,9 +153,16 @@ fun SourcesScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
         ) {
+            val floatingBarClearance = LocalFloatingBottomBarClearance.current
             if (state.activeProfile == null) {
                 LazyColumn(
-                    contentPadding = PaddingValues(spacing.md),
+                    contentPadding =
+                        PaddingValues(
+                            start = spacing.md,
+                            top = spacing.md,
+                            end = spacing.md,
+                            bottom = spacing.md + floatingBarClearance,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     item(key = "your_sources_header") {
@@ -357,7 +365,13 @@ fun SourcesScreen(
                     else -> {
                         val activeProfile = state.activeProfile
                         LazyColumn(
-                            contentPadding = PaddingValues(spacing.md),
+                            contentPadding =
+                                PaddingValues(
+                                    start = spacing.md,
+                                    top = spacing.md,
+                                    end = spacing.md,
+                                    bottom = spacing.md + floatingBarClearance,
+                                ),
                             verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             items(state.currentPage.entries, key = { it.id }) { entry ->

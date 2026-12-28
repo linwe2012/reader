@@ -8,10 +8,10 @@ import org.junit.Test
 
 class PageSnapshotSignatureTest {
     @Test
-    fun skipsSignatureCreationForTextAndKeepsEpubPreview() {
-        assertNull(pageSnapshotSignatureFor(BookFormat.TXT) { error("TXT requested an EPUB snapshot") })
+    fun createsSignatureForEpubAndTextAndSkipsComics() {
+        assertNull(pageSnapshotSignatureFor(BookFormat.CBZ) { error("CBZ requested a page snapshot") })
         val signature = PageSnapshotSignature.from(ReaderSettings(), isDark = false, isLandscape = false, locator = null)
-        for (format in listOf(null, BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3)) {
+        for (format in listOf(null, BookFormat.EPUB, BookFormat.MOBI, BookFormat.AZW3, BookFormat.TXT, BookFormat.MARKDOWN)) {
             assertSame(signature, pageSnapshotSignatureFor(format) { signature })
         }
     }

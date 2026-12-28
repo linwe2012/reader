@@ -50,6 +50,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
+import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -244,9 +245,16 @@ fun ToolboxScreen(
             )
         },
     ) { innerPadding ->
+        val floatingBarClearance = LocalFloatingBottomBarClearance.current
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(spacing.md),
+            contentPadding =
+                PaddingValues(
+                    start = spacing.md,
+                    top = spacing.md,
+                    end = spacing.md,
+                    bottom = spacing.md + floatingBarClearance,
+                ),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             item(key = "encoding_summary") {

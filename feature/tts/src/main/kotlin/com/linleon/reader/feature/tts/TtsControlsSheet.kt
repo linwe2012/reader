@@ -116,6 +116,7 @@ fun TtsDrawerContent(
     ttsPlayerGlassStyle: TtsPlayerGlassStyle =
         if (ttsOverlayBlurEnabled) TtsPlayerGlassStyle.FROSTED else TtsPlayerGlassStyle.SOLID,
     onSetTtsPlayerGlassStyle: ((TtsPlayerGlassStyle) -> Unit)? = null,
+    developerOptionsEnabled: Boolean = false,
     ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
     onSetTtsPlayerDimLevel: ((Float) -> Unit)? = null,
     ttsPlayerTransparency: Float = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
@@ -471,6 +472,7 @@ fun TtsDrawerContent(
             QuietHairlineDivider(chrome)
             TtsDrawerPlayerStyleSection(
                 glassStyle = ttsPlayerGlassStyle,
+                developerOptionsEnabled = developerOptionsEnabled,
                 onSetGlassStyle =
                     onSetTtsPlayerGlassStyle
                         ?: onSetTtsOverlayBlurEnabled?.let { cb ->
@@ -540,6 +542,7 @@ fun TtsDrawerContent(
 private fun TtsDrawerPlayerStyleSection(
     glassStyle: TtsPlayerGlassStyle,
     onSetGlassStyle: ((TtsPlayerGlassStyle) -> Unit)?,
+    developerOptionsEnabled: Boolean = false,
     dimLevel: Float,
     onSetDimLevel: ((Float) -> Unit)?,
     transparency: Float,
@@ -557,8 +560,14 @@ private fun TtsDrawerPlayerStyleSection(
     chrome: QuietChromeTokens,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val isGlass = glassStyle != TtsPlayerGlassStyle.SOLID
-    val isLiquid = glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+    val effectiveGlassStyle =
+        if (glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
+            TtsPlayerGlassStyle.FROSTED
+        } else {
+            glassStyle
+        }
+    val isGlass = effectiveGlassStyle != TtsPlayerGlassStyle.SOLID
+    val isLiquid = effectiveGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val clampedDim =
         if (isLiquid) {
             liquidGlassDimLevel.coerceIn(
@@ -592,7 +601,7 @@ private fun TtsDrawerPlayerStyleSection(
     val blurRadiusInt = clampedBlur.roundToInt()
     val blurShort =
         stringResource(
-            when (glassStyle) {
+            when (effectiveGlassStyle) {
                 TtsPlayerGlassStyle.SOLID -> UiR.string.tts_player_style_solid_short
                 TtsPlayerGlassStyle.FROSTED -> UiR.string.tts_player_style_frosted_short
                 TtsPlayerGlassStyle.LIQUID_GLASS -> UiR.string.tts_player_style_liquid_short
@@ -644,17 +653,31 @@ private fun TtsDrawerPlayerStyleSection(
             ) {
                 if (onSetGlassStyle != null) {
                     val glassStyles =
-                        listOf(
-                            TtsPlayerGlassStyle.SOLID,
-                            TtsPlayerGlassStyle.FROSTED,
-                            TtsPlayerGlassStyle.LIQUID_GLASS,
-                        )
+                        if (developerOptionsEnabled) {
+                            listOf(
+                                TtsPlayerGlassStyle.SOLID,
+                                TtsPlayerGlassStyle.FROSTED,
+                                TtsPlayerGlassStyle.LIQUID_GLASS,
+                            )
+                        } else {
+                            listOf(
+                                TtsPlayerGlassStyle.SOLID,
+                                TtsPlayerGlassStyle.FROSTED,
+                            )
+                        }
                     val glassStyleLabels =
-                        listOf(
-                            stringResource(UiR.string.tts_player_style_solid_short),
-                            stringResource(UiR.string.tts_player_style_frosted_short),
-                            stringResource(UiR.string.tts_player_style_liquid_short),
-                        )
+                        if (developerOptionsEnabled) {
+                            listOf(
+                                stringResource(UiR.string.tts_player_style_solid_short),
+                                stringResource(UiR.string.tts_player_style_frosted_short),
+                                stringResource(UiR.string.tts_player_style_liquid_short),
+                            )
+                        } else {
+                            listOf(
+                                stringResource(UiR.string.tts_player_style_solid_short),
+                                stringResource(UiR.string.tts_player_style_frosted_short),
+                            )
+                        }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -667,7 +690,7 @@ private fun TtsDrawerPlayerStyleSection(
                         )
                         QuietSegmentedControl(
                             items = glassStyleLabels,
-                            selectedIndex = glassStyles.indexOf(glassStyle).coerceAtLeast(0),
+                            selectedIndex = glassStyles.indexOf(effectiveGlassStyle).coerceAtLeast(0),
                             onSelect = { idx -> onSetGlassStyle(glassStyles[idx]) },
                             chrome = chrome,
                         )
@@ -1009,6 +1032,7 @@ fun TtsControlsSheet(
     ttsPlayerGlassStyle: TtsPlayerGlassStyle =
         if (ttsOverlayBlurEnabled) TtsPlayerGlassStyle.FROSTED else TtsPlayerGlassStyle.SOLID,
     onSetTtsPlayerGlassStyle: ((TtsPlayerGlassStyle) -> Unit)? = null,
+    developerOptionsEnabled: Boolean = false,
     ttsPlayerDimLevel: Float = ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL,
     onSetTtsPlayerDimLevel: ((Float) -> Unit)? = null,
     ttsPlayerTransparency: Float = ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY,
@@ -1033,8 +1057,14 @@ fun TtsControlsSheet(
             ink = MaterialTheme.colorScheme.onBackground,
             accent = MaterialTheme.colorScheme.primary,
         )
-    val isGlass = ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
-    val isLiquid = ttsPlayerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+    val effectiveGlassStyle =
+        if (ttsPlayerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
+            TtsPlayerGlassStyle.FROSTED
+        } else {
+            ttsPlayerGlassStyle
+        }
+    val isGlass = effectiveGlassStyle != TtsPlayerGlassStyle.SOLID
+    val isLiquid = effectiveGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val clampedDim =
         if (isLiquid) {
             ttsLiquidGlassDimLevel.coerceIn(
@@ -1138,8 +1168,9 @@ fun TtsControlsSheet(
                 onSetStripQuotesAndSymbols = onSetStripQuotesAndSymbols,
                 ttsOverlayBlurEnabled = ttsOverlayBlurEnabled,
                 onSetTtsOverlayBlurEnabled = onSetTtsOverlayBlurEnabled,
-                ttsPlayerGlassStyle = ttsPlayerGlassStyle,
+                ttsPlayerGlassStyle = effectiveGlassStyle,
                 onSetTtsPlayerGlassStyle = onSetTtsPlayerGlassStyle,
+                developerOptionsEnabled = developerOptionsEnabled,
                 ttsPlayerDimLevel = ttsPlayerDimLevel,
                 onSetTtsPlayerDimLevel = onSetTtsPlayerDimLevel,
                 ttsPlayerTransparency = ttsPlayerTransparency,
