@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1833,7 +1834,7 @@ private fun ReadProgressBadge(progress: Double) {
 }
 
 private const val COMPACT_COVER_MAX_DIM_PX = 240
-private const val GRID_COVER_MAX_DIM_PX = 360
+private const val GRID_COVER_MAX_DIM_PX = 720
 private const val COVER_CACHE_MIN_KB = 48 * 1024
 private const val COVER_CACHE_MAX_KB = 128 * 1024
 private const val COVER_PREFETCH_AHEAD = 36
@@ -1899,7 +1900,10 @@ private object CoverBitmapCache {
             override fun sizeOf(
                 key: String,
                 value: ImageBitmap,
-            ): Int = ((value.width.toLong() * value.height.toLong() * 2L) / 1024L).toInt().coerceAtLeast(1)
+            ): Int {
+                val bytesPerPixel = if (value.config == ImageBitmapConfig.Rgb565) 2L else 4L
+                return ((value.width.toLong() * value.height.toLong() * bytesPerPixel) / 1024L).toInt().coerceAtLeast(1)
+            }
         }
 
     fun isWarmupFull(): Boolean = cache.size() >= (cacheBudgetKb * COVER_WARMUP_FILL_FRACTION).toInt()
@@ -1949,7 +1953,12 @@ private object CoverBitmapCache {
         val opts =
             BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.RGB_565
+                inPreferredConfig =
+                    if (path.endsWith(".png", ignoreCase = true)) {
+                        Bitmap.Config.ARGB_8888
+                    } else {
+                        Bitmap.Config.RGB_565
+                    }
             }
         val decoded = BitmapFactory.decodeFile(path, opts) ?: return null
         val (targetW, targetH) = computeTargetCoverSize(decoded.width, decoded.height, maxDimPx)

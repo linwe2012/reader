@@ -238,7 +238,7 @@ data class CoverLightConfig(
         const val MIN_INTENSITY = 0.0f
         const val MAX_INTENSITY = 5.0f
 
-        const val DEFAULT_X = 0.0f
+        const val DEFAULT_X = -0.5f
         const val DEFAULT_Y = 0.0f
         const val DEFAULT_Z = 2.5f
         const val DEFAULT_INTENSITY = 0.7f

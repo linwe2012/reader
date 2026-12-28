@@ -308,7 +308,7 @@ class ReadiumMetadataExtractor(
                             try {
                                 Canvas(bitmap).drawColor(Color.WHITE)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                saveCoverBitmap(bookId, bitmap)
+                                saveCoverBitmap(bookId, bitmap, maxDimPx = PDF_THUMB_MAX_DIM_PX, lossless = true)
                             } finally {
                                 bitmap.recycle()
                             }
@@ -396,18 +396,23 @@ class ReadiumMetadataExtractor(
     private fun saveCoverBitmap(
         bookId: BookId,
         bitmap: Bitmap,
+        maxDimPx: Int = COVER_MAX_DIM_PX,
+        lossless: Boolean = false,
     ): String {
-        val scaled = scaleBitmapIfNeeded(bitmap)
+        val scaled = scaleBitmapIfNeeded(bitmap, maxDimPx)
         val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
         val encoded = ByteArrayOutputStream()
+        val format = if (lossless) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val quality = if (lossless) 100 else COVER_JPEG_QUALITY
+        val extension = if (lossless) "png" else "jpg"
         try {
-            check(scaled.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, encoded))
+            check(scaled.compress(format, quality, encoded))
         } finally {
             if (scaled !== bitmap) {
                 scaled.recycle()
             }
         }
-        return publishCoverBytes(coversDir, bookId, encoded.toByteArray(), "jpg")
+        return publishCoverBytes(coversDir, bookId, encoded.toByteArray(), extension)
     }
 
     /** Publishes immutable, content-addressed covers so stale refreshes cannot mutate a live path. */
@@ -442,10 +447,13 @@ class ReadiumMetadataExtractor(
         return file.absolutePath
     }
 
-    private fun scaleBitmapIfNeeded(bitmap: Bitmap): Bitmap {
+    private fun scaleBitmapIfNeeded(
+        bitmap: Bitmap,
+        maxDimPx: Int = COVER_MAX_DIM_PX,
+    ): Bitmap {
         val maxDim = maxOf(bitmap.width, bitmap.height)
-        if (maxDim <= COVER_MAX_DIM_PX || maxDim <= 0) return bitmap
-        val ratio = COVER_MAX_DIM_PX.toFloat() / maxDim.toFloat()
+        if (maxDim <= maxDimPx || maxDim <= 0) return bitmap
+        val ratio = maxDimPx.toFloat() / maxDim.toFloat()
         val targetW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val targetH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
@@ -456,7 +464,7 @@ class ReadiumMetadataExtractor(
         private const val MOBI_TEMP_DIR_NAME = "mobi_meta"
         private const val COVER_JPEG_QUALITY = 82
         private const val COVER_MAX_DIM_PX = 480
-        private const val PDF_THUMB_MAX_DIM_PX = 360
+        private const val PDF_THUMB_MAX_DIM_PX = 720
         private const val CBZ_TEMP_PREFIX = "cbz_cover_"
         private const val CBZ_TEMP_SUFFIX = ".cbz"
         private const val TEXT_SAMPLE_BYTES = 8 * 1024
