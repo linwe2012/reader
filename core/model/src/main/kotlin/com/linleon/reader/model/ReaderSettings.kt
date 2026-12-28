@@ -195,14 +195,35 @@ data class CustomFont(
     val supportsVariableWeight: Boolean = false,
 )
 
-/** User-saved custom color theme preset persisted in DataStore. */
+/** User-saved custom color theme preset persisted in DataStore (with optional paired dark variant). */
 data class CustomThemePreset(
     val id: String,
     val name: String,
     val backgroundHex: String,
     val textHex: String,
     val illustrationId: String? = null,
-)
+    val darkBackgroundHex: String? = null,
+    val darkTextHex: String? = null,
+) {
+    val hasPairedDarkVariant: Boolean
+        get() =
+            darkBackgroundHex?.let { ReaderSettings.isValidHexColor(it) } == true &&
+                darkTextHex?.let { ReaderSettings.isValidHexColor(it) } == true
+
+    fun backgroundHexFor(dark: Boolean): String =
+        if (dark) {
+            darkBackgroundHex?.takeIf { ReaderSettings.isValidHexColor(it) } ?: backgroundHex
+        } else {
+            backgroundHex
+        }
+
+    fun textHexFor(dark: Boolean): String =
+        if (dark) {
+            darkTextHex?.takeIf { ReaderSettings.isValidHexColor(it) } ?: textHex
+        } else {
+            textHex
+        }
+}
 
 /** User-imported background texture paired with automatically generated light and dark variants. */
 data class CustomBackgroundTexture(

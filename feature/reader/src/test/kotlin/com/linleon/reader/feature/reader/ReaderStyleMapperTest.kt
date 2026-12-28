@@ -286,4 +286,61 @@ class ReaderStyleMapperTest {
             )
         }
     }
+
+    @Test
+    fun customThemePresetResolvesPairedLightAndDarkColorsWithLegacyFallback() {
+        val paired =
+            com.linleon.reader.model.CustomThemePreset(
+                id = "paired-1",
+                name = "Paired Custom",
+                backgroundHex = "#F5EFE6",
+                textHex = "#2E2A26",
+                darkBackgroundHex = "#1A1E24",
+                darkTextHex = "#D8D4CC",
+            )
+        assertTrue(paired.hasPairedDarkVariant)
+        assertEquals("#F5EFE6", paired.backgroundHexFor(dark = false))
+        assertEquals("#2E2A26", paired.textHexFor(dark = false))
+        assertEquals("#1A1E24", paired.backgroundHexFor(dark = true))
+        assertEquals("#D8D4CC", paired.textHexFor(dark = true))
+
+        val legacy =
+            com.linleon.reader.model.CustomThemePreset(
+                id = "legacy-1",
+                name = "Legacy Custom",
+                backgroundHex = "#EFE8DC",
+                textHex = "#3A332C",
+            )
+        assertFalse(legacy.hasPairedDarkVariant)
+        assertEquals("#EFE8DC", legacy.backgroundHexFor(dark = false))
+        assertEquals("#EFE8DC", legacy.backgroundHexFor(dark = true))
+        assertEquals("#3A332C", legacy.textHexFor(dark = true))
+    }
+
+    @Test
+    fun customLightAndDarkSlotsFollowSystemThemeIndependently() {
+        val settings =
+            ReaderSettings(
+                themePreset = ReaderThemePreset.CUSTOM,
+                readerThemeMode = com.linleon.reader.model.AppThemeMode.SYSTEM,
+                followSystemTheme = true,
+                lightBackgroundHex = "#FFFDF7",
+                lightTextHex = "#33302B",
+                darkBackgroundHex = "#12161C",
+                darkTextHex = "#D6DEE8",
+            )
+        val light =
+            com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                .resolve(settings, systemIsDark = false)
+        assertFalse(light.isDark)
+        assertEquals("#FFFDF7", light.backgroundHex)
+        assertEquals("#33302B", light.textHex)
+
+        val dark =
+            com.linleon.reader.core.ui.theme.ReaderThemeResolver
+                .resolve(settings, systemIsDark = true)
+        assertTrue(dark.isDark)
+        assertEquals("#12161C", dark.backgroundHex)
+        assertEquals("#D6DEE8", dark.textHex)
+    }
 }

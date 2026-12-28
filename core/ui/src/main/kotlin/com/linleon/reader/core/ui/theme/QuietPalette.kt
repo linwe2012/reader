@@ -204,6 +204,25 @@ object QuietReaderPalettes {
             1.00f to "#211D24",
         )
 
+    /** Continuous gradient stops for the Light-mode Paper Base slider. */
+    val paperLightStops: List<Pair<Float, String>> =
+        listOf(
+            0.00f to "#FFFFFF",
+            0.25f to "#F5F1E8",
+            0.50f to "#EEE8DE",
+            0.75f to "#DCCFBE",
+            1.00f to "#C8B7B2",
+        )
+
+    /** Continuous gradient stops for the Dark-mode Paper Base slider. */
+    val paperDarkStops: List<Pair<Float, String>> =
+        listOf(
+            0.00f to "#343B40",
+            0.35f to "#2B3338",
+            0.68f to "#211D24",
+            1.00f to "#141216",
+        )
+
     /** Continuous gradient stops for the Ink Density slider on light paper. */
     val inkLightStops: List<Pair<Float, String>> =
         listOf(

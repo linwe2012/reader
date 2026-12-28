@@ -903,7 +903,9 @@ class RoomAppDataBackupManager(
                         .put("name", p.name)
                         .put("backgroundHex", p.backgroundHex)
                         .put("textHex", p.textHex)
-                        .put("illustrationId", p.illustrationId ?: JSONObject.NULL),
+                        .put("illustrationId", p.illustrationId ?: JSONObject.NULL)
+                        .put("darkBackgroundHex", p.darkBackgroundHex ?: JSONObject.NULL)
+                        .put("darkTextHex", p.darkTextHex ?: JSONObject.NULL),
                 )
             }
         }
@@ -920,6 +922,16 @@ class RoomAppDataBackupManager(
                         backgroundHex = o.optString("backgroundHex", "#FFFFFF"),
                         textHex = o.optString("textHex", "#1A1A1A"),
                         illustrationId = o.optStringOrNull("illustrationId"),
+                        darkBackgroundHex =
+                            o
+                                .optStringOrNull("darkBackgroundHex")
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase(),
+                        darkTextHex =
+                            o
+                                .optStringOrNull("darkTextHex")
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase(),
                     ),
                 )
             }

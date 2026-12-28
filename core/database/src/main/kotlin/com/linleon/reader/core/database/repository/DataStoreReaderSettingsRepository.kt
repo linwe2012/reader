@@ -945,6 +945,14 @@ class DataStoreReaderSettingsRepository(
                     ReaderSettings.normalizeHexColor(preset.backgroundHex, "#FFFFFF"),
                     ReaderSettings.normalizeHexColor(preset.textHex, "#1A1A1A"),
                     preset.illustrationId.orEmpty(),
+                    preset.darkBackgroundHex
+                        ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                        ?.uppercase()
+                        .orEmpty(),
+                    preset.darkTextHex
+                        ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                        ?.uppercase()
+                        .orEmpty(),
                 ).joinToString(FONT_FIELD_SEP) { it.replace(FONT_FIELD_SEP, " ").replace(FONT_RECORD_SEP, " ") }
             }
 
@@ -961,6 +969,18 @@ class DataStoreReaderSettingsRepository(
                         backgroundHex = ReaderSettings.normalizeHexColor(parts[2], "#FFFFFF"),
                         textHex = ReaderSettings.normalizeHexColor(parts[3], "#1A1A1A"),
                         illustrationId = parts.getOrNull(PRESET_FIELD_COUNT)?.trim()?.takeIf { it.isNotEmpty() },
+                        darkBackgroundHex =
+                            parts
+                                .getOrNull(PRESET_FIELD_COUNT + 1)
+                                ?.trim()
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase(),
+                        darkTextHex =
+                            parts
+                                .getOrNull(PRESET_FIELD_COUNT + 2)
+                                ?.trim()
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase(),
                     )
                 }
             }

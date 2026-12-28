@@ -276,9 +276,10 @@ object ReaderThemeResolver {
 
     /** Returns the remembered light-mode (background, text) hex pair. */
     fun resolvedLightPair(settings: ReaderSettings): Pair<String, String> {
+        val explicitBg = settings.lightBackgroundHex?.takeIf { ReaderSettings.isValidHexColor(it) }
+        val explicitFg = settings.lightTextHex?.takeIf { ReaderSettings.isValidHexColor(it) }
         val bg =
-            settings.lightBackgroundHex
-                ?.takeIf { ReaderSettings.isValidHexColor(it) && !isHexDark(it) }
+            explicitBg
                 ?: when (settings.themePreset) {
                     ReaderThemePreset.WARM_SEPIA -> SEPIA_BG_HEX
                     ReaderThemePreset.CUSTOM ->
@@ -288,8 +289,7 @@ object ReaderThemeResolver {
                     else -> DEFAULT_LIGHT_BG_HEX
                 }
         val rawFg =
-            settings.lightTextHex
-                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+            explicitFg
                 ?: when (settings.themePreset) {
                     ReaderThemePreset.WARM_SEPIA -> SEPIA_TEXT_HEX
                     ReaderThemePreset.CUSTOM ->
@@ -302,15 +302,23 @@ object ReaderThemeResolver {
                 }
         val normalizedBg = ReaderSettings.normalizeHexColor(bg, DEFAULT_LIGHT_BG_HEX)
         val normalizedFg = ReaderSettings.normalizeHexColor(rawFg, DEFAULT_LIGHT_TEXT_HEX)
-        val safeFg = if (!isHexDark(normalizedFg)) DEFAULT_LIGHT_TEXT_HEX else normalizedFg
+        val safeFg =
+            if (explicitFg != null) {
+                normalizedFg
+            } else if (!isHexDark(normalizedFg)) {
+                DEFAULT_LIGHT_TEXT_HEX
+            } else {
+                normalizedFg
+            }
         return normalizedBg to safeFg
     }
 
     /** Returns the remembered dark-mode (background, text) hex pair. */
     fun resolvedDarkPair(settings: ReaderSettings): Pair<String, String> {
+        val explicitBg = settings.darkBackgroundHex?.takeIf { ReaderSettings.isValidHexColor(it) }
+        val explicitFg = settings.darkTextHex?.takeIf { ReaderSettings.isValidHexColor(it) }
         val bg =
-            settings.darkBackgroundHex
-                ?.takeIf { ReaderSettings.isValidHexColor(it) && isHexDark(it) }
+            explicitBg
                 ?: when (settings.themePreset) {
                     ReaderThemePreset.OLED_TRUE_BLACK -> OLED_BG_HEX
                     ReaderThemePreset.CUSTOM ->
@@ -320,8 +328,7 @@ object ReaderThemeResolver {
                     else -> DEFAULT_DARK_BG_HEX
                 }
         val rawFg =
-            settings.darkTextHex
-                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+            explicitFg
                 ?: when (settings.themePreset) {
                     ReaderThemePreset.OLED_TRUE_BLACK -> OLED_TEXT_HEX
                     ReaderThemePreset.CUSTOM ->
@@ -334,7 +341,14 @@ object ReaderThemeResolver {
                 }
         val normalizedBg = ReaderSettings.normalizeHexColor(bg, DEFAULT_DARK_BG_HEX)
         val normalizedFg = ReaderSettings.normalizeHexColor(rawFg, DEFAULT_DARK_TEXT_HEX)
-        val safeFg = if (isHexDark(normalizedFg)) DEFAULT_DARK_TEXT_HEX else normalizedFg
+        val safeFg =
+            if (explicitFg != null) {
+                normalizedFg
+            } else if (isHexDark(normalizedFg)) {
+                DEFAULT_DARK_TEXT_HEX
+            } else {
+                normalizedFg
+            }
         return normalizedBg to safeFg
     }
 
@@ -358,21 +372,25 @@ object ReaderThemeResolver {
                     if (systemIsDark) {
                         val darkBg =
                             settings.darkBackgroundHex
-                                ?.takeIf { ReaderSettings.isValidHexColor(it) && isHexDark(it) }
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase()
                                 ?: DEFAULT_DARK_BG_HEX
                         val darkFg =
                             settings.darkTextHex
-                                ?.takeIf { ReaderSettings.isValidHexColor(it) && !isHexDark(it) }
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase()
                                 ?: DEFAULT_DARK_TEXT_HEX
                         darkBg to darkFg
                     } else {
                         val lightBg =
                             settings.lightBackgroundHex
-                                ?.takeIf { ReaderSettings.isValidHexColor(it) && !isHexDark(it) }
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase()
                                 ?: DEFAULT_LIGHT_BG_HEX
                         val lightFg =
                             settings.lightTextHex
-                                ?.takeIf { ReaderSettings.isValidHexColor(it) && isHexDark(it) }
+                                ?.takeIf { ReaderSettings.isValidHexColor(it) }
+                                ?.uppercase()
                                 ?: DEFAULT_LIGHT_TEXT_HEX
                         lightBg to lightFg
                     }

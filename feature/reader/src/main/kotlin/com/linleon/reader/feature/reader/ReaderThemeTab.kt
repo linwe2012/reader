@@ -157,7 +157,7 @@ internal fun ReaderThemeTabContent(
         val matchingSavedPresets =
             remember(settings.savedThemePresets, active.isDark) {
                 settings.savedThemePresets.filter { saved ->
-                    ReaderThemeResolver.isHexDark(saved.backgroundHex) == active.isDark
+                    saved.hasPairedDarkVariant || ReaderThemeResolver.isHexDark(saved.backgroundHex) == active.isDark
                 }
             }
         val themeListState = rememberLazyListState()
@@ -244,8 +244,6 @@ internal fun ReaderThemeTabContent(
                     onClick = {
                         onUpdateSettings { current ->
                             val mode = ReaderThemeResolver.effectiveThemeMode(current)
-                            val lightPair = ReaderThemeResolver.resolvedLightPair(current)
-                            val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
                             val recommendedTexture = preset.recommendedTexture
                             val applyRecommendedTexture =
                                 recommendedTexture != null && current.backgroundTexture == BackgroundTexture.NONE
@@ -255,10 +253,10 @@ internal fun ReaderThemeTabContent(
                                 themePreset = ReaderThemePreset.CUSTOM,
                                 customBackgroundHex = bgHex,
                                 customTextHex = textHex,
-                                lightBackgroundHex = if (active.isDark) lightPair.first else bgHex,
-                                lightTextHex = if (active.isDark) lightPair.second else textHex,
-                                darkBackgroundHex = if (active.isDark) bgHex else darkPair.first,
-                                darkTextHex = if (active.isDark) textHex else darkPair.second,
+                                lightBackgroundHex = preset.lightBackgroundHex,
+                                lightTextHex = preset.lightTextHex,
+                                darkBackgroundHex = preset.darkBackgroundHex,
+                                darkTextHex = preset.darkTextHex,
                                 accentColorHex = accentHex,
                                 backgroundTexture =
                                     if (applyRecommendedTexture) recommendedTexture else current.backgroundTexture,
@@ -272,15 +270,17 @@ internal fun ReaderThemeTabContent(
                 )
             }
             items(matchingSavedPresets, key = { "saved_${it.id}" }) { saved ->
+                val savedBgHex = saved.backgroundHexFor(active.isDark)
+                val savedTextHex = saved.textHexFor(active.isDark)
                 val derivedAccentHex =
-                    QuietReaderPalettes.mixHexColors(saved.textHex, saved.backgroundHex, CUSTOM_ACCENT_MIX_FRACTION)
+                    QuietReaderPalettes.mixHexColors(savedTextHex, savedBgHex, CUSTOM_ACCENT_MIX_FRACTION)
                 QuietAmbientThemeCard(
                     title = saved.name,
-                    subtitle = "${saved.backgroundHex} · ${saved.textHex}",
+                    subtitle = "$savedBgHex · $savedTextHex",
                     illustrationId = saved.illustrationId ?: "custom:${saved.id}",
-                    bgHex = saved.backgroundHex,
+                    bgHex = savedBgHex,
                     accentHex = derivedAccentHex,
-                    inkHex = saved.textHex,
+                    inkHex = savedTextHex,
                     selected = settings.activeCustomPresetId == saved.id,
                     chrome = chrome,
                     onClick = {
@@ -288,17 +288,44 @@ internal fun ReaderThemeTabContent(
                             val mode = ReaderThemeResolver.effectiveThemeMode(current)
                             val lightPair = ReaderThemeResolver.resolvedLightPair(current)
                             val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
-                            val savedDark = ReaderThemeResolver.isHexDark(saved.backgroundHex)
+                            val nextLightBg =
+                                if (saved.hasPairedDarkVariant || !ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+                                    saved.backgroundHex
+                                } else {
+                                    lightPair.first
+                                }
+                            val nextLightFg =
+                                if (saved.hasPairedDarkVariant || !ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+                                    saved.textHex
+                                } else {
+                                    lightPair.second
+                                }
+                            val nextDarkBg =
+                                if (saved.hasPairedDarkVariant) {
+                                    saved.darkBackgroundHex ?: darkPair.first
+                                } else if (ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+                                    saved.backgroundHex
+                                } else {
+                                    darkPair.first
+                                }
+                            val nextDarkFg =
+                                if (saved.hasPairedDarkVariant) {
+                                    saved.darkTextHex ?: darkPair.second
+                                } else if (ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+                                    saved.textHex
+                                } else {
+                                    darkPair.second
+                                }
                             current.copy(
                                 readerThemeMode = mode,
                                 followSystemTheme = mode == AppThemeMode.SYSTEM,
                                 themePreset = ReaderThemePreset.CUSTOM,
-                                customBackgroundHex = saved.backgroundHex,
-                                customTextHex = saved.textHex,
-                                lightBackgroundHex = if (savedDark) lightPair.first else saved.backgroundHex,
-                                lightTextHex = if (savedDark) lightPair.second else saved.textHex,
-                                darkBackgroundHex = if (savedDark) saved.backgroundHex else darkPair.first,
-                                darkTextHex = if (savedDark) saved.textHex else darkPair.second,
+                                customBackgroundHex = savedBgHex,
+                                customTextHex = savedTextHex,
+                                lightBackgroundHex = nextLightBg,
+                                lightTextHex = nextLightFg,
+                                darkBackgroundHex = nextDarkBg,
+                                darkTextHex = nextDarkFg,
                                 activeCustomPresetId = saved.id,
                             )
                         }

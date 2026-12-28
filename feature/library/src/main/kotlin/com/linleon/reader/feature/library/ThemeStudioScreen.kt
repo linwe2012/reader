@@ -110,6 +110,7 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.core.ui.theme.localizedLabel
+import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomThemePreset
@@ -204,6 +205,7 @@ fun ThemeStudioScreen(
                             resolvedBgHex = resolved.backgroundHex,
                             resolvedInkHex = resolved.textHex,
                             isPaperDark = resolved.isDark,
+                            systemDark = systemDark,
                             accentColorHex = accentColorHex,
                             chrome = chrome,
                             onOpenCustomTab = { scope.launch { pagerState.animateScrollToPage(1) } },
@@ -213,8 +215,7 @@ fun ThemeStudioScreen(
                     } else {
                         CustomPaletteStudioTab(
                             settings = settings,
-                            resolvedBgHex = resolved.backgroundHex,
-                            resolvedInkHex = resolved.textHex,
+                            isPaperDark = resolved.isDark,
                             accentColorHex = accentColorHex,
                             chrome = chrome,
                             onUpdateAccentColor = onUpdateAccentColor,
@@ -472,6 +473,7 @@ private fun PresetsStudioTab(
     resolvedBgHex: String,
     resolvedInkHex: String,
     isPaperDark: Boolean,
+    systemDark: Boolean,
     accentColorHex: String?,
     chrome: QuietChromeTokens,
     onOpenCustomTab: () -> Unit,
@@ -480,25 +482,32 @@ private fun PresetsStudioTab(
 ) {
     val featuredPresets = QuietReaderPalettes.readingPresets
     val activeAccentHex = accentColorHex?.takeIf { ReaderSettings.isValidHexColor(it) } ?: "#8C98A0"
-    val inkStops = if (isPaperDark) QuietReaderPalettes.inkDarkStops else QuietReaderPalettes.inkLightStops
+    val activeMode = remember(settings) { ReaderThemeResolver.effectiveThemeMode(settings) }
+    val lightPair = remember(settings) { ReaderThemeResolver.resolvedLightPair(settings) }
+    val darkPair = remember(settings) { ReaderThemeResolver.resolvedDarkPair(settings) }
+    val underlyingBgHex = if (isPaperDark) darkPair.first else lightPair.first
+    val underlyingInkHex = if (isPaperDark) darkPair.second else lightPair.second
 
-    var basePos by remember(resolvedBgHex) {
-        mutableFloatStateOf(QuietReaderPalettes.estimateSliderPosition(QuietReaderPalettes.paperBaseStops, resolvedBgHex))
+    var editingDark by remember(isPaperDark) { mutableStateOf(isPaperDark) }
+    val (editingBgHex, editingInkHex) = if (editingDark) darkPair else lightPair
+    val paperStops = if (editingDark) QuietReaderPalettes.paperDarkStops else QuietReaderPalettes.paperLightStops
+    val inkStops = if (editingDark) QuietReaderPalettes.inkDarkStops else QuietReaderPalettes.inkLightStops
+
+    var basePos by remember(editingBgHex, editingDark) {
+        mutableFloatStateOf(QuietReaderPalettes.estimateSliderPosition(paperStops, editingBgHex))
     }
-    var inkPos by remember(resolvedInkHex, isPaperDark) {
-        mutableFloatStateOf(QuietReaderPalettes.estimateSliderPosition(inkStops, resolvedInkHex))
+    var inkPos by remember(editingInkHex, editingDark) {
+        mutableFloatStateOf(QuietReaderPalettes.estimateSliderPosition(inkStops, editingInkHex))
     }
     var accentPos by remember(activeAccentHex) {
         mutableFloatStateOf(QuietReaderPalettes.estimateSliderPosition(QuietReaderPalettes.accentStops, activeAccentHex))
     }
 
     val isBuiltInPresetSelected =
-        !settings.followSystemTheme &&
-            settings.themePreset == ReaderThemePreset.CUSTOM &&
-            settings.activeCustomPresetId == null &&
+        settings.activeCustomPresetId == null &&
             featuredPresets.any { preset ->
-                settings.customBackgroundHex.equals(preset.backgroundHex, ignoreCase = true) &&
-                    settings.customTextHex.equals(preset.textHex, ignoreCase = true)
+                underlyingBgHex.equals(preset.backgroundHexFor(isPaperDark), ignoreCase = true) &&
+                    underlyingInkHex.equals(preset.textHexFor(isPaperDark), ignoreCase = true)
             }
     val activeSavedPreset =
         settings.activeCustomPresetId?.let { activeId ->
@@ -507,7 +516,45 @@ private fun PresetsStudioTab(
     val latestSavedPreset = activeSavedPreset ?: settings.savedThemePresets.lastOrNull()
     val isCustomActive =
         !isBuiltInPresetSelected &&
-            (activeSavedPreset != null || (!settings.followSystemTheme && settings.themePreset == ReaderThemePreset.CUSTOM))
+            (activeSavedPreset != null || settings.themePreset == ReaderThemePreset.CUSTOM)
+
+    val modeOptions = listOf(AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.SYSTEM)
+    val modeLabels =
+        listOf(
+            stringResource(UiR.string.reader_theme_light),
+            stringResource(UiR.string.settings_dark),
+            stringResource(UiR.string.reader_theme_system),
+        )
+    QuietSegmentedControl(
+        items = modeLabels,
+        selectedIndex = modeOptions.indexOf(activeMode).coerceAtLeast(0),
+        onSelect = { index ->
+            val nextMode = modeOptions[index]
+            onUpdateSettings { current ->
+                val curLight = ReaderThemeResolver.resolvedLightPair(current)
+                val curDark = ReaderThemeResolver.resolvedDarkPair(current)
+                val targetDark =
+                    when (nextMode) {
+                        AppThemeMode.DARK -> true
+                        AppThemeMode.LIGHT -> false
+                        AppThemeMode.SYSTEM -> systemDark
+                    }
+                val (targetBg, targetFg) = if (targetDark) curDark else curLight
+                current.copy(
+                    readerThemeMode = nextMode,
+                    followSystemTheme = nextMode == AppThemeMode.SYSTEM,
+                    themePreset = ReaderThemePreset.CUSTOM,
+                    customBackgroundHex = targetBg,
+                    customTextHex = targetFg,
+                    lightBackgroundHex = curLight.first,
+                    lightTextHex = curLight.second,
+                    darkBackgroundHex = curDark.first,
+                    darkTextHex = curDark.second,
+                )
+            }
+        },
+        chrome = chrome,
+    )
 
     StudioSectionLabel(stringResource(UiR.string.theme_studio_ambient_themes), chrome)
     featuredPresets.chunked(2).forEach { rowPresets ->
@@ -516,40 +563,52 @@ private fun PresetsStudioTab(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             rowPresets.forEach { preset ->
+                val presetBgHex = preset.backgroundHexFor(isPaperDark)
+                val presetInkHex = preset.textHexFor(isPaperDark)
+                val presetAccentHex = preset.accentHexFor(isPaperDark)
                 val isSelected =
-                    !settings.followSystemTheme &&
-                        settings.themePreset == ReaderThemePreset.CUSTOM &&
-                        settings.activeCustomPresetId == null &&
-                        settings.customBackgroundHex.equals(preset.backgroundHex, ignoreCase = true) &&
-                        settings.customTextHex.equals(preset.textHex, ignoreCase = true)
+                    settings.activeCustomPresetId == null &&
+                        underlyingBgHex.equals(presetBgHex, ignoreCase = true) &&
+                        underlyingInkHex.equals(presetInkHex, ignoreCase = true)
                 QuietAmbientThemeCard(
                     preset = preset,
+                    bgHex = presetBgHex,
+                    accentHex = presetAccentHex,
+                    inkHex = presetInkHex,
                     selected = isSelected,
                     chrome = chrome,
                     onClick = {
-                        onUpdateSettings {
+                        onUpdateSettings { current ->
+                            val mode = ReaderThemeResolver.effectiveThemeMode(current)
                             val recommendedTexture = preset.recommendedTexture
                             val applyRecommendedTexture =
-                                recommendedTexture != null && it.backgroundTexture == BackgroundTexture.NONE
-                            it.copy(
+                                recommendedTexture != null && current.backgroundTexture == BackgroundTexture.NONE
+                            current.copy(
+                                readerThemeMode = mode,
+                                followSystemTheme = mode == AppThemeMode.SYSTEM,
                                 themePreset = ReaderThemePreset.CUSTOM,
-                                followSystemTheme = false,
-                                customBackgroundHex = preset.backgroundHex,
-                                customTextHex = preset.textHex,
-                                accentColorHex = preset.accentHex,
+                                customBackgroundHex = presetBgHex,
+                                customTextHex = presetInkHex,
+                                lightBackgroundHex = preset.lightBackgroundHex,
+                                lightTextHex = preset.lightTextHex,
+                                darkBackgroundHex = preset.darkBackgroundHex,
+                                darkTextHex = preset.darkTextHex,
+                                accentColorHex = presetAccentHex,
                                 backgroundTexture =
-                                    if (applyRecommendedTexture) recommendedTexture else it.backgroundTexture,
+                                    if (applyRecommendedTexture) recommendedTexture else current.backgroundTexture,
                                 backgroundTextureIntensity =
-                                    if (applyRecommendedTexture) WARM_NIGHT_TEXTURE_INTENSITY else it.backgroundTextureIntensity,
+                                    if (applyRecommendedTexture) WARM_NIGHT_TEXTURE_INTENSITY else current.backgroundTextureIntensity,
                                 activeCustomPresetId = null,
                             )
                         }
-                        onUpdateAccentColor(preset.accentHex)
+                        onUpdateAccentColor(presetAccentHex)
                     },
                     modifier = Modifier.weight(1f),
                 )
             }
             if (rowPresets.size == 1) {
+                val savedBgHex = latestSavedPreset?.backgroundHexFor(isPaperDark)
+                val savedInkHex = latestSavedPreset?.textHexFor(isPaperDark)
                 val customCardTitle =
                     when {
                         isCustomActive -> activeSavedPreset?.name ?: stringResource(UiR.string.theme_studio_tab_custom)
@@ -559,26 +618,26 @@ private fun PresetsStudioTab(
                 val customCardSubtitle =
                     when {
                         isCustomActive -> "$resolvedBgHex · $resolvedInkHex"
-                        latestSavedPreset != null -> "${latestSavedPreset.backgroundHex} · ${latestSavedPreset.textHex}"
+                        savedBgHex != null && savedInkHex != null -> "$savedBgHex · $savedInkHex"
                         else -> stringResource(UiR.string.theme_studio_custom_card_sub)
                     }
                 val customCardBgHex =
                     when {
                         isCustomActive -> resolvedBgHex
-                        latestSavedPreset != null -> latestSavedPreset.backgroundHex
+                        savedBgHex != null -> savedBgHex
                         else -> resolvedBgHex
                     }
                 val customCardInkHex =
                     when {
                         isCustomActive -> resolvedInkHex
-                        latestSavedPreset != null -> latestSavedPreset.textHex
+                        savedInkHex != null -> savedInkHex
                         else -> resolvedInkHex
                     }
                 val customCardAccentHex =
                     when {
                         isCustomActive -> activeAccentHex
-                        latestSavedPreset != null ->
-                            QuietReaderPalettes.mixHexColors(latestSavedPreset.textHex, latestSavedPreset.backgroundHex, 0.42f)
+                        savedBgHex != null && savedInkHex != null ->
+                            QuietReaderPalettes.mixHexColors(savedInkHex, savedBgHex, 0.42f)
                         else -> activeAccentHex
                     }
                 val customCardIllustrationId =
@@ -598,15 +657,7 @@ private fun PresetsStudioTab(
                     chrome = chrome,
                     onClick = {
                         if (!isCustomActive && latestSavedPreset != null) {
-                            onUpdateSettings {
-                                it.copy(
-                                    themePreset = ReaderThemePreset.CUSTOM,
-                                    followSystemTheme = false,
-                                    customBackgroundHex = latestSavedPreset.backgroundHex,
-                                    customTextHex = latestSavedPreset.textHex,
-                                    activeCustomPresetId = latestSavedPreset.id,
-                                )
-                            }
+                            onUpdateSettings { applySavedThemePreset(it, latestSavedPreset, isPaperDark) }
                         } else {
                             onOpenCustomTab()
                         }
@@ -678,81 +729,85 @@ private fun PresetsStudioTab(
         ) {
             Text(stringResource(UiR.string.theme_studio_custom_palette), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
             Text(
-                text = "$resolvedBgHex · $resolvedInkHex",
+                text = "$editingBgHex · $editingInkHex",
                 style = MaterialTheme.typography.labelSmall,
                 color = chrome.inkMuted,
             )
         }
 
-        SliderHeaderRow(stringResource(UiR.string.theme_studio_paper_base), resolvedBgHex, chrome)
+        QuietSegmentedControl(
+            items = listOf(stringResource(UiR.string.reader_theme_light), stringResource(UiR.string.settings_dark)),
+            selectedIndex = if (editingDark) 1 else 0,
+            onSelect = { idx -> editingDark = idx == 1 },
+            chrome = chrome,
+        )
+
+        SliderHeaderRow(stringResource(UiR.string.theme_studio_paper_base), editingBgHex, chrome)
         QuietPaletteSlider(
             position = basePos,
-            stops = QuietReaderPalettes.paperBaseStops,
-            selectedColor = QuietReaderPalettes.parseHexColor(resolvedBgHex),
+            stops = paperStops,
+            selectedColor = QuietReaderPalettes.parseHexColor(editingBgHex),
             borderColor = chrome.border,
             onPositionChange = { pos ->
                 basePos = pos
-                val nextBg = QuietReaderPalettes.sampleHexGradient(QuietReaderPalettes.paperBaseStops, pos)
-                val nextDark = QuietReaderPalettes.relativeLuminance(QuietReaderPalettes.parseHexColor(nextBg)) < 0.24
-                val nextInk =
-                    if (nextDark != isPaperDark) {
-                        if (nextDark) "#E6E0D6" else "#4E463E"
-                    } else {
-                        resolvedInkHex
-                    }
-                onUpdateSettings {
-                    it.copy(
-                        themePreset = ReaderThemePreset.CUSTOM,
-                        followSystemTheme = false,
-                        customBackgroundHex = nextBg,
-                        customTextHex = nextInk,
-                        activeCustomPresetId = null,
+                val nextBg = QuietReaderPalettes.sampleHexGradient(paperStops, pos)
+                onUpdateSettings { current ->
+                    updateCustomPaletteSlot(
+                        current = current,
+                        forDark = editingDark,
+                        bgHex = nextBg,
+                        textHex = editingInkHex,
+                        isCurrentlyDark = isPaperDark,
                     )
                 }
             },
         )
         SliderCaptionRow(
-            stringResource(UiR.string.theme_studio_caption_warm_white),
-            stringResource(UiR.string.theme_studio_caption_oat_linen),
-            stringResource(UiR.string.theme_studio_caption_warm_night),
+            if (editingDark) {
+                stringResource(UiR.string.theme_studio_caption_warm_night)
+            } else {
+                stringResource(UiR.string.theme_studio_caption_warm_white)
+            },
+            if (editingDark) "" else stringResource(UiR.string.theme_studio_caption_oat_linen),
+            if (editingDark) {
+                stringResource(UiR.string.theme_tab_oled_black)
+            } else {
+                stringResource(UiR.string.theme_studio_caption_soft_slate)
+            },
             chrome,
         )
 
         QuietHairlineDivider(chrome)
 
-        SliderHeaderRow(stringResource(UiR.string.theme_studio_ink_density), resolvedInkHex, chrome)
+        SliderHeaderRow(stringResource(UiR.string.theme_studio_ink_density), editingInkHex, chrome)
         QuietPaletteSlider(
             position = inkPos,
             stops = inkStops,
-            selectedColor = QuietReaderPalettes.parseHexColor(resolvedInkHex),
+            selectedColor = QuietReaderPalettes.parseHexColor(editingInkHex),
             borderColor = chrome.border,
             onPositionChange = { pos ->
                 inkPos = pos
                 val nextInk = QuietReaderPalettes.sampleHexGradient(inkStops, pos)
-                onUpdateSettings {
-                    it.copy(
-                        themePreset = ReaderThemePreset.CUSTOM,
-                        followSystemTheme = false,
-                        customBackgroundHex = resolvedBgHex,
-                        customTextHex = nextInk,
-                        activeCustomPresetId = null,
+                onUpdateSettings { current ->
+                    updateCustomPaletteSlot(
+                        current = current,
+                        forDark = editingDark,
+                        bgHex = editingBgHex,
+                        textHex = nextInk,
+                        isCurrentlyDark = isPaperDark,
                     )
                 }
             },
         )
         SliderCaptionRow(
-            if (isPaperDark) {
-                stringResource(
-                    UiR.string.theme_studio_caption_warm_paper,
-                )
+            if (editingDark) {
+                stringResource(UiR.string.theme_studio_caption_warm_paper)
             } else {
                 stringResource(UiR.string.theme_studio_caption_deep_umber)
             },
             "",
-            if (isPaperDark) {
-                stringResource(
-                    UiR.string.theme_studio_caption_muted_ash,
-                )
+            if (editingDark) {
+                stringResource(UiR.string.theme_studio_caption_muted_ash)
             } else {
                 stringResource(UiR.string.theme_studio_caption_soft_slate)
             },
@@ -1052,33 +1107,118 @@ private fun PresetsStudioTab(
 
 private enum class CustomColorChannel { PAPER, INK, ACCENT }
 
+private fun updateCustomPaletteSlot(
+    current: ReaderSettings,
+    forDark: Boolean,
+    bgHex: String,
+    textHex: String,
+    isCurrentlyDark: Boolean,
+): ReaderSettings {
+    val mode = ReaderThemeResolver.effectiveThemeMode(current)
+    val lightPair = ReaderThemeResolver.resolvedLightPair(current)
+    val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
+    val nextLightBg = if (forDark) lightPair.first else bgHex
+    val nextLightFg = if (forDark) lightPair.second else textHex
+    val nextDarkBg = if (forDark) bgHex else darkPair.first
+    val nextDarkFg = if (forDark) textHex else darkPair.second
+    val activeBg = if (isCurrentlyDark) nextDarkBg else nextLightBg
+    val activeFg = if (isCurrentlyDark) nextDarkFg else nextLightFg
+    return current.copy(
+        readerThemeMode = mode,
+        followSystemTheme = mode == AppThemeMode.SYSTEM,
+        themePreset = ReaderThemePreset.CUSTOM,
+        customBackgroundHex = activeBg,
+        customTextHex = activeFg,
+        lightBackgroundHex = nextLightBg,
+        lightTextHex = nextLightFg,
+        darkBackgroundHex = nextDarkBg,
+        darkTextHex = nextDarkFg,
+        activeCustomPresetId = null,
+    )
+}
+
+private fun applySavedThemePreset(
+    current: ReaderSettings,
+    saved: CustomThemePreset,
+    isCurrentlyDark: Boolean,
+): ReaderSettings {
+    val mode = ReaderThemeResolver.effectiveThemeMode(current)
+    val lightPair = ReaderThemeResolver.resolvedLightPair(current)
+    val darkPair = ReaderThemeResolver.resolvedDarkPair(current)
+    val nextLightBg =
+        if (saved.hasPairedDarkVariant || !ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+            saved.backgroundHex
+        } else {
+            lightPair.first
+        }
+    val nextLightFg =
+        if (saved.hasPairedDarkVariant || !ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+            saved.textHex
+        } else {
+            lightPair.second
+        }
+    val nextDarkBg =
+        if (saved.hasPairedDarkVariant) {
+            saved.darkBackgroundHex ?: darkPair.first
+        } else if (ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+            saved.backgroundHex
+        } else {
+            darkPair.first
+        }
+    val nextDarkFg =
+        if (saved.hasPairedDarkVariant) {
+            saved.darkTextHex ?: darkPair.second
+        } else if (ReaderThemeResolver.isHexDark(saved.backgroundHex)) {
+            saved.textHex
+        } else {
+            darkPair.second
+        }
+    val activeBg = if (isCurrentlyDark) nextDarkBg else nextLightBg
+    val activeFg = if (isCurrentlyDark) nextDarkFg else nextLightFg
+    return current.copy(
+        readerThemeMode = mode,
+        followSystemTheme = mode == AppThemeMode.SYSTEM,
+        themePreset = ReaderThemePreset.CUSTOM,
+        customBackgroundHex = activeBg,
+        customTextHex = activeFg,
+        lightBackgroundHex = nextLightBg,
+        lightTextHex = nextLightFg,
+        darkBackgroundHex = nextDarkBg,
+        darkTextHex = nextDarkFg,
+        activeCustomPresetId = saved.id,
+    )
+}
+
 @Composable
 private fun CustomPaletteStudioTab(
     settings: ReaderSettings,
-    resolvedBgHex: String,
-    resolvedInkHex: String,
+    isPaperDark: Boolean,
     accentColorHex: String?,
     chrome: QuietChromeTokens,
     onUpdateAccentColor: (String?) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
 ) {
     val activeAccentHex = accentColorHex?.takeIf { ReaderSettings.isValidHexColor(it) } ?: "#8C98A0"
+    var editingDark by remember(isPaperDark) { mutableStateOf(isPaperDark) }
+    val lightPair = remember(settings) { ReaderThemeResolver.resolvedLightPair(settings) }
+    val darkPair = remember(settings) { ReaderThemeResolver.resolvedDarkPair(settings) }
+    val (editingBgHex, editingInkHex) = if (editingDark) darkPair else lightPair
     var selectedChannel by remember { mutableStateOf(CustomColorChannel.PAPER) }
     val activeHex =
         when (selectedChannel) {
-            CustomColorChannel.PAPER -> resolvedBgHex
-            CustomColorChannel.INK -> resolvedInkHex
+            CustomColorChannel.PAPER -> editingBgHex
+            CustomColorChannel.INK -> editingInkHex
             CustomColorChannel.ACCENT -> activeAccentHex
         }
 
     // Preserve HSV state while dragging so hue never jumps when saturation or value approaches 0.
-    val initialHsv = remember(selectedChannel) { hexToHsv(activeHex) }
-    var hue by remember(selectedChannel) { mutableFloatStateOf(initialHsv[0]) }
-    var sat by remember(selectedChannel) { mutableFloatStateOf(initialHsv[1]) }
-    var value by remember(selectedChannel) { mutableFloatStateOf(initialHsv[2]) }
-    var hexInput by remember(selectedChannel, activeHex) { mutableStateOf(activeHex) }
+    val initialHsv = remember(selectedChannel, editingDark) { hexToHsv(activeHex) }
+    var hue by remember(selectedChannel, editingDark) { mutableFloatStateOf(initialHsv[0]) }
+    var sat by remember(selectedChannel, editingDark) { mutableFloatStateOf(initialHsv[1]) }
+    var value by remember(selectedChannel, editingDark) { mutableFloatStateOf(initialHsv[2]) }
+    var hexInput by remember(selectedChannel, editingDark, activeHex) { mutableStateOf(activeHex) }
 
-    LaunchedEffect(activeHex, selectedChannel) {
+    LaunchedEffect(activeHex, selectedChannel, editingDark) {
         val currentPickerHex = hsvToHex(hue, sat, value)
         if (!currentPickerHex.equals(activeHex, ignoreCase = true)) {
             val next = hexToHsv(activeHex)
@@ -1096,23 +1236,23 @@ private fun CustomPaletteStudioTab(
         if (!ReaderSettings.isValidHexColor(normalized)) return
         when (selectedChannel) {
             CustomColorChannel.PAPER ->
-                onUpdateSettings {
-                    it.copy(
-                        themePreset = ReaderThemePreset.CUSTOM,
-                        followSystemTheme = false,
-                        customBackgroundHex = normalized,
-                        customTextHex = resolvedInkHex,
-                        activeCustomPresetId = null,
+                onUpdateSettings { current ->
+                    updateCustomPaletteSlot(
+                        current = current,
+                        forDark = editingDark,
+                        bgHex = normalized,
+                        textHex = editingInkHex,
+                        isCurrentlyDark = isPaperDark,
                     )
                 }
             CustomColorChannel.INK ->
-                onUpdateSettings {
-                    it.copy(
-                        themePreset = ReaderThemePreset.CUSTOM,
-                        followSystemTheme = false,
-                        customBackgroundHex = resolvedBgHex,
-                        customTextHex = normalized,
-                        activeCustomPresetId = null,
+                onUpdateSettings { current ->
+                    updateCustomPaletteSlot(
+                        current = current,
+                        forDark = editingDark,
+                        bgHex = editingBgHex,
+                        textHex = normalized,
+                        isCurrentlyDark = isPaperDark,
                     )
                 }
             CustomColorChannel.ACCENT -> onUpdateAccentColor(normalized)
@@ -1123,16 +1263,24 @@ private fun CustomPaletteStudioTab(
     var presetName by remember(defaultPresetName) { mutableStateOf(defaultPresetName) }
     var selectedIllustrationId by remember { mutableStateOf(QuietThemeArtworkOptions.first().id) }
 
-    val ratio = QuietReaderPalettes.contrastRatio(resolvedBgHex, resolvedInkHex)
+    val ratio = QuietReaderPalettes.contrastRatio(editingBgHex, editingInkHex)
     val badgeLabel =
         when {
             ratio >= 7.0 -> stringResource(UiR.string.theme_studio_contrast_aaa)
             ratio >= 4.5 -> stringResource(UiR.string.theme_studio_contrast_aa)
             else -> stringResource(UiR.string.theme_studio_contrast_low)
         }
-    val paperColor = QuietReaderPalettes.parseHexColor(resolvedBgHex)
-    val inkColor = QuietReaderPalettes.parseHexColor(resolvedInkHex)
+    val paperColor = QuietReaderPalettes.parseHexColor(editingBgHex)
+    val inkColor = QuietReaderPalettes.parseHexColor(editingInkHex)
     val accentColor = QuietReaderPalettes.parseHexColor(activeAccentHex)
+
+    // 0. Independent Light / Dark custom palette selector
+    QuietSegmentedControl(
+        items = listOf(stringResource(UiR.string.reader_theme_light), stringResource(UiR.string.settings_dark)),
+        selectedIndex = if (editingDark) 1 else 0,
+        onSelect = { idx -> editingDark = idx == 1 },
+        chrome = chrome,
+    )
 
     // 1. Live reading preview + contrast check card
     QuietGroupCard(chrome = chrome) {
@@ -1158,14 +1306,14 @@ private fun CustomPaletteStudioTab(
                 selected = ratio < 4.5,
                 chrome = chrome,
                 onClick = {
-                    val optimized = QuietReaderPalettes.autoOptimizeInkHex(resolvedBgHex, resolvedInkHex)
-                    onUpdateSettings {
-                        it.copy(
-                            themePreset = ReaderThemePreset.CUSTOM,
-                            followSystemTheme = false,
-                            customBackgroundHex = resolvedBgHex,
-                            customTextHex = optimized,
-                            activeCustomPresetId = null,
+                    val optimized = QuietReaderPalettes.autoOptimizeInkHex(editingBgHex, editingInkHex)
+                    onUpdateSettings { current ->
+                        updateCustomPaletteSlot(
+                            current = current,
+                            forDark = editingDark,
+                            bgHex = editingBgHex,
+                            textHex = optimized,
+                            isCurrentlyDark = isPaperDark,
                         )
                     }
                 },
@@ -1199,7 +1347,7 @@ private fun CustomPaletteStudioTab(
                                 .background(accentColor),
                     )
                     Text(
-                        text = "$resolvedBgHex · $resolvedInkHex",
+                        text = "$editingBgHex · $editingInkHex",
                         style = MaterialTheme.typography.labelSmall,
                         color = accentColor,
                     )
@@ -1289,17 +1437,17 @@ private fun CustomPaletteStudioTab(
             },
         )
 
-        // Curated quick swatches for the active channel
+        // Curated quick swatches for the active channel and Light/Dark slot
         Text(
             text = stringResource(UiR.string.theme_studio_quick_swatches),
             style = MaterialTheme.typography.labelMedium,
             color = chrome.inkMuted,
         )
         val swatches =
-            remember(selectedChannel) {
+            remember(selectedChannel, editingDark) {
                 when (selectedChannel) {
-                    CustomColorChannel.PAPER -> PAPER_QUICK_SWATCHES
-                    CustomColorChannel.INK -> INK_QUICK_SWATCHES
+                    CustomColorChannel.PAPER -> if (editingDark) PAPER_DARK_QUICK_SWATCHES else PAPER_LIGHT_QUICK_SWATCHES
+                    CustomColorChannel.INK -> if (editingDark) INK_DARK_QUICK_SWATCHES else INK_LIGHT_QUICK_SWATCHES
                     CustomColorChannel.ACCENT -> ACCENT_QUICK_SWATCHES
                 }
             }
@@ -1365,7 +1513,7 @@ private fun CustomPaletteStudioTab(
                     }
                 },
                 label = stringResource(UiR.string.theme_studio_hex_code),
-                placeholder = "#DCCFBE",
+                placeholder = if (editingDark) "#231F1A" else "#DCCFBE",
                 singleLine = true,
                 chrome = chrome,
                 modifier = Modifier.weight(1f),
@@ -1458,20 +1606,7 @@ private fun CustomPaletteStudioTab(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
-                onClick = {
-                    val isDark = QuietReaderPalettes.relativeLuminance(QuietReaderPalettes.parseHexColor(resolvedBgHex)) < 0.24
-                    val nextBg = if (isDark) "#DCCFBE" else "#231F1A"
-                    val nextInk = if (isDark) "#4E463E" else "#C4B8A2"
-                    onUpdateSettings {
-                        it.copy(
-                            themePreset = ReaderThemePreset.CUSTOM,
-                            followSystemTheme = false,
-                            customBackgroundHex = nextBg,
-                            customTextHex = nextInk,
-                            activeCustomPresetId = null,
-                        )
-                    }
-                },
+                onClick = { editingDark = !editingDark },
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, chrome.border),
                 modifier = Modifier.weight(1f),
@@ -1484,17 +1619,27 @@ private fun CustomPaletteStudioTab(
                         CustomThemePreset(
                             id = UUID.randomUUID().toString(),
                             name = presetName.trim().ifBlank { defaultPresetName },
-                            backgroundHex = resolvedBgHex,
-                            textHex = resolvedInkHex,
+                            backgroundHex = lightPair.first,
+                            textHex = lightPair.second,
                             illustrationId = selectedIllustrationId,
+                            darkBackgroundHex = darkPair.first,
+                            darkTextHex = darkPair.second,
                         )
-                    onUpdateSettings {
-                        it.copy(
+                    onUpdateSettings { current ->
+                        val mode = ReaderThemeResolver.effectiveThemeMode(current)
+                        val activeBg = if (isPaperDark) darkPair.first else lightPair.first
+                        val activeFg = if (isPaperDark) darkPair.second else lightPair.second
+                        current.copy(
+                            readerThemeMode = mode,
+                            followSystemTheme = mode == AppThemeMode.SYSTEM,
                             themePreset = ReaderThemePreset.CUSTOM,
-                            followSystemTheme = false,
-                            customBackgroundHex = item.backgroundHex,
-                            customTextHex = item.textHex,
-                            savedThemePresets = it.savedThemePresets + item,
+                            customBackgroundHex = activeBg,
+                            customTextHex = activeFg,
+                            lightBackgroundHex = lightPair.first,
+                            lightTextHex = lightPair.second,
+                            darkBackgroundHex = darkPair.first,
+                            darkTextHex = darkPair.second,
+                            savedThemePresets = current.savedThemePresets + item,
                             activeCustomPresetId = item.id,
                         )
                     }
@@ -1516,6 +1661,8 @@ private fun CustomPaletteStudioTab(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 settings.savedThemePresets.forEach { saved ->
                     val isActive = settings.activeCustomPresetId == saved.id
+                    val previewBgHex = saved.backgroundHexFor(editingDark)
+                    val previewInkHex = saved.textHexFor(editingDark)
                     Row(
                         modifier =
                             Modifier
@@ -1527,21 +1674,13 @@ private fun CustomPaletteStudioTab(
                                     color = if (isActive) chrome.accent else chrome.borderSubtle,
                                     shape = RoundedCornerShape(12.dp),
                                 ).clickable {
-                                    onUpdateSettings {
-                                        it.copy(
-                                            themePreset = ReaderThemePreset.CUSTOM,
-                                            followSystemTheme = false,
-                                            customBackgroundHex = saved.backgroundHex,
-                                            customTextHex = saved.textHex,
-                                            activeCustomPresetId = saved.id,
-                                        )
-                                    }
+                                    onUpdateSettings { applySavedThemePreset(it, saved, isPaperDark) }
                                 }.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val savedBg = QuietReaderPalettes.parseHexColor(saved.backgroundHex)
-                        val savedInk = QuietReaderPalettes.parseHexColor(saved.textHex)
+                        val savedBg = QuietReaderPalettes.parseHexColor(previewBgHex)
+                        val savedInk = QuietReaderPalettes.parseHexColor(previewInkHex)
                         val savedAccent = QuietReaderPalettes.mixColor(savedInk, savedBg, 0.42f)
                         Box(
                             modifier =
@@ -1795,7 +1934,7 @@ private fun hsvToHex(
     return String.format("#%06X", argb and 0xFFFFFF)
 }
 
-private val PAPER_QUICK_SWATCHES =
+private val PAPER_LIGHT_QUICK_SWATCHES =
     listOf(
         "#FFFFFF",
         "#FBF8F1",
@@ -1804,22 +1943,39 @@ private val PAPER_QUICK_SWATCHES =
         "#EDE3D0",
         "#E6EFE8",
         "#EBF0F4",
+        "#F2E6E2",
+    )
+
+private val PAPER_DARK_QUICK_SWATCHES =
+    listOf(
+        "#26221D",
         "#231F1A",
+        "#211D24",
+        "#1E2328",
         "#1B2026",
+        "#1B221C",
+        "#141414",
         "#000000",
     )
 
-private val INK_QUICK_SWATCHES =
+private val INK_LIGHT_QUICK_SWATCHES =
     listOf(
         "#1A1A1A",
         "#2B2723",
         "#4E463E",
         "#3D4954",
+        "#243026",
         "#5A534C",
-        "#C4B8A2",
-        "#D8D2C5",
-        "#E6E0D6",
+    )
+
+private val INK_DARK_QUICK_SWATCHES =
+    listOf(
         "#F4F1EC",
+        "#E6E0D6",
+        "#D8D2C5",
+        "#C4B8A2",
+        "#C2CDC2",
+        "#B8C4CF",
     )
 
 private val ACCENT_QUICK_SWATCHES =
