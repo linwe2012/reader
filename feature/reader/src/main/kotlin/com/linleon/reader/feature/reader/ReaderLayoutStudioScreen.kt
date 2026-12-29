@@ -164,6 +164,22 @@ fun ReaderLayoutStudioScreen(
                 onUpdateSettings = onUpdateSettings,
             )
 
+            if (settings.showFooterBar) {
+                QuietGroupCard(chrome = chrome) {
+                    Text(
+                        text = stringResource(UiR.string.reader_bottom_status_bar),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                    )
+                    FooterStatusBarBuilder(
+                        settings = settings,
+                        chrome = chrome,
+                        onUpdateSettings = onUpdateSettings,
+                    )
+                }
+            }
+
             QuietGroupCard(chrome = chrome) {
                 GestureSettingsNavRow(
                     presetLabel = settings.gestureConfig.preset.localizedLabel(),

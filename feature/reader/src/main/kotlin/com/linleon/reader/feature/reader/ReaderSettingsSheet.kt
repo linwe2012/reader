@@ -2231,7 +2231,7 @@ private fun QuietSliderLabelRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FooterStatusBarBuilder(
+internal fun FooterStatusBarBuilder(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
