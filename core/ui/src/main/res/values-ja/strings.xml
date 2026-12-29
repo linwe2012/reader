@@ -136,7 +136,8 @@
     <string name="reader_bottom_tab_bar_sub">非表示中は ⋯ に格納され、再表示で元の順序に戻ります。</string>
     <string name="reader_bottom_status_bar">下部ステータスバー</string>
     <string name="reader_bottom_status_bar_sub">読書中に章タイトル・進捗・ページ番号を表示</string>
-    <string name="reader_layout_hint">項目をドラッグして上部バー・⋯ メニュー・下部バー間で移動・並べ替えできます。タップで簡単移動。</string>
+    <string name="reader_layout_controls_title">メニューとバー</string>
+    <string name="reader_layout_hint">ドラッグして並べ替え</string>
     <string name="reader_gestures_hint">各領域をタップして動作を変更。境界線をドラッグしてサイズ調整。</string>
 
     <!-- Dictionary & translate dialog -->

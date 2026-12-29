@@ -200,12 +200,22 @@ internal fun ReaderLayoutEditorBody(
             }
         }
 
-        Text(
-            text = stringResource(UiR.string.reader_layout_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = chrome.inkMuted,
+        Column(
             modifier = Modifier.padding(horizontal = 4.dp),
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(UiR.string.reader_layout_controls_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = chrome.ink,
+            )
+            Text(
+                text = stringResource(UiR.string.reader_layout_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+        }
 
         Box(
             modifier =
