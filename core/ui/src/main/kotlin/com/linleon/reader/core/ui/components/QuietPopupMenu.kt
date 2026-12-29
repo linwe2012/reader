@@ -35,13 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import kotlin.math.roundToInt
 
@@ -94,6 +98,7 @@ fun QuietPopupOverlayHost(
     val popup = state.activePopup ?: return
     val density = LocalDensity.current
     var menuSize by remember(popup.id) { mutableStateOf(IntSize.Zero) }
+    var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     val marginPx = with(density) { 12.dp.toPx() }
     val gapPx = with(density) { 6.dp.toPx() }
 
@@ -101,26 +106,32 @@ fun QuietPopupOverlayHost(
         modifier =
             modifier
                 .fillMaxSize()
-                .pointerInput(popup.id) {
+                .onGloballyPositioned { coords ->
+                    hostOriginInRoot = coords.positionInRoot()
+                }.pointerInput(popup.id) {
                     detectTapGestures { popup.onDismissRequest() }
                 },
     ) {
         val hostWidthPx = with(density) { maxWidth.toPx() }
         val hostHeightPx = with(density) { maxHeight.toPx() }
+        val hostMaxHeight = maxHeight
+        val hasAnchor = !popup.anchorBoundsInRoot.isEmpty
+        val localAnchor = popup.anchorBoundsInRoot.translate(-hostOriginInRoot.x, -hostOriginInRoot.y)
         val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { QUIET_POPUP_MENU_MIN_WIDTH.toPx() })
         val menuH = menuSize.height.toFloat()
 
         val preferredX =
-            (popup.anchorBoundsInRoot.right - menuW).coerceIn(
+            (localAnchor.right - menuW).coerceIn(
                 marginPx,
                 (hostWidthPx - menuW - marginPx).coerceAtLeast(marginPx),
             )
         val preferredY =
-            if (popup.anchorBoundsInRoot.bottom + gapPx + menuH <= hostHeightPx - marginPx || menuH <= 1f) {
-                (popup.anchorBoundsInRoot.bottom + gapPx).coerceAtLeast(marginPx)
+            if (localAnchor.bottom + gapPx + menuH <= hostHeightPx - marginPx || menuH <= 1f) {
+                (localAnchor.bottom + gapPx).coerceAtLeast(marginPx)
             } else {
-                (popup.anchorBoundsInRoot.top - menuH - gapPx).coerceIn(marginPx, (hostHeightPx - menuH - marginPx).coerceAtLeast(marginPx))
+                (localAnchor.top - menuH - gapPx).coerceIn(marginPx, (hostHeightPx - menuH - marginPx).coerceAtLeast(marginPx))
             }
+        val readyToShow = hasAnchor && menuSize != IntSize.Zero
 
         CompositionLocalProvider(
             LocalQuietGlassBackdrop provides popup.backdrop,
@@ -129,30 +140,36 @@ fun QuietPopupOverlayHost(
             LocalQuietGlassLiquid provides true,
         ) {
             val menuShape = RoundedCornerShape(22.dp)
-            QuietGlassSurface(
-                chrome = popup.chrome,
-                shape = menuShape,
-                color = popup.chrome.surface,
-                contentColor = popup.chrome.ink,
-                isTextOverlay = true,
-                shadowElevation = 18.dp,
+            Box(
                 modifier =
                     Modifier
                         .offset { IntOffset(preferredX.roundToInt(), preferredY.roundToInt()) }
-                        .widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH, max = QUIET_POPUP_MENU_MAX_WIDTH)
-                        .heightIn(max = (maxHeight - 96.dp).coerceAtLeast(240.dp))
+                        .graphicsLayer { alpha = if (readyToShow) 1f else 0f }
                         .onSizeChanged { menuSize = it }
                         .pointerInput(popup.id) {
                             detectTapGestures { /* absorb taps inside menu card */ }
                         },
             ) {
-                Column(
+                QuietGlassSurface(
+                    chrome = popup.chrome,
+                    shape = menuShape,
+                    color = popup.chrome.surface,
+                    contentColor = popup.chrome.ink,
+                    isTextOverlay = true,
+                    shadowElevation = 18.dp,
                     modifier =
                         Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
-                    content = popup.content,
-                )
+                            .widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH, max = QUIET_POPUP_MENU_MAX_WIDTH)
+                            .heightIn(max = (hostMaxHeight - 96.dp).coerceAtLeast(240.dp)),
+                ) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 8.dp),
+                        content = popup.content,
+                    )
+                }
             }
         }
     }
@@ -187,7 +204,14 @@ fun QuietPopupMenu(
             Modifier
                 .size(0.dp)
                 .onGloballyPositioned { coords ->
-                    anchorBounds = coords.boundsInRoot()
+                    val parent = coords.parentLayoutCoordinates
+                    anchorBounds =
+                        when {
+                            parent != null && parent.isAttached && parent.size != IntSize.Zero ->
+                                Rect(parent.positionInRoot(), parent.size.toSize())
+                            coords.isAttached -> coords.boundsInRoot()
+                            else -> Rect.Zero
+                        }
                 },
     )
 

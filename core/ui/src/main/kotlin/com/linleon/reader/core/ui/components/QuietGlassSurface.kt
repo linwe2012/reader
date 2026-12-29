@@ -1284,6 +1284,66 @@ fun Modifier.quietLiquidGlassLensBackdropPanel(
     )
 }
 
+/**
+ * Applies a fully clear, zero-blur refractive Vitro [Glass.Clear] Liquid Glass surface against
+ * an already-blurred local [QuietGlassLensBackdropState] (used by the Library long-press overlay
+ * so cards refract the blurred background with zero extra Gaussian blur).
+ */
+@Composable
+fun Modifier.quietClearLiquidGlassPanel(
+    backdrop: QuietGlassLensBackdropState,
+    shape: CornerBasedShape,
+    isDark: Boolean,
+    shadowRadius: Dp = 14.dp,
+    highlightScale: Float = 1f,
+): Modifier {
+    val styleConfig = LocalQuietGlassConfig.current
+    val glassState = rememberGlassEffectState()
+    val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
+    val refractionHeightDp = styleConfig.liquidLargeRefractionHeightDp.coerceIn(0f, 24f)
+    val refractionNorm = styleConfig.liquidLargeRefraction.coerceIn(0f, 1f)
+    val dispersionNorm = styleConfig.liquidLargeDispersion.coerceIn(0f, 0.6f)
+    val highlightBase = (styleConfig.liquidLargeHighlight * highlightScale).coerceIn(0f, 1.4f)
+    val panelGlass =
+        remember(refractionHeightDp, refractionNorm, dispersionNorm, highlightBase, glassAppearance, shadowRadius) {
+            Glass.Clear.copy(
+                blurRadius = 0.dp,
+                refractionHeight = refractionHeightDp.dp,
+                refractionAmount = (refractionNorm * 36f).coerceIn(0f, 36f).dp,
+                dispersion = (dispersionNorm * 0.5f).coerceIn(0f, 0.5f),
+                dimming = 0f,
+                tint = Color.Unspecified,
+                highlightIntensity = highlightBase,
+                shadowRadius = shadowRadius,
+                shadowOpacity = if (shadowRadius > 0.dp) 0.18f else 0f,
+                appearance = glassAppearance,
+            )
+        }
+    val rimBrush =
+        remember(isDark, highlightScale) {
+            if (isDark) {
+                diagonalGlassRimBrush(
+                    topAlpha = (0.38f * highlightScale).coerceIn(0f, 0.85f),
+                    midAlpha = (0.12f * highlightScale).coerceIn(0f, 0.40f),
+                    bottomAlpha = (0.24f * highlightScale).coerceIn(0f, 0.60f),
+                )
+            } else {
+                diagonalGlassRimBrush(
+                    topAlpha = (0.78f * highlightScale).coerceIn(0f, 0.95f),
+                    midAlpha = (0.28f * highlightScale).coerceIn(0f, 0.55f),
+                    bottomAlpha = (0.50f * highlightScale).coerceIn(0f, 0.72f),
+                )
+            }
+        }
+    return this
+        .glassEffect(
+            backdrop = backdrop.vitroBackdrop,
+            glass = panelGlass,
+            shape = shape,
+            state = glassState,
+        ).border(BorderStroke(1.dp, rimBrush), shape)
+}
+
 private val DEFAULT_GLASS_BLUR_RADIUS = 22.dp
 private val DEFAULT_DIALOG_BLUR_RADIUS = 26.dp
 private const val DEFAULT_LIGHT_GLASS_ALPHA = 0.72f

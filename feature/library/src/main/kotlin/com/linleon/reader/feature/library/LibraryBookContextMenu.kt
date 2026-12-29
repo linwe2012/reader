@@ -79,8 +79,14 @@ import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietGlassLensBackdropState
 import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.quietClearLiquidGlassPanel
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.model.Book
@@ -242,11 +248,16 @@ internal fun LibraryBookContextMenuOverlay(
     onSelectMultiple: (Book) -> Unit,
     onRemove: (Book) -> Unit,
     onDeleteFromDisk: (Book) -> Unit,
+    glassBackdrop: QuietGlassLensBackdropState? = null,
 ) {
     val isDark = LocalReaderIsDark.current
     val palette = rememberContextMenuPalette(isDark)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val liquidGlass = LocalQuietGlassLiquid.current
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useClearLiquidGlass = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction && glassBackdrop != null
 
     var targetPreviewBoundsInRoot by remember(anchor) { mutableStateOf<Rect?>(null) }
     var targetCoverBoundsInRoot by remember(anchor) { mutableStateOf<Rect?>(null) }
@@ -346,57 +357,53 @@ internal fun LibraryBookContextMenuOverlay(
                 val isListMorph = anchor.mode == LibraryViewMode.LIST && previewOrigin != null && previewTarget != null
 
                 // Preview card (measures the destination bounds for all three modes).
-                Surface(
-                    shape = RoundedCornerShape(PREVIEW_CARD_RADIUS_DP.dp),
-                    color = palette.cardBg,
-                    border = BorderStroke(1.dp, palette.cardBorder),
-                    shadowElevation = 0.dp,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                val rect = coords.boundsInRoot()
-                                if (rect.width > 0f && rect.height > 0f && targetPreviewBoundsInRoot == null) {
-                                    targetPreviewBoundsInRoot = rect
-                                }
-                            }.graphicsLayer {
-                                if (!targetsReady) {
-                                    // Measure resting bounds with identity transform so hero flight lands exactly on slot.
-                                    alpha = 0f
-                                    translationX = 0f
-                                    translationY = 0f
-                                    scaleX = 1f
-                                    scaleY = 1f
-                                    shadowElevation = 0f
-                                    return@graphicsLayer
-                                }
-                                val p = progress.value.coerceIn(0f, 1f)
-                                if (isListMorph) {
-                                    val src = previewOrigin
-                                    val dst = previewTarget
-                                    val srcCenter = src.center
-                                    val dstCenter = dst.center
-                                    val sx = (src.width / dst.width.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
-                                    val sy = (src.height / dst.height.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
-                                    val lift = 1f + sin(p * PI.toFloat()) * 0.035f
-                                    translationX = lerpFloat(srcCenter.x - dstCenter.x, 0f, p)
-                                    translationY = lerpFloat(srcCenter.y - dstCenter.y, 0f, p)
-                                    scaleX = lerpFloat(sx, 1f, p) * lift
-                                    scaleY = lerpFloat(sy, 1f, p) * lift
-                                    alpha = (0.35f + 0.65f * p).coerceIn(0f, 1f)
-                                    shadowElevation = with(density) { (18f * p).dp.toPx() }
-                                } else {
-                                    val cardAlpha = ((p - 0.14f) / 0.56f).coerceIn(0f, 1f)
-                                    alpha = cardAlpha
-                                    val dy = with(density) { 18.dp.toPx() } * (1f - p)
-                                    translationY = dy
-                                    val s = lerpFloat(0.95f, 1f, p)
-                                    scaleX = s
-                                    scaleY = s
-                                    shadowElevation = with(density) { (14f * cardAlpha).dp.toPx() }
-                                }
-                            },
-                ) {
+                val cardShape = RoundedCornerShape(PREVIEW_CARD_RADIUS_DP.dp)
+                val previewCardModifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            val rect = coords.boundsInRoot()
+                            if (rect.width > 0f && rect.height > 0f && targetPreviewBoundsInRoot == null) {
+                                targetPreviewBoundsInRoot = rect
+                            }
+                        }.graphicsLayer {
+                            if (!targetsReady) {
+                                // Measure resting bounds with identity transform so hero flight lands exactly on slot.
+                                alpha = 0f
+                                translationX = 0f
+                                translationY = 0f
+                                scaleX = 1f
+                                scaleY = 1f
+                                shadowElevation = 0f
+                                return@graphicsLayer
+                            }
+                            val p = progress.value.coerceIn(0f, 1f)
+                            if (isListMorph) {
+                                val src = previewOrigin
+                                val dst = previewTarget
+                                val srcCenter = src.center
+                                val dstCenter = dst.center
+                                val sx = (src.width / dst.width.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
+                                val sy = (src.height / dst.height.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
+                                val lift = 1f + sin(p * PI.toFloat()) * 0.035f
+                                translationX = lerpFloat(srcCenter.x - dstCenter.x, 0f, p)
+                                translationY = lerpFloat(srcCenter.y - dstCenter.y, 0f, p)
+                                scaleX = lerpFloat(sx, 1f, p) * lift
+                                scaleY = lerpFloat(sy, 1f, p) * lift
+                                alpha = (0.35f + 0.65f * p).coerceIn(0f, 1f)
+                                shadowElevation = if (useClearLiquidGlass) 0f else with(density) { (18f * p).dp.toPx() }
+                            } else {
+                                val cardAlpha = ((p - 0.14f) / 0.56f).coerceIn(0f, 1f)
+                                alpha = cardAlpha
+                                val dy = with(density) { 18.dp.toPx() } * (1f - p)
+                                translationY = dy
+                                val s = lerpFloat(0.95f, 1f, p)
+                                scaleX = s
+                                scaleY = s
+                                shadowElevation = if (useClearLiquidGlass) 0f else with(density) { (14f * cardAlpha).dp.toPx() }
+                            }
+                        }
+                val previewCardContent: @Composable () -> Unit = {
                     Row(
                         modifier =
                             Modifier
@@ -461,30 +468,49 @@ internal fun LibraryBookContextMenuOverlay(
                     }
                 }
 
+                if (useClearLiquidGlass) {
+                    Box(
+                        modifier =
+                            previewCardModifier.quietClearLiquidGlassPanel(
+                                backdrop = glassBackdrop,
+                                shape = cardShape,
+                                isDark = isDark,
+                                shadowRadius = 14.dp,
+                            ),
+                    ) {
+                        previewCardContent()
+                    }
+                } else {
+                    Surface(
+                        shape = cardShape,
+                        color = palette.cardBg,
+                        border = BorderStroke(1.dp, palette.cardBorder),
+                        shadowElevation = 0.dp,
+                        modifier = previewCardModifier,
+                    ) {
+                        previewCardContent()
+                    }
+                }
+
                 Spacer(Modifier.height(14.dp))
 
                 // Action menu card matching the quiet floating list layout.
-                Surface(
-                    shape = RoundedCornerShape(PREVIEW_CARD_RADIUS_DP.dp),
-                    color = palette.menuBg,
-                    border = BorderStroke(1.dp, palette.menuBorder),
-                    shadowElevation = 0.dp,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                val p = progress.value.coerceIn(0f, 1f)
-                                val startAt = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 0.24f else 0.16f
-                                val menuP = ((p - startAt) / (1f - startAt)).coerceIn(0f, 1f)
-                                val eased = ContextMenuEase.transform(menuP)
-                                alpha = if (targetsReady) eased else 0f
-                                translationY = with(density) { 26.dp.toPx() } * (1f - eased)
-                                val s = lerpFloat(0.95f, 1f, eased)
-                                scaleX = s
-                                scaleY = s
-                                shadowElevation = with(density) { (18f * eased).dp.toPx() }
-                            },
-                ) {
+                val menuCardModifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            val startAt = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 0.24f else 0.16f
+                            val menuP = ((p - startAt) / (1f - startAt)).coerceIn(0f, 1f)
+                            val eased = ContextMenuEase.transform(menuP)
+                            alpha = if (targetsReady) eased else 0f
+                            translationY = with(density) { 26.dp.toPx() } * (1f - eased)
+                            val s = lerpFloat(0.95f, 1f, eased)
+                            scaleX = s
+                            scaleY = s
+                            shadowElevation = if (useClearLiquidGlass) 0f else with(density) { (18f * eased).dp.toPx() }
+                        }
+                val menuCardContent: @Composable () -> Unit = {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         ContextMenuActionRow(
                             icon = Lucide.Pencil,
@@ -534,35 +560,83 @@ internal fun LibraryBookContextMenuOverlay(
                         }
                     }
                 }
+                if (useClearLiquidGlass) {
+                    Box(
+                        modifier =
+                            menuCardModifier.quietClearLiquidGlassPanel(
+                                backdrop = glassBackdrop,
+                                shape = cardShape,
+                                isDark = isDark,
+                                shadowRadius = 16.dp,
+                            ),
+                    ) {
+                        menuCardContent()
+                    }
+                } else {
+                    Surface(
+                        shape = cardShape,
+                        color = palette.menuBg,
+                        border = BorderStroke(1.dp, palette.menuBorder),
+                        shadowElevation = 0.dp,
+                        modifier = menuCardModifier,
+                    ) {
+                        menuCardContent()
+                    }
+                }
 
                 Spacer(Modifier.height(20.dp))
 
                 // Subtle circular dismiss button below the menu.
-                Surface(
-                    shape = CircleShape,
-                    color = palette.dismissBg,
-                    border = BorderStroke(1.dp, palette.dismissBorder),
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .graphicsLayer {
-                                val p = progress.value.coerceIn(0f, 1f)
-                                val btnP = ((p - 0.34f) / 0.66f).coerceIn(0f, 1f)
-                                alpha = if (targetsReady) btnP else 0f
-                                val s = lerpFloat(0.84f, 1f, btnP)
-                                scaleX = s
-                                scaleY = s
-                                shadowElevation = with(density) { (12f * btnP).dp.toPx() }
-                            }.clip(CircleShape)
-                            .clickable(onClick = { dismissWithAction() }),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+                val dismissButtonModifier =
+                    Modifier
+                        .size(48.dp)
+                        .graphicsLayer {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            val btnP = ((p - 0.34f) / 0.66f).coerceIn(0f, 1f)
+                            alpha = if (targetsReady) btnP else 0f
+                            val s = lerpFloat(0.84f, 1f, btnP)
+                            scaleX = s
+                            scaleY = s
+                            shadowElevation = if (useClearLiquidGlass) 0f else with(density) { (12f * btnP).dp.toPx() }
+                        }
+                if (useClearLiquidGlass) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            dismissButtonModifier
+                                .quietClearLiquidGlassPanel(
+                                    backdrop = glassBackdrop,
+                                    shape = CircleShape,
+                                    isDark = isDark,
+                                    shadowRadius = 12.dp,
+                                ).clip(CircleShape)
+                                .clickable(onClick = { dismissWithAction() }),
+                    ) {
                         Icon(
                             imageVector = Lucide.X,
                             contentDescription = stringResource(UiR.string.context_menu_dismiss_cd),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp),
                         )
+                    }
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.dismissBg,
+                        border = BorderStroke(1.dp, palette.dismissBorder),
+                        modifier =
+                            dismissButtonModifier
+                                .clip(CircleShape)
+                                .clickable(onClick = { dismissWithAction() }),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Lucide.X,
+                                contentDescription = stringResource(UiR.string.context_menu_dismiss_cd),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }

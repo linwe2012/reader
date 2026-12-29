@@ -75,6 +75,8 @@ import com.composables.icons.lucide.ToolCase
 import com.composables.icons.lucide.TriangleAlert
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -83,6 +85,9 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
+import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
+import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
+import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -606,12 +611,35 @@ private fun KeepScreenOnDropdownRow(
                     tint = chrome.inkMuted,
                 )
             }
+            val glassEnabled = LocalQuietGlassEnabled.current
+            val liquidGlass = LocalQuietGlassLiquid.current
+            val menuShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                shape = RoundedCornerShape(14.dp),
-                containerColor = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = menuShape,
+                containerColor =
+                    quietLiquidPopupContainerColor(
+                        baseColor = chrome.surface,
+                        isDark = chrome.isDark,
+                        enabled = glassEnabled,
+                        isLargeArea = true,
+                    ),
+                tonalElevation = 0.dp,
+                shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
+                border =
+                    quietLiquidPopupBorder(
+                        isDark = chrome.isDark,
+                        fallback = MaterialTheme.colorScheme.outlineVariant,
+                        enabled = glassEnabled,
+                        isLargeArea = true,
+                    ),
+                modifier =
+                    Modifier.quietLiquidPopupSheen(
+                        isDark = chrome.isDark,
+                        shape = menuShape,
+                        enabled = glassEnabled,
+                    ),
             ) {
                 for ((minutes, label) in options) {
                     val isSelected = activeMinutes == minutes && !(minutes == 0 && settings.keepScreenOnWhileReading)

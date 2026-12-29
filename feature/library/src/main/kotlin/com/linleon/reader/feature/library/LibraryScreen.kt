@@ -161,6 +161,9 @@ import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
+import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
+import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
@@ -321,6 +324,11 @@ fun LibraryScreen(
     }
     var contextMenuAnchor by remember { mutableStateOf<BookContextMenuAnchor?>(null) }
     val contextMenuProgress = remember { Animatable(0f) }
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val liquidGlass = LocalQuietGlassLiquid.current
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useClearGlassContextMenu = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction
+    val contextMenuLensBackdrop = rememberQuietGlassLensBackdrop()
     var collectionSheetBookIds by remember { mutableStateOf<List<String>?>(null) }
     var deleteConfirmBooks by remember { mutableStateOf<List<Book>?>(null) }
     var deleteFromDiskConfirmBook by remember { mutableStateOf<Book?>(null) }
@@ -388,7 +396,11 @@ fun LibraryScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
+                    .background(MaterialTheme.colorScheme.background)
+                    .captureQuietGlassLensBackdrop(
+                        state = contextMenuLensBackdrop,
+                        enabled = useClearGlassContextMenu && contextMenuAnchor != null,
+                    ).graphicsLayer {
                         val p =
                             if (contextMenuAnchor != null) {
                                 contextMenuProgress.value.coerceIn(0f, 1f)
@@ -476,14 +488,34 @@ fun LibraryScreen(
                                         ),
                                 )
                             }
+                            val chrome = rememberMaterialQuietChrome()
+                            val overflowShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
                             DropdownMenu(
                                 expanded = showOverflowMenu,
                                 onDismissRequest = { showOverflowMenu = false },
-                                shape = RoundedCornerShape(14.dp),
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                shape = overflowShape,
+                                containerColor =
+                                    quietLiquidPopupContainerColor(
+                                        baseColor = chrome.surface,
+                                        isDark = chrome.isDark,
+                                        enabled = glassEnabled,
+                                        isLargeArea = true,
+                                    ),
                                 tonalElevation = 0.dp,
-                                shadowElevation = 6.dp,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
+                                border =
+                                    quietLiquidPopupBorder(
+                                        isDark = chrome.isDark,
+                                        fallback = MaterialTheme.colorScheme.outlineVariant,
+                                        enabled = glassEnabled,
+                                        isLargeArea = true,
+                                    ),
+                                modifier =
+                                    Modifier.quietLiquidPopupSheen(
+                                        isDark = chrome.isDark,
+                                        shape = overflowShape,
+                                        enabled = glassEnabled,
+                                    ),
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(UiR.string.library_file_scan)) },
@@ -796,6 +828,7 @@ fun LibraryScreen(
                 },
                 onRemove = { book -> deleteConfirmBooks = listOf(book) },
                 onDeleteFromDisk = { book -> deleteFromDiskConfirmBook = book },
+                glassBackdrop = if (useClearGlassContextMenu) contextMenuLensBackdrop else null,
             )
         }
     }
@@ -2995,14 +3028,36 @@ private fun SortDropdownMenu(
     onDismiss: () -> Unit,
     onSelect: (LibrarySortOrder) -> Unit,
 ) {
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val liquidGlass = LocalQuietGlassLiquid.current
+    val chrome = rememberMaterialQuietChrome()
+    val sortShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(14.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = sortShape,
+        containerColor =
+            quietLiquidPopupContainerColor(
+                baseColor = chrome.surface,
+                isDark = chrome.isDark,
+                enabled = glassEnabled,
+                isLargeArea = true,
+            ),
         tonalElevation = 0.dp,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
+        border =
+            quietLiquidPopupBorder(
+                isDark = chrome.isDark,
+                fallback = MaterialTheme.colorScheme.outlineVariant,
+                enabled = glassEnabled,
+                isLargeArea = true,
+            ),
+        modifier =
+            Modifier.quietLiquidPopupSheen(
+                isDark = chrome.isDark,
+                shape = sortShape,
+                enabled = glassEnabled,
+            ),
     ) {
         val options =
             listOf(
