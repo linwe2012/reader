@@ -2053,18 +2053,18 @@ private fun Modifier.volumeUnderlay(
             val d = this.density
             val remaining = (1f - progress).coerceIn(0f, 1f)
             val overhang = boardOverhangPx()
-            val minBoardLip = 3.5f * d * boardReveal
+            val boardLip = 6.5f * d * boardReveal
             val maxStackRight = (13f + 11f * remaining) * d
             val maxStackVert = (3.5f + 3.5f * remaining) * d
+            val stackRight = maxStackRight * slide
+            val stackVert = maxStackVert * slide
 
-            // Lock the back board to the exact closed front-cover footprint (`overhang`) while opening
-            // so back cover and front cover stay 1:1 in height, width, and uniform lip thickness.
-            val rightBoardExtent = if (overhang.x > 0.5f) overhang.x * boardReveal else (maxStackRight * slide) + minBoardLip
-            val vertBoardExtent = if (overhang.y > 0.5f) overhang.y * boardReveal else (maxStackVert * slide) + minBoardLip
-            val rightLip = (rightBoardExtent * 0.44f).coerceAtLeast(minBoardLip.coerceAtMost(rightBoardExtent))
-            val vertLip = (vertBoardExtent * 0.44f).coerceAtLeast(minBoardLip.coerceAtMost(vertBoardExtent))
-            val stackRight = (rightBoardExtent - rightLip).coerceAtLeast(0f) * slide
-            val stackVert = (vertBoardExtent - vertLip).coerceAtLeast(0f) * slide
+            // Start aligned with the closed front-cover footprint (`overhang`) as the cover lifts,
+            // then let the 3-4 stepped page leaves fan outward (`stackRight` / `stackVert`) inside
+            // the hardcover squares (`boardLip`) as the book opens, preserving layered detail and
+            // compensating for the tall screen aspect ratio.
+            val rightBoardExtent = maxOf(stackRight + boardLip, overhang.x * boardReveal)
+            val vertBoardExtent = maxOf(stackVert + boardLip, overhang.y * boardReveal)
 
             // 1. Hardcover Back Board ("squares") — flush with the left spine hinge (x = 0) with
             // flattened spine corners once the cover lifts and rounded fore-edge corners matching the cover.
@@ -2090,10 +2090,10 @@ private fun Modifier.volumeUnderlay(
             val warmPaperTint = Color(0xFFFFE6C8)
             val isDarkPaper = paper.luminance() < 0.42f
             val shadowInk = if (isDarkPaper) Color(0xFF040406) else Color(0xFF1A130D)
-            val boardBase = lerpColor(board, Color.Black, 0.22f)
-            val boardEdge = lerpColor(board, Color.Black, 0.38f)
-            val boardTopLit = lerpColor(boardBase, Color.White, (0.05f * edgeShading.topDiffuse).coerceIn(0f, 0.08f))
-            val boardBottomShadow = lerpColor(boardEdge, Color.Black, (0.24f * (1f - edgeShading.bottomDiffuse)).coerceIn(0f, 0.30f))
+            val boardBase = lerpColor(board, Color.Black, 0.16f)
+            val boardEdge = lerpColor(board, Color.Black, 0.30f)
+            val boardTopLit = lerpColor(boardBase, Color.White, (0.06f * edgeShading.topDiffuse).coerceIn(0f, 0.10f))
+            val boardBottomShadow = lerpColor(boardEdge, Color.Black, (0.22f * (1f - edgeShading.bottomDiffuse)).coerceIn(0f, 0.28f))
 
             boardClipPath.reset()
             boardClipPath.addRoundRect(
@@ -2121,9 +2121,9 @@ private fun Modifier.volumeUnderlay(
                     ),
             )
 
-            // Subtle recessed endpaper / pastedown rim inside the hardcover board.
-            val pasteInset = 2.0f * d * boardReveal
-            val basePasteRadius = 1.8f * d * boardReveal
+            // Recessed endpaper / pastedown rim inside the cloth hardcover squares.
+            val pasteInset = 2.6f * d * boardReveal
+            val basePasteRadius = 2.0f * d * boardReveal
             val outerPasteRadius =
                 CornerRadius(
                     x = maxOf(basePasteRadius, (outerBoardRadius.x - pasteInset).coerceAtLeast(0f)),
@@ -2147,20 +2147,20 @@ private fun Modifier.volumeUnderlay(
                     bottomLeftCornerRadius = spinePasteRadius,
                 ),
             )
-            val pasteColor = lerpColor(boardBase, paper, if (isDarkPaper) 0.16f else 0.24f)
-            drawPath(path = pastePath, color = pasteColor.copy(alpha = 0.55f * boardReveal))
+            val pasteColor = lerpColor(paper, boardBase, if (isDarkPaper) 0.56f else 0.34f)
+            drawPath(path = pastePath, color = pasteColor.copy(alpha = 0.65f * boardReveal))
             drawPath(
                 path = pastePath,
-                color = shadowInk.copy(alpha = (if (isDarkPaper) 0.36f else 0.20f) * boardReveal),
+                color = shadowInk.copy(alpha = (if (isDarkPaper) 0.32f else 0.18f) * boardReveal),
                 style = Stroke(width = (0.6f * d * boardReveal).coerceAtLeast(0.1f)),
             )
 
-            // Subtle outer hardcover bevel matching the front cover finish.
-            val bevelAlpha = (0.12f + 0.16f * ((edgeShading.topDiffuse + edgeShading.rightDiffuse) * 0.5f)) * boardReveal
+            // Outer hardcover cloth bevel highlight modulated by the reading light.
+            val bevelAlpha = (0.24f + 0.28f * ((edgeShading.topDiffuse + edgeShading.rightDiffuse) * 0.5f)) * boardReveal
             drawPath(
                 path = boardClipPath,
-                color = lerpColor(board, Color.White, 0.16f).copy(alpha = bevelAlpha.coerceIn(0f, 0.30f)),
-                style = Stroke(width = (0.75f * d * boardReveal).coerceAtLeast(0.1f)),
+                color = lerpColor(board, Color.White, 0.24f).copy(alpha = bevelAlpha.coerceIn(0f, 0.55f)),
+                style = Stroke(width = (0.85f * d * boardReveal).coerceAtLeast(0.1f)),
             )
 
             clipPath(boardClipPath) {
