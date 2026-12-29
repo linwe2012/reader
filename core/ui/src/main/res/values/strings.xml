@@ -1360,3 +1360,6 @@
     <string name="reader_layout_short_bottom_bar">Bottom tab bar</string>
     <string name="reader_layout_short_nav_bar">System nav bar</string>
 </resources>
+    <string name="settings_reader_defaults">Reader defaults</string>
+    <string name="reader_defaults_sample_title">Chapter 1 · Morning Light</string>
+    <string name="reader_defaults_sample_body">The quiet room held only the steady turn of paper and a thin band of sunlight moving slowly across the desk. Adjust any font, margin, spacing, or theme control below to preview how your books will look.</string>

@@ -124,6 +124,7 @@ import com.linleon.reader.feature.reader.EpubPageSnapshotCache
 import com.linleon.reader.feature.reader.GestureStudioScreen
 import com.linleon.reader.feature.reader.PageSnapshotSignature
 import com.linleon.reader.feature.reader.ReaderLayoutStudioScreen
+import com.linleon.reader.feature.reader.ReaderDefaultsStudioScreen
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
@@ -1382,6 +1383,9 @@ class MainActivity : AppCompatActivity() {
                                                             onOpenReaderLayoutStudio = {
                                                                 navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
                                                             },
+                                                            onOpenReaderDefaults = {
+                                                                navController.navigate(ROUTE_READER_DEFAULTS)
+                                                            },
                                                             onOpenGestureStudio = {
                                                                 navController.navigate(ROUTE_GESTURE_STUDIO)
                                                             },
@@ -1583,6 +1587,9 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         onOpenGestureStudio = {
                                             navController.navigate(ROUTE_GESTURE_STUDIO)
+                                        },
+                                        onOpenReaderDefaults = {
+                                            navController.navigate(ROUTE_READER_DEFAULTS)
                                         },
                                         onOpenDictionarySettings = {
                                             navController.navigate(ROUTE_DICTIONARY_SETTINGS)
@@ -2104,6 +2111,31 @@ class MainActivity : AppCompatActivity() {
                                         settings = settings,
                                         onBack = { navController.popBackStack() },
                                         onUpdateSettings = { transform ->
+                                composable(ROUTE_READER_DEFAULTS) {
+                                    val settings by settingsRepository.settings.collectAsStateWithLifecycle(
+                                        initialValue =
+                                            com.linleon.reader.model
+                                                .ReaderSettings(),
+                                    )
+                                    val scope = rememberCoroutineScope()
+                                    ReaderDefaultsStudioScreen(
+                                        settings = settings,
+                                        onBack = { navController.popBackStack() },
+                                        onUpdateSettings = { transform ->
+                                            scope.launch { settingsRepository.update(transform) }
+                                        },
+                                        onOpenThemeStudio = {
+                                            navController.navigate(ROUTE_THEME_STUDIO)
+                                        },
+                                        onOpenGestureStudio = {
+                                            navController.navigate(ROUTE_GESTURE_STUDIO)
+                                        },
+                                        onOpenLayoutStudio = {
+                                            navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
+                                        },
+                                    )
+                                }
+
                                             scope.launch { settingsRepository.update(transform) }
                                         },
                                         onOpenGestureStudio = {
@@ -3609,6 +3641,7 @@ class MainActivity : AppCompatActivity() {
 private const val ADAPTIVE_ICON_PREVIEW_SCALE = 1.5f
 
 private val TopLeftDiagonalShape =
+        private const val ROUTE_READER_DEFAULTS = "reader_defaults"
     GenericShape { size, _ ->
         moveTo(0f, 0f)
         lineTo(size.width, 0f)
@@ -3637,6 +3670,7 @@ private fun AdaptiveIconLayers(
                     ),
         )
     }
+                ROUTE_READER_DEFAULTS,
 }
 
 @Composable

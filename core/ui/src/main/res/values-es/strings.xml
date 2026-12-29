@@ -1360,3 +1360,6 @@
     <string name="reader_layout_short_bottom_bar">Barra de pestañas</string>
     <string name="reader_layout_short_nav_bar">Barra del sistema</string>
 </resources>
+    <string name="settings_reader_defaults">Preferencias de lectura</string>
+    <string name="reader_defaults_sample_title">Capítulo 1 · Luz de la mañana</string>
+    <string name="reader_defaults_sample_body">La habitación tranquila solo guardaba el suave pasar de las páginas y una fina franja de luz cruzando el escritorio. Ajusta la fuente, los márgenes, el interlineado o el tema para ver la vista previa.</string>

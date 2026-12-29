@@ -1360,3 +1360,6 @@
     <string name="reader_layout_short_bottom_bar">Barre d\'onglets</string>
     <string name="reader_layout_short_nav_bar">Barre système</string>
 </resources>
+    <string name="settings_reader_defaults">Paramètres de lecture</string>
+    <string name="reader_defaults_sample_title">Chapitre 1 · Lumière du matin</string>
+    <string name="reader_defaults_sample_body">La pièce silencieuse ne connaissait que le léger froissement des pages et un mince rayon de soleil glissant sur le bureau. Ajustez la police, les marges, l\'espacement ou le thème ci-dessous pour prévisualiser vos livres.</string>

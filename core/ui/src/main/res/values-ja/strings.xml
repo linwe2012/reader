@@ -1354,3 +1354,6 @@
     <string name="reader_layout_short_bottom_bar">下部タブバー</string>
     <string name="reader_layout_short_nav_bar">システムナビ</string>
 </resources>
+    <string name="settings_reader_defaults">読書の基本設定</string>
+    <string name="reader_defaults_sample_title">第一章 · 朝の光</string>
+    <string name="reader_defaults_sample_body">静かな部屋にはページをめくる柔らかな音と、机の上をゆっくりと移ろう細い陽光だけがあった。下のフォント・余白・行間・テーマを調整して、読書画面の見え方を試せます。</string>

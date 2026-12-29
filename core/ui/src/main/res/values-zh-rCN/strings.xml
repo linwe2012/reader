@@ -1360,3 +1360,6 @@
     <string name="reader_layout_short_bottom_bar">底部标签栏</string>
     <string name="reader_layout_short_nav_bar">系统导航栏</string>
 </resources>
+    <string name="settings_reader_defaults">阅读默认设置</string>
+    <string name="reader_defaults_sample_title">第一章 · 晨光</string>
+    <string name="reader_defaults_sample_body">安静的房间里只有轻柔的翻页声，以及一束慢慢掠过书桌的晨光。调整下方的字体、边距、行距或主题，即可实时预览书籍的排版效果。</string>

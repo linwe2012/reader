@@ -138,6 +138,7 @@ fun SettingsScreen(
     onOpenLibrarySettings: () -> Unit = {},
     onOpenGlassSettings: () -> Unit = {},
     onOpenBackupRestore: () -> Unit = {},
+    onOpenReaderDefaults: () -> Unit = {},
     onOpenReaderLayoutStudio: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     onOpenToolbox: () -> Unit = {},
@@ -303,6 +304,15 @@ fun SettingsScreen(
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
+                QuietSettingsNavRow(
+                    icon = Lucide.BookOpen,
+                    title = stringResource(UiR.string.settings_reader_defaults),
+                    subtitle = null,
+                    trailingValue = "${(settings.fontSizeScale * 16f).toInt()}sp · ${settings.fontFamily}",
+                    chrome = chrome,
+                    onClick = onOpenReaderDefaults,
+                )
+                QuietHairlineDivider(chrome)
                     icon = Lucide.LayoutGrid,
                     title = stringResource(UiR.string.settings_reader_layout),
                     subtitle = null,
