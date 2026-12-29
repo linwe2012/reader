@@ -853,36 +853,37 @@ fun QuietGlassLensPill(
         val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
         val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
         val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
-        // Clear optical glass tint — no milky white washout when the lens expands on press/drag.
-        val lensTint = Color.Transparent
+        val glassAppearance = if (isBackdropDark) GlassAppearance.Dark else GlassAppearance.Light
         val glassConfig =
-            remember(refractionNorm, dispersionNorm, highlightBase, expand, lensTint) {
-                Glass.Regular.copy(
+            remember(refractionNorm, dispersionNorm, highlightBase, expand, glassAppearance) {
+                // Use Glass.Clear (not Glass.Regular) with unspecified tint and zero dimming/blur so the
+                // active lens stays transparent in all cases instead of flipping to a white frosted veil.
+                Glass.Clear.copy(
                     blurRadius = 0.dp,
                     refractionHeight = (expand * (6f + refractionNorm * 6f)).coerceIn(0f, 12f).dp,
                     refractionAmount = (expand * (10f + refractionNorm * 12f)).coerceIn(0f, 22f).dp,
                     dispersion = (expand * dispersionNorm * 0.18f).coerceIn(0f, 0.18f),
                     dimming = 0f,
-                    tint = lensTint,
-                    highlightIntensity = (expand * highlightBase * 0.38f).coerceIn(0f, 0.55f),
-                    shadowRadius = (expand * 8f).dp,
-                    shadowOpacity = (expand * 0.16f).coerceIn(0f, 0.20f),
-                    appearance = GlassAppearance.Automatic,
+                    tint = Color.Unspecified,
+                    highlightIntensity = (expand * highlightBase * 0.30f).coerceIn(0f, 0.45f),
+                    shadowRadius = (expand * 6f).dp,
+                    shadowOpacity = (expand * 0.12f).coerceIn(0f, 0.16f),
+                    appearance = glassAppearance,
                 )
             }
         val activeRim =
             remember(isBackdropDark, expand) {
                 if (isBackdropDark) {
                     diagonalGlassRimBrush(
-                        topAlpha = 0.28f * expand,
-                        midAlpha = 0.04f * expand,
-                        bottomAlpha = 0.14f * expand,
+                        topAlpha = 0.24f * expand,
+                        midAlpha = 0.03f * expand,
+                        bottomAlpha = 0.12f * expand,
                     )
                 } else {
                     diagonalGlassRimBrush(
-                        topAlpha = 0.52f * expand,
-                        midAlpha = 0.10f * expand,
-                        bottomAlpha = 0.28f * expand,
+                        topAlpha = 0.42f * expand,
+                        midAlpha = 0.08f * expand,
+                        bottomAlpha = 0.22f * expand,
                     )
                 }
             }
