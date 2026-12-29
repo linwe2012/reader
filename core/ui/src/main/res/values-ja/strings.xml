@@ -1412,7 +1412,7 @@
     <string name="reader_layout_short_nav_bar">システムナビ</string>
     <string name="settings_reader_defaults">読書の基本設定</string>
     <string name="reader_defaults_sample_title">第一章 · 朝の光</string>
-    <string name="reader_defaults_sample_body">静かな部屋にはページをめくる柔らかな音と、机の上をゆっくりと移ろう細い陽光だけがあった。下のフォント・余白・行間・テーマを調整して、読書画面の見え方を試せます。</string>
+    <string name="reader_defaults_sample_body">静かな部屋にはページをめくる柔らかな音と、机の上をゆっくりと移ろう細い陽光だけがあった。下のフォント・余白・行間・テーマを調整して、読書画面の見え方を試せます。\n\n窓の外では小雨がガラスを軽く叩き、台所からはやかんの静かな音が聞こえていた。心地よい組版は意識に引っかからず、長い章でも最初から最後まで軽やかに読み進められます。\n\n下の読書モードを切り替えて動きを試してみてください。連続スクロールでは上下に滑らせて各段落を読み進められ、ページ送りでは左右スワイプまたは両端タップでページをめくれます。\n\n読み進めると、フッターの進捗バー・パーセント表示・ページ番号がリアルタイムに変化します。目に最も合うリズムになるまで、行間・段落間隔・文字間隔を微調整できます。</string>
     <string name="tts_engine_system">システム TTS</string>
     <string name="tts_engine_offline_neural">オフライン音声</string>
     <string name="tts_offline_packs_hint">量子化 Sherpa-ONNX 音声パックを一度ダウンロードすると、完全にオフラインで読み上げできます。</string>

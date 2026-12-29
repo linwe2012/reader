@@ -1418,7 +1418,7 @@
     <string name="reader_layout_short_nav_bar">Barra del sistema</string>
     <string name="settings_reader_defaults">Preferencias de lectura</string>
     <string name="reader_defaults_sample_title">Capítulo 1 · Luz de la mañana</string>
-    <string name="reader_defaults_sample_body">La habitación tranquila solo guardaba el suave pasar de las páginas y una fina franja de luz cruzando el escritorio. Ajusta la fuente, los márgenes, el interlineado o el tema para ver la vista previa.</string>
+    <string name="reader_defaults_sample_body">La habitación tranquila solo guardaba el suave pasar de las páginas y una fina franja de luz cruzando el escritorio. Ajusta la fuente, los márgenes, el interlineado o el tema para ver la vista previa.\n\nAfuera, la lluvia golpeaba suavemente el cristal mientras la tetera murmuraba en la cocina. Una buena tipografía pasa desapercibida para que incluso un capítulo largo resulte fluido de principio a fin.\n\nPrueba a cambiar el modo de lectura abajo. En desplazamiento continuo, desliza verticalmente por estos párrafos; en modo paginado, desliza horizontalmente o toca los bordes izquierdo y derecho para pasar página.\n\nAl avanzar, la barra de progreso, el porcentaje y el número de página se actualizan al instante. Ajusta el interlineado, el espacio entre párrafos y el espaciado hasta que resulte cómodo para la vista.</string>
     <string name="tts_engine_system">TTS del sistema</string>
     <string name="tts_engine_offline_neural">Voz neuronal sin conexión</string>
     <string name="tts_offline_packs_hint">Descarga una vez un paquete de voz Sherpa-ONNX cuantizado para leer totalmente sin conexión.</string>

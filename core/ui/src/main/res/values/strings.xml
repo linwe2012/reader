@@ -1418,7 +1418,7 @@
     <string name="reader_layout_short_nav_bar">System nav bar</string>
     <string name="settings_reader_defaults">Reader defaults</string>
     <string name="reader_defaults_sample_title">Chapter 1 · Morning Light</string>
-    <string name="reader_defaults_sample_body">The quiet room held only the steady turn of paper and a thin band of sunlight moving slowly across the desk. Adjust any font, margin, spacing, or theme control below to preview how your books will look.</string>
+    <string name="reader_defaults_sample_body">The quiet room held only the steady turn of paper and a thin band of sunlight moving slowly across the desk. Adjust any font, margin, spacing, or theme control below to preview how your books will look.\n\nOutside, rain tapped lightly against the windowpane while the kettle hummed from the kitchen. Good typography disappears into the background so a long chapter feels effortless from the first sentence to the last.\n\nTry switching reading modes below to test how pages behave. In continuous scroll mode, swipe vertically through these paragraphs; in paginated mode, swipe sideways or tap the left and right edges to turn pages.\n\nAs you move forward, watch the footer progress bar, percentage, and page counter respond in real time. Fine-tune line height, paragraph spacing, and letter spacing until the rhythm fits your eyes.</string>
     <string name="tts_engine_system">System TTS</string>
     <string name="tts_engine_offline_neural">Offline Neural</string>
     <string name="tts_offline_packs_hint">Download a quantized Sherpa-ONNX voice pack once to read completely offline.</string>

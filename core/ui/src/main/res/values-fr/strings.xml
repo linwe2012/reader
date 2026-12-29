@@ -1418,7 +1418,7 @@
     <string name="reader_layout_short_nav_bar">Barre système</string>
     <string name="settings_reader_defaults">Paramètres de lecture</string>
     <string name="reader_defaults_sample_title">Chapitre 1 · Lumière du matin</string>
-    <string name="reader_defaults_sample_body">La pièce silencieuse ne connaissait que le léger froissement des pages et un mince rayon de soleil glissant sur le bureau. Ajustez la police, les marges, l\'espacement ou le thème ci-dessous pour prévisualiser vos livres.</string>
+    <string name="reader_defaults_sample_body">La pièce silencieuse ne connaissait que le léger froissement des pages et un mince rayon de soleil glissant sur le bureau. Ajustez la police, les marges, l\'espacement ou le thème ci-dessous pour prévisualiser vos livres.\n\nDehors, la pluie effleurait doucement la vitre tandis que la bouilloire chantait dans la cuisine. Une bonne typographie se fait oublier pour que même un long chapitre reste fluide du premier au dernier mot.\n\nEssayez de changer de mode de lecture ci-dessous. En défilement continu, faites glisser verticalement à travers ces paragraphes ; en mode paginé, balayez horizontalement ou touchez les bords gauche et droit pour tourner les pages.\n\nÀ mesure que vous avancez, la barre de progression, le pourcentage et le numéro de page se mettent à jour en temps réel. Affinez l\'interligne, l\'espacement et les marges selon votre confort.</string>
     <string name="tts_engine_system">TTS système</string>
     <string name="tts_engine_offline_neural">Voix neuronale hors ligne</string>
     <string name="tts_offline_packs_hint">Téléchargez une fois un pack vocal Sherpa-ONNX quantifié pour lire entièrement hors ligne.</string>

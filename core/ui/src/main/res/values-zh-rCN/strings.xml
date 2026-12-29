@@ -1418,7 +1418,7 @@
     <string name="reader_layout_short_nav_bar">系统导航栏</string>
     <string name="settings_reader_defaults">阅读默认设置</string>
     <string name="reader_defaults_sample_title">第一章 · 晨光</string>
-    <string name="reader_defaults_sample_body">安静的房间里只有轻柔的翻页声，以及一束慢慢掠过书桌的晨光。调整下方的字体、边距、行距或主题，即可实时预览书籍的排版效果。</string>
+    <string name="reader_defaults_sample_body">安静的房间里只有轻柔的翻页声，以及一束慢慢掠过书桌的晨光。调整下方的字体、边距、行距或主题，即可实时预览书籍的排版效果。\n\n窗外细雨轻叩玻璃，厨房里的水壶发出低低的呜鸣。舒适的排版会自然退居幕后，让漫长的章节从第一句到最后一句都读起来轻松自如。\n\n尝试切换下方的阅读模式以体验翻页手势：在连续滚动模式下，可以上下滑动浏览多段文字；在分页模式下，可以左右滑动或点击两侧边缘进行翻页。\n\n随着阅读位置的推进，底部的进度条、百分比与页码会实时更新。微调行距、段距和字距，直到阅读节奏最贴合你的眼睛。</string>
     <string name="tts_engine_system">系统朗读</string>
     <string name="tts_engine_offline_neural">离线神经语音</string>
     <string name="tts_offline_packs_hint">下载一次量化 Sherpa-ONNX 语音包，即可完全离线朗读。</string>

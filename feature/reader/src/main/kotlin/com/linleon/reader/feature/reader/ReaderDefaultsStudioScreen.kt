@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -18,9 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,7 +46,10 @@ import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 private const val DEFAULT_PREVIEW_BASE_SP = 16f
@@ -173,15 +184,49 @@ private fun MiniSampleReaderPreview(
     val previewFontSize = (DEFAULT_PREVIEW_BASE_SP * settings.fontSizeScale).coerceIn(12f, 28f).sp
     val previewLineHeight = previewFontSize * settings.lineHeight.coerceIn(1.1f, 2.2f)
     val previewLetterSpacing = previewFontSize * settings.letterSpacingEm.coerceIn(-0.05f, 0.2f)
+    val paragraphGap = (settings.paragraphSpacingEm * 10f).coerceIn(4f, 18f).dp
     val horizPad = (settings.horizontalMarginDp * 0.65f).coerceIn(10f, 36f).dp
     val vertPad = (settings.verticalMarginDp * 0.35f).coerceIn(8f, 22f).dp
     val shape = RoundedCornerShape(18.dp)
+
+    val sampleParagraphs =
+        remember(sampleBody) {
+            sampleBody
+                .split("\n\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .ifEmpty { listOf(sampleBody) }
+        }
+    val pageCount = sampleParagraphs.size.coerceAtLeast(1)
+    val scrollState = rememberScrollState()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+    val coroutineScope = rememberCoroutineScope()
+
+    val isVerticalScroll = settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL
+    val progress =
+        if (isVerticalScroll) {
+            if (scrollState.maxValue > 0) {
+                (scrollState.value.toFloat() / scrollState.maxValue).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        } else {
+            ((pagerState.currentPage + 1f) / pageCount).coerceIn(0f, 1f)
+        }
+    val currentPageNumber =
+        if (isVerticalScroll) {
+            (progress * (pageCount - 1)).roundToInt() + 1
+        } else {
+            pagerState.currentPage + 1
+        }
+    val progressPercentLabel = "${(progress * 100f).roundToInt()}%"
+    val pageCounterLabel = "$currentPageNumber / $pageCount"
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(176.dp)
+                .height(196.dp)
                 .clip(shape)
                 .readerBackgroundTexture(
                     baseColor = palette.backgroundColor,
@@ -192,33 +237,96 @@ private fun MiniSampleReaderPreview(
                 ).border(1.dp, chrome.border, shape),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = horizPad, vertical = vertPad),
-                verticalArrangement = Arrangement.spacedBy((settings.paragraphSpacingEm * 10f).coerceIn(4f, 18f).dp),
-            ) {
-                Text(
-                    text = sampleTitle,
-                    fontFamily = fontFamily,
-                    fontSize = (previewFontSize.value * 0.85f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textColor.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = sampleBody,
-                    fontFamily = fontFamily,
-                    fontSize = previewFontSize,
-                    lineHeight = previewLineHeight,
-                    letterSpacing = previewLetterSpacing,
-                    textAlign = textAlign,
-                    color = palette.textColor,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (isVerticalScroll) {
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = horizPad, vertical = vertPad),
+                    verticalArrangement = Arrangement.spacedBy(paragraphGap),
+                ) {
+                    Text(
+                        text = sampleTitle,
+                        fontFamily = fontFamily,
+                        fontSize = (previewFontSize.value * 0.85f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textColor.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    sampleParagraphs.forEach { paragraph ->
+                        Text(
+                            text = paragraph,
+                            fontFamily = fontFamily,
+                            fontSize = previewFontSize,
+                            lineHeight = previewLineHeight,
+                            letterSpacing = previewLetterSpacing,
+                            textAlign = textAlign,
+                            color = palette.textColor,
+                        )
+                    }
+                }
+            } else {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .pointerInput(pagerState, pageCount) {
+                                detectTapGestures { offset ->
+                                    val width = size.width.toFloat().coerceAtLeast(1f)
+                                    val ratio = offset.x / width
+                                    when {
+                                        ratio < 0.25f && pagerState.currentPage > 0 -> {
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                            }
+                                        }
+
+                                        ratio > 0.75f && pagerState.currentPage < pageCount - 1 -> {
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                ) { pageIndex ->
+                    val pageScrollState = rememberScrollState()
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(pageScrollState)
+                                .padding(horizontal = horizPad, vertical = vertPad),
+                        verticalArrangement = Arrangement.spacedBy(paragraphGap),
+                    ) {
+                        if (pageIndex == 0) {
+                            Text(
+                                text = sampleTitle,
+                                fontFamily = fontFamily,
+                                fontSize = (previewFontSize.value * 0.85f).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textColor.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = sampleParagraphs[pageIndex],
+                            fontFamily = fontFamily,
+                            fontSize = previewFontSize,
+                            lineHeight = previewLineHeight,
+                            letterSpacing = previewLetterSpacing,
+                            textAlign = textAlign,
+                            color = palette.textColor,
+                        )
+                    }
+                }
             }
             if (settings.showFooterBar) {
                 val batteryPercent = rememberBatteryPercent(settings.showFooterBattery)
@@ -226,8 +334,8 @@ private fun MiniSampleReaderPreview(
                 val tint = palette.textColor.copy(alpha = 0.55f)
                 val rightParts =
                     buildList {
-                        if (settings.showFooterProgress) add("24%")
-                        if (settings.showFooterPageNumber) add("12 / 50")
+                        if (settings.showFooterProgress) add(progressPercentLabel)
+                        if (settings.showFooterPageNumber) add(pageCounterLabel)
                     }
                 Column(
                     modifier =
@@ -252,15 +360,15 @@ private fun MiniSampleReaderPreview(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(2.5.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .clip(CircleShape)
                                     .background(palette.textColor.copy(alpha = 0.14f)),
                         ) {
                             Box(
                                 modifier =
                                     Modifier
-                                        .fillMaxWidth(0.24f)
+                                        .fillMaxWidth(progress)
                                         .height(2.5.dp)
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .clip(CircleShape)
                                         .background(palette.textColor.copy(alpha = 0.48f)),
                             )
                         }
