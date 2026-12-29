@@ -2506,12 +2506,21 @@ fun LibraryBottomBar(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+                val latestTabs by rememberUpdatedState(tabs)
                 val wiggle = LocalQuietGlassConfig.current.liquidWiggle.coerceIn(0f, 1f)
-                val indexDamping = 0.92f + (0.42f - 0.92f) * wiggle
-                val expandDamping = 0.88f + (0.40f - 0.88f) * wiggle
+                val indexDamping = 0.90f - 0.14f * wiggle
+                val expandDamping = 0.88f - 0.12f * wiggle
                 var isBarPressed by remember { mutableStateOf(false) }
                 var dragIndex by remember { mutableStateOf<Float?>(null) }
+                val isDragging = dragIndex != null
                 val targetIndex = dragIndex ?: selectedIndex.toFloat()
+                val indexStiffness =
+                    if (isDragging) {
+                        (400f - 170f * wiggle).coerceAtLeast(210f)
+                    } else {
+                        Spring.StiffnessMediumLow
+                    }
                 val animatedIndex by animateFloatAsState(
                     targetValue = targetIndex,
                     animationSpec =
@@ -2520,12 +2529,11 @@ fun LibraryBottomBar(
                         } else {
                             spring(
                                 dampingRatio = indexDamping,
-                                stiffness = Spring.StiffnessMediumLow,
+                                stiffness = indexStiffness,
                             )
                         },
                     label = "floating_pill_tab_lens",
                 )
-                val isDragging = dragIndex != null
                 val travelDistance = kotlin.math.abs(animatedIndex - targetIndex)
                 val isLensActive = isBarPressed || isDragging || travelDistance > 0.04f
                 val lensExpand by animateFloatAsState(
@@ -2541,18 +2549,33 @@ fun LibraryBottomBar(
                         },
                     label = "floating_pill_lens_expand",
                 )
-                val travelStretch = (travelDistance * (0.04f + 0.16f * wiggle)).coerceAtMost(0.08f + 0.18f * wiggle)
+                val rawMotionSlosh = (travelDistance * (1.15f + 1.15f * wiggle)).coerceIn(0f, 1f)
+                val motionSlosh by animateFloatAsState(
+                    targetValue = if (wiggle <= 0.01f) 0f else rawMotionSlosh,
+                    animationSpec =
+                        if (glassPolicy.reduceMotion) {
+                            snap()
+                        } else {
+                            spring(
+                                dampingRatio = (0.62f - 0.22f * wiggle).coerceIn(0.38f, 0.78f),
+                                stiffness = 320f,
+                            )
+                        },
+                    label = "floating_pill_water_slosh",
+                )
+                val motionStretchX = (motionSlosh * (0.14f + 0.24f * wiggle)).coerceIn(-0.08f, 0.28f)
+                val motionCompressY = (motionSlosh * (0.10f + 0.16f * wiggle)).coerceIn(-0.06f, 0.20f)
                 val lensScaleX =
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        1f + 0.16f * lensExpand + travelStretch
+                        (1f - 0.08f * lensExpand + motionStretchX).coerceIn(0.84f, 1.24f)
                     }
                 val lensScaleY =
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        (1f + 0.28f * lensExpand - travelStretch * 0.45f).coerceAtLeast(1f)
+                        (1f + 0.26f * lensExpand - motionCompressY).coerceIn(0.96f, 1.32f)
                     }
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
@@ -2610,9 +2633,9 @@ fun LibraryBottomBar(
                                             }
                                         }
                                     }.pointerInput(tabs.size, tabs.map { it.key }) {
-                                        val count = tabs.size.coerceAtLeast(1)
                                         detectHorizontalDragGestures(
                                             onDragStart = { offset ->
+                                                val count = latestTabs.size.coerceAtLeast(1)
                                                 if (size.width > 0) {
                                                     val slotW = size.width.toFloat() / count
                                                     dragIndex = ((offset.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
@@ -2620,6 +2643,7 @@ fun LibraryBottomBar(
                                             },
                                             onHorizontalDrag = { change, _ ->
                                                 change.consume()
+                                                val count = latestTabs.size.coerceAtLeast(1)
                                                 if (size.width > 0) {
                                                     val slotW = size.width.toFloat() / count
                                                     dragIndex =
@@ -2629,13 +2653,14 @@ fun LibraryBottomBar(
                                             },
                                             onDragCancel = { dragIndex = null },
                                             onDragEnd = {
+                                                val currentTabs = latestTabs
                                                 val finalIdx =
                                                     dragIndex
                                                         ?.let { kotlin.math.round(it).toInt() }
-                                                        ?.coerceIn(0, tabs.lastIndex)
+                                                        ?.coerceIn(0, currentTabs.lastIndex)
                                                 dragIndex = null
-                                                if (finalIdx != null && finalIdx != selectedIndex) {
-                                                    tabs[finalIdx].onClick()
+                                                if (finalIdx != null && finalIdx != latestSelectedIndex) {
+                                                    currentTabs[finalIdx].onClick()
                                                 }
                                             },
                                         )

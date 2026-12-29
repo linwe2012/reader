@@ -119,6 +119,7 @@ class ModelContractTest {
         assertEquals(TtsPlayerGlassStyle.SOLID, defaults.readerOverlayGlassStyle)
         assertFalse(defaults.floatingLibraryBottomBar)
         assertEquals(0.0f, defaults.sanitizedOverlayLiquidDispersion, 0.001f)
+        assertEquals(0.10f, defaults.sanitizedOverlayLiquidLensDispersion, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP, defaults.sanitizedOverlayFrostedBlurRadiusDp, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP, defaults.sanitizedOverlayLiquidBlurRadiusDp, 0.001f)
         assertTrue(defaults.ttsOverlayBlurEnabled)

@@ -5,25 +5,31 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,12 +44,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
@@ -63,7 +74,6 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
-import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.parseGlassTintHex
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
@@ -80,6 +90,7 @@ import com.linleon.reader.core.ui.R as UiR
  * Secondary customization studio for app-wide Solid / Frosted / Liquid Glass overlays
  * and the floating pill navigation bar, with a live interactive preview.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OverlayGlassSettingsScreen(
     settings: ReaderSettings,
@@ -88,6 +99,7 @@ fun OverlayGlassSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalReaderSpacing.current
+    val localDensity = LocalDensity.current
     val chrome =
         QuietReaderPalettes.deriveChrome(
             bg = MaterialTheme.colorScheme.background,
@@ -147,194 +159,302 @@ fun OverlayGlassSettingsScreen(
             )
         }
 
-    Scaffold(
-        modifier = modifier,
-        containerColor = chrome.bg,
-        topBar = {
-            ReaderTopBar(
-                title = stringResource(UiR.string.glass_studio_title),
-                navigationIcon = {
-                    ReaderBackButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Lucide.ArrowLeft,
-                            contentDescription = stringResource(UiR.string.action_back),
-                        )
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
+    val scrollState = rememberScrollState()
+    val topBarHeightPx = with(localDensity) { GLASS_TOP_BAR_HEIGHT_DP.toPx() }
+    val separatorThresholdPx = with(localDensity) { GLASS_SEPARATOR_REVEAL_SCROLL_DP.toPx() }
+    val scrollPx = scrollState.value.toFloat()
+    val titleScrollOffsetPx = scrollPx.coerceAtMost(topBarHeightPx)
+    val dockFraction = (scrollPx / topBarHeightPx).coerceIn(0f, 1f)
+    val titleAlpha = (1f - dockFraction * 1.35f).coerceIn(0f, 1f)
+    val separatorAlpha = (scrollPx / separatorThresholdPx).coerceIn(0f, 1f)
+    val topBarSpacerDp = with(localDensity) { (topBarHeightPx - titleScrollOffsetPx).coerceAtLeast(0f).toDp() }
+    val previewHeight = lerp(GLASS_PREVIEW_EXPANDED_HEIGHT_DP, GLASS_PREVIEW_DOCKED_HEIGHT_DP, dockFraction)
+    val defaultExpandedStagePx =
+        with(localDensity) { (GLASS_PREVIEW_EXPANDED_HEIGHT_DP + spacing.sm * 2).roundToPx() }
+    var expandedStageHeightPx by remember { mutableIntStateOf(defaultExpandedStagePx) }
+    val expandedStageHeightDp = with(localDensity) { expandedStageHeightPx.toDp() }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(chrome.bg),
+    ) {
+        // Layer 1: Scrollable controls gliding underneath the sticky preview stage
         Column(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .navigationBarsPadding()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            // Pinned live interactive preview so parameter adjustments remain visible while scrolling
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-            ) {
-                GlassStudioLivePreview(
-                    isGlass = isGlass,
-                    isLiquid = isLiquid,
-                    floatingPill = settings.floatingLibraryBottomBar,
-                    config = previewConfig,
-                    chrome = chrome,
-                )
-            }
-            QuietHairlineDivider(chrome)
-
-            Column(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                // Style mode + floating pill toggle
-                QuietGroupCard(chrome = chrome) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(UiR.string.overlay_glass_style_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = chrome.ink,
-                        )
-                        QuietSegmentedControl(
-                            items = glassStyleLabels,
-                            selectedIndex = glassStyles.indexOf(activeStyle).coerceAtLeast(0),
-                            onSelect = { idx ->
-                                val selected = glassStyles[idx]
-                                onUpdateSettings { current ->
-                                    current.copy(
-                                        readerOverlayGlassStyle = selected,
-                                        readerOverlayBlurEnabled = selected != TtsPlayerGlassStyle.SOLID,
-                                        floatingLibraryBottomBar =
-                                            if (selected == TtsPlayerGlassStyle.LIQUID_GLASS) {
-                                                true
-                                            } else {
-                                                current.floatingLibraryBottomBar
-                                            },
-                                    )
-                                }
-                            },
-                            chrome = chrome,
-                        )
-                    }
-                }
-
-                // Home navigation bar visibility, floating pill style, and visible tabs
-                SettingsSectionLabel(stringResource(UiR.string.library_settings_home_nav_section), chrome)
-                QuietGroupCard(chrome = chrome) {
-                    QuietSwitchRow(
-                        title = stringResource(UiR.string.settings_front_bottom_bar),
-                        subtitle = stringResource(UiR.string.settings_front_bottom_bar_sub),
-                        checked = settings.showLibraryBottomBar,
-                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
-                        chrome = chrome,
+            Spacer(Modifier.height(GLASS_TOP_BAR_HEIGHT_DP + expandedStageHeightDp))
+            // Style mode + floating pill toggle
+            QuietGroupCard(chrome = chrome) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.overlay_glass_style_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.ink,
                     )
-                    if (settings.showLibraryBottomBar) {
-                        QuietHairlineDivider(chrome)
-                        QuietSwitchRow(
-                            title = stringResource(UiR.string.settings_floating_bottom_bar),
-                            subtitle = stringResource(UiR.string.settings_floating_bottom_bar_sub),
-                            checked = settings.floatingLibraryBottomBar,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(floatingLibraryBottomBar = enabled) }
-                            },
-                            chrome = chrome,
-                        )
-                        QuietHairlineDivider(chrome)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val barOptions =
-                                listOf(
-                                    "collections" to stringResource(UiR.string.nav_collections),
-                                    "sources" to stringResource(UiR.string.nav_sources),
-                                    "toolbox" to stringResource(UiR.string.nav_toolbox),
-                                    "stats" to stringResource(UiR.string.nav_stats),
-                                    "settings" to stringResource(UiR.string.nav_settings),
-                                )
-                            for ((key, label) in barOptions) {
-                                val active = key in settings.libraryBarItems
-                                QuietSettingsPill(
-                                    label = label,
-                                    selected = active,
-                                    chrome = chrome,
-                                    onClick = {
-                                        onUpdateSettings { current ->
-                                            val next =
-                                                if (key in current.libraryBarItems) {
-                                                    current.libraryBarItems - key
-                                                } else {
-                                                    current.libraryBarItems + key
-                                                }
-                                            current.copy(libraryBarItems = next)
-                                        }
-                                    },
+                    QuietSegmentedControl(
+                        items = glassStyleLabels,
+                        selectedIndex = glassStyles.indexOf(activeStyle).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            val selected = glassStyles[idx]
+                            onUpdateSettings { current ->
+                                current.copy(
+                                    readerOverlayGlassStyle = selected,
+                                    readerOverlayBlurEnabled = selected != TtsPlayerGlassStyle.SOLID,
+                                    floatingLibraryBottomBar =
+                                        if (selected == TtsPlayerGlassStyle.LIQUID_GLASS) {
+                                            true
+                                        } else {
+                                            current.floatingLibraryBottomBar
+                                        },
                                 )
                             }
+                        },
+                        chrome = chrome,
+                    )
+                }
+            }
+
+            // Home navigation bar visibility, floating pill style, and visible tabs
+            SettingsSectionLabel(stringResource(UiR.string.library_settings_home_nav_section), chrome)
+            QuietGroupCard(chrome = chrome) {
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.settings_front_bottom_bar),
+                    subtitle = stringResource(UiR.string.settings_front_bottom_bar_sub),
+                    checked = settings.showLibraryBottomBar,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
+                    chrome = chrome,
+                )
+                if (settings.showLibraryBottomBar) {
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.settings_floating_bottom_bar),
+                        subtitle = stringResource(UiR.string.settings_floating_bottom_bar_sub),
+                        checked = settings.floatingLibraryBottomBar,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(floatingLibraryBottomBar = enabled) }
+                        },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val barOptions =
+                            listOf(
+                                "collections" to stringResource(UiR.string.nav_collections),
+                                "sources" to stringResource(UiR.string.nav_sources),
+                                "toolbox" to stringResource(UiR.string.nav_toolbox),
+                                "stats" to stringResource(UiR.string.nav_stats),
+                                "settings" to stringResource(UiR.string.nav_settings),
+                            )
+                        for ((key, label) in barOptions) {
+                            val active = key in settings.libraryBarItems
+                            QuietSettingsPill(
+                                label = label,
+                                selected = active,
+                                chrome = chrome,
+                                onClick = {
+                                    onUpdateSettings { current ->
+                                        val next =
+                                            if (key in current.libraryBarItems) {
+                                                current.libraryBarItems - key
+                                            } else {
+                                                current.libraryBarItems + key
+                                            }
+                                        current.copy(libraryBarItems = next)
+                                    }
+                                },
+                            )
                         }
+                    }
+                    Text(
+                        text = stringResource(UiR.string.library_settings_bottom_bar_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
+                }
+            }
+
+            // Per-mode parameters
+            when (activeStyle) {
+                TtsPlayerGlassStyle.SOLID -> {
+                    QuietGroupCard(chrome = chrome) {
                         Text(
-                            text = stringResource(UiR.string.library_settings_bottom_bar_hint),
+                            text = stringResource(UiR.string.glass_studio_solid_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.inkMuted,
                         )
                     }
                 }
-
-                // Per-mode parameters
-                when (activeStyle) {
-                    TtsPlayerGlassStyle.SOLID -> {
-                        QuietGroupCard(chrome = chrome) {
-                            Text(
-                                text = stringResource(UiR.string.glass_studio_solid_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.inkMuted,
-                            )
-                        }
+                TtsPlayerGlassStyle.FROSTED -> {
+                    QuietGroupCard(chrome = chrome) {
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_blur_radius),
+                            valueText = "${settings.sanitizedOverlayFrostedBlurRadiusDp.roundToInt()}dp",
+                            value = settings.sanitizedOverlayFrostedBlurRadiusDp,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_FROSTED_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_FROSTED_BLUR_RADIUS_DP,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedBlurRadiusDp = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_dimness),
+                            valueText = "${(settings.sanitizedOverlayFrostedDimLevel * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayFrostedDimLevel,
+                            valueRange = ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedDimLevel = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.tts_player_transparency),
+                            valueText = "${(settings.sanitizedOverlayFrostedTransparency * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayFrostedTransparency,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_FROSTED_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_FROSTED_TRANSPARENCY,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedTransparency = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassTintSwatchRow(
+                            selectedHex = settings.overlayGlassTintHex,
+                            onSelectHex = { hex -> onUpdateSettings { it.copy(overlayGlassTintHex = hex) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassResetRow(
+                            chrome = chrome,
+                            onReset = {
+                                onUpdateSettings {
+                                    it.copy(
+                                        overlayFrostedBlurRadiusDp = ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
+                                        overlayFrostedDimLevel = ReaderSettings.DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,
+                                        overlayFrostedTransparency = ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
+                                        overlayGlassTintHex = null,
+                                    )
+                                }
+                            },
+                        )
                     }
-                    TtsPlayerGlassStyle.FROSTED -> {
+                }
+                TtsPlayerGlassStyle.LIQUID_GLASS -> {
+                    val bezelRange =
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP
+                    val cornerRadiusRange =
+                        ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP
+                    val liquidTabLabels =
+                        listOf(
+                            stringResource(UiR.string.glass_studio_tab_regular),
+                            stringResource(UiR.string.glass_studio_tab_active_lens),
+                        )
+                    QuietUnderlineTabs(
+                        labels = liquidTabLabels,
+                        selectedIndex = liquidTabIndex,
+                        onSelect = { liquidTabIndex = it },
+                        chrome = chrome,
+                    )
+                    if (liquidTabIndex == 0) {
                         QuietGroupCard(chrome = chrome) {
                             GlassSliderRow(
                                 label = stringResource(UiR.string.tts_player_blur_radius),
-                                valueText = "${settings.sanitizedOverlayFrostedBlurRadiusDp.roundToInt()}dp",
-                                value = settings.sanitizedOverlayFrostedBlurRadiusDp,
+                                valueText = "${settings.sanitizedOverlayLiquidBlurRadiusDp.roundToInt()}dp",
+                                value = settings.sanitizedOverlayLiquidBlurRadiusDp,
                                 valueRange =
-                                    ReaderSettings.MIN_OVERLAY_FROSTED_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_FROSTED_BLUR_RADIUS_DP,
-                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
-                                onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedBlurRadiusDp = v) } },
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidBlurRadiusDp = v) } },
                                 chrome = chrome,
                             )
                             QuietHairlineDivider(chrome)
                             GlassSliderRow(
                                 label = stringResource(UiR.string.tts_player_dimness),
-                                valueText = "${(settings.sanitizedOverlayFrostedDimLevel * 100f).roundToInt()}%",
-                                value = settings.sanitizedOverlayFrostedDimLevel,
+                                valueText = "${(settings.sanitizedOverlayLiquidDimLevel * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidDimLevel,
                                 valueRange = ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL,
-                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,
-                                onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedDimLevel = v) } },
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidDimLevel = v) } },
                                 chrome = chrome,
                             )
                             QuietHairlineDivider(chrome)
                             GlassSliderRow(
                                 label = stringResource(UiR.string.tts_player_transparency),
-                                valueText = "${(settings.sanitizedOverlayFrostedTransparency * 100f).roundToInt()}%",
-                                value = settings.sanitizedOverlayFrostedTransparency,
+                                valueText = "${(settings.sanitizedOverlayLiquidTransparency * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidTransparency,
                                 valueRange =
-                                    ReaderSettings.MIN_OVERLAY_FROSTED_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_FROSTED_TRANSPARENCY,
-                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
-                                onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedTransparency = v) } },
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidTransparency = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_bezel_width),
+                                valueText = "${settings.sanitizedOverlayLiquidRefractionHeightDp.roundToInt()}dp",
+                                value = settings.sanitizedOverlayLiquidRefractionHeightDp,
+                                valueRange = bezelRange,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidRefractionHeightDp = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_refraction),
+                                valueText = "${(settings.sanitizedOverlayLiquidRefraction * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidRefraction,
+                                valueRange =
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidRefraction = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_dispersion),
+                                valueText = "${(settings.sanitizedOverlayLiquidDispersion * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidDispersion,
+                                valueRange =
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION..ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidDispersion = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_highlight),
+                                valueText = "${(settings.sanitizedOverlayLiquidHighlight * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidHighlight,
+                                valueRange =
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT..ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidHighlight = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.tts_player_corner_radius),
+                                valueText = "${settings.sanitizedOverlayLiquidCornerRadiusDp.roundToInt()}dp",
+                                value = settings.sanitizedOverlayLiquidCornerRadiusDp,
+                                valueRange = cornerRadiusRange,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidCornerRadiusDp = v) } },
                                 chrome = chrome,
                             )
                             QuietHairlineDivider(chrome)
@@ -349,222 +469,202 @@ fun OverlayGlassSettingsScreen(
                                 onReset = {
                                     onUpdateSettings {
                                         it.copy(
-                                            overlayFrostedBlurRadiusDp = ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
-                                            overlayFrostedDimLevel = ReaderSettings.DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,
-                                            overlayFrostedTransparency = ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
+                                            overlayLiquidBlurRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+                                            overlayLiquidDimLevel = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
+                                            overlayLiquidTransparency = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
+                                            overlayLiquidRefractionHeightDp =
+                                                ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                                            overlayLiquidRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
+                                            overlayLiquidDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
+                                            overlayLiquidHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+                                            overlayLiquidCornerRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
                                             overlayGlassTintHex = null,
                                         )
                                     }
                                 },
                             )
                         }
-                    }
-                    TtsPlayerGlassStyle.LIQUID_GLASS -> {
-                        val bezelRange =
-                            ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP
-                        val cornerRadiusRange =
-                            ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP
-                        val liquidTabLabels =
-                            listOf(
-                                stringResource(UiR.string.glass_studio_tab_regular),
-                                stringResource(UiR.string.glass_studio_tab_active_lens),
+                    } else {
+                        QuietGroupCard(chrome = chrome) {
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_bezel_width),
+                                valueText = "${settings.sanitizedOverlayLiquidLensRefractionHeightDp.roundToInt()}dp",
+                                value = settings.sanitizedOverlayLiquidLensRefractionHeightDp,
+                                valueRange = bezelRange,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensRefractionHeightDp = v) } },
+                                chrome = chrome,
                             )
-                        QuietUnderlineTabs(
-                            labels = liquidTabLabels,
-                            selectedIndex = liquidTabIndex,
-                            onSelect = { liquidTabIndex = it },
-                            chrome = chrome,
-                        )
-                        if (liquidTabIndex == 0) {
-                            QuietGroupCard(chrome = chrome) {
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.tts_player_blur_radius),
-                                    valueText = "${settings.sanitizedOverlayLiquidBlurRadiusDp.roundToInt()}dp",
-                                    value = settings.sanitizedOverlayLiquidBlurRadiusDp,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidBlurRadiusDp = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.tts_player_dimness),
-                                    valueText = "${(settings.sanitizedOverlayLiquidDimLevel * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidDimLevel,
-                                    valueRange = ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidDimLevel = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.tts_player_transparency),
-                                    valueText = "${(settings.sanitizedOverlayLiquidTransparency * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidTransparency,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidTransparency = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_bezel_width),
-                                    valueText = "${settings.sanitizedOverlayLiquidRefractionHeightDp.roundToInt()}dp",
-                                    value = settings.sanitizedOverlayLiquidRefractionHeightDp,
-                                    valueRange = bezelRange,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidRefractionHeightDp = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_refraction),
-                                    valueText = "${(settings.sanitizedOverlayLiquidRefraction * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidRefraction,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidRefraction = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_dispersion),
-                                    valueText = "${(settings.sanitizedOverlayLiquidDispersion * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidDispersion,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION..ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidDispersion = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_highlight),
-                                    valueText = "${(settings.sanitizedOverlayLiquidHighlight * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidHighlight,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT..ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidHighlight = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.tts_player_corner_radius),
-                                    valueText = "${settings.sanitizedOverlayLiquidCornerRadiusDp.roundToInt()}dp",
-                                    value = settings.sanitizedOverlayLiquidCornerRadiusDp,
-                                    valueRange = cornerRadiusRange,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidCornerRadiusDp = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassTintSwatchRow(
-                                    selectedHex = settings.overlayGlassTintHex,
-                                    onSelectHex = { hex -> onUpdateSettings { it.copy(overlayGlassTintHex = hex) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassResetRow(
-                                    chrome = chrome,
-                                    onReset = {
-                                        onUpdateSettings {
-                                            it.copy(
-                                                overlayLiquidBlurRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
-                                                overlayLiquidDimLevel = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
-                                                overlayLiquidTransparency = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
-                                                overlayLiquidRefractionHeightDp =
-                                                    ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
-                                                overlayLiquidRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
-                                                overlayLiquidDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
-                                                overlayLiquidHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
-                                                overlayLiquidCornerRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
-                                                overlayGlassTintHex = null,
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        } else {
-                            QuietGroupCard(chrome = chrome) {
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_bezel_width),
-                                    valueText = "${settings.sanitizedOverlayLiquidLensRefractionHeightDp.roundToInt()}dp",
-                                    value = settings.sanitizedOverlayLiquidLensRefractionHeightDp,
-                                    valueRange = bezelRange,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensRefractionHeightDp = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_refraction),
-                                    valueText = "${(settings.sanitizedOverlayLiquidLensRefraction * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidLensRefraction,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensRefraction = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_dispersion),
-                                    valueText = "${(settings.sanitizedOverlayLiquidLensDispersion * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidLensDispersion,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION..ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensDispersion = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_highlight),
-                                    valueText = "${(settings.sanitizedOverlayLiquidLensHighlight * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidLensHighlight,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT..ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensHighlight = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassSliderRow(
-                                    label = stringResource(UiR.string.glass_studio_wiggle),
-                                    valueText = "${(settings.sanitizedOverlayLiquidWiggle * 100f).roundToInt()}%",
-                                    value = settings.sanitizedOverlayLiquidWiggle,
-                                    valueRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_WIGGLE..ReaderSettings.MAX_OVERLAY_LIQUID_WIGGLE,
-                                    defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
-                                    onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidWiggle = v) } },
-                                    chrome = chrome,
-                                )
-                                QuietHairlineDivider(chrome)
-                                GlassResetRow(
-                                    chrome = chrome,
-                                    onReset = {
-                                        onUpdateSettings {
-                                            it.copy(
-                                                overlayLiquidLensRefractionHeightDp =
-                                                    ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP,
-                                                overlayLiquidLensRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION,
-                                                overlayLiquidLensDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION,
-                                                overlayLiquidLensHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
-                                                overlayLiquidWiggle = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
-                                            )
-                                        }
-                                    },
-                                )
-                            }
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_refraction),
+                                valueText = "${(settings.sanitizedOverlayLiquidLensRefraction * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidLensRefraction,
+                                valueRange =
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensRefraction = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_dispersion),
+                                valueText = "${(settings.sanitizedOverlayLiquidLensDispersion * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidLensDispersion,
+                                valueRange =
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION..ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensDispersion = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_highlight),
+                                valueText = "${(settings.sanitizedOverlayLiquidLensHighlight * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidLensHighlight,
+                                valueRange =
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT..ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensHighlight = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassSliderRow(
+                                label = stringResource(UiR.string.glass_studio_wiggle),
+                                valueText = "${(settings.sanitizedOverlayLiquidWiggle * 100f).roundToInt()}%",
+                                value = settings.sanitizedOverlayLiquidWiggle,
+                                valueRange =
+                                    ReaderSettings.MIN_OVERLAY_LIQUID_WIGGLE..ReaderSettings.MAX_OVERLAY_LIQUID_WIGGLE,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidWiggle = v) } },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            GlassResetRow(
+                                chrome = chrome,
+                                onReset = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            overlayLiquidLensRefractionHeightDp =
+                                                ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP,
+                                            overlayLiquidLensRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION,
+                                            overlayLiquidLensDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION,
+                                            overlayLiquidLensHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
+                                            overlayLiquidWiggle = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
+                                        )
+                                    }
+                                },
+                            )
                         }
                     }
                 }
+            }
 
-                Spacer(Modifier.height(spacing.lg))
+            Spacer(Modifier.height(spacing.lg))
+        }
+
+        // Layer 2: Sticky live preview stage that docks to the top as the title bar scrolls away
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility)
+                        .background(chrome.bg),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(topBarSpacerDp)
+                        .background(chrome.bg),
+            )
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .background(chrome.bg)
+                        .onSizeChanged { size ->
+                            if (scrollState.value == 0 && size.height > 0) {
+                                expandedStageHeightPx = size.height
+                            }
+                        }.padding(
+                            horizontal = spacing.md,
+                            vertical = lerp(spacing.sm, spacing.xs, dockFraction),
+                        ),
+            ) {
+                GlassStudioLivePreview(
+                    isGlass = isGlass,
+                    isLiquid = isLiquid,
+                    floatingPill = settings.floatingLibraryBottomBar,
+                    config = previewConfig,
+                    chrome = chrome,
+                    previewHeight = previewHeight,
+                )
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        chrome.bg.copy(alpha = 0.90f * separatorAlpha),
+                                        chrome.bg.copy(alpha = 0f),
+                                    ),
+                            ),
+                        ),
+            )
+        }
+
+        // Layer 3: Top bar — title and back button scroll up & fade out as the preview docks
+        if (titleAlpha > 0.01f) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                        .height(GLASS_TOP_BAR_HEIGHT_DP)
+                        .graphicsLayer {
+                            translationY = -titleScrollOffsetPx
+                            alpha = titleAlpha
+                        },
+            ) {
+                ReaderBackButton(
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Icon(
+                        imageVector = Lucide.ArrowLeft,
+                        contentDescription = stringResource(UiR.string.action_back),
+                        tint = chrome.ink,
+                    )
+                }
+                Text(
+                    text = stringResource(UiR.string.glass_studio_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 60.dp, end = 20.dp)
+                            .clickable(
+                                enabled = titleAlpha > 0.05f,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBack,
+                            ).padding(vertical = 10.dp),
+                )
             }
         }
     }
@@ -577,6 +677,7 @@ private fun GlassStudioLivePreview(
     floatingPill: Boolean,
     config: QuietGlassStyleConfig,
     chrome: QuietChromeTokens,
+    previewHeight: Dp = GLASS_PREVIEW_EXPANDED_HEIGHT_DP,
 ) {
     val backdropState = rememberQuietGlassBackdropState()
     var previewTab by remember { mutableStateOf("library") }
@@ -587,7 +688,7 @@ private fun GlassStudioLivePreview(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .height(216.dp)
+                .height(previewHeight)
                 .clip(previewShape)
                 .border(1.dp, chrome.border, previewShape),
     ) {
@@ -916,3 +1017,8 @@ private fun GlassResetRow(
         }
     }
 }
+
+private val GLASS_TOP_BAR_HEIGHT_DP = 56.dp
+private val GLASS_PREVIEW_EXPANDED_HEIGHT_DP = 216.dp
+private val GLASS_PREVIEW_DOCKED_HEIGHT_DP = 180.dp
+private val GLASS_SEPARATOR_REVEAL_SCROLL_DP = 28.dp
