@@ -164,22 +164,19 @@ fun QuietSoftSwitch(
         animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
         label = "quiet switch glass expand",
     )
-    val thumbWidth by animateDpAsState(
-        targetValue = if (glassActive) 34.dp else 18.dp,
+    val trackWidth = 42.dp
+    val trackHeight = 20.dp
+    val thumbSize by animateDpAsState(
+        targetValue = if (glassActive) 36.dp else 16.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
-        label = "quiet switch thumb width",
-    )
-    val thumbHeight by animateDpAsState(
-        targetValue = if (glassActive) 30.dp else 18.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
-        label = "quiet switch thumb height",
+        label = "quiet switch thumb size",
     )
     val thumbOffset by animateDpAsState(
         targetValue =
             if (effectiveChecked) {
-                if (glassActive) 38.dp - thumbWidth + 4.dp else (38.dp - thumbWidth - 2.dp).coerceAtLeast(2.dp)
+                if (glassActive) trackWidth - thumbSize + 8.dp else (trackWidth - thumbSize - 2.dp).coerceAtLeast(2.dp)
             } else {
-                if (glassActive) (-4).dp else 2.dp
+                if (glassActive) (-8).dp else 2.dp
             },
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
         label = "quiet switch thumb",
@@ -221,7 +218,7 @@ fun QuietSoftSwitch(
     Box(
         modifier =
             modifier
-                .size(width = 38.dp, height = 22.dp)
+                .size(width = trackWidth, height = trackHeight)
                 .graphicsLayer { clip = false }
                 .then(gestureModifier),
         contentAlignment = Alignment.CenterStart,
@@ -229,17 +226,19 @@ fun QuietSoftSwitch(
         Box(
             modifier =
                 Modifier
-                    .size(width = 38.dp, height = 22.dp)
+                    .size(width = trackWidth, height = trackHeight)
                     .clip(CircleShape)
                     .background(trackColor),
         )
         if (useVitroLens && glassExpand > 0.01f) {
             // Invisible on screen (alpha = 0.001f -> 0/255), but records 100% opaque pixels into
-            // lensBackdrop so Vitro's glassEffect refracts the track without black transparent edges.
+            // lensBackdrop with generous surrounding surface margin so the round glass lens clearly
+            // shows both the colored track and the background spacing around its edges.
             Box(
                 modifier =
                     Modifier
-                        .requiredSize(width = 50.dp, height = 34.dp)
+                        .align(Alignment.Center)
+                        .requiredSize(width = 76.dp, height = 56.dp)
                         .graphicsLayer { alpha = 0.001f }
                         .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
                         .background(opaqueBaseBg),
@@ -248,7 +247,7 @@ fun QuietSoftSwitch(
                 Box(
                     modifier =
                         Modifier
-                            .size(width = 38.dp, height = 22.dp)
+                            .size(width = trackWidth, height = trackHeight)
                             .clip(CircleShape)
                             .background(trackColor),
                 )
@@ -258,7 +257,7 @@ fun QuietSoftSwitch(
             modifier =
                 Modifier
                     .offset(x = thumbOffset)
-                    .requiredSize(width = thumbWidth, height = thumbHeight)
+                    .requiredSize(thumbSize)
                     .then(
                         if (glassExpand > 0.02f) {
                             Modifier
@@ -268,8 +267,8 @@ fun QuietSoftSwitch(
                                     shape = CircleShape,
                                     chrome = chrome,
                                     lensBackdrop = lensBackdrop,
-                                    maxRefractionHeightDp = 12f,
-                                    maxRefractionAmountDp = 24f,
+                                    maxRefractionHeightDp = 8f,
+                                    maxRefractionAmountDp = 16f,
                                     expandProgress = glassExpand,
                                 )
                         } else {
@@ -835,18 +834,17 @@ fun QuietSegmentedControl(
     )
     val motionStretchX = (velocityStretch * (0.30f + 0.24f * wiggle)).coerceIn(0f, 0.50f)
     val settlePulse = if (glassPolicy.reduceMotion) 0f else settleWiggle.value
-    val targetArea = 1f + 0.16f * lensExpand
     val lensScaleX =
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (1f - 0.10f * lensExpand + motionStretchX + settlePulse).coerceIn(0.86f, 1.42f)
+            (1f + 0.14f * lensExpand + motionStretchX + settlePulse).coerceIn(0.95f, 1.50f)
         }
     val lensScaleY =
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (targetArea / lensScaleX).coerceIn(0.80f, 1.36f)
+            (1f + 0.48f * lensExpand - motionStretchX * 0.28f - settlePulse * 0.5f).coerceIn(0.95f, 1.58f)
         }
 
     BoxWithConstraints(
@@ -969,39 +967,49 @@ fun QuietSegmentedControl(
         // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
         // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
         if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+            val trackWidth = maxWidth
+            val trackHeight = baseHeight + 6.dp
             Box(
                 modifier =
                     Modifier
-                        .matchParentSize()
+                        .align(Alignment.Center)
+                        .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
                         .graphicsLayer { alpha = 0.001f }
                         .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
-                        .background(opaqueBaseBg)
-                        .background(trackFill, trackShape)
-                        .padding(3.dp),
+                        .background(opaqueBaseBg),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                Box(
+                    modifier =
+                        Modifier
+                            .size(width = trackWidth, height = trackHeight)
+                            .background(trackFill, trackShape)
+                            .padding(3.dp),
                 ) {
-                    items.forEachIndexed { index, label ->
-                        val active = index == effectiveIndex
-                        val textColor = if (active) chrome.ink else chrome.inkMuted
-                        Box(
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .clip(pillShape)
-                                    .padding(vertical = verticalPadding, horizontal = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = textColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                    ) {
+                        items.forEachIndexed { index, label ->
+                            val active = index == effectiveIndex
+                            val textColor = if (active) chrome.ink else chrome.inkMuted
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(pillShape)
+                                        .padding(vertical = verticalPadding, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -1027,6 +1035,8 @@ fun QuietSegmentedControl(
                     lensBackdrop = lensBackdrop,
                     glassEnabled = useLiquidGlass,
                     liquidGlass = useLiquidGlass,
+                    maxRefractionHeightDp = 9f,
+                    maxRefractionAmountDp = 16f,
                     modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                 )
             }
@@ -1183,18 +1193,17 @@ private fun CompactQuietSegmentedControl(
     )
     val motionStretchX = (velocityStretch * (0.30f + 0.24f * wiggle)).coerceIn(0f, 0.50f)
     val settlePulse = if (glassPolicy.reduceMotion) 0f else settleWiggle.value
-    val targetArea = 1f + 0.16f * lensExpand
     val lensScaleX =
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (1f - 0.10f * lensExpand + motionStretchX + settlePulse).coerceIn(0.86f, 1.42f)
+            (1f + 0.14f * lensExpand + motionStretchX + settlePulse).coerceIn(0.95f, 1.50f)
         }
     val lensScaleY =
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (targetArea / lensScaleX).coerceIn(0.80f, 1.36f)
+            (1f + 0.48f * lensExpand - motionStretchX * 0.28f - settlePulse * 0.5f).coerceIn(0.95f, 1.58f)
         }
     val lowerIdx =
         kotlin.math
@@ -1359,38 +1368,48 @@ private fun CompactQuietSegmentedControl(
         // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
         // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
         if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+            val trackWidth = with(density) { (segmentWidthsPx.sum().toFloat() + gapPx * (count - 1)).toDp() } + 6.dp
+            val trackHeight = baseHeight + 6.dp
             Box(
                 modifier =
                     Modifier
-                        .matchParentSize()
+                        .align(Alignment.Center)
+                        .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
                         .graphicsLayer { alpha = 0.001f }
                         .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
-                        .background(opaqueBaseBg)
-                        .background(trackFill, trackShape)
-                        .padding(3.dp),
+                        .background(opaqueBaseBg),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(segmentGap),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier =
+                        Modifier
+                            .size(width = trackWidth, height = trackHeight)
+                            .background(trackFill, trackShape)
+                            .padding(3.dp),
                 ) {
-                    items.forEachIndexed { index, label ->
-                        val active = index == effectiveIndex
-                        val textColor = if (active) chrome.ink else chrome.inkMuted
-                        Box(
-                            modifier =
-                                Modifier
-                                    .clip(pillShape)
-                                    .padding(vertical = verticalPadding, horizontal = 9.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = textColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        items.forEachIndexed { index, label ->
+                            val active = index == effectiveIndex
+                            val textColor = if (active) chrome.ink else chrome.inkMuted
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .clip(pillShape)
+                                        .padding(vertical = verticalPadding, horizontal = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -1416,6 +1435,8 @@ private fun CompactQuietSegmentedControl(
                     lensBackdrop = lensBackdrop,
                     glassEnabled = useLiquidGlass,
                     liquidGlass = useLiquidGlass,
+                    maxRefractionHeightDp = 9f,
+                    maxRefractionAmountDp = 16f,
                     modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                 )
             }

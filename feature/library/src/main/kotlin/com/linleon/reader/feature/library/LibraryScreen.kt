@@ -3061,6 +3061,8 @@ private fun SortDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         chrome = chrome,
+        minWidth = 160.dp,
+        maxWidth = 220.dp,
     ) {
         val options =
             listOf(

@@ -72,6 +72,8 @@ internal data class ActiveQuietPopup(
     val chrome: QuietChromeTokens,
     val backdrop: QuietGlassBackdropState,
     val styleConfig: QuietGlassStyleConfig,
+    val minWidth: Dp,
+    val maxWidth: Dp,
     val onDismissRequest: () -> Unit,
     val content: @Composable ColumnScope.() -> Unit,
 )
@@ -117,7 +119,7 @@ fun QuietPopupOverlayHost(
         val hostMaxHeight = maxHeight
         val hasAnchor = !popup.anchorBoundsInRoot.isEmpty
         val localAnchor = popup.anchorBoundsInRoot.translate(-hostOriginInRoot.x, -hostOriginInRoot.y)
-        val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { QUIET_POPUP_MENU_MIN_WIDTH.toPx() })
+        val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { popup.minWidth.toPx() })
         val menuH = menuSize.height.toFloat()
 
         val preferredX =
@@ -159,7 +161,7 @@ fun QuietPopupOverlayHost(
                     shadowElevation = 18.dp,
                     modifier =
                         Modifier
-                            .widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH, max = QUIET_POPUP_MENU_MAX_WIDTH)
+                            .widthIn(min = popup.minWidth, max = popup.maxWidth)
                             .heightIn(max = (hostMaxHeight - 96.dp).coerceAtLeast(240.dp)),
                 ) {
                     Column(
@@ -187,6 +189,8 @@ fun QuietPopupMenu(
     onDismissRequest: () -> Unit,
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
+    minWidth: Dp = QUIET_POPUP_MENU_MIN_WIDTH,
+    maxWidth: Dp = QUIET_POPUP_MENU_MAX_WIDTH,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
@@ -216,7 +220,7 @@ fun QuietPopupMenu(
     )
 
     if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
-        LaunchedEffect(expanded, anchorBounds, chrome, backdrop, styleConfig, content) {
+        LaunchedEffect(expanded, anchorBounds, chrome, backdrop, styleConfig, minWidth, maxWidth, content) {
             if (expanded) {
                 overlayState.activePopup =
                     ActiveQuietPopup(
@@ -225,6 +229,8 @@ fun QuietPopupMenu(
                         chrome = chrome,
                         backdrop = backdrop,
                         styleConfig = styleConfig,
+                        minWidth = minWidth,
+                        maxWidth = maxWidth,
                         onDismissRequest = onDismissRequest,
                         content = content,
                     )
@@ -259,7 +265,7 @@ fun QuietPopupMenu(
         border = quietLiquidPopupBorder(chrome.isDark, chrome.border, glassEnabled, isLargeArea = true),
         modifier =
             modifier
-                .widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH)
+                .widthIn(min = minWidth, max = maxWidth)
                 .quietLiquidPopupSheen(isDark = chrome.isDark, shape = menuShape, enabled = glassEnabled),
         content = content,
     )

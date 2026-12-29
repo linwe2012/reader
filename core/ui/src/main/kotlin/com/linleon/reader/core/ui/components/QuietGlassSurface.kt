@@ -920,6 +920,8 @@ fun QuietGlassLensPill(
     accentColor: Color? = null,
     glassEnabled: Boolean = LocalQuietGlassEnabled.current,
     liquidGlass: Boolean = LocalQuietGlassLiquid.current,
+    maxRefractionHeightDp: Float = 14f,
+    maxRefractionAmountDp: Float = 24f,
 ) {
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val expand = if (policy.reduceMotion) 0f else expandProgress.coerceIn(0f, 1f)
@@ -927,19 +929,27 @@ fun QuietGlassLensPill(
     val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: backdrop?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
     if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.01f) {
-        val lensHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, 32f)
+        val lensHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp)
         val lensRefractionNorm = styleConfig.liquidLensRefraction.coerceIn(0f, 1f)
         val lensDispersionNorm = styleConfig.liquidLensDispersion.coerceIn(0f, 1f)
         val lensHighlightBase = styleConfig.liquidLensHighlight.coerceIn(0f, 1.5f)
         val glassAppearance = if (isBackdropDark) GlassAppearance.Dark else GlassAppearance.Light
         val glassConfig =
-            remember(lensHeightDp, lensRefractionNorm, lensDispersionNorm, lensHighlightBase, expand, glassAppearance) {
+            remember(
+                lensHeightDp,
+                lensRefractionNorm,
+                lensDispersionNorm,
+                lensHighlightBase,
+                expand,
+                glassAppearance,
+                maxRefractionAmountDp,
+            ) {
                 // Use Glass.Clear (not Glass.Regular) with unspecified tint and zero dimming/blur so the
                 // active lens stays transparent in all cases instead of flipping to a white frosted veil.
                 Glass.Clear.copy(
                     blurRadius = 0.dp,
-                    refractionHeight = (expand * lensHeightDp).coerceIn(0f, 32f).dp,
-                    refractionAmount = (expand * lensRefractionNorm * 44f).coerceIn(0f, 44f).dp,
+                    refractionHeight = (expand * lensHeightDp).coerceIn(0f, maxRefractionHeightDp).dp,
+                    refractionAmount = (expand * lensRefractionNorm * 44f).coerceIn(0f, maxRefractionAmountDp).dp,
                     dispersion = (expand * lensDispersionNorm * 0.60f).coerceIn(0f, 0.60f),
                     dimming = 0f,
                     tint = Color.Unspecified,
