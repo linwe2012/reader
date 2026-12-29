@@ -164,19 +164,19 @@ fun QuietSoftSwitch(
         animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
         label = "quiet switch glass expand",
     )
-    val trackWidth = 42.dp
-    val trackHeight = 20.dp
+    val trackWidth = 38.dp
+    val trackHeight = 22.dp
     val thumbSize by animateDpAsState(
-        targetValue = if (glassActive) 36.dp else 16.dp,
+        targetValue = if (glassActive) 34.dp else 18.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet switch thumb size",
     )
     val thumbOffset by animateDpAsState(
         targetValue =
             if (effectiveChecked) {
-                if (glassActive) trackWidth - thumbSize + 8.dp else (trackWidth - thumbSize - 2.dp).coerceAtLeast(2.dp)
+                if (glassActive) trackWidth - thumbSize + 6.dp else (trackWidth - thumbSize - 2.dp).coerceAtLeast(2.dp)
             } else {
-                if (glassActive) (-8).dp else 2.dp
+                if (glassActive) (-6).dp else 2.dp
             },
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
         label = "quiet switch thumb",
@@ -267,8 +267,8 @@ fun QuietSoftSwitch(
                                     shape = CircleShape,
                                     chrome = chrome,
                                     lensBackdrop = lensBackdrop,
-                                    maxRefractionHeightDp = 8f,
-                                    maxRefractionAmountDp = 16f,
+                                    maxRefractionHeightDp = 7f,
+                                    maxRefractionAmountDp = 14f,
                                     expandProgress = glassExpand,
                                 )
                         } else {
@@ -970,45 +970,49 @@ fun QuietSegmentedControl(
             val trackWidth = maxWidth
             val trackHeight = baseHeight + 6.dp
             Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.Center)
-                        .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
-                        .graphicsLayer { alpha = 0.001f }
-                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
-                        .background(opaqueBaseBg),
+                modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier =
                         Modifier
-                            .size(width = trackWidth, height = trackHeight)
-                            .background(trackFill, trackShape)
-                            .padding(3.dp),
+                            .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
+                            .graphicsLayer { alpha = 0.001f }
+                            .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
+                            .background(opaqueBaseBg),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(width = trackWidth, height = trackHeight)
+                                .background(trackFill, trackShape)
+                                .padding(3.dp),
                     ) {
-                        items.forEachIndexed { index, label ->
-                            val active = index == effectiveIndex
-                            val textColor = if (active) chrome.ink else chrome.inkMuted
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .clip(pillShape)
-                                        .padding(vertical = verticalPadding, horizontal = 4.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = textColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                        ) {
+                            items.forEachIndexed { index, label ->
+                                val active = index == effectiveIndex
+                                val textColor = if (active) chrome.ink else chrome.inkMuted
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(pillShape)
+                                            .padding(vertical = verticalPadding, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = textColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1371,44 +1375,48 @@ private fun CompactQuietSegmentedControl(
             val trackWidth = with(density) { (segmentWidthsPx.sum().toFloat() + gapPx * (count - 1)).toDp() } + 6.dp
             val trackHeight = baseHeight + 6.dp
             Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.Center)
-                        .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
-                        .graphicsLayer { alpha = 0.001f }
-                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
-                        .background(opaqueBaseBg),
+                modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier =
                         Modifier
-                            .size(width = trackWidth, height = trackHeight)
-                            .background(trackFill, trackShape)
-                            .padding(3.dp),
+                            .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
+                            .graphicsLayer { alpha = 0.001f }
+                            .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
+                            .background(opaqueBaseBg),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(segmentGap),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(width = trackWidth, height = trackHeight)
+                                .background(trackFill, trackShape)
+                                .padding(3.dp),
                     ) {
-                        items.forEachIndexed { index, label ->
-                            val active = index == effectiveIndex
-                            val textColor = if (active) chrome.ink else chrome.inkMuted
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .clip(pillShape)
-                                        .padding(vertical = verticalPadding, horizontal = 9.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = textColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            items.forEachIndexed { index, label ->
+                                val active = index == effectiveIndex
+                                val textColor = if (active) chrome.ink else chrome.inkMuted
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .clip(pillShape)
+                                            .padding(vertical = verticalPadding, horizontal = 9.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = textColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
