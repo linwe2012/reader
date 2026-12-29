@@ -820,6 +820,7 @@
     <string name="gesture_preset_right_hand">右手单手</string>
     <string name="gesture_preset_left_hand">左手单手</string>
     <string name="gesture_preset_simple_next">全屏下页</string>
+    <string name="gesture_preset_menu_focus">更多菜单</string>
     <string name="gesture_preset_custom">自定义</string>
     <string name="backup_open_dest_failed">无法打开目标文件</string>
     <string name="backup_exported_json">备份已导出为 JSON</string>

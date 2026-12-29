@@ -820,6 +820,7 @@
     <string name="gesture_preset_right_hand">Main droite</string>
     <string name="gesture_preset_left_hand">Main gauche</string>
     <string name="gesture_preset_simple_next">Suivant simple</string>
+    <string name="gesture_preset_menu_focus">Plus de menu</string>
     <string name="gesture_preset_custom">Personnalisé</string>
     <string name="backup_open_dest_failed">Impossible d\'ouvrir le fichier de destination</string>
     <string name="backup_exported_json">Sauvegarde exportée en JSON</string>

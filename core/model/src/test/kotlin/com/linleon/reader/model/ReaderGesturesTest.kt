@@ -51,6 +51,19 @@ class ReaderGesturesTest {
     }
 
     @Test
+    fun menuFocusPresetOnlyTurnsPagesOnMiddleEdges() {
+        val config = ReaderGestureConfig.forPreset(TapZonePreset.MENU_FOCUS)
+        assertEquals(TapZonePreset.MENU_FOCUS, config.preset)
+        assertEquals(ReaderAction.PREVIOUS_PAGE, config.tapGrid[TapGridCell.MIDDLE_LEFT])
+        assertEquals(ReaderAction.NEXT_PAGE, config.tapGrid[TapGridCell.MIDDLE_RIGHT])
+        for (cell in TapGridCell.entries) {
+            if (cell != TapGridCell.MIDDLE_LEFT && cell != TapGridCell.MIDDLE_RIGHT) {
+                assertEquals(ReaderAction.TOGGLE_MENU, config.tapGrid[cell])
+            }
+        }
+    }
+
+    @Test
     fun codecRoundTripsAllFieldsAndHandlesCorruptInput() {
         val custom =
             ReaderGestureConfig

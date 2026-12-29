@@ -73,6 +73,7 @@ enum class TapZonePreset(
     RIGHT_HAND("Right hand"),
     LEFT_HAND("Left hand"),
     SIMPLE_NEXT("Simple next"),
+    MENU_FOCUS("More menu"),
     GRID_3X3("3×3 grid"),
     CUSTOM("Custom"),
 }
@@ -240,6 +241,26 @@ data class ReaderGestureConfig(
                                 TapGridCell.BOTTOM_RIGHT to ReaderAction.NEXT_PAGE,
                             ),
                     )
+                TapZonePreset.MENU_FOCUS ->
+                    current.copy(
+                        preset = preset,
+                        leftSplit = MENU_FOCUS_LEFT_SPLIT,
+                        rightSplit = MENU_FOCUS_RIGHT_SPLIT,
+                        topSplit = MENU_FOCUS_TOP_SPLIT,
+                        bottomSplit = MENU_FOCUS_BOTTOM_SPLIT,
+                        tapGrid =
+                            mapOf(
+                                TapGridCell.TOP_LEFT to ReaderAction.TOGGLE_MENU,
+                                TapGridCell.TOP_CENTER to ReaderAction.TOGGLE_MENU,
+                                TapGridCell.TOP_RIGHT to ReaderAction.TOGGLE_MENU,
+                                TapGridCell.MIDDLE_LEFT to ReaderAction.PREVIOUS_PAGE,
+                                TapGridCell.MIDDLE_CENTER to ReaderAction.TOGGLE_MENU,
+                                TapGridCell.MIDDLE_RIGHT to ReaderAction.NEXT_PAGE,
+                                TapGridCell.BOTTOM_LEFT to ReaderAction.TOGGLE_MENU,
+                                TapGridCell.BOTTOM_CENTER to ReaderAction.TOGGLE_MENU,
+                                TapGridCell.BOTTOM_RIGHT to ReaderAction.TOGGLE_MENU,
+                            ),
+                    )
                 TapZonePreset.GRID_3X3 ->
                     current.copy(
                         preset = preset,
@@ -263,6 +284,10 @@ data class ReaderGestureConfig(
                 TapZonePreset.CUSTOM -> current.copy(preset = TapZonePreset.CUSTOM)
             }.sanitized()
 
+        private const val MENU_FOCUS_LEFT_SPLIT = 0.24f
+        private const val MENU_FOCUS_RIGHT_SPLIT = 0.76f
+        private const val MENU_FOCUS_TOP_SPLIT = 0.28f
+        private const val MENU_FOCUS_BOTTOM_SPLIT = 0.72f
         private const val RIGHT_HAND_LEFT_SPLIT = 0.24f
         private const val RIGHT_HAND_RIGHT_SPLIT = 0.62f
         private const val RIGHT_HAND_TOP_SPLIT = 0.28f
