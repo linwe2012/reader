@@ -424,6 +424,16 @@ class BookCoverCacheAndRendererTest {
         assertNotEquals(GeneratedCoverCache.computeKey(stdReq), GeneratedCoverCache.computeKey(hiReq))
     }
 
+    @Test
+    fun sizeForTargetMatchesCardPixelsAndClampsLargeTargets() {
+        assertEquals(644 to 920, GeneratedCoverCache.sizeForTarget(644, 920))
+        assertEquals(176 to 260, GeneratedCoverCache.sizeForTarget(176, 260))
+        val (clampedW, clampedH) = GeneratedCoverCache.sizeForTarget(1600, 2400)
+        assertEquals(800, clampedW)
+        assertEquals(1200, clampedH)
+        assertEquals(64 to 96, GeneratedCoverCache.sizeForTarget(10, 10))
+    }
+
     private fun sampleRequest(style: BookCoverStyle): CoverRenderRequest =
         CoverRenderRequest(
             bookId = "b1",

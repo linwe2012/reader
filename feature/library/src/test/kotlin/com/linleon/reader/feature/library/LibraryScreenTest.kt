@@ -230,6 +230,16 @@ class LibraryScreenTest {
     }
 
     @Test
+    fun coverFitTargetSizeMatchesActualCardBoundsWithoutUpscaling() {
+        assertEquals(643 to 643, computeFitTargetCoverSize(srcWidth = 1000, srcHeight = 1000, targetWidthPx = 643, targetHeightPx = 918))
+        assertEquals(459 to 918, computeFitTargetCoverSize(srcWidth = 500, srcHeight = 1000, targetWidthPx = 643, targetHeightPx = 918))
+        assertEquals(643 to 909, computeFitTargetCoverSize(srcWidth = 905, srcHeight = 1280, targetWidthPx = 643, targetHeightPx = 918))
+        assertEquals(300 to 420, computeFitTargetCoverSize(srcWidth = 300, srcHeight = 420, targetWidthPx = 643, targetHeightPx = 918))
+        assertEquals(644, snapCoverTargetPx(643))
+        assertEquals(640, snapCoverTargetPx(641))
+    }
+
+    @Test
     fun coverCacheBudgetClampsWithinSafeHeapBounds() {
         assertEquals(48 * 1024, computeCoverCacheBudgetKb(128L * 1024L * 1024L))
         assertEquals((512 * 1024) / 5, computeCoverCacheBudgetKb(512L * 1024L * 1024L))

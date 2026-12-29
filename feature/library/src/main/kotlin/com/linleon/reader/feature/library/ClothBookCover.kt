@@ -801,6 +801,8 @@ internal fun ClothboundGeneratedCover(
     material: BookCoverMaterial = BookCoverMaterial.BOOK_CLOTH,
     coverStyle: BookCoverStyle = BookCoverStyle(material = material),
     persistToDisk: Boolean = true,
+    targetWidthPx: Int? = null,
+    targetHeightPx: Int? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -808,7 +810,14 @@ internal fun ClothboundGeneratedCover(
     val effectiveStyle = if (coverStyle.materialAuto) coverStyle else coverStyle.copy(material = resolvedMaterial)
     val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
     val lightConfig = LocalCoverLightConfig.current
-    val (bucketW, bucketH) = remember(compact) { GeneratedCoverCache.bucketSize(compact) }
+    val (bucketW, bucketH) =
+        remember(compact, targetWidthPx, targetHeightPx) {
+            if (targetWidthPx != null && targetHeightPx != null && targetWidthPx > 0 && targetHeightPx > 0) {
+                GeneratedCoverCache.sizeForTarget(targetWidthPx, targetHeightPx)
+            } else {
+                GeneratedCoverCache.bucketSize(compact)
+            }
+        }
     val dBucket = remember(density) { GeneratedCoverCache.densityBucket(density) }
     val request =
         remember(

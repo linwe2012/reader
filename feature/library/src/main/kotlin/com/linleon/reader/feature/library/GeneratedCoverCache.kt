@@ -51,7 +51,7 @@ internal class CachedPbrBundle(
  * [RENDER_VERSION], so any edit automatically invalidates without manual purging.
  */
 internal object GeneratedCoverCache {
-    private const val RENDER_VERSION = 7
+    private const val RENDER_VERSION = 8
     private const val DISK_DIR_NAME = "generated_covers"
     private const val PBR_DISK_DIR_NAME = "generated_covers/pbr"
     private const val MAX_MEMORY_BYTES = 16 * 1024 * 1024
@@ -67,6 +67,8 @@ internal object GeneratedCoverCache {
     private const val HIGH_RES_WIDTH_PX = 720
     private const val HIGH_RES_MIN_HEIGHT_PX = 780
     private const val HIGH_RES_MAX_HEIGHT_PX = 1200
+    private const val MIN_TARGET_WIDTH_PX = 64
+    private const val MIN_TARGET_HEIGHT_PX = 96
     private const val DEFAULT_ASPECT = 0.68f
     private const val PNG_QUALITY = 100
     private const val BYTES_PER_ARGB_PIXEL = 4
@@ -116,6 +118,20 @@ internal object GeneratedCoverCache {
                 STANDARD_WIDTH_PX to h
             }
         }
+    }
+
+    /** Returns pixel-matched dimensions clamped to renderer limits without upscaling past [maxDimPx]. */
+    fun sizeForTarget(
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+        maxDimPx: Int = HIGH_RES_MAX_HEIGHT_PX,
+    ): Pair<Int, Int> {
+        val safeW = targetWidthPx.coerceAtLeast(1)
+        val safeH = targetHeightPx.coerceAtLeast(1)
+        val scale = (maxDimPx.toFloat() / maxOf(safeW, safeH).toFloat()).coerceAtMost(1f)
+        val w = (safeW * scale).roundToInt().coerceIn(MIN_TARGET_WIDTH_PX, maxDimPx)
+        val h = (safeH * scale).roundToInt().coerceIn(MIN_TARGET_HEIGHT_PX, maxDimPx)
+        return w to h
     }
 
     fun densityBucket(density: Float): Float =
