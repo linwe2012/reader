@@ -256,7 +256,7 @@ fun prewarmPageTurnShader(style: PageTurnStyle) {
         PageTurnStyle.RIDGE_PUSH -> RidgePushRenderer.prewarmShader()
         PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer.prewarmShader()
         PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer.prewarmShader()
-        PageTurnStyle.SLIDE, PageTurnStyle.NONE -> Unit
+        PageTurnStyle.SAND_GARDEN, PageTurnStyle.SLIDE, PageTurnStyle.NONE -> Unit
     }
 }
 
@@ -266,6 +266,7 @@ private fun createPageTurnRenderer(style: PageTurnStyle): PageTurnRenderer =
         PageTurnStyle.RIDGE_PUSH -> RidgePushRenderer()
         PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer()
         PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer()
+        PageTurnStyle.SAND_GARDEN -> SandGardenRenderer()
     }
 
 /**
@@ -389,6 +390,7 @@ internal fun PageTurnStage(
         }
         renderersByStyle[PageTurnStyle.BURN_THROUGH]?.reset()
         renderersByStyle[PageTurnStyle.FLUID_INK_WASH]?.reset()
+        renderersByStyle[PageTurnStyle.SAND_GARDEN]?.reset()
         frameTick++
     }
 

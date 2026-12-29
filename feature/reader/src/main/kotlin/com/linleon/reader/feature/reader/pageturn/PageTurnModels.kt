@@ -34,6 +34,7 @@ val PageTurnStyle.interactionMode: PageTurnInteractionMode
             PageTurnStyle.RIDGE_PUSH -> PageTurnInteractionMode.PUSH_SIDE
             PageTurnStyle.BURN_THROUGH -> PageTurnInteractionMode.TAP_ORIGIN
             PageTurnStyle.FLUID_INK_WASH -> PageTurnInteractionMode.TAP_ORIGIN
+            PageTurnStyle.SAND_GARDEN -> PageTurnInteractionMode.DRAG_HORIZONTAL
             PageTurnStyle.SLIDE, PageTurnStyle.NONE -> PageTurnInteractionMode.DRAG_HORIZONTAL
         }
 
@@ -44,7 +45,7 @@ val PageTurnStyle.tipThreshold: Float
             PageTurnStyle.RIDGE_PUSH -> 0.44f
             PageTurnStyle.BURN_THROUGH -> 0f
             PageTurnStyle.FLUID_INK_WASH -> 0f
-            PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.35f
+            PageTurnStyle.SAND_GARDEN, PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.35f
         }
 
 /** Per-frame immutable render parameters passed from [PageTurnController] to a [PageTurnRenderer]. */

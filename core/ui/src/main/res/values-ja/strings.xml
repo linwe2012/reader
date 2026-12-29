@@ -730,6 +730,7 @@
     <string name="reader_turn_ridge_push">しなり押し</string>
     <string name="reader_turn_burn_through">焼き抜き</string>
     <string name="reader_turn_fluid_ink_wash">水墨ウォッシュ</string>
+    <string name="reader_turn_sand_garden">砂の庭</string>
     <string name="reader_turn_sound">ページめくり音</string>
     <string name="reader_turn_back_face_text">裏面の文字を表示</string>
     <string name="reader_turn_animation_speed">アニメーション速度</string>

@@ -736,6 +736,7 @@
     <string name="reader_turn_ridge_push">拱起推页</string>
     <string name="reader_turn_burn_through">余烬燃页</string>
     <string name="reader_turn_fluid_ink_wash">水墨晕染</string>
+    <string name="reader_turn_sand_garden">沙之庭</string>
     <string name="reader_turn_sound">翻页音效</string>
     <string name="reader_turn_back_face_text">背面透字</string>
     <string name="reader_turn_animation_speed">翻页动画速度</string>

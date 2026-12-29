@@ -1685,6 +1685,7 @@ private fun NavigationTabContent(
                 PageTurnStyle.RIDGE_PUSH to stringResource(UiR.string.reader_turn_ridge_push),
                 PageTurnStyle.BURN_THROUGH to stringResource(UiR.string.reader_turn_burn_through),
                 PageTurnStyle.FLUID_INK_WASH to stringResource(UiR.string.reader_turn_fluid_ink_wash),
+                PageTurnStyle.SAND_GARDEN to stringResource(UiR.string.reader_turn_sand_garden),
                 PageTurnStyle.SLIDE to stringResource(UiR.string.reader_turn_slide),
                 PageTurnStyle.NONE to stringResource(UiR.string.reader_turn_none),
             )
@@ -1743,7 +1744,9 @@ private fun NavigationTabContent(
                     chrome = chrome,
                 )
             }
-            if (effectiveTurnStyle.interactionMode == PageTurnInteractionMode.TAP_ORIGIN) {
+            if (effectiveTurnStyle.interactionMode == PageTurnInteractionMode.TAP_ORIGIN ||
+                effectiveTurnStyle == PageTurnStyle.SAND_GARDEN
+            ) {
                 QuietHairlineDivider(chrome)
                 var draftTurnSpeed by remember(settings.sanitizedPageTurnSpeedMultiplier) {
                     mutableFloatStateOf(settings.sanitizedPageTurnSpeedMultiplier)

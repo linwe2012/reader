@@ -153,6 +153,7 @@ class PageTurnController(
     val usesReversibleBackwardGeometry: Boolean
         get() =
             direction == PageTurnDirection.PREVIOUS &&
+                style != PageTurnStyle.SAND_GARDEN &&
                 style.interactionMode != PageTurnInteractionMode.TAP_ORIGIN
 
     fun syncExternalState(
@@ -198,7 +199,12 @@ class PageTurnController(
         if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN) return false
 
         val isLeftSpineZone = startPx.x < viewportW * LEFT_SPINE_ZONE_FRACTION
-        val wantsPrevious = isLeftSpineZone || initialDx > 0f
+        val wantsPrevious =
+            if (style == PageTurnStyle.SAND_GARDEN && initialDx != 0f) {
+                initialDx > 0f
+            } else {
+                isLeftSpineZone || initialDx > 0f
+            }
 
         if (wantsPrevious) {
             if (currentPage <= 0) return false
@@ -211,6 +217,13 @@ class PageTurnController(
         isDragging = true
         animMode = PageTurnAnimMode.IDLE
         dragStartPx = startPx
+        if (style == PageTurnStyle.SAND_GARDEN) {
+            originNorm =
+                Offset(
+                    (startPx.x / max(1f, viewportW)).coerceIn(0.05f, 0.95f),
+                    (startPx.y / max(1f, viewportH)).coerceIn(0.05f, 0.95f),
+                )
+        }
         dragStartEdgePx = Offset(viewportW, startPx.y)
         pointerPx = startPx
         val yNorm = (startPx.y / max(1f, viewportH)).coerceIn(0.06f, 0.94f)
@@ -504,7 +517,7 @@ class PageTurnController(
     }
 
     private fun effectiveAutoSpeedMultiplier(): Float =
-        if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN) {
+        if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN || style == PageTurnStyle.SAND_GARDEN) {
             speedMultiplier
                 .takeIf { it.isFinite() }
                 ?.coerceIn(
@@ -536,6 +549,7 @@ class PageTurnController(
             when (style) {
                 PageTurnStyle.BURN_THROUGH -> 1.58f
                 PageTurnStyle.FLUID_INK_WASH -> 0.80f
+                PageTurnStyle.SAND_GARDEN -> 1.20f
                 PageTurnStyle.RIDGE_PUSH -> 0.46f
                 PageTurnStyle.PHYSICAL_CURL -> 0.26f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
@@ -567,6 +581,7 @@ class PageTurnController(
             when (style) {
                 PageTurnStyle.BURN_THROUGH -> 1.68f
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
+                PageTurnStyle.SAND_GARDEN -> 1.35f
                 PageTurnStyle.RIDGE_PUSH -> 0.58f
                 PageTurnStyle.PHYSICAL_CURL -> 0.42f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
