@@ -3,7 +3,7 @@
     <string name="import_book">本を読み込む (EPUB, PDF, MD, TXT)</string>
     <string name="import_folder">フォルダを読み込む</string>
     <string name="folder_scan_rules">フォルダスキャン設定</string>
-    <string name="settings_and_updates">設定と更新</string>
+    <string name="settings_and_updates">設定</string>
     <string name="remote_sources">リモートソース</string>
     <string name="new_collection">新しいコレクション</string>
     <string name="check_for_updates">更新を確認</string>

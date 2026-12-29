@@ -3,7 +3,7 @@
     <string name="import_book">Importar libro (EPUB, PDF, MD, TXT)</string>
     <string name="import_folder">Importar carpeta</string>
     <string name="folder_scan_rules">Reglas de escaneo</string>
-    <string name="settings_and_updates">Ajustes y actualizaciones</string>
+    <string name="settings_and_updates">Ajustes</string>
     <string name="remote_sources">Fuentes remotas</string>
     <string name="new_collection">Nueva colección</string>
     <string name="check_for_updates">Buscar actualizaciones</string>

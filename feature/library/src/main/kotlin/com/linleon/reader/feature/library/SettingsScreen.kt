@@ -401,7 +401,12 @@ private fun SettingsQuickAccessCard(
     onOpenToolbox: () -> Unit,
     onOpenFileScan: () -> Unit,
 ) {
-    QuietGroupCard(chrome = chrome) {
+    QuietGroupCard(
+        chrome = chrome,
+        horizontalPadding = 0.dp,
+        verticalPadding = 0.dp,
+        itemSpacing = 0.dp,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -463,9 +468,8 @@ private fun QuickAccessTile(
     Column(
         modifier =
             modifier
-                .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onClick)
-                .padding(vertical = 8.dp, horizontal = 4.dp),
+                .padding(vertical = 16.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
