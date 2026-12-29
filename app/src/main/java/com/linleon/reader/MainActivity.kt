@@ -444,6 +444,8 @@ class MainActivity : AppCompatActivity() {
                 CompositionLocalProvider(
                     LocalCoverLightConfig provides appSettings.coverLightConfig,
                     LocalQuietGlassConfig provides appGlassConfig,
+                    LocalQuietGlassEnabled provides
+                        (appSettings.effectiveReaderOverlayGlassStyle != TtsPlayerGlassStyle.SOLID),
                     LocalQuietGlassLiquid provides
                         (appSettings.effectiveReaderOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS),
                     com.linleon.reader.core.ui.components.LocalQuietPopupOverlay provides quietPopupOverlayState,

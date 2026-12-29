@@ -392,7 +392,7 @@ fun LibraryScreen(
                     rootOriginInRoot = coords.boundsInRoot().topLeft
                 },
     ) {
-        Scaffold(
+        Box(
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -400,408 +400,415 @@ fun LibraryScreen(
                     .captureQuietGlassLensBackdrop(
                         state = contextMenuLensBackdrop,
                         enabled = useClearGlassContextMenu && contextMenuAnchor != null,
-                    ).graphicsLayer {
-                        val p =
-                            if (contextMenuAnchor != null) {
-                                contextMenuProgress.value.coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                        if (p <= 0.0005f) {
-                            scaleX = 1f
-                            scaleY = 1f
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                renderEffect = null
-                            }
-                            return@graphicsLayer
-                        }
-                        val scale = 1f - 0.035f * p
-                        scaleX = scale
-                        scaleY = scale
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val radiusPx = with(density) { 10.dp.toPx() } * p
-                            renderEffect =
-                                if (radiusPx > 0.4f) {
-                                    BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
-                                } else {
-                                    null
-                                }
-                        }
-                    },
-            snackbarHost = { QuietSnackbarHost(snackbarHostState) },
-            topBar = {
-                ReaderTopBar(
-                    title = stringResource(UiR.string.library_title),
-                    actions = {
-                        IconButton(onClick = callbacks.onOpenSearch) {
-                            Icon(
-                                imageVector = Lucide.Search,
-                                contentDescription = stringResource(UiR.string.library_search_cd),
-                            )
-                        }
-                        IconButton(onClick = callbacks.onToggleViewMode) {
-                            Icon(
-                                imageVector =
-                                    when (state.viewMode) {
-                                        LibraryViewMode.GRID -> Lucide.List
-                                        LibraryViewMode.LIST -> Lucide.Library
-                                        LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
-                                    },
-                                contentDescription = stringResource(UiR.string.library_switch_layout_cd),
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { showSortMenu = true }) {
-                                Icon(
-                                    Lucide.ArrowUpDown,
-                                    contentDescription = stringResource(UiR.string.library_sort_books_cd),
-                                )
-                            }
-                            SortDropdownMenu(
-                                expanded = showSortMenu,
-                                current = state.query.sortOrder,
-                                onDismiss = { showSortMenu = false },
-                                onSelect = {
-                                    showSortMenu = false
-                                    callbacks.onSortOrderChanged(it)
-                                },
-                            )
-                        }
-                        Box {
-                            val overflowState =
-                                computeLibraryOverflowMenuState(
-                                    isTabMode = isTabMode,
-                                    showBottomBar = state.readerSettings.showLibraryBottomBar,
-                                    barItems = state.readerSettings.libraryBarItems,
-                                )
-                            val showPlusIcon = overflowState.showPlusIcon
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(
-                                    imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
-                                    contentDescription =
-                                        stringResource(
-                                            if (showPlusIcon) {
-                                                UiR.string.library_add_book_or_folder_cd
-                                            } else {
-                                                UiR.string.library_more_actions_cd
-                                            },
-                                        ),
-                                )
-                            }
-                            val chrome = rememberMaterialQuietChrome()
-                            val overflowShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
-                                shape = overflowShape,
-                                containerColor =
-                                    quietLiquidPopupContainerColor(
-                                        baseColor = chrome.surface,
-                                        isDark = chrome.isDark,
-                                        enabled = glassEnabled,
-                                        isLargeArea = true,
-                                    ),
-                                tonalElevation = 0.dp,
-                                shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
-                                border =
-                                    quietLiquidPopupBorder(
-                                        isDark = chrome.isDark,
-                                        fallback = MaterialTheme.colorScheme.outlineVariant,
-                                        enabled = glassEnabled,
-                                        isLargeArea = true,
-                                    ),
-                                modifier =
-                                    Modifier.quietLiquidPopupSheen(
-                                        isDark = chrome.isDark,
-                                        shape = overflowShape,
-                                        enabled = glassEnabled,
-                                    ),
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.library_file_scan)) },
-                                    leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onOpenFileScan()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.import_book)) },
-                                    leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onPickFile()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(UiR.string.import_folder)) },
-                                    leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        callbacks.onPickFolder()
-                                    },
-                                )
-                                if (overflowState.showCollections) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.nav_collections)) },
-                                        leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            showCollectionsPickerDialog = true
-                                        },
-                                    )
-                                }
-                                if (overflowState.showSources) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.remote_sources)) },
-                                        leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onOpenSources()
-                                        },
-                                    )
-                                }
-                                if (overflowState.showToolbox) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.nav_toolbox)) },
-                                        leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onOpenToolbox()
-                                        },
-                                    )
-                                }
-                                if (overflowState.showNotes) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.notes_title)) },
-                                        leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onOpenNotes()
-                                        },
-                                    )
-                                }
-                                if (overflowState.showStats) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.stats_title)) },
-                                        leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onOpenStats()
-                                        },
-                                    )
-                                }
-                                if (overflowState.showNewCollection) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.new_collection)) },
-                                        leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            showCreateCollectionDialog = true
-                                        },
-                                    )
-                                }
-                                if (overflowState.showSettings) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.settings_and_updates)) },
-                                        leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onOpenAppSettings()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    },
-                )
-            },
-            bottomBar = {
-                if (selectionState.isActive) {
-                    LibraryMultiSelectActionBar(
-                        selection = currentSelection,
-                        onAddToCollection = {
-                            collectionSheetBookIds = currentSelection.selectedIds.toList()
-                        },
-                        onOpenDetails = {
-                            val book = selectedBooks.singleOrNull() ?: return@LibraryMultiSelectActionBar
-                            selectionState = LibrarySelectionState()
-                            callbacks.onOpenBookDetail(book)
-                        },
-                        onRemove = {
-                            if (selectedBooks.isNotEmpty()) {
-                                deleteConfirmBooks = selectedBooks
-                            }
-                        },
-                    )
-                } else if (!isTabMode && state.readerSettings.showLibraryBottomBar) {
-                    LibraryBottomBar(
-                        enabledItems = state.readerSettings.libraryBarItems,
-                        activeKey = "library",
-                        floatingPill = state.readerSettings.floatingLibraryBottomBar,
-                        onLibrary = { callbacks.onCollectionSelected(null) },
-                        onCollections = { showCollectionsPickerDialog = true },
-                        onSources = callbacks.onOpenSources,
-                        onScan = callbacks.onOpenFileScan,
-                        onToolbox = callbacks.onOpenToolbox,
-                        onStats = callbacks.onOpenStats,
-                        onSettings = callbacks.onOpenAppSettings,
-                    )
-                }
-            },
-        ) { innerPadding ->
-            Column(
+                    ),
+        ) {
+            Scaffold(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
-            ) {
-                if (state.isImporting) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                if (showSearch) {
-                    QuietSearchBox(
-                        value = state.query.searchText,
-                        onValueChange = callbacks.onSearchTextChanged,
-                        placeholder = stringResource(UiR.string.library_search_placeholder),
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = spacing.md, vertical = spacing.xs),
-                    )
-                }
-                val collectionPageIds =
-                    remember(state.collections) {
-                        listOf<String?>(null) + state.collections.map { it.id }
-                    }
-                val selectedPageIndex =
-                    remember(collectionPageIds, state.query.selectedCollectionId) {
-                        collectionPageIds.indexOf(state.query.selectedCollectionId).coerceAtLeast(0)
-                    }
-                val pagerState =
-                    rememberPagerState(
-                        initialPage = selectedPageIndex,
-                        pageCount = { collectionPageIds.size },
-                    )
-                val latestSelectedId by rememberUpdatedState(state.query.selectedCollectionId)
-                val latestCollectionPageIds by rememberUpdatedState(collectionPageIds)
-                val latestOnCollectionSelected by rememberUpdatedState(callbacks.onCollectionSelected)
-                var hasSyncedInitialPage by remember { mutableStateOf(false) }
-
-                LaunchedEffect(selectedPageIndex, collectionPageIds.size) {
-                    if (pagerState.currentPage != selectedPageIndex) {
-                        if (!hasSyncedInitialPage || transitionHooks.activeBookId != null) {
-                            pagerState.scrollToPage(selectedPageIndex)
-                        } else {
-                            pagerState.animateScrollToPage(selectedPageIndex)
-                        }
-                    }
-                    if (collectionPageIds.size > 1 || !state.isLoading) {
-                        hasSyncedInitialPage = true
-                    }
-                }
-
-                LaunchedEffect(pagerState) {
-                    snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
-                        .collect { (inProgress, page) ->
-                            if (!inProgress && hasSyncedInitialPage) {
-                                val targetId = latestCollectionPageIds.getOrNull(page)
-                                if (targetId != latestSelectedId) {
-                                    latestOnCollectionSelected(targetId)
+                        .graphicsLayer {
+                            val p =
+                                if (contextMenuAnchor != null) {
+                                    contextMenuProgress.value.coerceIn(0f, 1f)
+                                } else {
+                                    0f
                                 }
+                            if (p <= 0.0005f) {
+                                scaleX = 1f
+                                scaleY = 1f
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    renderEffect = null
+                                }
+                                return@graphicsLayer
                             }
-                        }
-                }
-
-                CollectionChipsBar(
-                    collections = state.collections,
-                    selectedId = state.query.selectedCollectionId,
-                    pagerPositionProvider = {
-                        pagerState.currentPage + pagerState.currentPageOffsetFraction
-                    },
-                    targetPageProvider = { pagerState.targetPage },
-                    onSelect = callbacks.onCollectionSelected,
-                    onCreateClick = { showCreateCollectionDialog = true },
-                )
-                if (selectionState.isActive) {
-                    LibraryMultiSelectTopBar(
-                        selectedCount = currentSelection.count,
-                        allVisibleSelected =
-                            state.books.isNotEmpty() && state.books.all { it.id.value in currentSelection.selectedIds },
-                        onExit = { selectionState = LibrarySelectionState() },
-                        onToggleSelectAll = {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            selectionState = toggleSelectAll(currentSelection, state.books.map { it.id.value })
+                            val scale = 1f - 0.035f * p
+                            scaleX = scale
+                            scaleY = scale
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                val radiusPx = with(density) { 10.dp.toPx() } * p
+                                renderEffect =
+                                    if (radiusPx > 0.4f) {
+                                        BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+                                    } else {
+                                        null
+                                    }
+                            }
                         },
-                    )
-                }
-                when {
-                    state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
-                    state.errorMessage != null && state.books.isEmpty() ->
-                        ErrorStateView(
-                            message = state.errorMessage,
-                            retryLabel = stringResource(UiR.string.action_dismiss),
-                            onRetry = callbacks.onDismissStatus,
-                        )
-                    else -> {
-                        val swipeEnabled =
-                            collectionPageIds.size > 1 &&
-                                !selectionState.isActive &&
-                                contextMenuAnchor == null &&
-                                transitionHooks.activeBookId == null
-                        HorizontalPager(
-                            state = pagerState,
-                            userScrollEnabled = swipeEnabled,
-                            beyondViewportPageCount = 0,
-                            key = { idx -> collectionPageIds.getOrNull(idx) ?: ALL_COLLECTION_PAGE_KEY },
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                        ) { pageIndex ->
-                            val pageCollectionId = collectionPageIds.getOrNull(pageIndex)
-                            val pageBooks =
-                                remember(state.allBooks, state.books, pageCollectionId) {
-                                    booksForCollectionPage(
-                                        allBooks = state.allBooks,
-                                        fallbackBooks = state.books,
-                                        collectionId = pageCollectionId,
+                snackbarHost = { QuietSnackbarHost(snackbarHostState) },
+                topBar = {
+                    ReaderTopBar(
+                        title = stringResource(UiR.string.library_title),
+                        actions = {
+                            IconButton(onClick = callbacks.onOpenSearch) {
+                                Icon(
+                                    imageVector = Lucide.Search,
+                                    contentDescription = stringResource(UiR.string.library_search_cd),
+                                )
+                            }
+                            IconButton(onClick = callbacks.onToggleViewMode) {
+                                Icon(
+                                    imageVector =
+                                        when (state.viewMode) {
+                                            LibraryViewMode.GRID -> Lucide.List
+                                            LibraryViewMode.LIST -> Lucide.Library
+                                            LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
+                                        },
+                                    contentDescription = stringResource(UiR.string.library_switch_layout_cd),
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(
+                                        Lucide.ArrowUpDown,
+                                        contentDescription = stringResource(UiR.string.library_sort_books_cd),
                                     )
                                 }
-                            val isActivePage = pageIndex == pagerState.currentPage
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                LibraryContentBody(
-                                    state = state,
-                                    books = pageBooks,
-                                    pageCollectionId = pageCollectionId,
-                                    isActivePage = isActivePage,
-                                    transitionHooks =
-                                        if (isActivePage) transitionHooks else LibraryTransitionHooks(),
-                                    selectionMode = selectionState.isActive,
-                                    selectedIds = selectionState.selectedIds,
-                                    contextHiddenBookId =
-                                        if (isActivePage) contextMenuAnchor?.book?.id?.value else null,
-                                    onRegisterLaunchAnchor = { anchor ->
-                                        if (isActivePage) onRegisterLaunchAnchor(anchor)
+                                SortDropdownMenu(
+                                    expanded = showSortMenu,
+                                    current = state.query.sortOrder,
+                                    onDismiss = { showSortMenu = false },
+                                    onSelect = {
+                                        showSortMenu = false
+                                        callbacks.onSortOrderChanged(it)
                                     },
-                                    onBookClick = { book ->
-                                        if (selectionState.isActive) {
-                                            toggleSelection(book)
-                                        } else if (book.isLocallyReadable) {
-                                            callbacks.onOpenBook(book)
-                                        } else if (book.isRemote) {
-                                            callbacks.onDownloadBook(book)
-                                        } else {
-                                            callbacks.onRefreshBook(book.id)
-                                        }
-                                    },
-                                    onBookLongPressWithBounds = { book, mode, coverBounds, rowBounds, cornerRadiusDp ->
-                                        if (selectionState.isActive) {
-                                            toggleSelection(book)
-                                        } else {
-                                            openContextMenu(book, mode, coverBounds, rowBounds, cornerRadiusDp)
-                                        }
-                                    },
-                                    onImportClick = callbacks.onPickFile,
-                                    onRetry = callbacks.onDismissStatus,
                                 )
+                            }
+                            Box {
+                                val overflowState =
+                                    computeLibraryOverflowMenuState(
+                                        isTabMode = isTabMode,
+                                        showBottomBar = state.readerSettings.showLibraryBottomBar,
+                                        barItems = state.readerSettings.libraryBarItems,
+                                    )
+                                val showPlusIcon = overflowState.showPlusIcon
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
+                                        contentDescription =
+                                            stringResource(
+                                                if (showPlusIcon) {
+                                                    UiR.string.library_add_book_or_folder_cd
+                                                } else {
+                                                    UiR.string.library_more_actions_cd
+                                                },
+                                            ),
+                                    )
+                                }
+                                val chrome = rememberMaterialQuietChrome()
+                                val overflowShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    shape = overflowShape,
+                                    containerColor =
+                                        quietLiquidPopupContainerColor(
+                                            baseColor = chrome.surface,
+                                            isDark = chrome.isDark,
+                                            enabled = glassEnabled,
+                                            isLargeArea = true,
+                                        ),
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
+                                    border =
+                                        quietLiquidPopupBorder(
+                                            isDark = chrome.isDark,
+                                            fallback = MaterialTheme.colorScheme.outlineVariant,
+                                            enabled = glassEnabled,
+                                            isLargeArea = true,
+                                        ),
+                                    modifier =
+                                        Modifier.quietLiquidPopupSheen(
+                                            isDark = chrome.isDark,
+                                            shape = overflowShape,
+                                            enabled = glassEnabled,
+                                        ),
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.library_file_scan)) },
+                                        leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onOpenFileScan()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.import_book)) },
+                                        leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onPickFile()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(UiR.string.import_folder)) },
+                                        leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            callbacks.onPickFolder()
+                                        },
+                                    )
+                                    if (overflowState.showCollections) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.nav_collections)) },
+                                            leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showCollectionsPickerDialog = true
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showSources) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.remote_sources)) },
+                                            leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenSources()
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showToolbox) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.nav_toolbox)) },
+                                            leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenToolbox()
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showNotes) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.notes_title)) },
+                                            leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenNotes()
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showStats) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.stats_title)) },
+                                            leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenStats()
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showNewCollection) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.new_collection)) },
+                                            leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showCreateCollectionDialog = true
+                                            },
+                                        )
+                                    }
+                                    if (overflowState.showSettings) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(UiR.string.settings_and_updates)) },
+                                            leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                callbacks.onOpenAppSettings()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                },
+                bottomBar = {
+                    if (selectionState.isActive) {
+                        LibraryMultiSelectActionBar(
+                            selection = currentSelection,
+                            onAddToCollection = {
+                                collectionSheetBookIds = currentSelection.selectedIds.toList()
+                            },
+                            onOpenDetails = {
+                                val book = selectedBooks.singleOrNull() ?: return@LibraryMultiSelectActionBar
+                                selectionState = LibrarySelectionState()
+                                callbacks.onOpenBookDetail(book)
+                            },
+                            onRemove = {
+                                if (selectedBooks.isNotEmpty()) {
+                                    deleteConfirmBooks = selectedBooks
+                                }
+                            },
+                        )
+                    } else if (!isTabMode && state.readerSettings.showLibraryBottomBar) {
+                        LibraryBottomBar(
+                            enabledItems = state.readerSettings.libraryBarItems,
+                            activeKey = "library",
+                            floatingPill = state.readerSettings.floatingLibraryBottomBar,
+                            onLibrary = { callbacks.onCollectionSelected(null) },
+                            onCollections = { showCollectionsPickerDialog = true },
+                            onSources = callbacks.onOpenSources,
+                            onScan = callbacks.onOpenFileScan,
+                            onToolbox = callbacks.onOpenToolbox,
+                            onStats = callbacks.onOpenStats,
+                            onSettings = callbacks.onOpenAppSettings,
+                        )
+                    }
+                },
+            ) { innerPadding ->
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                ) {
+                    if (state.isImporting) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    if (showSearch) {
+                        QuietSearchBox(
+                            value = state.query.searchText,
+                            onValueChange = callbacks.onSearchTextChanged,
+                            placeholder = stringResource(UiR.string.library_search_placeholder),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        )
+                    }
+                    val collectionPageIds =
+                        remember(state.collections) {
+                            listOf<String?>(null) + state.collections.map { it.id }
+                        }
+                    val selectedPageIndex =
+                        remember(collectionPageIds, state.query.selectedCollectionId) {
+                            collectionPageIds.indexOf(state.query.selectedCollectionId).coerceAtLeast(0)
+                        }
+                    val pagerState =
+                        rememberPagerState(
+                            initialPage = selectedPageIndex,
+                            pageCount = { collectionPageIds.size },
+                        )
+                    val latestSelectedId by rememberUpdatedState(state.query.selectedCollectionId)
+                    val latestCollectionPageIds by rememberUpdatedState(collectionPageIds)
+                    val latestOnCollectionSelected by rememberUpdatedState(callbacks.onCollectionSelected)
+                    var hasSyncedInitialPage by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(selectedPageIndex, collectionPageIds.size) {
+                        if (pagerState.currentPage != selectedPageIndex) {
+                            if (!hasSyncedInitialPage || transitionHooks.activeBookId != null) {
+                                pagerState.scrollToPage(selectedPageIndex)
+                            } else {
+                                pagerState.animateScrollToPage(selectedPageIndex)
+                            }
+                        }
+                        if (collectionPageIds.size > 1 || !state.isLoading) {
+                            hasSyncedInitialPage = true
+                        }
+                    }
+
+                    LaunchedEffect(pagerState) {
+                        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
+                            .collect { (inProgress, page) ->
+                                if (!inProgress && hasSyncedInitialPage) {
+                                    val targetId = latestCollectionPageIds.getOrNull(page)
+                                    if (targetId != latestSelectedId) {
+                                        latestOnCollectionSelected(targetId)
+                                    }
+                                }
+                            }
+                    }
+
+                    CollectionChipsBar(
+                        collections = state.collections,
+                        selectedId = state.query.selectedCollectionId,
+                        pagerPositionProvider = {
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        },
+                        targetPageProvider = { pagerState.targetPage },
+                        onSelect = callbacks.onCollectionSelected,
+                        onCreateClick = { showCreateCollectionDialog = true },
+                    )
+                    if (selectionState.isActive) {
+                        LibraryMultiSelectTopBar(
+                            selectedCount = currentSelection.count,
+                            allVisibleSelected =
+                                state.books.isNotEmpty() && state.books.all { it.id.value in currentSelection.selectedIds },
+                            onExit = { selectionState = LibrarySelectionState() },
+                            onToggleSelectAll = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                selectionState = toggleSelectAll(currentSelection, state.books.map { it.id.value })
+                            },
+                        )
+                    }
+                    when {
+                        state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
+                        state.errorMessage != null && state.books.isEmpty() ->
+                            ErrorStateView(
+                                message = state.errorMessage,
+                                retryLabel = stringResource(UiR.string.action_dismiss),
+                                onRetry = callbacks.onDismissStatus,
+                            )
+                        else -> {
+                            val swipeEnabled =
+                                collectionPageIds.size > 1 &&
+                                    !selectionState.isActive &&
+                                    contextMenuAnchor == null &&
+                                    transitionHooks.activeBookId == null
+                            HorizontalPager(
+                                state = pagerState,
+                                userScrollEnabled = swipeEnabled,
+                                beyondViewportPageCount = 0,
+                                key = { idx -> collectionPageIds.getOrNull(idx) ?: ALL_COLLECTION_PAGE_KEY },
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                            ) { pageIndex ->
+                                val pageCollectionId = collectionPageIds.getOrNull(pageIndex)
+                                val pageBooks =
+                                    remember(state.allBooks, state.books, pageCollectionId) {
+                                        booksForCollectionPage(
+                                            allBooks = state.allBooks,
+                                            fallbackBooks = state.books,
+                                            collectionId = pageCollectionId,
+                                        )
+                                    }
+                                val isActivePage = pageIndex == pagerState.currentPage
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    LibraryContentBody(
+                                        state = state,
+                                        books = pageBooks,
+                                        pageCollectionId = pageCollectionId,
+                                        isActivePage = isActivePage,
+                                        transitionHooks =
+                                            if (isActivePage) transitionHooks else LibraryTransitionHooks(),
+                                        selectionMode = selectionState.isActive,
+                                        selectedIds = selectionState.selectedIds,
+                                        contextHiddenBookId =
+                                            if (isActivePage) contextMenuAnchor?.book?.id?.value else null,
+                                        onRegisterLaunchAnchor = { anchor ->
+                                            if (isActivePage) onRegisterLaunchAnchor(anchor)
+                                        },
+                                        onBookClick = { book ->
+                                            if (selectionState.isActive) {
+                                                toggleSelection(book)
+                                            } else if (book.isLocallyReadable) {
+                                                callbacks.onOpenBook(book)
+                                            } else if (book.isRemote) {
+                                                callbacks.onDownloadBook(book)
+                                            } else {
+                                                callbacks.onRefreshBook(book.id)
+                                            }
+                                        },
+                                        onBookLongPressWithBounds = { book, mode, coverBounds, rowBounds, cornerRadiusDp ->
+                                            if (selectionState.isActive) {
+                                                toggleSelection(book)
+                                            } else {
+                                                openContextMenu(book, mode, coverBounds, rowBounds, cornerRadiusDp)
+                                            }
+                                        },
+                                        onImportClick = callbacks.onPickFile,
+                                        onRetry = callbacks.onDismissStatus,
+                                    )
+                                }
                             }
                         }
                     }
