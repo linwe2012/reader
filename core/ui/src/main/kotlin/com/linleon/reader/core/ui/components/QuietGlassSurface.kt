@@ -1300,22 +1300,22 @@ fun Modifier.quietClearLiquidGlassPanel(
     val styleConfig = LocalQuietGlassConfig.current
     val glassState = rememberGlassEffectState()
     val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
-    val refractionHeightDp = styleConfig.liquidLargeRefractionHeightDp.coerceIn(0f, 24f)
-    val refractionNorm = styleConfig.liquidLargeRefraction.coerceIn(0f, 1f)
-    val dispersionNorm = styleConfig.liquidLargeDispersion.coerceIn(0f, 0.6f)
-    val highlightBase = (styleConfig.liquidLargeHighlight * highlightScale).coerceIn(0f, 1.4f)
+    val refractionHeightDp = styleConfig.liquidLargeRefractionHeightDp.coerceIn(12f, 24f)
+    val refractionNorm = styleConfig.liquidLargeRefraction.coerceIn(0.45f, 1f)
+    val dispersionNorm = styleConfig.liquidLargeDispersion.coerceIn(0.08f, 0.6f)
+    val highlightBase = (styleConfig.liquidLargeHighlight * highlightScale).coerceIn(0.75f, 1.5f)
     val panelGlass =
         remember(refractionHeightDp, refractionNorm, dispersionNorm, highlightBase, glassAppearance, shadowRadius) {
             Glass.Clear.copy(
                 blurRadius = 0.dp,
                 refractionHeight = refractionHeightDp.dp,
-                refractionAmount = (refractionNorm * 36f).coerceIn(0f, 36f).dp,
-                dispersion = (dispersionNorm * 0.5f).coerceIn(0f, 0.5f),
+                refractionAmount = (refractionNorm * 44f).coerceIn(20f, 44f).dp,
+                dispersion = (dispersionNorm * 0.5f).coerceIn(0.04f, 0.5f),
                 dimming = 0f,
                 tint = Color.Unspecified,
                 highlightIntensity = highlightBase,
                 shadowRadius = shadowRadius,
-                shadowOpacity = if (shadowRadius > 0.dp) 0.18f else 0f,
+                shadowOpacity = if (shadowRadius > 0.dp) 0.22f else 0f,
                 appearance = glassAppearance,
             )
         }
@@ -1323,17 +1323,29 @@ fun Modifier.quietClearLiquidGlassPanel(
         remember(isDark, highlightScale) {
             if (isDark) {
                 diagonalGlassRimBrush(
-                    topAlpha = (0.38f * highlightScale).coerceIn(0f, 0.85f),
-                    midAlpha = (0.12f * highlightScale).coerceIn(0f, 0.40f),
-                    bottomAlpha = (0.24f * highlightScale).coerceIn(0f, 0.60f),
+                    topAlpha = (0.52f * highlightScale).coerceIn(0f, 0.90f),
+                    midAlpha = (0.16f * highlightScale).coerceIn(0f, 0.45f),
+                    bottomAlpha = (0.34f * highlightScale).coerceIn(0f, 0.72f),
                 )
             } else {
                 diagonalGlassRimBrush(
-                    topAlpha = (0.78f * highlightScale).coerceIn(0f, 0.95f),
-                    midAlpha = (0.28f * highlightScale).coerceIn(0f, 0.55f),
-                    bottomAlpha = (0.50f * highlightScale).coerceIn(0f, 0.72f),
+                    topAlpha = (0.88f * highlightScale).coerceIn(0f, 0.98f),
+                    midAlpha = (0.32f * highlightScale).coerceIn(0f, 0.58f),
+                    bottomAlpha = (0.58f * highlightScale).coerceIn(0f, 0.80f),
                 )
             }
+        }
+    val glossBrush =
+        remember(isDark) {
+            Brush.verticalGradient(
+                colorStops =
+                    arrayOf(
+                        0.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.26f),
+                        0.28f to Color.White.copy(alpha = if (isDark) 0.03f else 0.06f),
+                        0.72f to Color.Transparent,
+                        1.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.12f),
+                    ),
+            )
         }
     return this
         .glassEffect(
@@ -1341,7 +1353,8 @@ fun Modifier.quietClearLiquidGlassPanel(
             glass = panelGlass,
             shape = shape,
             state = glassState,
-        ).border(BorderStroke(1.dp, rimBrush), shape)
+        ).background(glossBrush, shape)
+        .border(BorderStroke(1.25.dp, rimBrush), shape)
 }
 
 private val DEFAULT_GLASS_BLUR_RADIUS = 22.dp

@@ -23,14 +23,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,19 +74,24 @@ import com.composables.icons.lucide.ToolCase
 import com.composables.icons.lucide.TriangleAlert
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietGlassBackdropState
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietPopupMenu
+import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
-import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
-import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
-import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
+import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -182,255 +186,275 @@ fun SettingsScreen(
             TtsPlayerGlassStyle.LIQUID_GLASS -> stringResource(UiR.string.tts_player_style_liquid_short)
         }
 
-    Scaffold(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = if (showBackButton) ScaffoldDefaults.contentWindowInsets else WindowInsets.statusBars,
-        topBar = {
-            ReaderTopBar(
-                title = stringResource(UiR.string.settings_and_updates),
-                onTitleClick = if (showBackButton) onBack else null,
-                navigationIcon = {
-                    if (showBackButton) {
-                        ReaderBackButton(onClick = onBack) {
-                            Icon(
-                                Lucide.ArrowLeft,
-                                contentDescription = stringResource(UiR.string.action_back),
-                                tint = chrome.ink,
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        val floatingBarClearance = LocalFloatingBottomBarClearance.current
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(
-                        start = spacing.md,
-                        end = spacing.md,
-                        top = spacing.xs,
-                        bottom = spacing.md + floatingBarClearance,
-                    ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Top quick-access destinations shared with the navigation bar
-            SettingsQuickAccessCard(
-                chrome = chrome,
-                onOpenNotes = onOpenNotes,
-                onOpenReadingStats = onOpenReadingStats,
-                onOpenToolbox = onOpenToolbox,
-                onOpenFileScan = onOpenFileScan,
-            )
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val liquidGlass = LocalQuietGlassLiquid.current
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useLiveGlassPopups = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction
+    val settingsGlassBackdrop = rememberQuietGlassBackdropState()
 
-            // 1. Appearance
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_appearance), chrome)
-            QuietGroupCard(chrome = chrome) {
-                val modes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK)
-                QuietSegmentedRow(
-                    title = stringResource(UiR.string.settings_app_theme),
-                    items =
-                        listOf(
-                            stringResource(UiR.string.reader_theme_system),
-                            stringResource(UiR.string.reader_theme_light),
-                            stringResource(UiR.string.settings_dark),
-                        ),
-                    selectedIndex = modes.indexOf(settings.appThemeMode).coerceAtLeast(0),
-                    onSelect = { idx -> onUpdateSettings { it.copy(appThemeMode = modes[idx]) } },
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.theme_tab_oled_black),
-                    subtitle = stringResource(UiR.string.theme_tab_oled_black_sub),
-                    checked = settings.oledPureBlack,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(oledPureBlack = enabled) } },
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.Palette,
-                    title = stringResource(UiR.string.settings_theme_customization),
-                    subtitle = null,
-                    trailingValue = settings.backgroundTexture.localizedLabel(),
-                    chrome = chrome,
-                    onClick = onOpenThemeStudio,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.Sparkles,
-                    title = stringResource(UiR.string.settings_glass_overlays),
-                    subtitle = null,
-                    trailingValue = glassStyleLabel,
-                    chrome = chrome,
-                    onClick = onOpenGlassSettings,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.BookOpen,
-                    title = stringResource(UiR.string.settings_library_and_nav),
-                    subtitle = null,
-                    trailingValue = gridDisplayLabel,
-                    chrome = chrome,
-                    onClick = onOpenLibrarySettings,
-                )
-            }
-
-            // 2. Reading
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_reading), chrome)
-            QuietGroupCard(chrome = chrome) {
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.settings_fullscreen),
-                    subtitle = stringResource(UiR.string.settings_fullscreen_sub),
-                    checked = settings.fullScreenMode,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(fullScreenMode = enabled) } },
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.settings_open_last_book),
-                    subtitle = stringResource(UiR.string.settings_open_last_book_sub),
-                    checked = settings.openLastBookOnLaunch,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(openLastBookOnLaunch = enabled) } },
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
-                KeepScreenOnDropdownRow(
-                    settings = settings,
-                    chrome = chrome,
-                    onSelectMinutes = { minutes ->
-                        onUpdateSettings {
-                            it.copy(
-                                keepScreenOnMinutes = minutes,
-                                keepScreenOnWhileReading = false,
-                            )
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .captureQuietGlassBackdrop(
+                    state = settingsGlassBackdrop,
+                    enabled = useLiveGlassPopups,
+                    captureVitro = true,
+                    captureFrosted = false,
+                ),
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = if (showBackButton) ScaffoldDefaults.contentWindowInsets else WindowInsets.statusBars,
+            topBar = {
+                ReaderTopBar(
+                    title = stringResource(UiR.string.settings_and_updates),
+                    onTitleClick = if (showBackButton) onBack else null,
+                    navigationIcon = {
+                        if (showBackButton) {
+                            ReaderBackButton(onClick = onBack) {
+                                Icon(
+                                    Lucide.ArrowLeft,
+                                    contentDescription = stringResource(UiR.string.action_back),
+                                    tint = chrome.ink,
+                                )
+                            }
                         }
                     },
                 )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.BookOpen,
-                    title = stringResource(UiR.string.settings_reader_defaults),
-                    subtitle = null,
-                    trailingValue = "${(settings.fontSizeScale * 16f).toInt()}sp · ${settings.fontFamily}",
+            },
+        ) { innerPadding ->
+            val floatingBarClearance = LocalFloatingBottomBarClearance.current
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = spacing.md,
+                            end = spacing.md,
+                            top = spacing.xs,
+                            bottom = spacing.md + floatingBarClearance,
+                        ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Top quick-access destinations shared with the navigation bar
+                SettingsQuickAccessCard(
                     chrome = chrome,
-                    onClick = onOpenReaderDefaults,
+                    onOpenNotes = onOpenNotes,
+                    onOpenReadingStats = onOpenReadingStats,
+                    onOpenToolbox = onOpenToolbox,
+                    onOpenFileScan = onOpenFileScan,
                 )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.LayoutGrid,
-                    title = stringResource(UiR.string.settings_reader_layout),
-                    subtitle = null,
-                    chrome = chrome,
-                    onClick = onOpenReaderLayoutStudio,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.SlidersHorizontal,
-                    title = stringResource(UiR.string.settings_gestures),
-                    subtitle = null,
-                    trailingValue = settings.gestureConfig.preset.localizedLabel(),
-                    chrome = chrome,
-                    onClick = onOpenGestureStudio,
-                )
-            }
 
-            // 3. Tools & AI
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_tools_ai), chrome)
-            QuietGroupCard(chrome = chrome) {
-                QuietSettingsNavRow(
-                    icon = Lucide.Volume2,
-                    title = stringResource(UiR.string.settings_tts),
-                    subtitle = null,
-                    trailingValue = "${"%.2f".format(settings.ttsSpeechRate)}×",
-                    chrome = chrome,
-                    onClick = onOpenTtsSettings,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.Languages,
-                    title = stringResource(UiR.string.dict_manage_title),
-                    subtitle = null,
-                    chrome = chrome,
-                    onClick = onOpenDictionarySettings,
-                )
-                QuietHairlineDivider(chrome)
-                val showLocalAiWarning =
-                    settings.localAiBackend != LocalAiBackend.OFF &&
-                        localAiAvailability != null &&
-                        !localAiAvailability.isChecking &&
-                        !localAiAvailability.isAvailable
-                val localAiTrailing =
-                    if (showLocalAiWarning) {
-                        "${settings.localAiBackend.localizedLabel()} · ${stringResource(UiR.string.settings_local_ai_not_ready)}"
-                    } else {
-                        settings.localAiBackend.localizedLabel()
-                    }
-                QuietSettingsNavRow(
-                    icon = Lucide.Cpu,
-                    title = stringResource(UiR.string.settings_local_ai),
-                    subtitle = null,
-                    trailingValue = localAiTrailing,
-                    trailingWarning = showLocalAiWarning,
-                    chrome = chrome,
-                    onClick = onOpenLocalAiSettings,
-                )
-            }
+                // 1. Appearance
+                SettingsSectionLabel(stringResource(UiR.string.settings_section_appearance), chrome)
+                QuietGroupCard(chrome = chrome) {
+                    val modes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK)
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.settings_app_theme),
+                        items =
+                            listOf(
+                                stringResource(UiR.string.reader_theme_system),
+                                stringResource(UiR.string.reader_theme_light),
+                                stringResource(UiR.string.settings_dark),
+                            ),
+                        selectedIndex = modes.indexOf(settings.appThemeMode).coerceAtLeast(0),
+                        onSelect = { idx -> onUpdateSettings { it.copy(appThemeMode = modes[idx]) } },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.theme_tab_oled_black),
+                        subtitle = stringResource(UiR.string.theme_tab_oled_black_sub),
+                        checked = settings.oledPureBlack,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(oledPureBlack = enabled) } },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.Palette,
+                        title = stringResource(UiR.string.settings_theme_customization),
+                        subtitle = null,
+                        trailingValue = settings.backgroundTexture.localizedLabel(),
+                        chrome = chrome,
+                        onClick = onOpenThemeStudio,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.Sparkles,
+                        title = stringResource(UiR.string.settings_glass_overlays),
+                        subtitle = null,
+                        trailingValue = glassStyleLabel,
+                        chrome = chrome,
+                        onClick = onOpenGlassSettings,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.BookOpen,
+                        title = stringResource(UiR.string.settings_library_and_nav),
+                        subtitle = null,
+                        trailingValue = gridDisplayLabel,
+                        chrome = chrome,
+                        onClick = onOpenLibrarySettings,
+                    )
+                }
 
-            // 4. Data & General
-            SettingsSectionLabel(stringResource(UiR.string.settings_section_data_general), chrome)
-            QuietGroupCard(chrome = chrome) {
-                QuietSettingsNavRow(
-                    icon = Lucide.DatabaseBackup,
-                    title = stringResource(UiR.string.settings_backup_restore),
-                    subtitle = null,
-                    chrome = chrome,
-                    onClick = onOpenBackupRestore,
-                )
-                QuietHairlineDivider(chrome)
-                QuietSettingsNavRow(
-                    icon = Lucide.HardDrive,
-                    title = stringResource(UiR.string.settings_storage_cache),
-                    subtitle = null,
-                    trailingValue = formatCacheBytes(cacheSnapshotBytes + cacheConvertedEpubBytes),
-                    chrome = chrome,
-                    onClick = onOpenStorageCache,
-                )
-                QuietHairlineDivider(chrome)
-                InterfaceLanguageCardRow(
-                    selectedLanguageTag = selectedLanguageTag,
-                    chrome = chrome,
-                    onSelectLanguage = onSelectLanguage,
-                )
-                QuietHairlineDivider(chrome)
-                SettingsAboutRow(
-                    updateState = updateState,
-                    chrome = chrome,
-                    onOpenAbout = onOpenAbout,
-                )
-                if (settings.developerOptionsEnabled) {
+                // 2. Reading
+                SettingsSectionLabel(stringResource(UiR.string.settings_section_reading), chrome)
+                QuietGroupCard(chrome = chrome) {
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.settings_fullscreen),
+                        subtitle = stringResource(UiR.string.settings_fullscreen_sub),
+                        checked = settings.fullScreenMode,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(fullScreenMode = enabled) } },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.settings_open_last_book),
+                        subtitle = stringResource(UiR.string.settings_open_last_book_sub),
+                        checked = settings.openLastBookOnLaunch,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(openLastBookOnLaunch = enabled) } },
+                        chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    KeepScreenOnDropdownRow(
+                        settings = settings,
+                        chrome = chrome,
+                        popupBackdrop = if (useLiveGlassPopups) settingsGlassBackdrop else null,
+                        onSelectMinutes = { minutes ->
+                            onUpdateSettings {
+                                it.copy(
+                                    keepScreenOnMinutes = minutes,
+                                    keepScreenOnWhileReading = false,
+                                )
+                            }
+                        },
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.BookOpen,
+                        title = stringResource(UiR.string.settings_reader_defaults),
+                        subtitle = null,
+                        trailingValue = "${(settings.fontSizeScale * 16f).toInt()}sp · ${settings.fontFamily}",
+                        chrome = chrome,
+                        onClick = onOpenReaderDefaults,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.LayoutGrid,
+                        title = stringResource(UiR.string.settings_reader_layout),
+                        subtitle = null,
+                        chrome = chrome,
+                        onClick = onOpenReaderLayoutStudio,
+                    )
                     QuietHairlineDivider(chrome)
                     QuietSettingsNavRow(
                         icon = Lucide.SlidersHorizontal,
-                        title = stringResource(UiR.string.about_developer_options),
+                        title = stringResource(UiR.string.settings_gestures),
                         subtitle = null,
+                        trailingValue = settings.gestureConfig.preset.localizedLabel(),
                         chrome = chrome,
-                        onClick = onOpenDeveloperOptions,
+                        onClick = onOpenGestureStudio,
                     )
                 }
-            }
 
-            Text(
-                text = stringResource(UiR.string.settings_privacy_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+                // 3. Tools & AI
+                SettingsSectionLabel(stringResource(UiR.string.settings_section_tools_ai), chrome)
+                QuietGroupCard(chrome = chrome) {
+                    QuietSettingsNavRow(
+                        icon = Lucide.Volume2,
+                        title = stringResource(UiR.string.settings_tts),
+                        subtitle = null,
+                        trailingValue = "${"%.2f".format(settings.ttsSpeechRate)}×",
+                        chrome = chrome,
+                        onClick = onOpenTtsSettings,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.Languages,
+                        title = stringResource(UiR.string.dict_manage_title),
+                        subtitle = null,
+                        chrome = chrome,
+                        onClick = onOpenDictionarySettings,
+                    )
+                    QuietHairlineDivider(chrome)
+                    val showLocalAiWarning =
+                        settings.localAiBackend != LocalAiBackend.OFF &&
+                            localAiAvailability != null &&
+                            !localAiAvailability.isChecking &&
+                            !localAiAvailability.isAvailable
+                    val localAiTrailing =
+                        if (showLocalAiWarning) {
+                            "${settings.localAiBackend.localizedLabel()} · ${stringResource(UiR.string.settings_local_ai_not_ready)}"
+                        } else {
+                            settings.localAiBackend.localizedLabel()
+                        }
+                    QuietSettingsNavRow(
+                        icon = Lucide.Cpu,
+                        title = stringResource(UiR.string.settings_local_ai),
+                        subtitle = null,
+                        trailingValue = localAiTrailing,
+                        trailingWarning = showLocalAiWarning,
+                        chrome = chrome,
+                        onClick = onOpenLocalAiSettings,
+                    )
+                }
+
+                // 4. Data & General
+                SettingsSectionLabel(stringResource(UiR.string.settings_section_data_general), chrome)
+                QuietGroupCard(chrome = chrome) {
+                    QuietSettingsNavRow(
+                        icon = Lucide.DatabaseBackup,
+                        title = stringResource(UiR.string.settings_backup_restore),
+                        subtitle = null,
+                        chrome = chrome,
+                        onClick = onOpenBackupRestore,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.HardDrive,
+                        title = stringResource(UiR.string.settings_storage_cache),
+                        subtitle = null,
+                        trailingValue = formatCacheBytes(cacheSnapshotBytes + cacheConvertedEpubBytes),
+                        chrome = chrome,
+                        onClick = onOpenStorageCache,
+                    )
+                    QuietHairlineDivider(chrome)
+                    InterfaceLanguageCardRow(
+                        selectedLanguageTag = selectedLanguageTag,
+                        chrome = chrome,
+                        onSelectLanguage = onSelectLanguage,
+                    )
+                    QuietHairlineDivider(chrome)
+                    SettingsAboutRow(
+                        updateState = updateState,
+                        chrome = chrome,
+                        onOpenAbout = onOpenAbout,
+                    )
+                    if (settings.developerOptionsEnabled) {
+                        QuietHairlineDivider(chrome)
+                        QuietSettingsNavRow(
+                            icon = Lucide.SlidersHorizontal,
+                            title = stringResource(UiR.string.about_developer_options),
+                            subtitle = null,
+                            chrome = chrome,
+                            onClick = onOpenDeveloperOptions,
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(UiR.string.settings_privacy_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
         }
     }
 }
@@ -536,6 +560,7 @@ private fun QuickAccessTile(
 private fun KeepScreenOnDropdownRow(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
+    popupBackdrop: QuietGlassBackdropState? = null,
     onSelectMinutes: (Int) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -611,65 +636,35 @@ private fun KeepScreenOnDropdownRow(
                     tint = chrome.inkMuted,
                 )
             }
-            val glassEnabled = LocalQuietGlassEnabled.current
-            val liquidGlass = LocalQuietGlassLiquid.current
-            val menuShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                shape = menuShape,
-                containerColor =
-                    quietLiquidPopupContainerColor(
-                        baseColor = chrome.surface,
-                        isDark = chrome.isDark,
-                        enabled = glassEnabled,
-                        isLargeArea = true,
-                    ),
-                tonalElevation = 0.dp,
-                shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
-                border =
-                    quietLiquidPopupBorder(
-                        isDark = chrome.isDark,
-                        fallback = MaterialTheme.colorScheme.outlineVariant,
-                        enabled = glassEnabled,
-                        isLargeArea = true,
-                    ),
-                modifier =
-                    Modifier.quietLiquidPopupSheen(
-                        isDark = chrome.isDark,
-                        shape = menuShape,
-                        enabled = glassEnabled,
-                    ),
-            ) {
-                for ((minutes, label) in options) {
-                    val isSelected = activeMinutes == minutes && !(minutes == 0 && settings.keepScreenOnWhileReading)
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) chrome.accent else chrome.ink,
-                            )
-                        },
-                        trailingIcon =
-                            if (isSelected) {
-                                {
+            CompositionLocalProvider(LocalQuietGlassBackdrop provides popupBackdrop) {
+                QuietPopupMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    chrome = chrome,
+                ) {
+                    for ((minutes, label) in options) {
+                        val isSelected = activeMinutes == minutes && !(minutes == 0 && settings.keepScreenOnWhileReading)
+                        QuietPopupMenuItem(
+                            text = label,
+                            leadingIcon = {
+                                if (isSelected) {
                                     Icon(
                                         imageVector = Lucide.Check,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                         tint = chrome.accent,
                                     )
+                                } else {
+                                    Spacer(Modifier.size(16.dp))
                                 }
-                            } else {
-                                null
                             },
-                        onClick = {
-                            expanded = false
-                            onSelectMinutes(minutes)
-                        },
-                    )
+                            chrome = chrome,
+                            onClick = {
+                                expanded = false
+                                onSelectMinutes(minutes)
+                            },
+                        )
+                    }
                 }
             }
         }

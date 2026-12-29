@@ -57,8 +57,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -148,23 +147,26 @@ import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.QuietGlassBackdropState
 import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.QuietPopupMenu
+import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
-import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
-import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
-import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
+import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
@@ -329,6 +331,7 @@ fun LibraryScreen(
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val useClearGlassContextMenu = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction
     val contextMenuLensBackdrop = rememberQuietGlassLensBackdrop()
+    val libraryPopupBackdrop = rememberQuietGlassBackdropState()
     var collectionSheetBookIds by remember { mutableStateOf<List<String>?>(null) }
     var deleteConfirmBooks by remember { mutableStateOf<List<Book>?>(null) }
     var deleteFromDiskConfirmBook by remember { mutableStateOf<Book?>(null) }
@@ -397,9 +400,14 @@ fun LibraryScreen(
                 Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
-                    .captureQuietGlassLensBackdrop(
+                    .captureQuietGlassBackdrop(
+                        state = libraryPopupBackdrop,
+                        enabled = useClearGlassContextMenu,
+                        captureVitro = true,
+                        captureFrosted = false,
+                    ).captureQuietGlassLensBackdrop(
                         state = contextMenuLensBackdrop,
-                        enabled = useClearGlassContextMenu && contextMenuAnchor != null,
+                        enabled = useClearGlassContextMenu,
                     ),
         ) {
             Scaffold(
@@ -463,15 +471,20 @@ fun LibraryScreen(
                                         contentDescription = stringResource(UiR.string.library_sort_books_cd),
                                     )
                                 }
-                                SortDropdownMenu(
-                                    expanded = showSortMenu,
-                                    current = state.query.sortOrder,
-                                    onDismiss = { showSortMenu = false },
-                                    onSelect = {
-                                        showSortMenu = false
-                                        callbacks.onSortOrderChanged(it)
-                                    },
-                                )
+                                CompositionLocalProvider(
+                                    LocalQuietGlassBackdrop provides
+                                        if (useClearGlassContextMenu) libraryPopupBackdrop else null,
+                                ) {
+                                    SortDropdownMenu(
+                                        expanded = showSortMenu,
+                                        current = state.query.sortOrder,
+                                        onDismiss = { showSortMenu = false },
+                                        onSelect = {
+                                            showSortMenu = false
+                                            callbacks.onSortOrderChanged(it)
+                                        },
+                                    )
+                                }
                             }
                             Box {
                                 val overflowState =
@@ -495,127 +508,119 @@ fun LibraryScreen(
                                     )
                                 }
                                 val chrome = rememberMaterialQuietChrome()
-                                val overflowShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
-                                DropdownMenu(
-                                    expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false },
-                                    shape = overflowShape,
-                                    containerColor =
-                                        quietLiquidPopupContainerColor(
-                                            baseColor = chrome.surface,
-                                            isDark = chrome.isDark,
-                                            enabled = glassEnabled,
-                                            isLargeArea = true,
-                                        ),
-                                    tonalElevation = 0.dp,
-                                    shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
-                                    border =
-                                        quietLiquidPopupBorder(
-                                            isDark = chrome.isDark,
-                                            fallback = MaterialTheme.colorScheme.outlineVariant,
-                                            enabled = glassEnabled,
-                                            isLargeArea = true,
-                                        ),
-                                    modifier =
-                                        Modifier.quietLiquidPopupSheen(
-                                            isDark = chrome.isDark,
-                                            shape = overflowShape,
-                                            enabled = glassEnabled,
-                                        ),
+                                CompositionLocalProvider(
+                                    LocalQuietGlassBackdrop provides
+                                        if (useClearGlassContextMenu) libraryPopupBackdrop else null,
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.library_file_scan)) },
-                                        leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onOpenFileScan()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.import_book)) },
-                                        leadingIcon = { Icon(Lucide.FilePlus, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onPickFile()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(UiR.string.import_folder)) },
-                                        leadingIcon = { Icon(Lucide.FolderPlus, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            callbacks.onPickFolder()
-                                        },
-                                    )
-                                    if (overflowState.showCollections) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.nav_collections)) },
-                                            leadingIcon = { Icon(Lucide.FolderOpen, contentDescription = null) },
+                                    QuietPopupMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false },
+                                        chrome = chrome,
+                                    ) {
+                                        QuietPopupMenuItem(
+                                            text = stringResource(UiR.string.library_file_scan),
+                                            icon = Lucide.FolderOpen,
+                                            chrome = chrome,
                                             onClick = {
                                                 showOverflowMenu = false
-                                                showCollectionsPickerDialog = true
+                                                callbacks.onOpenFileScan()
                                             },
                                         )
-                                    }
-                                    if (overflowState.showSources) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.remote_sources)) },
-                                            leadingIcon = { Icon(Lucide.Cloud, contentDescription = null) },
+                                        QuietPopupMenuItem(
+                                            text = stringResource(UiR.string.import_book),
+                                            icon = Lucide.FilePlus,
+                                            chrome = chrome,
                                             onClick = {
                                                 showOverflowMenu = false
-                                                callbacks.onOpenSources()
+                                                callbacks.onPickFile()
                                             },
                                         )
-                                    }
-                                    if (overflowState.showToolbox) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.nav_toolbox)) },
-                                            leadingIcon = { Icon(Lucide.ToolCase, contentDescription = null) },
+                                        QuietPopupMenuItem(
+                                            text = stringResource(UiR.string.import_folder),
+                                            icon = Lucide.FolderPlus,
+                                            chrome = chrome,
                                             onClick = {
                                                 showOverflowMenu = false
-                                                callbacks.onOpenToolbox()
+                                                callbacks.onPickFolder()
                                             },
                                         )
-                                    }
-                                    if (overflowState.showNotes) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.notes_title)) },
-                                            leadingIcon = { Icon(Lucide.Pencil, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenNotes()
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showStats) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.stats_title)) },
-                                            leadingIcon = { Icon(Lucide.Clock, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenStats()
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showNewCollection) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.new_collection)) },
-                                            leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                showCreateCollectionDialog = true
-                                            },
-                                        )
-                                    }
-                                    if (overflowState.showSettings) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(UiR.string.settings_and_updates)) },
-                                            leadingIcon = { Icon(Lucide.Settings, contentDescription = null) },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenAppSettings()
-                                            },
-                                        )
+                                        if (overflowState.showCollections) {
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.nav_collections),
+                                                icon = Lucide.FolderOpen,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showCollectionsPickerDialog = true
+                                                },
+                                            )
+                                        }
+                                        if (overflowState.showSources) {
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.remote_sources),
+                                                icon = Lucide.Cloud,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onOpenSources()
+                                                },
+                                            )
+                                        }
+                                        if (overflowState.showToolbox) {
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.nav_toolbox),
+                                                icon = Lucide.ToolCase,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onOpenToolbox()
+                                                },
+                                            )
+                                        }
+                                        if (overflowState.showNotes) {
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.notes_title),
+                                                icon = Lucide.Pencil,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onOpenNotes()
+                                                },
+                                            )
+                                        }
+                                        if (overflowState.showStats) {
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.stats_title),
+                                                icon = Lucide.Clock,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onOpenStats()
+                                                },
+                                            )
+                                        }
+                                        if (overflowState.showNewCollection) {
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.new_collection),
+                                                icon = Lucide.Plus,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showCreateCollectionDialog = true
+                                                },
+                                            )
+                                        }
+                                        if (overflowState.showSettings) {
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.settings_and_updates),
+                                                icon = Lucide.Settings,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onOpenAppSettings()
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -3035,36 +3040,11 @@ private fun SortDropdownMenu(
     onDismiss: () -> Unit,
     onSelect: (LibrarySortOrder) -> Unit,
 ) {
-    val glassEnabled = LocalQuietGlassEnabled.current
-    val liquidGlass = LocalQuietGlassLiquid.current
     val chrome = rememberMaterialQuietChrome()
-    val sortShape = RoundedCornerShape(if (glassEnabled && liquidGlass) 20.dp else 14.dp)
-    DropdownMenu(
+    QuietPopupMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        shape = sortShape,
-        containerColor =
-            quietLiquidPopupContainerColor(
-                baseColor = chrome.surface,
-                isDark = chrome.isDark,
-                enabled = glassEnabled,
-                isLargeArea = true,
-            ),
-        tonalElevation = 0.dp,
-        shadowElevation = if (glassEnabled && liquidGlass) 14.dp else 6.dp,
-        border =
-            quietLiquidPopupBorder(
-                isDark = chrome.isDark,
-                fallback = MaterialTheme.colorScheme.outlineVariant,
-                enabled = glassEnabled,
-                isLargeArea = true,
-            ),
-        modifier =
-            Modifier.quietLiquidPopupSheen(
-                isDark = chrome.isDark,
-                shape = sortShape,
-                enabled = glassEnabled,
-            ),
+        chrome = chrome,
     ) {
         val options =
             listOf(
@@ -3074,15 +3054,16 @@ private fun SortDropdownMenu(
                 LibrarySortOrder.RECENTLY_ADDED to stringResource(UiR.string.library_sort_recently_added),
             )
         for ((order, label) in options) {
-            DropdownMenuItem(
+            QuietPopupMenuItem(
+                text = label,
                 leadingIcon = {
                     if (order == current) {
-                        Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Lucide.Check, contentDescription = null, tint = chrome.accent, modifier = Modifier.size(16.dp))
                     } else {
                         Spacer(Modifier.size(16.dp))
                     }
                 },
-                text = { Text(label) },
+                chrome = chrome,
                 onClick = { onSelect(order) },
             )
         }
