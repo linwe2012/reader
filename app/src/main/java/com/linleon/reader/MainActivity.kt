@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
@@ -46,6 +45,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -530,6 +530,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     // Keep active tab above NavHost so opening/closing Settings sub-pages or books returns to the same tab.
                     var activeTab by rememberSaveable { mutableStateOf("library") }
+                    var bookSourcesTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(BOOK_SOURCES_TAB_LOCAL) }
                     val coverBoundsRegistry = remember { BookCoverBoundsRegistry() }
                     val bookStageController = remember { BookStageController() }
                     var detailHeroFlight by remember { mutableStateOf<BookDetailHeroFlight?>(null) }
@@ -562,7 +563,7 @@ class MainActivity : AppCompatActivity() {
                             bookStageController.finishClosingImmediately(scope)
                         }
                     }
-                    LaunchedEffect(currentRoute, activeTab) {
+                    LaunchedEffect(currentRoute, activeTab, appSettings.localAiBackend, appSettings.selectedLocalAiModelId) {
                         if (currentRoute == ROUTE_STORAGE_CACHE) {
                             refreshCacheStats()
                         } else if (
@@ -1052,14 +1053,18 @@ class MainActivity : AppCompatActivity() {
                                             },
                                             onPickFolder = { folderPicker.launch(null) },
                                             onOpenFileScan = {
-                                                if (tabMode && "scan" in uiState.readerSettings.libraryBarItems) {
+                                                bookSourcesTab = BOOK_SOURCES_TAB_LOCAL
+                                                if (tabMode && "sources" in uiState.readerSettings.libraryBarItems) {
+                                                    switchTab("sources")
+                                                } else if (tabMode && "scan" in uiState.readerSettings.libraryBarItems) {
                                                     switchTab("scan")
                                                 } else {
-                                                    navController.navigate(ROUTE_FILE_SCAN)
+                                                    navController.navigate(ROUTE_SOURCES)
                                                 }
                                             },
                                             onOpenFolderRules = {
-                                                navController.navigate(ROUTE_FILE_SCAN)
+                                                bookSourcesTab = BOOK_SOURCES_TAB_LOCAL
+                                                navController.navigate(ROUTE_SOURCES)
                                             },
                                             onSelectFolderConfig = libraryViewModel::onSelectFolderConfig,
                                             onPreviewFolderScan = libraryViewModel::onPreviewFolderScan,
@@ -1218,11 +1223,80 @@ class MainActivity : AppCompatActivity() {
                                                             onCreateCollection = libraryViewModel::onCreateCollection,
                                                         )
                                                     }
-                                                    "sources" -> {
-                                                        SourcesScreen(
-                                                            state = sourcesState,
-                                                            showBackButton = false,
-                                                            callbacks =
+                                                    "sources", "scan" -> {
+                                                        LaunchedEffect(activeTab) {
+                                                            if (activeTab == "scan") {
+                                                                bookSourcesTab = BOOK_SOURCES_TAB_LOCAL
+                                                            }
+                                                        }
+                                                        var allFilesGranted by remember {
+                                                            mutableStateOf(SafBookImporter.hasAllFilesAccess())
+                                                        }
+                                                        val lifecycleOwner = LocalLifecycleOwner.current
+                                                        DisposableEffect(lifecycleOwner) {
+                                                            val observer =
+                                                                LifecycleEventObserver { _, event ->
+                                                                    if (event == Lifecycle.Event.ON_RESUME) {
+                                                                        allFilesGranted = SafBookImporter.hasAllFilesAccess()
+                                                                    }
+                                                                }
+                                                            lifecycleOwner.lifecycle.addObserver(observer)
+                                                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                                                        }
+                                                        val authorCount =
+                                                            remember(uiState.books) {
+                                                                uiState.books
+                                                                    .map { book -> book.effectiveAuthor.trim() }
+                                                                    .filter { name -> name.isNotEmpty() }
+                                                                    .distinct()
+                                                                    .size
+                                                            }
+                                                        BookSourcesScreen(
+                                                            fileScanState =
+                                                                FileScanUiState(
+                                                                    settings = uiState.readerSettings,
+                                                                    folders = uiState.folderScanConfigs,
+                                                                    totalDocuments = uiState.books.size,
+                                                                    totalAuthors = authorCount,
+                                                                    activeScanTasks = if (uiState.isImporting) 1 else 0,
+                                                                    scanProgress = uiState.scanProgress,
+                                                                    hasAllFilesAccess = allFilesGranted,
+                                                                    statusMessage = uiState.statusMessage ?: uiState.errorMessage,
+                                                                    scanFeedback = uiState.scanFeedback,
+                                                                ),
+                                                            fileScanCallbacks =
+                                                                FileScanScreenCallbacks(
+                                                                    onBack = { switchTab("library") },
+                                                                    onStartScan = libraryViewModel::onStartDeltaScan,
+                                                                    onCancelScan = libraryViewModel::onCancelScan,
+                                                                    onAddFolder = { folderPicker.launch(null) },
+                                                                    onRescanFolder = libraryViewModel::onRescanFolder,
+                                                                    onToggleFolderEnabled = libraryViewModel::onToggleFolderEnabled,
+                                                                    onRemoveFolder = libraryViewModel::onDeleteFolderConfig,
+                                                                    onRequestAllFilesAccess = {
+                                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                                            runCatching {
+                                                                                val action =
+                                                                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+                                                                                val intent =
+                                                                                    Intent(action).apply {
+                                                                                        data = "package:$packageName".toUri()
+                                                                                    }
+                                                                                startActivity(intent)
+                                                                            }.onFailure {
+                                                                                runCatching {
+                                                                                    val fallback =
+                                                                                        Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+                                                                                    startActivity(Intent(fallback))
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                                                                    onDismissStatus = libraryViewModel::onDismissStatus,
+                                                                ),
+                                                            sourcesState = sourcesState,
+                                                            sourcesCallbacks =
                                                                 SourcesScreenCallbacks(
                                                                     onBack = {
                                                                         if (!sourcesViewModel.navigateUp()) {
@@ -1252,6 +1326,10 @@ class MainActivity : AppCompatActivity() {
                                                                     onDismissStatus = sourcesViewModel::dismissStatus,
                                                                     onNavigateToBreadcrumb = sourcesViewModel::navigateToBreadcrumb,
                                                                 ),
+                                                            selectedTab = bookSourcesTab,
+                                                            onSelectTab = { bookSourcesTab = it },
+                                                            onBack = { switchTab("library") },
+                                                            showBackButton = false,
                                                         )
                                                     }
                                                     "toolbox" -> {
@@ -1316,76 +1394,6 @@ class MainActivity : AppCompatActivity() {
                                                             },
                                                         )
                                                     }
-                                                    "scan" -> {
-                                                        var allFilesGranted by remember {
-                                                            mutableStateOf(SafBookImporter.hasAllFilesAccess())
-                                                        }
-                                                        val lifecycleOwner = LocalLifecycleOwner.current
-                                                        DisposableEffect(lifecycleOwner) {
-                                                            val observer =
-                                                                LifecycleEventObserver { _, event ->
-                                                                    if (event == Lifecycle.Event.ON_RESUME) {
-                                                                        allFilesGranted = SafBookImporter.hasAllFilesAccess()
-                                                                    }
-                                                                }
-                                                            lifecycleOwner.lifecycle.addObserver(observer)
-                                                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                                                        }
-                                                        val authorCount =
-                                                            remember(uiState.books) {
-                                                                uiState.books
-                                                                    .map { book -> book.effectiveAuthor.trim() }
-                                                                    .filter { name -> name.isNotEmpty() }
-                                                                    .distinct()
-                                                                    .size
-                                                            }
-                                                        FileScanScreen(
-                                                            state =
-                                                                FileScanUiState(
-                                                                    settings = uiState.readerSettings,
-                                                                    folders = uiState.folderScanConfigs,
-                                                                    totalDocuments = uiState.books.size,
-                                                                    totalAuthors = authorCount,
-                                                                    activeScanTasks = if (uiState.isImporting) 1 else 0,
-                                                                    scanProgress = uiState.scanProgress,
-                                                                    hasAllFilesAccess = allFilesGranted,
-                                                                    statusMessage = uiState.statusMessage ?: uiState.errorMessage,
-                                                                    scanFeedback = uiState.scanFeedback,
-                                                                ),
-                                                            callbacks =
-                                                                FileScanScreenCallbacks(
-                                                                    onBack = { switchTab("library") },
-                                                                    onStartScan = libraryViewModel::onStartDeltaScan,
-                                                                    onCancelScan = libraryViewModel::onCancelScan,
-                                                                    onAddFolder = { folderPicker.launch(null) },
-                                                                    onRescanFolder = libraryViewModel::onRescanFolder,
-                                                                    onToggleFolderEnabled = libraryViewModel::onToggleFolderEnabled,
-                                                                    onRemoveFolder = libraryViewModel::onDeleteFolderConfig,
-                                                                    onRequestAllFilesAccess = {
-                                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                                                            runCatching {
-                                                                                val action =
-                                                                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
-                                                                                val intent =
-                                                                                    Intent(action).apply {
-                                                                                        data = "package:$packageName".toUri()
-                                                                                    }
-                                                                                startActivity(intent)
-                                                                            }.onFailure {
-                                                                                runCatching {
-                                                                                    val fallback =
-                                                                                        Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
-                                                                                    startActivity(Intent(fallback))
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    },
-                                                                    onUpdateSettings = libraryViewModel::onUpdateScanSettings,
-                                                                    onDismissStatus = libraryViewModel::onDismissStatus,
-                                                                ),
-                                                            showBackButton = false,
-                                                        )
-                                                    }
                                                     "settings" -> {
                                                         SettingsScreen(
                                                             showBackButton = false,
@@ -1395,10 +1403,12 @@ class MainActivity : AppCompatActivity() {
                                                             updateState = uiState.updateState,
                                                             onBack = { switchTab("library") },
                                                             onOpenFileScan = {
-                                                                if ("scan" in uiState.readerSettings.libraryBarItems) {
+                                                                if ("sources" in uiState.readerSettings.libraryBarItems) {
+                                                                    switchTab("sources")
+                                                                } else if ("scan" in uiState.readerSettings.libraryBarItems) {
                                                                     switchTab("scan")
                                                                 } else {
-                                                                    navController.navigate(ROUTE_FILE_SCAN)
+                                                                    navController.navigate(ROUTE_SOURCES)
                                                                 }
                                                             },
                                                             onSelectLanguage = { tag ->
@@ -1479,6 +1489,14 @@ class MainActivity : AppCompatActivity() {
                                                             cacheSnapshotBytes = cacheSnapshotBytes,
                                                             cacheConvertedEpubBytes = cacheConvertedEpubBytes,
                                                             onClearCache = handleClearCache,
+                                                            localAiAvailability =
+                                                                preloadedLocalAiAvailability?.takeIf {
+                                                                    preloadedLocalAiKey ==
+                                                                        (
+                                                                            uiState.readerSettings.localAiBackend to
+                                                                                uiState.readerSettings.selectedLocalAiModelId
+                                                                        )
+                                                                },
                                                         )
                                                     }
                                                     else -> {
@@ -1497,16 +1515,10 @@ class MainActivity : AppCompatActivity() {
                                         }
                                         if (isFloatingBar) {
                                             var floatingBarHeightPx by remember { mutableStateOf(0) }
-                                            var floatingBarSizePx by remember { mutableStateOf(IntSize.Zero) }
                                             val barSnapshotLayer = rememberGraphicsLayer()
                                             val barSnapshotRecorded = remember { booleanArrayOf(false) }
-                                            val freezeGlassBar =
-                                                isStageOnTop &&
-                                                    appGlassEnabled &&
-                                                    barSnapshotRecorded[0] &&
-                                                    floatingBarSizePx.width > 0 &&
-                                                    floatingBarSizePx.height > 0
-                                            val captureLiveGlass = showBottomNav && !freezeGlassBar
+                                            val barSnapshotSize = remember { arrayOf(IntSize.Zero) }
+                                            val shouldFreezeGlassBarState = rememberUpdatedState(isStageOnTop && appGlassEnabled)
                                             val floatingBarClearance =
                                                 if (showBottomNav) {
                                                     if (floatingBarHeightPx > 0) {
@@ -1526,9 +1538,9 @@ class MainActivity : AppCompatActivity() {
                                                             .fillMaxSize()
                                                             .captureQuietGlassBackdrop(
                                                                 state = tabBackdropState,
-                                                                enabled = appGlassEnabled && captureLiveGlass,
-                                                                captureVitro = appLiquidGlass && captureLiveGlass,
-                                                                captureFrosted = appGlassEnabled && !appLiquidGlass && captureLiveGlass,
+                                                                enabled = appGlassEnabled && showBottomNav,
+                                                                captureVitro = appLiquidGlass && showBottomNav,
+                                                                captureFrosted = appGlassEnabled && !appLiquidGlass && showBottomNav,
                                                             ).background(androidx.compose.material3.MaterialTheme.colorScheme.background),
                                                 ) {
                                                     CompositionLocalProvider(
@@ -1538,59 +1550,59 @@ class MainActivity : AppCompatActivity() {
                                                     }
                                                 }
                                                 if (showBottomNav) {
-                                                    if (freezeGlassBar) {
-                                                        val barDensity = androidx.compose.ui.platform.LocalDensity.current
-                                                        val barWidthDp = with(barDensity) { floatingBarSizePx.width.toDp() }
-                                                        val barHeightDp = with(barDensity) { floatingBarSizePx.height.toDp() }
-                                                        // Replays the already-recorded GPU RenderNode with zero CPU readback
-                                                        // and zero live Vitro backdrop/shader work during book transitions.
-                                                        Box(
+                                                    // Keep LibraryBottomBar mounted across book open/close transitions so Vitro's
+                                                    // GlassNode, AppearanceFollower (whose darkness animatable defaults to 0f / light),
+                                                    // BackdropNode, and resolved adaptive ink are never torn down and re-sampled.
+                                                    // Only the draw phase replays the recorded GPU RenderNode while a book is on top.
+                                                    CompositionLocalProvider(
+                                                        LocalQuietGlassBackdrop provides tabBackdropState,
+                                                        LocalQuietGlassEnabled provides appGlassEnabled,
+                                                        LocalQuietGlassLiquid provides appLiquidGlass,
+                                                    ) {
+                                                        com.linleon.reader.feature.library.LibraryBottomBar(
+                                                            enabledItems = uiState.readerSettings.libraryBarItems,
+                                                            activeKey = activeTab,
+                                                            floatingPill = true,
+                                                            onLibrary = { switchTab("library") },
+                                                            onCollections = { switchTab("collections") },
+                                                            onSources = { switchTab("sources") },
+                                                            onScan = { switchTab("scan") },
+                                                            onToolbox = { switchTab("toolbox") },
+                                                            onStats = { switchTab("stats") },
+                                                            onSettings = { switchTab("settings") },
                                                             modifier =
                                                                 Modifier
                                                                     .align(Alignment.BottomCenter)
-                                                                    .size(
-                                                                        width = barWidthDp,
-                                                                        height = barHeightDp,
-                                                                    ).drawWithContent {
-                                                                        drawLayer(barSnapshotLayer)
-                                                                    },
-                                                        )
-                                                    } else {
-                                                        CompositionLocalProvider(
-                                                            LocalQuietGlassBackdrop provides tabBackdropState,
-                                                            LocalQuietGlassEnabled provides appGlassEnabled,
-                                                            LocalQuietGlassLiquid provides appLiquidGlass,
-                                                        ) {
-                                                            com.linleon.reader.feature.library.LibraryBottomBar(
-                                                                enabledItems = uiState.readerSettings.libraryBarItems,
-                                                                activeKey = activeTab,
-                                                                floatingPill = true,
-                                                                onLibrary = { switchTab("library") },
-                                                                onCollections = { switchTab("collections") },
-                                                                onSources = { switchTab("sources") },
-                                                                onScan = { switchTab("scan") },
-                                                                onToolbox = { switchTab("toolbox") },
-                                                                onStats = { switchTab("stats") },
-                                                                onSettings = { switchTab("settings") },
-                                                                modifier =
-                                                                    Modifier
-                                                                        .align(Alignment.BottomCenter)
-                                                                        .onSizeChanged { size ->
-                                                                            floatingBarHeightPx = size.height
-                                                                            floatingBarSizePx = size
-                                                                        }.drawWithContent {
-                                                                            if (appGlassEnabled && size.width > 0f && size.height > 0f) {
+                                                                    .onSizeChanged { size ->
+                                                                        floatingBarHeightPx = size.height
+                                                                    }.drawWithContent {
+                                                                        if (appGlassEnabled && size.width > 0f && size.height > 0f) {
+                                                                            val currentSize =
+                                                                                IntSize(
+                                                                                    kotlin.math.round(size.width).toInt(),
+                                                                                    kotlin.math.round(size.height).toInt(),
+                                                                                )
+                                                                            if (
+                                                                                shouldFreezeGlassBarState.value &&
+                                                                                barSnapshotRecorded[0] &&
+                                                                                barSnapshotSize[0] == currentSize
+                                                                            ) {
+                                                                                drawLayer(barSnapshotLayer)
+                                                                            } else {
                                                                                 barSnapshotLayer.record {
                                                                                     this@drawWithContent.drawContent()
                                                                                 }
                                                                                 barSnapshotRecorded[0] = true
+                                                                                barSnapshotSize[0] = currentSize
                                                                                 drawLayer(barSnapshotLayer)
-                                                                            } else {
-                                                                                drawContent()
                                                                             }
-                                                                        },
-                                                            )
-                                                        }
+                                                                        } else {
+                                                                            barSnapshotRecorded[0] = false
+                                                                            barSnapshotSize[0] = IntSize.Zero
+                                                                            drawContent()
+                                                                        }
+                                                                    },
+                                                        )
                                                     }
                                                 }
                                             }
@@ -1651,7 +1663,7 @@ class MainActivity : AppCompatActivity() {
                                         folderCount = uiState.folderScanConfigs.size,
                                         updateState = uiState.updateState,
                                         onBack = { navController.popBackStack() },
-                                        onOpenFileScan = { navController.navigate(ROUTE_FILE_SCAN) },
+                                        onOpenFileScan = { navController.navigate(ROUTE_SOURCES) },
                                         onSelectLanguage = { tag ->
                                             libraryViewModel.onSelectAppLanguage(tag)
                                             val locales =
@@ -1726,6 +1738,11 @@ class MainActivity : AppCompatActivity() {
                                         cacheSnapshotBytes = cacheSnapshotBytes,
                                         cacheConvertedEpubBytes = cacheConvertedEpubBytes,
                                         onClearCache = handleClearCache,
+                                        localAiAvailability =
+                                            preloadedLocalAiAvailability?.takeIf {
+                                                preloadedLocalAiKey ==
+                                                    (uiState.readerSettings.localAiBackend to uiState.readerSettings.selectedLocalAiModelId)
+                                            },
                                     )
                                 }
 
@@ -2640,6 +2657,9 @@ class MainActivity : AppCompatActivity() {
                                 }
 
                                 composable(ROUTE_FILE_SCAN) {
+                                    LaunchedEffect(Unit) {
+                                        bookSourcesTab = BOOK_SOURCES_TAB_LOCAL
+                                    }
                                     val parentEntry =
                                         remember(it) {
                                             navController.getBackStackEntry(ROUTE_LIBRARY)
@@ -2664,7 +2684,21 @@ class MainActivity : AppCompatActivity() {
                                                     )
                                                 },
                                         )
+                                    val sourcesViewModel: SourcesViewModel =
+                                        viewModel(
+                                            viewModelStoreOwner = parentEntry,
+                                            factory =
+                                                simpleFactory {
+                                                    SourcesViewModel(
+                                                        profileRepository = sourceProfileRepository,
+                                                        catalogRepository = remoteCatalogRepository,
+                                                        bookRepository = bookRepository,
+                                                        downloadManager = downloadManager,
+                                                    )
+                                                },
+                                        )
                                     val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+                                    val sourcesState by sourcesViewModel.uiState.collectAsStateWithLifecycle()
                                     val folderPicker =
                                         rememberLauncherForActivityResult(
                                             contract = ActivityResultContracts.OpenDocumentTree(),
@@ -2692,8 +2726,8 @@ class MainActivity : AppCompatActivity() {
                                                 .size
                                         }
 
-                                    FileScanScreen(
-                                        state =
+                                    BookSourcesScreen(
+                                        fileScanState =
                                             FileScanUiState(
                                                 settings = uiState.readerSettings,
                                                 folders = uiState.folderScanConfigs,
@@ -2705,7 +2739,7 @@ class MainActivity : AppCompatActivity() {
                                                 statusMessage = uiState.statusMessage ?: uiState.errorMessage,
                                                 scanFeedback = uiState.scanFeedback,
                                             ),
-                                        callbacks =
+                                        fileScanCallbacks =
                                             FileScanScreenCallbacks(
                                                 onBack = { navController.popBackStack() },
                                                 onStartScan = libraryViewModel::onStartDeltaScan,
@@ -2732,6 +2766,40 @@ class MainActivity : AppCompatActivity() {
                                                 onUpdateSettings = libraryViewModel::onUpdateScanSettings,
                                                 onDismissStatus = libraryViewModel::onDismissStatus,
                                             ),
+                                        sourcesState = sourcesState,
+                                        sourcesCallbacks =
+                                            SourcesScreenCallbacks(
+                                                onBack = {
+                                                    if (!sourcesViewModel.navigateUp()) {
+                                                        navController.popBackStack()
+                                                    }
+                                                },
+                                                onSaveProfile = { id, name, type, host, share, user, pass ->
+                                                    sourcesViewModel.saveProfile(
+                                                        id = id,
+                                                        name = name,
+                                                        type = type,
+                                                        hostOrUrl = host,
+                                                        shareName = share,
+                                                        username = user,
+                                                        password = pass,
+                                                    )
+                                                },
+                                                onDeleteProfile = sourcesViewModel::deleteProfile,
+                                                onOpenProfile = sourcesViewModel::openProfile,
+                                                onOpenPublicCatalog = sourcesViewModel::openPublicCatalog,
+                                                onOpenEntry = sourcesViewModel::openEntry,
+                                                onPauseDownload = sourcesViewModel::pauseDownload,
+                                                onCancelDownload = sourcesViewModel::cancelDownload,
+                                                onLoadNextPage = sourcesViewModel::loadNextPage,
+                                                onSearchQueryChanged = sourcesViewModel::onSearchQueryChanged,
+                                                onSubmitSearch = sourcesViewModel::submitSearch,
+                                                onDismissStatus = sourcesViewModel::dismissStatus,
+                                                onNavigateToBreadcrumb = sourcesViewModel::navigateToBreadcrumb,
+                                            ),
+                                        selectedTab = bookSourcesTab,
+                                        onSelectTab = { bookSourcesTab = it },
+                                        onBack = { navController.popBackStack() },
                                     )
                                 }
 
@@ -2779,8 +2847,33 @@ class MainActivity : AppCompatActivity() {
                                 }
 
                                 composable(ROUTE_SOURCES) {
+                                    val parentEntry =
+                                        remember(it) {
+                                            navController.getBackStackEntry(ROUTE_LIBRARY)
+                                        }
+                                    val libraryViewModel: LibraryViewModel =
+                                        viewModel(
+                                            viewModelStoreOwner = parentEntry,
+                                            factory =
+                                                simpleFactory {
+                                                    LibraryViewModel(
+                                                        bookRepository = bookRepository,
+                                                        collectionRepository = collectionRepository,
+                                                        bookImporter = bookImporter,
+                                                        downloadManager = downloadManager,
+                                                        folderScanRepository = folderScanRepository,
+                                                        settingsRepository = settingsRepository,
+                                                        updateChecker = appUpdateChecker,
+                                                        currentVersion = BuildConfig.VERSION_NAME,
+                                                        isDebugBuild = BuildConfig.DEBUG,
+                                                        progressRepository = progressRepository,
+                                                        bookmarkRepository = bookmarkRepository,
+                                                    )
+                                                },
+                                        )
                                     val sourcesViewModel: SourcesViewModel =
                                         viewModel(
+                                            viewModelStoreOwner = parentEntry,
                                             factory =
                                                 simpleFactory {
                                                     SourcesViewModel(
@@ -2791,11 +2884,77 @@ class MainActivity : AppCompatActivity() {
                                                     )
                                                 },
                                         )
-                                    val state by sourcesViewModel.uiState.collectAsStateWithLifecycle()
+                                    val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+                                    val sourcesState by sourcesViewModel.uiState.collectAsStateWithLifecycle()
+                                    val folderPicker =
+                                        rememberLauncherForActivityResult(
+                                            contract = ActivityResultContracts.OpenDocumentTree(),
+                                        ) { uri ->
+                                            uri?.let { libraryViewModel.onImportFolder(it.toString()) }
+                                        }
+                                    var allFilesGranted by remember { mutableStateOf(SafBookImporter.hasAllFilesAccess()) }
+                                    val lifecycleOwner = LocalLifecycleOwner.current
+                                    DisposableEffect(lifecycleOwner) {
+                                        val observer =
+                                            LifecycleEventObserver { _, event ->
+                                                if (event == Lifecycle.Event.ON_RESUME) {
+                                                    allFilesGranted = SafBookImporter.hasAllFilesAccess()
+                                                }
+                                            }
+                                        lifecycleOwner.lifecycle.addObserver(observer)
+                                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                                    }
+                                    val authorCount =
+                                        remember(uiState.books) {
+                                            uiState.books
+                                                .map { book -> book.effectiveAuthor.trim() }
+                                                .filter { name -> name.isNotEmpty() }
+                                                .distinct()
+                                                .size
+                                        }
 
-                                    SourcesScreen(
-                                        state = state,
-                                        callbacks =
+                                    BookSourcesScreen(
+                                        fileScanState =
+                                            FileScanUiState(
+                                                settings = uiState.readerSettings,
+                                                folders = uiState.folderScanConfigs,
+                                                totalDocuments = uiState.books.size,
+                                                totalAuthors = authorCount,
+                                                activeScanTasks = if (uiState.isImporting) 1 else 0,
+                                                scanProgress = uiState.scanProgress,
+                                                hasAllFilesAccess = allFilesGranted,
+                                                statusMessage = uiState.statusMessage ?: uiState.errorMessage,
+                                                scanFeedback = uiState.scanFeedback,
+                                            ),
+                                        fileScanCallbacks =
+                                            FileScanScreenCallbacks(
+                                                onBack = { navController.popBackStack() },
+                                                onStartScan = libraryViewModel::onStartDeltaScan,
+                                                onCancelScan = libraryViewModel::onCancelScan,
+                                                onAddFolder = { folderPicker.launch(null) },
+                                                onRescanFolder = libraryViewModel::onRescanFolder,
+                                                onToggleFolderEnabled = libraryViewModel::onToggleFolderEnabled,
+                                                onRemoveFolder = libraryViewModel::onDeleteFolderConfig,
+                                                onRequestAllFilesAccess = {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                        runCatching {
+                                                            val intent =
+                                                                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                                                    data = "package:$packageName".toUri()
+                                                                }
+                                                            startActivity(intent)
+                                                        }.onFailure {
+                                                            runCatching {
+                                                                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onUpdateSettings = libraryViewModel::onUpdateScanSettings,
+                                                onDismissStatus = libraryViewModel::onDismissStatus,
+                                            ),
+                                        sourcesState = sourcesState,
+                                        sourcesCallbacks =
                                             SourcesScreenCallbacks(
                                                 onBack = {
                                                     if (!sourcesViewModel.navigateUp()) {
@@ -2825,6 +2984,9 @@ class MainActivity : AppCompatActivity() {
                                                 onDismissStatus = sourcesViewModel::dismissStatus,
                                                 onNavigateToBreadcrumb = sourcesViewModel::navigateToBreadcrumb,
                                             ),
+                                        selectedTab = bookSourcesTab,
+                                        onSelectTab = { bookSourcesTab = it },
+                                        onBack = { navController.popBackStack() },
                                     )
                                 }
                             }

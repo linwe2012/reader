@@ -67,7 +67,7 @@
     <string name="settings_fullscreen_sub">Ocultar barras de estado y navegación al leer</string>
     <string name="settings_open_last_book">Abrir último libro al iniciar</string>
     <string name="settings_open_last_book_sub">Reanudar automáticamente el último libro leído</string>
-    <string name="settings_keep_screen_on_sub">Evitar que la pantalla se apague al leer</string>
+    <string name="settings_keep_screen_on_sub">Añade tiempo extra de pantalla encendida tras pasar página antes del reposo del sistema</string>
     <string name="settings_reader_layout">Diseño y barras del lector</string>
     <string name="settings_reader_layout_sub">Superior: %1$d · Inferior: %2$d</string>
     <string name="settings_reader_layout_hidden_sub">Barra inferior oculta · elementos en ⋯</string>
@@ -867,7 +867,7 @@
     <string name="settings_section_appearance_library">Apariencia y biblioteca</string>
     <string name="settings_section_data_tools">Datos y herramientas</string>
     <string name="settings_section_general_about">General y acerca de</string>
-    <string name="settings_library_and_nav">Biblioteca</string>
+    <string name="settings_library_and_nav">Estantería y portadas</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · Barra inferior (%4$d)</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · Barra inferior oculta</string>
     <string name="settings_backup_restore">Copia de seguridad y restauración</string>
@@ -1373,6 +1373,8 @@
     <string name="glass_studio_bezel_width">Ancho del bisel</string>
     <string name="glass_studio_section_regular">Vidrio normal (barras y tarjetas)</string>
     <string name="glass_studio_section_active_lens">Lente activa (píldora móvil)</string>
+    <string name="glass_studio_tab_regular">Vidrio normal</string>
+    <string name="glass_studio_tab_active_lens">Lente activa</string>
     <string name="glass_studio_reset_mode">Restablecer valores</string>
     <string name="glass_studio_preview_card_title">Vista previa de cristal</string>
     <string name="glass_studio_preview_solid_title">Vista previa sólida</string>
@@ -1387,11 +1389,11 @@
     <string name="settings_storage_cache">Almacenamiento y caché</string>
     <string name="settings_keep_screen_on">Mantener pantalla encendida</string>
     <string name="settings_keep_screen_on_off">Desactivado</string>
-    <string name="settings_keep_screen_on_5m">5 min</string>
-    <string name="settings_keep_screen_on_10m">10 min</string>
-    <string name="settings_keep_screen_on_15m">15 min</string>
-    <string name="settings_keep_screen_on_30m">30 min</string>
-    <string name="settings_keep_screen_on_60m">60 min</string>
+    <string name="settings_keep_screen_on_5m">+5 min</string>
+    <string name="settings_keep_screen_on_10m">+10 min</string>
+    <string name="settings_keep_screen_on_15m">+15 min</string>
+    <string name="settings_keep_screen_on_30m">+30 min</string>
+    <string name="settings_keep_screen_on_60m">+60 min</string>
     <string name="settings_keep_screen_on_always">Siempre</string>
     <string name="reader_text_too_large">Este archivo de texto supera el límite de 24 MiB.</string>
     <string name="settings_section_pbr_dev">Renderizado y PBR (desarrollador)</string>
@@ -1437,4 +1439,8 @@
     <string name="tts_pack_kokoro_cons">− Descarga más grande (~147 MB); mayor uso de CPU y batería</string>
     <string name="tts_pack_matcha_pros">+ Equilibrio entre tamaño (~79 MB) y velocidad; fluida en chino e inglés</string>
     <string name="tts_pack_matcha_cons">− Una sola voz; menos expresiva que Kokoro en narraciones largas</string>
+    <string name="book_sources_title">Fuentes de libros</string>
+    <string name="book_sources_tab_local">Carpetas locales</string>
+    <string name="book_sources_tab_remote">Catálogos remotos</string>
+    <string name="settings_local_ai_not_ready">No listo</string>
 </resources>

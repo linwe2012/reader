@@ -72,6 +72,7 @@ import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.ToolCase
+import com.composables.icons.lucide.TriangleAlert
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.QuietChoicePill
@@ -90,6 +91,8 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.localizedLabel
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.LibraryCardDisplayMode
+import com.linleon.reader.model.LocalAiAvailability
+import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.core.ui.R as UiR
@@ -150,6 +153,7 @@ fun SettingsScreen(
     cacheSnapshotBytes: Long = 0L,
     cacheConvertedEpubBytes: Long = 0L,
     onClearCache: () -> Unit = {},
+    localAiAvailability: LocalAiAvailability? = null,
     showBackButton: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
@@ -351,11 +355,23 @@ fun SettingsScreen(
                     onClick = onOpenDictionarySettings,
                 )
                 QuietHairlineDivider(chrome)
+                val showLocalAiWarning =
+                    settings.localAiBackend != LocalAiBackend.OFF &&
+                        localAiAvailability != null &&
+                        !localAiAvailability.isChecking &&
+                        !localAiAvailability.isAvailable
+                val localAiTrailing =
+                    if (showLocalAiWarning) {
+                        "${settings.localAiBackend.localizedLabel()} · ${stringResource(UiR.string.settings_local_ai_not_ready)}"
+                    } else {
+                        settings.localAiBackend.localizedLabel()
+                    }
                 QuietSettingsNavRow(
                     icon = Lucide.Cpu,
                     title = stringResource(UiR.string.settings_local_ai),
                     subtitle = null,
-                    trailingValue = settings.localAiBackend.localizedLabel(),
+                    trailingValue = localAiTrailing,
+                    trailingWarning = showLocalAiWarning,
                     chrome = chrome,
                     onClick = onOpenLocalAiSettings,
                 )
@@ -458,7 +474,7 @@ private fun SettingsQuickAccessCard(
             QuickAccessVerticalDivider(chrome)
             QuickAccessTile(
                 icon = Lucide.FolderOpen,
-                label = stringResource(UiR.string.nav_scan),
+                label = stringResource(UiR.string.nav_sources),
                 chrome = chrome,
                 onClick = onOpenFileScan,
                 modifier = Modifier.weight(1f),
@@ -878,7 +894,9 @@ internal fun QuietSettingsNavRow(
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
     trailingValue: String? = null,
+    trailingWarning: Boolean = false,
 ) {
+    val warningColor = if (LocalReaderIsDark.current) Color(0xFFFBBF24) else Color(0xFFB45309)
     Row(
         modifier =
             Modifier
@@ -907,11 +925,21 @@ internal fun QuietSettingsNavRow(
                 )
             }
         }
+        if (trailingWarning) {
+            Icon(
+                imageVector = Lucide.TriangleAlert,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = warningColor,
+            )
+            Spacer(Modifier.width(5.dp))
+        }
         if (!trailingValue.isNullOrBlank()) {
             Text(
                 text = trailingValue,
                 style = MaterialTheme.typography.labelMedium,
-                color = chrome.inkMuted,
+                fontWeight = if (trailingWarning) FontWeight.Medium else FontWeight.Normal,
+                color = if (trailingWarning) warningColor else chrome.inkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(end = 6.dp),

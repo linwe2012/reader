@@ -67,7 +67,7 @@
     <string name="settings_fullscreen_sub">阅读时隐藏状态栏和导航栏</string>
     <string name="settings_open_last_book">启动时打开上次阅读</string>
     <string name="settings_open_last_book_sub">自动继续阅读最近打开的书籍</string>
-    <string name="settings_keep_screen_on_sub">阅读时防止屏幕自动休眠</string>
+    <string name="settings_keep_screen_on_sub">翻页后在系统休眠前额外延长亮屏时间</string>
     <string name="settings_reader_layout">阅读器布局与栏位</string>
     <string name="settings_reader_layout_sub">顶部：%1$d · 底部：%2$d</string>
     <string name="settings_reader_layout_hidden_sub">底栏已隐藏 · 项目已收纳至 ⋯</string>
@@ -867,7 +867,7 @@
     <string name="settings_section_appearance_library">外观与书库</string>
     <string name="settings_section_data_tools">数据与工具</string>
     <string name="settings_section_general_about">通用与关于</string>
-    <string name="settings_library_and_nav">书库</string>
+    <string name="settings_library_and_nav">书架与封面</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · 底栏 %4$d 项</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · 底栏已隐藏</string>
     <string name="settings_backup_restore">备份与恢复</string>
@@ -1373,6 +1373,8 @@
     <string name="glass_studio_bezel_width">边框弧宽</string>
     <string name="glass_studio_section_regular">常规玻璃（导航栏与卡片）</string>
     <string name="glass_studio_section_active_lens">激活透镜（滑动胶囊）</string>
+    <string name="glass_studio_tab_regular">常规玻璃</string>
+    <string name="glass_studio_tab_active_lens">激活透镜</string>
     <string name="glass_studio_reset_mode">恢复默认</string>
     <string name="glass_studio_preview_card_title">实时玻璃预览</string>
     <string name="glass_studio_preview_solid_title">纯色预览</string>
@@ -1387,11 +1389,11 @@
     <string name="settings_storage_cache">存储与缓存</string>
     <string name="settings_keep_screen_on">保持屏幕常亮</string>
     <string name="settings_keep_screen_on_off">关闭</string>
-    <string name="settings_keep_screen_on_5m">5 分钟</string>
-    <string name="settings_keep_screen_on_10m">10 分钟</string>
-    <string name="settings_keep_screen_on_15m">15 分钟</string>
-    <string name="settings_keep_screen_on_30m">30 分钟</string>
-    <string name="settings_keep_screen_on_60m">60 分钟</string>
+    <string name="settings_keep_screen_on_5m">+5 分钟</string>
+    <string name="settings_keep_screen_on_10m">+10 分钟</string>
+    <string name="settings_keep_screen_on_15m">+15 分钟</string>
+    <string name="settings_keep_screen_on_30m">+30 分钟</string>
+    <string name="settings_keep_screen_on_60m">+60 分钟</string>
     <string name="settings_keep_screen_on_always">始终</string>
     <string name="reader_text_too_large">此文本文件超过了 24 MiB 的大小限制。</string>
     <string name="settings_section_pbr_dev">渲染与 PBR（开发者）</string>
@@ -1437,4 +1439,8 @@
     <string name="tts_pack_kokoro_cons">− 体积最大（约 147 MB）；CPU 与电量占用较高</string>
     <string name="tts_pack_matcha_pros">+ 体积（约 79 MB）与速度均衡；中英双语流畅</string>
     <string name="tts_pack_matcha_cons">− 单一音色；长文朗读表现力略逊于 Kokoro</string>
+    <string name="book_sources_title">书源</string>
+    <string name="book_sources_tab_local">本地文件夹</string>
+    <string name="book_sources_tab_remote">远程书源</string>
+    <string name="settings_local_ai_not_ready">未就绪</string>
 </resources>

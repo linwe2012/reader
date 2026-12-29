@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -122,6 +124,7 @@ fun FileScanScreen(
     callbacks: FileScanScreenCallbacks,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
+    showTopBar: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -146,23 +149,26 @@ fun FileScanScreen(
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (showTopBar) ScaffoldDefaults.contentWindowInsets else WindowInsets(0),
         snackbarHost = { QuietSnackbarHost(snackbarHostState) },
         topBar = {
-            ReaderTopBar(
-                title = stringResource(UiR.string.library_file_scan),
-                onTitleClick = if (showBackButton) callbacks.onBack else null,
-                navigationIcon = {
-                    if (showBackButton) {
-                        ReaderBackButton(onClick = callbacks.onBack) {
-                            Icon(
-                                Lucide.ArrowLeft,
-                                contentDescription = stringResource(UiR.string.action_back),
-                                tint = chrome.ink,
-                            )
+            if (showTopBar) {
+                ReaderTopBar(
+                    title = stringResource(UiR.string.library_file_scan),
+                    onTitleClick = if (showBackButton) callbacks.onBack else null,
+                    navigationIcon = {
+                        if (showBackButton) {
+                            ReaderBackButton(onClick = callbacks.onBack) {
+                                Icon(
+                                    Lucide.ArrowLeft,
+                                    contentDescription = stringResource(UiR.string.action_back),
+                                    tint = chrome.ink,
+                                )
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         val floatingBarClearance = LocalFloatingBottomBarClearance.current

@@ -67,7 +67,7 @@
     <string name="settings_fullscreen_sub">読書中にステータスバーとナビゲーションバーを隠す</string>
     <string name="settings_open_last_book">起動時に前回の本を開く</string>
     <string name="settings_open_last_book_sub">最後に読んだ本を自動で再開</string>
-    <string name="settings_keep_screen_on_sub">読書中は画面を自動消灯しない</string>
+    <string name="settings_keep_screen_on_sub">ページめくり後、システムのスリープ開始前に点灯時間を延長</string>
     <string name="settings_reader_layout">リーダーのレイアウトとバー</string>
     <string name="settings_reader_layout_sub">上部: %1$d · 下部: %2$d</string>
     <string name="settings_reader_layout_hidden_sub">下部バー非表示 · ⋯ メニューに収納中</string>
@@ -861,7 +861,7 @@
     <string name="settings_section_appearance_library">外観とライブラリ</string>
     <string name="settings_section_data_tools">データとツール</string>
     <string name="settings_section_general_about">一般とこのアプリについて</string>
-    <string name="settings_library_and_nav">ライブラリ</string>
+    <string name="settings_library_and_nav">本棚と表紙</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · 下部バー %4$d項目</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · 下部バー非表示</string>
     <string name="settings_backup_restore">バックアップと復元</string>
@@ -1367,6 +1367,8 @@
     <string name="glass_studio_bezel_width">ベゼル幅</string>
     <string name="glass_studio_section_regular">レギュラーガラス（バー・カード）</string>
     <string name="glass_studio_section_active_lens">アクティブレンズ（移動ピル）</string>
+    <string name="glass_studio_tab_regular">レギュラーガラス</string>
+    <string name="glass_studio_tab_active_lens">アクティブレンズ</string>
     <string name="glass_studio_reset_mode">デフォルトに戻す</string>
     <string name="glass_studio_preview_card_title">ライブガラスプレビュー</string>
     <string name="glass_studio_preview_solid_title">ソリッドプレビュー</string>
@@ -1381,11 +1383,11 @@
     <string name="settings_storage_cache">ストレージとキャッシュ</string>
     <string name="settings_keep_screen_on">画面を常時点灯</string>
     <string name="settings_keep_screen_on_off">オフ</string>
-    <string name="settings_keep_screen_on_5m">5分</string>
-    <string name="settings_keep_screen_on_10m">10分</string>
-    <string name="settings_keep_screen_on_15m">15分</string>
-    <string name="settings_keep_screen_on_30m">30分</string>
-    <string name="settings_keep_screen_on_60m">60分</string>
+    <string name="settings_keep_screen_on_5m">+5分</string>
+    <string name="settings_keep_screen_on_10m">+10分</string>
+    <string name="settings_keep_screen_on_15m">+15分</string>
+    <string name="settings_keep_screen_on_30m">+30分</string>
+    <string name="settings_keep_screen_on_60m">+60分</string>
     <string name="settings_keep_screen_on_always">常に</string>
     <string name="reader_text_too_large">このテキストファイルは 24 MiB の上限を超えています。</string>
     <string name="settings_section_pbr_dev">描画と PBR（開発者向け）</string>
@@ -1431,4 +1433,8 @@
     <string name="tts_pack_kokoro_cons">− 最大サイズ（約 147 MB）・CPU とバッテリー消費が多め</string>
     <string name="tts_pack_matcha_pros">+ 容量（約 79 MB）と速度のバランスが良好・中英対応</string>
     <string name="tts_pack_matcha_cons">− 単一音声・長文朗読の表現力は Kokoro にやや劣る</string>
+    <string name="book_sources_title">ブックソース</string>
+    <string name="book_sources_tab_local">ローカルフォルダ</string>
+    <string name="book_sources_tab_remote">リモートカタログ</string>
+    <string name="settings_local_ai_not_ready">未準備</string>
 </resources>

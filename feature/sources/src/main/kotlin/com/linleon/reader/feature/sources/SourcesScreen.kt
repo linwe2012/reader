@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,11 +112,19 @@ fun SourcesScreen(
     callbacks: SourcesScreenCallbacks,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
+    showTopBar: Boolean = true,
+    addProfileRequestId: Int = 0,
 ) {
     val spacing = LocalReaderSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddProfileDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<SourceProfile?>(null) }
+
+    LaunchedEffect(addProfileRequestId) {
+        if (addProfileRequestId > 0) {
+            showAddProfileDialog = true
+        }
+    }
 
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
@@ -126,25 +136,29 @@ fun SourcesScreen(
 
     Scaffold(
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (showTopBar) ScaffoldDefaults.contentWindowInsets else WindowInsets(0),
         snackbarHost = { QuietSnackbarHost(snackbarHostState) },
         topBar = {
-            ReaderTopBar(
-                title = title,
-                navigationIcon = {
-                    if (showBackButton || state.activeProfile != null) {
-                        IconButton(onClick = callbacks.onBack) {
-                            Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
+            if (showTopBar) {
+                ReaderTopBar(
+                    title = title,
+                    navigationIcon = {
+                        if (showBackButton || state.activeProfile != null) {
+                            IconButton(onClick = callbacks.onBack) {
+                                Icon(Lucide.ArrowLeft, contentDescription = stringResource(UiR.string.action_back))
+                            }
                         }
-                    }
-                },
-                actions = {
-                    if (state.activeProfile == null) {
-                        IconButton(onClick = { showAddProfileDialog = true }) {
-                            Icon(Lucide.Plus, contentDescription = stringResource(UiR.string.sources_add))
+                    },
+                    actions = {
+                        if (state.activeProfile == null) {
+                            IconButton(onClick = { showAddProfileDialog = true }) {
+                                Icon(Lucide.Plus, contentDescription = stringResource(UiR.string.sources_add))
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         Column(
