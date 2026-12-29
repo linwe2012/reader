@@ -224,9 +224,9 @@ fun ComicBookReaderView(
     var currentPageIndex by remember(archiveKey) { mutableIntStateOf(initialPageIndex) }
     var lastReportedPage by remember(archiveKey) { mutableIntStateOf(-1) }
     val latestOnLocatorChanged by rememberUpdatedState(onLocatorChanged)
-    val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
+    val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.comicReadingMode))
     val latestIsRtl by rememberUpdatedState(isRtl)
-    val isVertical = settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL
+    val isVertical = settings.comicReadingMode == ReadingMode.CONTINUOUS_VERTICAL
 
     fun emitPageLocator(index: Int) {
         val clamped = index.coerceIn(0, pages.lastIndex)

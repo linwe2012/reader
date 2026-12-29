@@ -618,7 +618,9 @@ fun ReaderScreen(
         }
     }
     val currentChapterTitle = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: ""
-    var comicRtl by rememberSaveable(book?.id?.value) { mutableStateOf(false) }
+    var comicRtlOverride by rememberSaveable(book?.id?.value) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(state.settings.comicReadingDirectionRtl) { comicRtlOverride = null }
+    val comicRtl = comicRtlOverride ?: state.settings.comicReadingDirectionRtl
     val inlineAnnotations =
         remember(state.bookmarks) {
             state.bookmarks.mapNotNull { bm ->
@@ -1457,9 +1459,11 @@ fun ReaderScreen(
                     !state.focusModeEnabled &&
                     (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null)
             if (showBookmarkRibbon) {
+                val activeReadingMode =
+                    if (isComicBook) state.settings.comicReadingMode else state.settings.readingMode
                 val topGuardDp =
                     state.settings
-                        .effectiveGestureConfig(state.settings.readingMode)
+                        .effectiveGestureConfig(activeReadingMode)
                         .topEdgeGuardDp.dp
                 val ribbonInsetModifier =
                     if (state.settings.fullScreenMode) {
@@ -1482,12 +1486,12 @@ fun ReaderScreen(
             if (
                 isComicBook &&
                 state.showOverlay &&
-                state.settings.readingMode == ReadingMode.PAGINATED_HORIZONTAL &&
+                state.settings.comicReadingMode == ReadingMode.PAGINATED_HORIZONTAL &&
                 state.comicPages.isNotEmpty()
             ) {
                 ComicDirectionTogglePill(
                     isRtl = comicRtl,
-                    onToggle = { comicRtl = !comicRtl },
+                    onToggle = { comicRtlOverride = !comicRtl },
                     modifier =
                         Modifier
                             .align(Alignment.TopEnd)
@@ -1909,6 +1913,7 @@ fun ReaderScreen(
                                     settings = effectiveSettings,
                                     chrome = chrome,
                                     isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
+                                    isComicBook = isComicBook,
                                     sampleText = state.samplePreviewText,
                                     keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                                     onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
@@ -3100,6 +3105,7 @@ private fun QuietReaderBottomDrawer(
                                     state.isFixedLayout ||
                                         state.book?.format == BookFormat.PDF ||
                                         state.book?.format?.isComic == true,
+                                isComicBook = state.book?.format?.isComic == true,
                                 sampleText = state.samplePreviewText,
                                 keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                                 onExtendKeepScreenOn = onExtendKeepScreenOn,

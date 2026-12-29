@@ -337,6 +337,8 @@ data class ReaderSettings(
     val chineseScriptMode: ChineseScriptMode = ChineseScriptMode.ORIGINAL,
     val columnMode: ColumnMode = ColumnMode.AUTO,
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
+    val comicReadingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
+    val comicReadingDirectionRtl: Boolean = true,
     val volumeKeyNavigation: Boolean = true,
     val gestureConfig: ReaderGestureConfig = ReaderGestureConfig(),
     val verticalGestureConfig: ReaderGestureConfig? = null,

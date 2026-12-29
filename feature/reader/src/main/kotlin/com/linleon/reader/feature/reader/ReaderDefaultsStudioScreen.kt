@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.reader
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -7,10 +8,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -20,11 +24,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +84,7 @@ fun ReaderDefaultsStudioScreen(
             accent = MaterialTheme.colorScheme.primary,
         )
     val sampleBody = stringResource(UiR.string.reader_defaults_sample_body)
+    var activeTab by remember { mutableIntStateOf(0) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -106,6 +115,8 @@ fun ReaderDefaultsStudioScreen(
                                     horizontalMarginDp = ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP,
                                     verticalMarginDp = ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP,
                                     textAlignment = TextAlignment.JUSTIFIED,
+                                    comicReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
+                                    comicReadingDirectionRtl = true,
                                 )
                             }
                         },
@@ -122,13 +133,21 @@ fun ReaderDefaultsStudioScreen(
                     .fillMaxSize()
                     .padding(padding),
         ) {
-            MiniSampleReaderPreview(
-                settings = settings,
-                chrome = chrome,
-                sampleTitle = stringResource(UiR.string.reader_defaults_sample_title),
-                sampleBody = sampleBody,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
+            if (activeTab == 4) {
+                MiniComicReaderPreview(
+                    settings = settings,
+                    chrome = chrome,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            } else {
+                MiniSampleReaderPreview(
+                    settings = settings,
+                    chrome = chrome,
+                    sampleTitle = stringResource(UiR.string.reader_defaults_sample_title),
+                    sampleBody = sampleBody,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
             ReaderStyleDrawerContent(
                 settings = settings,
                 chrome = chrome,
@@ -147,6 +166,8 @@ fun ReaderDefaultsStudioScreen(
                 onCancelKeepScreenOn = {},
                 onUpdateSettings = onUpdateSettings,
                 onPickCustomFont = onPickCustomFont,
+                includeMangaTab = true,
+                onActiveTabChanged = { activeTab = it },
                 onOpenThemeStudio = { onOpenThemeStudio() },
                 onOpenGestureStudio = onOpenGestureStudio,
                 onOpenCustomizeControls = onOpenLayoutStudio,
@@ -412,6 +433,274 @@ private fun MiniSampleReaderPreview(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniComicReaderPreview(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalReaderIsDark.current
+    val palette = remember(settings, isDark) { ReaderThemeResolver.resolve(settings, systemIsDark = isDark) }
+    val shape = RoundedCornerShape(18.dp)
+    val pageCount = 4
+    val isVerticalScroll = settings.comicReadingMode == ReadingMode.CONTINUOUS_VERTICAL
+    val isRtl = settings.comicReadingDirectionRtl
+    val scrollState = rememberScrollState()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+    val coroutineScope = rememberCoroutineScope()
+
+    val progress =
+        if (isVerticalScroll) {
+            if (scrollState.maxValue > 0) {
+                (scrollState.value.toFloat() / scrollState.maxValue).coerceIn(0f, 1f)
+            } else {
+                0.25f
+            }
+        } else {
+            ((pagerState.currentPage + 1f) / pageCount).coerceIn(0f, 1f)
+        }
+    val currentPageNumber =
+        if (isVerticalScroll) {
+            (progress * (pageCount - 1)).roundToInt() + 1
+        } else {
+            pagerState.currentPage + 1
+        }
+    val badgeText =
+        if (isVerticalScroll) {
+            stringResource(UiR.string.reader_manga_preview_webtoon)
+        } else if (isRtl) {
+            stringResource(UiR.string.comic_direction_rtl)
+        } else {
+            stringResource(UiR.string.comic_direction_ltr)
+        }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(196.dp)
+                .clip(shape)
+                .readerBackgroundTexture(
+                    baseColor = palette.backgroundColor,
+                    texture = settings.backgroundTexture,
+                    intensity = settings.sanitizedTextureIntensity,
+                    isDark = palette.isDark,
+                    customTexture = settings.activeCustomTexture,
+                ).border(1.dp, chrome.border, shape),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (isVerticalScroll) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scrollState)
+                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        repeat(pageCount) { pageIndex ->
+                            MiniMangaPageCard(
+                                pageLabel = stringResource(UiR.string.reader_manga_preview_page, pageIndex + 1),
+                                paletteText = palette.textColor,
+                                accent = chrome.accent,
+                                isWebtoon = true,
+                                modifier = Modifier.fillMaxWidth().height(92.dp),
+                            )
+                        }
+                    }
+                } else {
+                    HorizontalPager(
+                        state = pagerState,
+                        reverseLayout = isRtl,
+                        beyondViewportPageCount = 1,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .pointerInput(pagerState, pageCount, isRtl) {
+                                    detectTapGestures { offset ->
+                                        val width = size.width.toFloat().coerceAtLeast(1f)
+                                        val ratio = offset.x / width
+                                        val goNext = if (isRtl) ratio < 0.35f else ratio > 0.65f
+                                        val goPrev = if (isRtl) ratio > 0.65f else ratio < 0.35f
+                                        when {
+                                            goNext && pagerState.currentPage < pageCount - 1 -> {
+                                                coroutineScope.launch {
+                                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                                }
+                                            }
+
+                                            goPrev && pagerState.currentPage > 0 -> {
+                                                coroutineScope.launch {
+                                                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                    ) { pageIndex ->
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MiniMangaPageCard(
+                                pageLabel = stringResource(UiR.string.reader_manga_preview_page, pageIndex + 1),
+                                paletteText = palette.textColor,
+                                accent = chrome.accent,
+                                isWebtoon = false,
+                                modifier = Modifier.fillMaxHeight().width(126.dp),
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    color = chrome.surface.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, chrome.border),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (settings.showFooterBar) {
+                val tint = palette.textColor.copy(alpha = 0.55f)
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(palette.backgroundColor.copy(alpha = 0.6f))
+                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (settings.showFooterProgressBar) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.textColor.copy(alpha = 0.14f)),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(progress)
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.textColor.copy(alpha = 0.48f)),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.reader_tab_manga),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tint,
+                        )
+                        Text(
+                            text = "$currentPageNumber / $pageCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tint,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniMangaPageCard(
+    pageLabel: String,
+    paletteText: androidx.compose.ui.graphics.Color,
+    accent: androidx.compose.ui.graphics.Color,
+    isWebtoon: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val frameColor = paletteText.copy(alpha = 0.16f)
+    val panelFill = paletteText.copy(alpha = 0.06f)
+    val accentFill = accent.copy(alpha = 0.14f)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = paletteText.copy(alpha = 0.04f),
+        border = BorderStroke(1.dp, frameColor),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(if (isWebtoon) 1f else 0.48f),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1.2f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(accentFill)
+                            .border(0.75.dp, frameColor, RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = pageLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = paletteText.copy(alpha = 0.72f),
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(0.8f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(panelFill)
+                            .border(0.75.dp, frameColor, RoundedCornerShape(4.dp)),
+                )
+            }
+            if (!isWebtoon) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(0.52f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(0.7f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(panelFill)
+                                .border(0.75.dp, frameColor, RoundedCornerShape(4.dp)),
+                    )
+                    Spacer(Modifier.width(0.dp))
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1.3f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(panelFill)
+                                .border(0.75.dp, frameColor, RoundedCornerShape(4.dp)),
+                    )
                 }
             }
         }

@@ -160,6 +160,9 @@ fun ReaderStyleDrawerContent(
     onCancelKeepScreenOn: (Boolean) -> Unit,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onPickCustomFont: () -> Unit,
+    isComicBook: Boolean = false,
+    includeMangaTab: Boolean = false,
+    onActiveTabChanged: ((Int) -> Unit)? = null,
     bookId: String? = null,
     hasBookThemeOverride: Boolean = false,
     onOpenThemeStudio: (bookId: String?) -> Unit = {},
@@ -172,15 +175,19 @@ fun ReaderStyleDrawerContent(
     modifier: Modifier = Modifier,
 ) {
     val tabs =
-        listOf(
-            stringResource(UiR.string.reader_tab_theme),
-            stringResource(UiR.string.reader_tab_font),
-            stringResource(UiR.string.reader_tab_layout),
-            stringResource(UiR.string.reader_tab_nav),
-        )
+        buildList {
+            add(stringResource(UiR.string.reader_tab_theme))
+            add(stringResource(UiR.string.reader_tab_font))
+            add(stringResource(UiR.string.reader_tab_layout))
+            add(stringResource(UiR.string.reader_tab_nav))
+            if (includeMangaTab) add(stringResource(UiR.string.reader_tab_manga))
+        }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
     val isDraggingLayout = activeLayoutDragMetric != null
+    LaunchedEffect(pagerState.currentPage) {
+        onActiveTabChanged?.invoke(pagerState.currentPage)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         QuietUnderlineTabs(
@@ -240,10 +247,11 @@ fun ReaderStyleDrawerContent(
                             activeLayoutDragMetric = activeLayoutDragMetric,
                             hudGhostAlpha = hudGhostAlpha,
                         )
-                    else ->
+                    3 ->
                         NavigationTabContent(
                             settings = settings,
                             chrome = chrome,
+                            isComicBook = isComicBook,
                             keepScreenOnRemainingSeconds = keepScreenOnRemainingSeconds,
                             onExtendKeepScreenOn = onExtendKeepScreenOn,
                             onSetKeepScreenOnMinutes = onSetKeepScreenOnMinutes,
@@ -251,6 +259,13 @@ fun ReaderStyleDrawerContent(
                             onUpdateSettings = onUpdateSettings,
                             onOpenGestureStudio = onOpenGestureStudio,
                             onOpenCustomizeControls = onOpenCustomizeControls,
+                        )
+                    else ->
+                        MangaTabContent(
+                            settings = settings,
+                            chrome = chrome,
+                            onUpdateSettings = onUpdateSettings,
+                            onOpenGestureStudio = onOpenGestureStudio,
                         )
                 }
             }
@@ -1666,6 +1681,7 @@ private fun LayoutTabContent(
 private fun NavigationTabContent(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
+    isComicBook: Boolean = false,
     keepScreenOnRemainingSeconds: Int,
     onExtendKeepScreenOn: () -> Unit,
     onSetKeepScreenOnMinutes: (Int) -> Unit = {},
@@ -1675,6 +1691,36 @@ private fun NavigationTabContent(
     onOpenCustomizeControls: () -> Unit = {},
 ) {
     QuietGroupCard(chrome = chrome) {
+        if (isComicBook) {
+            QuietSegmentedRow(
+                title = stringResource(UiR.string.reader_comic_reading_mode),
+                items = listOf(stringResource(UiR.string.reader_mode_paginated), stringResource(UiR.string.reader_mode_scroll)),
+                selectedIndex = if (settings.comicReadingMode == ReadingMode.PAGINATED_HORIZONTAL) 0 else 1,
+                onSelect = { idx ->
+                    val mode = if (idx == 0) ReadingMode.PAGINATED_HORIZONTAL else ReadingMode.CONTINUOUS_VERTICAL
+                    onUpdateSettings { it.copy(comicReadingMode = mode) }
+                },
+                chrome = chrome,
+            )
+            AnimatedVisibility(visible = settings.comicReadingMode == ReadingMode.PAGINATED_HORIZONTAL) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuietHairlineDivider(chrome)
+                    QuietSegmentedRow(
+                        title = stringResource(UiR.string.reader_comic_direction),
+                        items =
+                            listOf(
+                                stringResource(UiR.string.comic_direction_rtl),
+                                stringResource(UiR.string.comic_direction_ltr),
+                            ),
+                        selectedIndex = if (settings.comicReadingDirectionRtl) 0 else 1,
+                        onSelect = { idx ->
+                            onUpdateSettings { it.copy(comicReadingDirectionRtl = idx == 0) }
+                        },
+                        chrome = chrome,
+                    )
+                }
+            }
+        } else {
         QuietSegmentedRow(
             title = stringResource(UiR.string.reader_reading_mode),
             items = listOf(stringResource(UiR.string.reader_mode_paginated), stringResource(UiR.string.reader_mode_scroll)),
@@ -1792,6 +1838,7 @@ private fun NavigationTabContent(
                 )
             }
         }
+        }
         QuietHairlineDivider(chrome)
         QuietSwitchRow(
             title = stringResource(UiR.string.reader_volume_turns),
@@ -1887,6 +1934,66 @@ private fun NavigationTabContent(
         onCancelKeepScreenOn = onCancelKeepScreenOn,
         onUpdateSettings = onUpdateSettings,
     )
+}
+
+@Composable
+private fun MangaTabContent(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onOpenGestureStudio: () -> Unit = {},
+) {
+    QuietGroupCard(chrome = chrome) {
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_comic_reading_mode),
+            items = listOf(stringResource(UiR.string.reader_mode_paginated), stringResource(UiR.string.reader_mode_scroll)),
+            selectedIndex = if (settings.comicReadingMode == ReadingMode.PAGINATED_HORIZONTAL) 0 else 1,
+            onSelect = { idx ->
+                val mode = if (idx == 0) ReadingMode.PAGINATED_HORIZONTAL else ReadingMode.CONTINUOUS_VERTICAL
+                onUpdateSettings { it.copy(comicReadingMode = mode) }
+            },
+            chrome = chrome,
+        )
+        AnimatedVisibility(visible = settings.comicReadingMode == ReadingMode.PAGINATED_HORIZONTAL) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuietHairlineDivider(chrome)
+                QuietSegmentedRow(
+                    title = stringResource(UiR.string.reader_comic_direction),
+                    items =
+                        listOf(
+                            stringResource(UiR.string.comic_direction_rtl),
+                            stringResource(UiR.string.comic_direction_ltr),
+                        ),
+                    selectedIndex = if (settings.comicReadingDirectionRtl) 0 else 1,
+                    onSelect = { idx ->
+                        onUpdateSettings { it.copy(comicReadingDirectionRtl = idx == 0) }
+                    },
+                    chrome = chrome,
+                )
+            }
+        }
+        QuietHairlineDivider(chrome)
+        Text(
+            text = stringResource(UiR.string.reader_manga_defaults_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+    }
+
+    QuietGroupCard(chrome = chrome) {
+        ReaderSettingsNavRow(
+            icon = Lucide.SlidersHorizontal,
+            title = stringResource(UiR.string.settings_gestures),
+            subtitle =
+                stringResource(
+                    UiR.string.settings_gestures_sub,
+                    settings.gestureConfig.preset.localizedLabel(),
+                    settings.gestureConfig.leftEdgeDrag.localizedLabel(),
+                ),
+            chrome = chrome,
+            onClick = onOpenGestureStudio,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

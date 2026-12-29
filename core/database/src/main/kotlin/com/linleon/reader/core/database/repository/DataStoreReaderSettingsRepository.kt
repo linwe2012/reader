@@ -179,6 +179,12 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_READING_MODE]
                     ?.let { runCatching { ReadingMode.valueOf(it) }.getOrNull() }
                     ?: defaults.readingMode,
+            comicReadingMode =
+                prefs[KEY_COMIC_READING_MODE]
+                    ?.let { runCatching { ReadingMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.comicReadingMode,
+            comicReadingDirectionRtl =
+                prefs[KEY_COMIC_READING_DIRECTION_RTL] ?: defaults.comicReadingDirectionRtl,
             volumeKeyNavigation = prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation,
             gestureConfig =
                 prefs[KEY_GESTURE_CONFIG]
@@ -654,6 +660,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_CHINESE_SCRIPT_MODE] = settings.chineseScriptMode.name
         prefs[KEY_COLUMN_MODE] = settings.columnMode.name
         prefs[KEY_READING_MODE] = settings.readingMode.name
+        prefs[KEY_COMIC_READING_MODE] = settings.comicReadingMode.name
+        prefs[KEY_COMIC_READING_DIRECTION_RTL] = settings.comicReadingDirectionRtl
         prefs[KEY_VOLUME_KEYS] = settings.gestureConfig.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME
         prefs[KEY_GESTURE_CONFIG] = ReaderGestureCodec.encode(settings.gestureConfig)
         prefs[KEY_VERTICAL_GESTURE_CONFIG] =
@@ -861,6 +869,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_CHINESE_SCRIPT_MODE = stringPreferencesKey("chinese_script_mode")
         private val KEY_COLUMN_MODE = stringPreferencesKey("column_mode")
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
+        private val KEY_COMIC_READING_MODE = stringPreferencesKey("comic_reading_mode")
+        private val KEY_COMIC_READING_DIRECTION_RTL = booleanPreferencesKey("comic_reading_direction_rtl")
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
         private val KEY_GESTURE_CONFIG = stringPreferencesKey("gesture_config")
         private val KEY_VERTICAL_GESTURE_CONFIG = stringPreferencesKey("vertical_gesture_config")

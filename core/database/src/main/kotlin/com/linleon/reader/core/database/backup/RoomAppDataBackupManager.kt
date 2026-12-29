@@ -469,6 +469,8 @@ class RoomAppDataBackupManager(
             .put("chineseScriptMode", s.chineseScriptMode.name)
             .put("columnMode", s.columnMode.name)
             .put("readingMode", s.readingMode.name)
+            .put("comicReadingMode", s.comicReadingMode.name)
+            .put("comicReadingDirectionRtl", s.comicReadingDirectionRtl)
             .put("volumeKeyNavigation", s.volumeKeyNavigation)
             .put("gestureConfig", ReaderGestureCodec.encode(s.gestureConfig))
             .put(
@@ -705,6 +707,8 @@ class RoomAppDataBackupManager(
             chineseScriptMode = o.optEnum("chineseScriptMode", base.chineseScriptMode),
             columnMode = o.optEnum("columnMode", base.columnMode),
             readingMode = o.optEnum("readingMode", base.readingMode),
+            comicReadingMode = o.optEnum("comicReadingMode", base.comicReadingMode),
+            comicReadingDirectionRtl = o.optBoolean("comicReadingDirectionRtl", base.comicReadingDirectionRtl),
             volumeKeyNavigation = o.optBoolean("volumeKeyNavigation", base.volumeKeyNavigation),
             gestureConfig =
                 o.optStringOrNull("gestureConfig")?.let(ReaderGestureCodec::decode) ?: base.gestureConfig,
