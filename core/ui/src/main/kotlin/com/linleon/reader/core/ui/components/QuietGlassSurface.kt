@@ -269,17 +269,29 @@ fun resolveAdaptiveGlassAccent(
             max == g -> 60f * (((b - r) / delta) + 2f)
             else -> 60f * (((r - g) / delta) + 4f)
         }.let { if (it < 0f) it + 360f else it }
+    val isAchromatic = s <= 0.06f
     val adjS =
-        if (isBackdropDark) {
-            (s * 1.12f).coerceIn(0.35f, 0.92f)
+        if (isAchromatic) {
+            0f
+        } else if (isBackdropDark) {
+            (s * 1.38f + 0.22f).coerceIn(0.68f, 0.95f)
         } else {
-            (s * 1.08f).coerceIn(0.35f, 0.90f)
+            (s * 1.36f + 0.20f).coerceIn(0.66f, 0.94f)
+        }
+    val hueLumBias =
+        when {
+            isAchromatic -> 0f
+            h in 45f..165f -> -0.04f
+            h in 215f..285f -> 0.04f
+            else -> 0f
         }
     val adjL =
-        if (isBackdropDark) {
-            l.coerceAtLeast(0.74f)
+        if (isAchromatic) {
+            if (isBackdropDark) 0.96f else 0.14f
+        } else if (isBackdropDark) {
+            (l.coerceIn(0.60f, 0.70f) + hueLumBias).coerceIn(0.56f, 0.74f)
         } else {
-            l.coerceAtMost(0.36f)
+            (l.coerceIn(0.28f, 0.42f) + hueLumBias).coerceIn(0.24f, 0.46f)
         }
     return Color.hsl(
         hue = h.coerceIn(0f, 360f),
@@ -720,7 +732,7 @@ fun QuietGlassSurface(
                 if (isTextOverlay) {
                     rawTintAlpha.coerceAtLeast(0.56f).coerceAtMost(0.88f) * alphaScale
                 } else {
-                    (rawTintAlpha * 0.62f).coerceIn(0.18f, 0.72f) * alphaScale
+                    (rawTintAlpha * 0.66f).coerceIn(0.24f, 0.74f) * alphaScale
                 }
             val effectiveShadow = shadowElevation * alphaScale
             val refractionHeightDp = styleConfig.liquidRefractionHeightDp.coerceIn(0f, 32f)
@@ -849,6 +861,7 @@ fun QuietGlassLensPill(
     expandProgress: Float,
     modifier: Modifier = Modifier,
     lensBackdrop: QuietGlassLensBackdropState? = null,
+    accentColor: Color? = null,
     glassEnabled: Boolean = LocalQuietGlassEnabled.current,
     liquidGlass: Boolean = LocalQuietGlassLiquid.current,
 ) {
@@ -908,11 +921,26 @@ fun QuietGlassLensPill(
             )
         }
     } else {
-        // At rest (and when Liquid Glass isn't active): flat, translucent inset pill with zero refraction
-        // and zero color splitting behind the icon and label (matching iOS 26 tab bar behavior).
+        // At rest: high-contrast translucent inset pill that cushions the active icon/label over bright or dark covers.
         val restFill =
             if (isBackdropDark) {
-                Color.White.copy(alpha = 0.14f)
+                val base =
+                    accentColor?.let {
+                        androidx.compose.ui.graphics
+                            .lerp(Color.Black, it, 0.16f)
+                    } ?: Color.Black
+                base.copy(alpha = 0.30f)
+            } else {
+                val base =
+                    accentColor?.let {
+                        androidx.compose.ui.graphics
+                            .lerp(Color.White, it, 0.12f)
+                    } ?: Color.White
+                base.copy(alpha = 0.56f)
+            }
+        val restBorder =
+            if (isBackdropDark) {
+                Color.White.copy(alpha = 0.16f)
             } else {
                 Color.Black.copy(alpha = 0.08f)
             }
@@ -920,7 +948,8 @@ fun QuietGlassLensPill(
             modifier =
                 modifier
                     .clip(CircleShape)
-                    .background(restFill),
+                    .background(restFill)
+                    .border(0.5.dp, restBorder, CircleShape),
         )
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -73,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +99,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -2513,11 +2516,13 @@ fun LibraryBottomBar(
                 val expandDamping = 0.88f - 0.12f * wiggle
                 var isBarPressed by remember { mutableStateOf(false) }
                 var dragIndex by remember { mutableStateOf<Float?>(null) }
+                var dragSpeedSlotsPerSec by remember { mutableFloatStateOf(0f) }
+                var dragEventSeq by remember { mutableIntStateOf(0) }
                 val isDragging = dragIndex != null
                 val targetIndex = dragIndex ?: selectedIndex.toFloat()
                 val indexStiffness =
                     if (isDragging) {
-                        (400f - 170f * wiggle).coerceAtLeast(210f)
+                        (380f - 160f * wiggle).coerceAtLeast(200f)
                     } else {
                         Spring.StiffnessMediumLow
                     }
@@ -2534,6 +2539,31 @@ fun LibraryBottomBar(
                         },
                     label = "floating_pill_tab_lens",
                 )
+                // Decay live drag velocity back to zero quickly whenever the finger pauses mid-drag.
+                LaunchedEffect(isDragging, dragEventSeq) {
+                    if (isDragging && dragSpeedSlotsPerSec > 0.01f) {
+                        delay(48L)
+                        dragSpeedSlotsPerSec = 0f
+                    }
+                }
+                // Tiny damped elastic settle wiggle when snapping into a tab after dragging or tapping.
+                val settleWiggle = remember { Animatable(0f) }
+                var wasDragging by remember { mutableStateOf(false) }
+                var prevSelectedIndex by remember { mutableIntStateOf(selectedIndex) }
+                LaunchedEffect(isDragging, selectedIndex, glassPolicy.reduceMotion, wiggle) {
+                    val dragEnded = wasDragging && !isDragging
+                    val tabChanged = selectedIndex != prevSelectedIndex
+                    wasDragging = isDragging
+                    prevSelectedIndex = selectedIndex
+                    if (!glassPolicy.reduceMotion && wiggle > 0.01f && (dragEnded || (tabChanged && !isDragging))) {
+                        val impulse = (0.045f + 0.045f * wiggle).coerceAtMost(0.09f)
+                        settleWiggle.snapTo(impulse)
+                        settleWiggle.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.36f, stiffness = 520f),
+                        )
+                    }
+                }
                 val travelDistance = kotlin.math.abs(animatedIndex - targetIndex)
                 val isLensActive = isBarPressed || isDragging || travelDistance > 0.04f
                 val lensExpand by animateFloatAsState(
@@ -2549,38 +2579,40 @@ fun LibraryBottomBar(
                         },
                     label = "floating_pill_lens_expand",
                 )
-                val rawMotionSlosh = (travelDistance * (1.15f + 1.15f * wiggle)).coerceIn(0f, 1f)
-                val motionSlosh by animateFloatAsState(
-                    targetValue = if (wiggle <= 0.01f) 0f else rawMotionSlosh,
+                val rawMotionSpeed =
+                    maxOf(
+                        (dragSpeedSlotsPerSec / 5.2f).coerceIn(0f, 1f),
+                        (travelDistance * 1.45f).coerceIn(0f, 1f),
+                    )
+                val velocityStretch by animateFloatAsState(
+                    targetValue = if (wiggle <= 0.01f) 0f else rawMotionSpeed,
                     animationSpec =
                         if (glassPolicy.reduceMotion) {
                             snap()
                         } else {
-                            spring(
-                                dampingRatio = (0.62f - 0.22f * wiggle).coerceIn(0.38f, 0.78f),
-                                stiffness = 320f,
-                            )
+                            spring(dampingRatio = 0.78f, stiffness = 380f)
                         },
-                    label = "floating_pill_water_slosh",
+                    label = "floating_pill_velocity_stretch",
                 )
-                val motionStretchX = (motionSlosh * (0.14f + 0.24f * wiggle)).coerceIn(-0.08f, 0.28f)
-                val motionCompressY = (motionSlosh * (0.10f + 0.16f * wiggle)).coerceIn(-0.06f, 0.20f)
+                val motionStretchX = (velocityStretch * (0.28f + 0.24f * wiggle)).coerceIn(0f, 0.48f)
+                val motionCompressY = (velocityStretch * (0.14f + 0.12f * wiggle)).coerceIn(0f, 0.24f)
+                val settlePulse = if (glassPolicy.reduceMotion) 0f else settleWiggle.value
                 val lensScaleX =
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        (1f - 0.08f * lensExpand + motionStretchX).coerceIn(0.84f, 1.24f)
+                        (1f - 0.08f * lensExpand + motionStretchX + settlePulse).coerceIn(0.84f, 1.40f)
                     }
                 val lensScaleY =
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        (1f + 0.26f * lensExpand - motionCompressY).coerceIn(0.96f, 1.32f)
+                        (1f + 0.26f * lensExpand - motionCompressY - settlePulse * 0.85f).coerceIn(0.92f, 1.34f)
                     }
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
                 val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
-                val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.74f) ?: MaterialTheme.colorScheme.onSurfaceVariant
+                val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.86f) ?: MaterialTheme.colorScheme.onSurfaceVariant
                 val glassEnabled = LocalQuietGlassEnabled.current
                 val liquidGlass = LocalQuietGlassLiquid.current
                 val useTopLens = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction
@@ -2636,22 +2668,31 @@ fun LibraryBottomBar(
                                         detectHorizontalDragGestures(
                                             onDragStart = { offset ->
                                                 val count = latestTabs.size.coerceAtLeast(1)
+                                                dragSpeedSlotsPerSec = 0f
                                                 if (size.width > 0) {
                                                     val slotW = size.width.toFloat() / count
                                                     dragIndex = ((offset.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
                                                 }
                                             },
-                                            onHorizontalDrag = { change, _ ->
+                                            onHorizontalDrag = { change, dragAmount ->
                                                 change.consume()
                                                 val count = latestTabs.size.coerceAtLeast(1)
                                                 if (size.width > 0) {
                                                     val slotW = size.width.toFloat() / count
+                                                    val dtSec =
+                                                        ((change.uptimeMillis - change.previousUptimeMillis).coerceAtLeast(8L)) / 1000f
+                                                    val instSpeed = (kotlin.math.abs(dragAmount) / slotW / dtSec).coerceIn(0f, 14f)
+                                                    dragSpeedSlotsPerSec = dragSpeedSlotsPerSec * 0.45f + instSpeed * 0.55f
+                                                    dragEventSeq += 1
                                                     dragIndex =
                                                         ((change.position.x / slotW) - 0.5f)
                                                             .coerceIn(0f, (count - 1).toFloat())
                                                 }
                                             },
-                                            onDragCancel = { dragIndex = null },
+                                            onDragCancel = {
+                                                dragIndex = null
+                                                dragSpeedSlotsPerSec = 0f
+                                            },
                                             onDragEnd = {
                                                 val currentTabs = latestTabs
                                                 val finalIdx =
@@ -2659,6 +2700,7 @@ fun LibraryBottomBar(
                                                         ?.let { kotlin.math.round(it).toInt() }
                                                         ?.coerceIn(0, currentTabs.lastIndex)
                                                 dragIndex = null
+                                                dragSpeedSlotsPerSec = 0f
                                                 if (finalIdx != null && finalIdx != latestSelectedIndex) {
                                                     currentTabs[finalIdx].onClick()
                                                 }
@@ -2666,16 +2708,19 @@ fun LibraryBottomBar(
                                         )
                                     },
                         ) {
-                            // Flat translucent inset pill behind the active tab at rest (zero refraction, zero color splitting)
+                            // High-contrast translucent inset pill behind the active tab at rest
                             QuietGlassLensPill(
                                 isBackdropDark = isBackdropDark,
                                 expandProgress = 0f,
+                                accentColor = selectedColor,
                                 modifier =
                                     Modifier
                                         .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
                                         .width(slotWidth)
                                         .height(48.dp)
                                         .graphicsLayer {
+                                            scaleX = 1f + settlePulse
+                                            scaleY = 1f - settlePulse * 0.85f
                                             alpha = restPillAlpha
                                         },
                             )
@@ -2686,7 +2731,6 @@ fun LibraryBottomBar(
                             ) {
                                 tabs.forEachIndexed { idx, tab ->
                                     val isActive = if (isDragging) kotlin.math.round(targetIndex).toInt() == idx else idx == selectedIndex
-                                    val itemLiftScale = if (!glassPolicy.reduceMotion && isActive) 1f + 0.06f * lensExpand else 1f
                                     LibraryBarItem(
                                         icon = tab.icon,
                                         label = tab.label,
@@ -2694,40 +2738,40 @@ fun LibraryBottomBar(
                                         selectedColor = selectedColor,
                                         unselectedColor = unselectedColor,
                                         floatingPill = true,
+                                        isBackdropDark = isBackdropDark,
                                         reduceMotion = glassPolicy.reduceMotion,
                                         onClick = tab.onClick,
                                         modifier =
                                             Modifier
                                                 .weight(1f)
-                                                .fillMaxHeight()
-                                                .graphicsLayer {
-                                                    scaleX = itemLiftScale
-                                                    scaleY = itemLiftScale
-                                                },
+                                                .fillMaxHeight(),
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Active clear Liquid Glass lens floating ABOVE the captured bar & icons during press/drag/slide
+                    // Active clear Liquid Glass lens floating ABOVE the captured bar & icons during press/drag/slide.
+                    // Sized via requiredSize (never graphicsLayer scale) so the captured backdrop stays 1:1 unstretched.
                     if (useTopLens && lensExpand > 0.01f) {
-                        QuietGlassLensPill(
-                            isBackdropDark = isBackdropDark,
-                            expandProgress = lensExpand,
-                            lensBackdrop = barLensBackdrop,
+                        val lensWidth = slotWidth * lensScaleX
+                        val lensHeight = 48.dp * lensScaleY
+                        Box(
                             modifier =
                                 Modifier
                                     .padding(4.dp)
                                     .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
                                     .width(slotWidth)
-                                    .height(48.dp)
-                                    .graphicsLayer {
-                                        scaleX = lensScaleX
-                                        scaleY = lensScaleY
-                                        clip = false
-                                    },
-                        )
+                                    .height(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            QuietGlassLensPill(
+                                isBackdropDark = isBackdropDark,
+                                expandProgress = lensExpand,
+                                lensBackdrop = barLensBackdrop,
+                                modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
+                            )
+                        }
                     }
                 }
             }
@@ -2874,10 +2918,12 @@ private fun LibraryBarItem(
     selectedColor: Color = MaterialTheme.colorScheme.primary,
     unselectedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     floatingPill: Boolean = false,
+    isBackdropDark: Boolean = false,
     reduceMotion: Boolean = false,
 ) {
     val color = if (selected) selectedColor else unselectedColor
     val rippleColor = selectedColor.copy(alpha = 0.08f)
+    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -2885,6 +2931,26 @@ private fun LibraryBarItem(
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "library_bar_item_scale",
     )
+    val haloColor =
+        if (isBackdropDark) {
+            Color.Black.copy(alpha = 0.52f)
+        } else {
+            Color.White.copy(alpha = 0.62f)
+        }
+    val labelStyle =
+        if (floatingPill) {
+            MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                shadow =
+                    Shadow(
+                        color = haloColor,
+                        offset = Offset(0f, with(density) { 0.5.dp.toPx() }),
+                        blurRadius = with(density) { 3.dp.toPx() },
+                    ),
+            )
+        } else {
+            MaterialTheme.typography.labelSmall
+        }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -2900,9 +2966,21 @@ private fun LibraryBarItem(
                     onClick = onClick,
                 ).padding(vertical = if (floatingPill) 6.dp else 10.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
+        if (floatingPill) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = haloColor.copy(alpha = 0.36f),
+                    modifier = Modifier.offset(y = 0.75.dp).size(20.dp),
+                )
+                Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
+            }
+        } else {
+            Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
+        }
         Spacer(Modifier.height(2.dp))
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+        Text(text = label, style = labelStyle, color = color, maxLines = 1)
     }
 }
 
