@@ -897,4 +897,38 @@ class PageTurnEngineTest {
         assertEquals(3L, gen3)
         assertEquals(null, cache.getCached(1))
     }
+
+    @Test
+    fun pageSoundSynthesizer_producesAudibleNormalizedPcmForAllProceduralStyles() {
+        val synth = PageSoundSynthesizer()
+        try {
+            val proceduralStyles =
+                listOf(
+                    PageTurnStyle.PHYSICAL_CURL,
+                    PageTurnStyle.RIDGE_PUSH,
+                    PageTurnStyle.BURN_THROUGH,
+                    PageTurnStyle.FLUID_INK_WASH,
+                )
+            for (style in proceduralStyles) {
+                val pcm = synth.synthesizePcm(style, seed = 20261228L)
+                assertTrue("Expected non-empty PCM for $style", pcm.size >= PageSoundSynthesizer.SAMPLE_RATE / 5)
+                var maxAbs = 0
+                var sumSq = 0.0
+                for (sample in pcm) {
+                    val v = abs(sample.toInt())
+                    if (v > maxAbs) maxAbs = v
+                    val norm = sample.toDouble() / Short.MAX_VALUE
+                    sumSq += norm * norm
+                }
+                val peakNorm = maxAbs.toDouble() / Short.MAX_VALUE
+                val rmsNorm = kotlin.math.sqrt(sumSq / pcm.size)
+                assertTrue("Expected audible peak (>= 0.50) for $style, got $peakNorm", peakNorm >= 0.50)
+                assertTrue("Expected audible RMS (>= 0.12) for $style, got $rmsNorm", rmsNorm >= 0.12)
+            }
+            assertEquals(0, synth.synthesizePcm(PageTurnStyle.SLIDE, seed = 1L).size)
+            assertEquals(0, synth.synthesizePcm(PageTurnStyle.NONE, seed = 1L).size)
+        } finally {
+            synth.release()
+        }
+    }
 }
