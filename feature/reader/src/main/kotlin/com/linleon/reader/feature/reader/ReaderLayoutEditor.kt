@@ -88,6 +88,7 @@ internal fun ReaderLayoutEditorBody(
     chrome: QuietChromeTokens,
     isTextBook: Boolean,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    showChromeToggles: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val latestSettings by rememberUpdatedState(settings)
@@ -155,46 +156,48 @@ internal fun ReaderLayoutEditorBody(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        QuietGroupCard(chrome = chrome) {
-            QuietSwitchRow(
-                title = stringResource(UiR.string.reader_bottom_tab_bar),
-                subtitle = stringResource(UiR.string.reader_bottom_tab_bar_sub),
-                checked = settings.showReaderBottomTabBar,
-                onCheckedChange = { enabled ->
-                    onUpdateSettings { it.copy(showReaderBottomTabBar = enabled) }
-                },
-                chrome = chrome,
-            )
-            QuietHairlineDivider(chrome)
-            QuietSwitchRow(
-                title = stringResource(UiR.string.reader_float_lighting_title),
-                subtitle = stringResource(UiR.string.reader_float_lighting_sub),
-                checked = settings.showFloatingLightingControl,
-                onCheckedChange = { enabled ->
-                    onUpdateSettings { it.copy(showFloatingLightingControl = enabled) }
-                },
-                chrome = chrome,
-            )
-            QuietHairlineDivider(chrome)
-            QuietSwitchRow(
-                title = stringResource(UiR.string.reader_hide_notification_bar),
-                subtitle = stringResource(UiR.string.reader_hide_notification_bar_sub),
-                checked = settings.hideReaderStatusBar,
-                onCheckedChange = { enabled ->
-                    onUpdateSettings { it.copy(hideReaderStatusBar = enabled) }
-                },
-                chrome = chrome,
-            )
-            QuietHairlineDivider(chrome)
-            QuietSwitchRow(
-                title = stringResource(UiR.string.reader_hide_navigation_bar),
-                subtitle = stringResource(UiR.string.reader_hide_navigation_bar_sub),
-                checked = settings.hideReaderNavigationBar,
-                onCheckedChange = { enabled ->
-                    onUpdateSettings { it.copy(hideReaderNavigationBar = enabled) }
-                },
-                chrome = chrome,
-            )
+        if (showChromeToggles) {
+            QuietGroupCard(chrome = chrome) {
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.reader_bottom_tab_bar),
+                    subtitle = stringResource(UiR.string.reader_bottom_tab_bar_sub),
+                    checked = settings.showReaderBottomTabBar,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(showReaderBottomTabBar = enabled) }
+                    },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.reader_float_lighting_title),
+                    subtitle = stringResource(UiR.string.reader_float_lighting_sub),
+                    checked = settings.showFloatingLightingControl,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(showFloatingLightingControl = enabled) }
+                    },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.reader_hide_notification_bar),
+                    subtitle = stringResource(UiR.string.reader_hide_notification_bar_sub),
+                    checked = settings.hideReaderStatusBar,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(hideReaderStatusBar = enabled) }
+                    },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.reader_hide_navigation_bar),
+                    subtitle = stringResource(UiR.string.reader_hide_navigation_bar_sub),
+                    checked = settings.hideReaderNavigationBar,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(hideReaderNavigationBar = enabled) }
+                    },
+                    chrome = chrome,
+                )
+            }
         }
 
         Text(

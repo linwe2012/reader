@@ -1,28 +1,54 @@
 package com.linleon.reader.feature.reader
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,8 +58,6 @@ import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.SlidersHorizontal
 import com.linleon.reader.core.ui.components.QuietGroupCard
-import com.linleon.reader.core.ui.components.QuietHairlineDivider
-import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
@@ -43,9 +67,25 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.core.ui.R as UiR
 
+private enum class ChromeCalloutKey {
+    STATUS_BAR,
+    BRIGHTNESS,
+    FOOTER,
+    BOTTOM_BAR,
+    NAV_BAR,
+}
+
+private data class ChromeCalloutToggleSpec(
+    val key: ChromeCalloutKey,
+    val label: String,
+    val checked: Boolean,
+    val onToggle: (Boolean) -> Unit,
+)
+
 /**
  * Full-screen Reader Layout & Bars editor launched from Settings -> Reading.
- * Reuses [ReaderLayoutEditorBody] so it matches the in-reader Customize popup identically.
+ * Pairs a condensed visual phone schematic + leader-line toggles at the top
+ * with the interactive drag-and-drop bar organizer below and a link to Gesture Studio.
  */
 @Composable
 fun ReaderLayoutStudioScreen(
@@ -84,6 +124,10 @@ fun ReaderLayoutStudioScreen(
                             onUpdateSettings {
                                 it.copy(
                                     showReaderBottomTabBar = true,
+                                    showFloatingLightingControl = true,
+                                    showFooterBar = true,
+                                    hideReaderStatusBar = false,
+                                    hideReaderNavigationBar = false,
                                     readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
                                     readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
                                     readerMenuOrder = emptyList(),
@@ -106,22 +150,21 @@ fun ReaderLayoutStudioScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            ReaderChromeCalloutCard(
+                settings = settings,
+                chrome = chrome,
+                onUpdateSettings = onUpdateSettings,
+            )
+
             ReaderLayoutEditorBody(
                 settings = settings,
                 chrome = chrome,
                 isTextBook = true,
+                showChromeToggles = false,
                 onUpdateSettings = onUpdateSettings,
             )
 
             QuietGroupCard(chrome = chrome) {
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.reader_bottom_status_bar),
-                    subtitle = stringResource(UiR.string.reader_bottom_status_bar_sub),
-                    checked = settings.showFooterBar,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showFooterBar = enabled) } },
-                    chrome = chrome,
-                )
-                QuietHairlineDivider(chrome)
                 GestureSettingsNavRow(
                     presetLabel = settings.gestureConfig.preset.localizedLabel(),
                     chrome = chrome,
@@ -130,6 +173,399 @@ fun ReaderLayoutStudioScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun ReaderChromeCalloutCard(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+) {
+    val toggleSpecs =
+        listOf(
+            ChromeCalloutToggleSpec(
+                key = ChromeCalloutKey.STATUS_BAR,
+                label = stringResource(UiR.string.reader_layout_short_status_bar),
+                checked = !settings.hideReaderStatusBar,
+                onToggle = { show -> onUpdateSettings { it.copy(hideReaderStatusBar = !show) } },
+            ),
+            ChromeCalloutToggleSpec(
+                key = ChromeCalloutKey.BRIGHTNESS,
+                label = stringResource(UiR.string.reader_layout_short_brightness),
+                checked = settings.showFloatingLightingControl,
+                onToggle = { show -> onUpdateSettings { it.copy(showFloatingLightingControl = show) } },
+            ),
+            ChromeCalloutToggleSpec(
+                key = ChromeCalloutKey.FOOTER,
+                label = stringResource(UiR.string.reader_layout_short_footer),
+                checked = settings.showFooterBar,
+                onToggle = { show -> onUpdateSettings { it.copy(showFooterBar = show) } },
+            ),
+            ChromeCalloutToggleSpec(
+                key = ChromeCalloutKey.BOTTOM_BAR,
+                label = stringResource(UiR.string.reader_layout_short_bottom_bar),
+                checked = settings.showReaderBottomTabBar,
+                onToggle = { show -> onUpdateSettings { it.copy(showReaderBottomTabBar = show) } },
+            ),
+            ChromeCalloutToggleSpec(
+                key = ChromeCalloutKey.NAV_BAR,
+                label = stringResource(UiR.string.reader_layout_short_nav_bar),
+                checked = !settings.hideReaderNavigationBar,
+                onToggle = { show -> onUpdateSettings { it.copy(hideReaderNavigationBar = !show) } },
+            ),
+        )
+
+    var cardOrigin by remember { mutableStateOf(Offset.Zero) }
+    val previewBounds = remember { mutableStateMapOf<ChromeCalloutKey, Rect>() }
+    val controlBounds = remember { mutableStateMapOf<ChromeCalloutKey, Rect>() }
+
+    QuietGroupCard(
+        chrome = chrome,
+        horizontalPadding = 12.dp,
+        verticalPadding = 12.dp,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        cardOrigin = coords.boundsInRoot().topLeft
+                    },
+        ) {
+            CalloutLeaderLinesOverlay(
+                specs = toggleSpecs,
+                cardOrigin = cardOrigin,
+                previewBounds = previewBounds,
+                controlBounds = controlBounds,
+                chrome = chrome,
+                modifier = Modifier.matchParentSize(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                CondensedReaderSchematic(
+                    settings = settings,
+                    chrome = chrome,
+                    onRegionBounds = { key, rect -> previewBounds[key] = rect },
+                    modifier = Modifier.width(108.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    toggleSpecs.forEach { spec ->
+                        CompactChromeToggleRow(
+                            spec = spec,
+                            chrome = chrome,
+                            modifier =
+                                Modifier.onGloballyPositioned { coords ->
+                                    controlBounds[spec.key] = coords.boundsInRoot()
+                                },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CondensedReaderSchematic(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    onRegionBounds: (ChromeCalloutKey, Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val showStatus = !settings.hideReaderStatusBar
+    val showBrightness = settings.showFloatingLightingControl
+    val showFooter = settings.showFooterBar
+    val showBottomBar = settings.showReaderBottomTabBar
+    val showNavBar = !settings.hideReaderNavigationBar
+
+    val shellShape = RoundedCornerShape(18.dp)
+    val screenShape = RoundedCornerShape(13.dp)
+    val statusAlpha by animateFloatAsState(if (showStatus) 1f else 0.25f, label = "status alpha")
+    val brightnessAlpha by animateFloatAsState(if (showBrightness) 1f else 0.16f, label = "brightness alpha")
+    val footerAlpha by animateFloatAsState(if (showFooter) 1f else 0.2f, label = "footer alpha")
+    val bottomAlpha by animateFloatAsState(if (showBottomBar) 1f else 0.2f, label = "bottom alpha")
+    val navAlpha by animateFloatAsState(if (showNavBar) 1f else 0.2f, label = "nav alpha")
+
+    val barColor = chrome.card
+    val paperColor = chrome.bg
+    val lineColor = chrome.ink.copy(alpha = 0.16f)
+
+    Box(
+        modifier =
+            modifier
+                .height(198.dp)
+                .clip(shellShape)
+                .background(if (chrome.isDark) Color(0xFF0E0F12) else Color(0xFF2B2824))
+                .border(1.dp, chrome.border, shellShape)
+                .padding(5.dp),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clip(screenShape)
+                    .background(paperColor),
+        ) {
+            // 1. Status bar
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .alpha(statusAlpha)
+                        .background(if (showStatus) barColor else Color.Transparent)
+                        .padding(horizontal = 8.dp)
+                        .onGloballyPositioned { coords ->
+                            onRegionBounds(ChromeCalloutKey.STATUS_BAR, coords.boundsInRoot())
+                        },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(width = 14.dp, height = 4.dp).clip(CircleShape).background(chrome.inkMuted))
+                Box(Modifier.size(width = 18.dp, height = 4.dp).clip(CircleShape).background(chrome.accent.copy(alpha = 0.7f)))
+            }
+
+            // 2. Thin top bar indicator
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .background(barColor.copy(alpha = 0.85f))
+                        .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(width = 24.dp, height = 4.dp).clip(CircleShape).background(chrome.inkMuted.copy(alpha = 0.5f)))
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(3) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(chrome.inkMuted.copy(alpha = 0.45f)))
+                    }
+                }
+            }
+
+            // 3. Condensed middle reading area + left-edge brightness strip
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
+                ) {
+                    Box(Modifier.fillMaxWidth(0.92f).height(5.dp).clip(CircleShape).background(lineColor))
+                    Box(Modifier.fillMaxWidth(0.76f).height(5.dp).clip(CircleShape).background(lineColor))
+                    Box(Modifier.fillMaxWidth(0.86f).height(5.dp).clip(CircleShape).background(lineColor))
+                    Box(Modifier.fillMaxWidth(0.60f).height(5.dp).clip(CircleShape).background(lineColor))
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .width(7.dp)
+                            .height(54.dp)
+                            .alpha(brightnessAlpha)
+                            .clip(CircleShape)
+                            .background(chrome.card)
+                            .border(0.75.dp, if (showBrightness) chrome.accent else chrome.border, CircleShape)
+                            .padding(1.5.dp)
+                            .onGloballyPositioned { coords ->
+                                onRegionBounds(ChromeCalloutKey.BRIGHTNESS, coords.boundsInRoot())
+                            },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.62f)
+                                .clip(CircleShape)
+                                .background(chrome.accent),
+                    )
+                }
+            }
+
+            // 4. Status footer bar
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .alpha(footerAlpha)
+                        .padding(horizontal = 8.dp)
+                        .onGloballyPositioned { coords ->
+                            onRegionBounds(ChromeCalloutKey.FOOTER, coords.boundsInRoot())
+                        },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(width = 24.dp, height = 3.dp).clip(CircleShape).background(chrome.inkMuted.copy(alpha = 0.7f)))
+                Box(Modifier.size(width = 16.dp, height = 3.dp).clip(CircleShape).background(chrome.accent.copy(alpha = 0.75f)))
+            }
+
+            // 5. Bottom tab bar
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .alpha(bottomAlpha)
+                        .background(if (showBottomBar) barColor else Color.Transparent)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .onGloballyPositioned { coords ->
+                            onRegionBounds(ChromeCalloutKey.BOTTOM_BAR, coords.boundsInRoot())
+                        },
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                repeat(4) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(chrome.inkMuted.copy(alpha = 0.25f)),
+                    )
+                }
+            }
+
+            // 6. System navigation bar pill
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .alpha(navAlpha)
+                        .background(if (showNavBar) barColor else Color.Transparent)
+                        .onGloballyPositioned { coords ->
+                            onRegionBounds(ChromeCalloutKey.NAV_BAR, coords.boundsInRoot())
+                        },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(width = 34.dp, height = 3.dp)
+                            .clip(CircleShape)
+                            .background(chrome.inkMuted.copy(alpha = 0.85f)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactChromeToggleRow(
+    spec: ChromeCalloutToggleSpec,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (spec.checked) chrome.accentSoft else chrome.card.copy(alpha = 0.55f),
+        label = "chrome toggle bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (spec.checked) chrome.accent.copy(alpha = 0.45f) else chrome.border,
+        label = "chrome toggle border",
+    )
+    val dotColor by animateColorAsState(
+        targetValue = if (spec.checked) chrome.accent else chrome.inkMuted.copy(alpha = 0.4f),
+        label = "chrome toggle dot",
+    )
+
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(bgColor)
+                .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                .clickable { spec.onToggle(!spec.checked) }
+                .padding(start = 10.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+            Text(
+                text = spec.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (spec.checked) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (spec.checked) chrome.ink else chrome.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(
+            checked = spec.checked,
+            onCheckedChange = spec.onToggle,
+            modifier = Modifier.scale(0.68f),
+            colors =
+                SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = chrome.accent,
+                    uncheckedThumbColor = chrome.inkMuted,
+                    uncheckedTrackColor = chrome.border,
+                    uncheckedBorderColor = Color.Transparent,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun CalloutLeaderLinesOverlay(
+    specs: List<ChromeCalloutToggleSpec>,
+    cardOrigin: Offset,
+    previewBounds: Map<ChromeCalloutKey, Rect>,
+    controlBounds: Map<ChromeCalloutKey, Rect>,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val activeColor = chrome.accent.copy(alpha = 0.72f)
+    val inactiveColor = chrome.inkMuted.copy(alpha = 0.35f)
+
+    Canvas(modifier = modifier) {
+        val dashedEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+        specs.forEach { spec ->
+            val src = previewBounds[spec.key] ?: return@forEach
+            val dst = controlBounds[spec.key] ?: return@forEach
+            val start = Offset(src.right - cardOrigin.x, src.center.y - cardOrigin.y)
+            val end = Offset(dst.left - cardOrigin.x, dst.center.y - cardOrigin.y)
+            val span = ((end.x - start.x) * 0.5f).coerceAtLeast(18f)
+            val path =
+                Path().apply {
+                    moveTo(start.x, start.y)
+                    cubicTo(start.x + span, start.y, end.x - span, end.y, end.x, end.y)
+                }
+            val color = if (spec.checked) activeColor else inactiveColor
+            drawPath(
+                path = path,
+                color = color,
+                style =
+                    Stroke(
+                        width = if (spec.checked) 2.5f else 2f,
+                        cap = StrokeCap.Round,
+                        pathEffect = if (spec.checked) null else dashedEffect,
+                    ),
+            )
+            drawCircle(color = color, radius = 4f, center = start)
+            drawCircle(color = color, radius = 4f, center = end)
         }
     }
 }

@@ -1354,4 +1354,9 @@
     <string name="settings_keep_screen_on_30m">30 min</string>
     <string name="settings_keep_screen_on_60m">60 min</string>
     <string name="settings_keep_screen_on_always">Always</string>
+    <string name="reader_layout_short_status_bar">Status bar</string>
+    <string name="reader_layout_short_brightness">Brightness strip</string>
+    <string name="reader_layout_short_footer">Status footer</string>
+    <string name="reader_layout_short_bottom_bar">Bottom tab bar</string>
+    <string name="reader_layout_short_nav_bar">System nav bar</string>
 </resources>

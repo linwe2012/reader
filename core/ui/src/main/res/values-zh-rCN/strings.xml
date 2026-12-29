@@ -1354,4 +1354,9 @@
     <string name="settings_keep_screen_on_30m">30 分钟</string>
     <string name="settings_keep_screen_on_60m">60 分钟</string>
     <string name="settings_keep_screen_on_always">始终</string>
+    <string name="reader_layout_short_status_bar">状态栏</string>
+    <string name="reader_layout_short_brightness">亮度滑条</string>
+    <string name="reader_layout_short_footer">底部状态栏</string>
+    <string name="reader_layout_short_bottom_bar">底部标签栏</string>
+    <string name="reader_layout_short_nav_bar">系统导航栏</string>
 </resources>

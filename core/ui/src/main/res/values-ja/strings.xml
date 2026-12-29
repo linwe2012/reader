@@ -1348,4 +1348,9 @@
     <string name="settings_keep_screen_on_30m">30分</string>
     <string name="settings_keep_screen_on_60m">60分</string>
     <string name="settings_keep_screen_on_always">常に</string>
+    <string name="reader_layout_short_status_bar">ステータスバー</string>
+    <string name="reader_layout_short_brightness">明るさバー</string>
+    <string name="reader_layout_short_footer">下部ステータス</string>
+    <string name="reader_layout_short_bottom_bar">下部タブバー</string>
+    <string name="reader_layout_short_nav_bar">システムナビ</string>
 </resources>
