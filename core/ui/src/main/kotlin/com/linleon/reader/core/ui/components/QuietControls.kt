@@ -44,6 +44,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -713,6 +714,25 @@ fun QuietSegmentedControl(
         } else {
             chrome.ink.copy(alpha = 0.07f)
         }
+    val pillFill =
+        if (insideGlass) {
+            if (chrome.isDark) {
+                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
+            } else {
+                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
+            }
+        } else {
+            chrome.card
+        }
+    val pillBorder =
+        if (insideGlass) {
+            BorderStroke(
+                0.6.dp,
+                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
+            )
+        } else {
+            null
+        }
     val segmentGap = 2.dp
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
@@ -897,12 +917,12 @@ fun QuietSegmentedControl(
                     .padding(3.dp),
         ) {
             if (rowHeightPx > 0 && restPillAlpha > 0.02f) {
-                QuietGlassLensPill(
-                    isBackdropDark = chrome.isDark,
-                    expandProgress = 0f,
-                    accentColor = chrome.accent,
-                    glassEnabled = useLiquidGlass,
-                    liquidGlass = useLiquidGlass,
+                Surface(
+                    shape = pillShape,
+                    color = pillFill,
+                    border = pillBorder,
+                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
+                    tonalElevation = 0.dp,
                     modifier =
                         Modifier
                             .offset { IntOffset(kotlin.math.round(animatedIndex * slotStridePx).toInt(), 0) }
@@ -914,7 +934,7 @@ fun QuietSegmentedControl(
                                 scaleY = 1f / restScaleX
                                 alpha = restPillAlpha
                             },
-                )
+                ) {}
             }
             Row(
                 modifier = Modifier.fillMaxWidth().onSizeChanged { rowHeightPx = it.height },
@@ -1036,6 +1056,25 @@ private fun CompactQuietSegmentedControl(
             Color.Black.copy(alpha = 0.28f)
         } else {
             chrome.ink.copy(alpha = 0.07f)
+        }
+    val pillFill =
+        if (insideGlass) {
+            if (chrome.isDark) {
+                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
+            } else {
+                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
+            }
+        } else {
+            chrome.card
+        }
+    val pillBorder =
+        if (insideGlass) {
+            BorderStroke(
+                0.6.dp,
+                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
+            )
+        } else {
+            null
         }
     val segmentGap = 2.dp
     val density = LocalDensity.current
@@ -1264,12 +1303,12 @@ private fun CompactQuietSegmentedControl(
                     .padding(3.dp),
         ) {
             if (rowHeightPx > 0 && pillWidthDp > 0.dp && restPillAlpha > 0.02f) {
-                QuietGlassLensPill(
-                    isBackdropDark = chrome.isDark,
-                    expandProgress = 0f,
-                    accentColor = chrome.accent,
-                    glassEnabled = useLiquidGlass,
-                    liquidGlass = useLiquidGlass,
+                Surface(
+                    shape = pillShape,
+                    color = pillFill,
+                    border = pillBorder,
+                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
+                    tonalElevation = 0.dp,
                     modifier =
                         Modifier
                             .offset { IntOffset(kotlin.math.round(pillOffsetPx).toInt(), 0) }
@@ -1281,7 +1320,7 @@ private fun CompactQuietSegmentedControl(
                                 scaleY = 1f / restScaleX
                                 alpha = restPillAlpha
                             },
-                )
+                ) {}
             }
             Row(
                 modifier = Modifier.onSizeChanged { rowHeightPx = it.height },
