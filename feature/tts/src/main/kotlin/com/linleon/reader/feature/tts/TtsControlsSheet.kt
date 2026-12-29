@@ -2,12 +2,17 @@ package com.linleon.reader.feature.tts
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +22,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -40,17 +47,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,14 +81,23 @@ import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
+import com.linleon.reader.core.ui.components.LocalInsideLiquidGlass
+import com.linleon.reader.core.ui.components.LocalInsideQuietGlassSurface
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.LocalQuietOpaqueSurfaceColor
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.components.QuietSheetDragHandle
 import com.linleon.reader.core.ui.components.QuietSwitchRow
+import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.quietLiquidGlassActiveLens
 import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.ReaderSettings
@@ -950,82 +970,205 @@ private fun TtsTickedSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
+    val thumbRadiusPx = with(density) { 7.dp.toPx() }
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val currentOnChange by rememberUpdatedState(onValueChange)
     var widthPx by remember { mutableFloatStateOf(1f) }
+    var isPressed by remember { mutableStateOf(false) }
+    val insideGlass = LocalInsideQuietGlassSurface.current
+    val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
+    val opaqueBaseBg =
+        if (insideGlass) {
+            if (chrome.isDark) Color(0xFF2A2927) else Color(0xFFF3F1EC)
+        } else {
+            (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
+        }
+    val glassThumbActive = isPressed && useLiquidGlass
+    val glassThumbAlpha by animateFloatAsState(
+        targetValue = if (glassThumbActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 130),
+        label = "tts slider glass thumb alpha",
+    )
+    val glassThumbWidth by animateDpAsState(
+        targetValue = if (glassThumbActive) 42.dp else 16.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
+        label = "tts slider glass thumb width",
+    )
+    val glassThumbHeight by animateDpAsState(
+        targetValue = if (glassThumbActive) 28.dp else 16.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
+        label = "tts slider glass thumb height",
+    )
+    val thumbCenterXDp =
+        with(density) {
+            val startX = thumbRadiusPx
+            val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
+            (startX + (endX - startX) * fraction).toDp()
+        }
 
     fun updateFromX(x: Float) {
-        val frac = (x / widthPx).coerceIn(0f, 1f)
+        val startX = thumbRadiusPx
+        val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
+        val frac = ((x - startX) / (endX - startX)).coerceIn(0f, 1f)
         val raw = valueRange.start + frac * span
         val snapped = snapToStep(raw.coerceIn(valueRange.start, valueRange.endInclusive), step)
         currentOnChange(snapped)
     }
 
-    Canvas(
+    Box(
         modifier =
             modifier
                 .height(32.dp)
-                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(valueRange, step) {
-                    detectTapGestures { offset -> updateFromX(offset.x) }
-                }.pointerInput(valueRange, step) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        updateFromX(change.position.x)
-                    }
-                },
+                .graphicsLayer { clip = false }
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
+        contentAlignment = Alignment.CenterStart,
     ) {
-        val trackHeight = 4.dp.toPx()
-        val thumbRadius = 7.dp.toPx()
-        val ringStroke = 2.dp.toPx()
-        val startX = thumbRadius
-        val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
-        val trackWidth = endX - startX
-        val cy = size.height / 2f
-        val thumbX = startX + trackWidth * fraction
-        val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+        Canvas(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .pointerInput(valueRange, step, thumbRadiusPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            isPressed = true
+                            try {
+                                updateFromX(down.position.x)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val activeChange = event.changes.firstOrNull { it.pressed } ?: break
+                                    activeChange.consume()
+                                    updateFromX(activeChange.position.x)
+                                }
+                            } finally {
+                                isPressed = false
+                            }
+                        }
+                    },
+        ) {
+            val trackHeight = 4.dp.toPx()
+            val thumbRadius = 7.dp.toPx()
+            val ringStroke = 2.dp.toPx()
+            val startX = thumbRadius
+            val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+            val trackWidth = endX - startX
+            val cy = size.height / 2f
+            val thumbX = startX + trackWidth * fraction
+            val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
-        drawRoundRect(
-            color = chrome.inkMuted.copy(alpha = 0.24f),
-            topLeft = Offset(startX, cy - trackHeight / 2f),
-            size = Size(trackWidth, trackHeight),
-            cornerRadius = corner,
-        )
-        ticks.forEach { tick ->
-            val tickFrac = ((tick - valueRange.start) / span).coerceIn(0f, 1f)
-            val tx = startX + trackWidth * tickFrac
-            drawCircle(
-                color = chrome.inkMuted.copy(alpha = 0.36f),
-                radius = 1.6.dp.toPx(),
-                center = Offset(tx, cy),
-            )
-        }
-        val activeWidth = (thumbX - startX).coerceAtLeast(0f)
-        if (activeWidth > 0.5f) {
             drawRoundRect(
-                color = chrome.accent,
+                color = chrome.inkMuted.copy(alpha = 0.24f),
                 topLeft = Offset(startX, cy - trackHeight / 2f),
-                size = Size(activeWidth, trackHeight),
+                size = Size(trackWidth, trackHeight),
                 cornerRadius = corner,
             )
+            ticks.forEach { tick ->
+                val tickFrac = ((tick - valueRange.start) / span).coerceIn(0f, 1f)
+                val tx = startX + trackWidth * tickFrac
+                drawCircle(
+                    color = chrome.inkMuted.copy(alpha = 0.36f),
+                    radius = 1.6.dp.toPx(),
+                    center = Offset(tx, cy),
+                )
+            }
+            val activeWidth = (thumbX - startX).coerceAtLeast(0f)
+            if (activeWidth > 0.5f) {
+                drawRoundRect(
+                    color = chrome.accent,
+                    topLeft = Offset(startX, cy - trackHeight / 2f),
+                    size = Size(activeWidth, trackHeight),
+                    cornerRadius = corner,
+                )
+            }
+            val solidThumbAlpha = (1f - glassThumbAlpha).coerceIn(0f, 1f)
+            if (solidThumbAlpha > 0.02f) {
+                drawCircle(
+                    color = chrome.surface.copy(alpha = solidThumbAlpha),
+                    radius = thumbRadius + ringStroke * 0.5f,
+                    center = Offset(thumbX, cy),
+                )
+                drawCircle(
+                    color = chrome.accent.copy(alpha = solidThumbAlpha),
+                    radius = thumbRadius,
+                    center = Offset(thumbX, cy),
+                )
+                drawCircle(
+                    color = chrome.inkMuted.copy(alpha = 0.32f * solidThumbAlpha),
+                    radius = thumbRadius + ringStroke * 0.5f,
+                    center = Offset(thumbX, cy),
+                    style = Stroke(width = 0.8.dp.toPx()),
+                )
+            }
         }
-        drawCircle(
-            color = chrome.surface,
-            radius = thumbRadius + ringStroke * 0.5f,
-            center = Offset(thumbX, cy),
-        )
-        drawCircle(
-            color = chrome.accent,
-            radius = thumbRadius,
-            center = Offset(thumbX, cy),
-        )
-        drawCircle(
-            color = chrome.inkMuted.copy(alpha = 0.32f),
-            radius = thumbRadius + ringStroke * 0.5f,
-            center = Offset(thumbX, cy),
-            style = Stroke(width = 0.8.dp.toPx()),
-        )
+        if (useVitroLens && glassThumbAlpha > 0.01f && widthPx > 1f) {
+            Canvas(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .graphicsLayer { alpha = 0.001f }
+                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true),
+            ) {
+                drawRect(color = opaqueBaseBg)
+                val trackHeight = 4.dp.toPx()
+                val thumbRadius = 7.dp.toPx()
+                val startX = thumbRadius
+                val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+                val trackWidth = endX - startX
+                val cy = size.height / 2f
+                val thumbX = startX + trackWidth * fraction
+                val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                drawRoundRect(
+                    color = chrome.inkMuted.copy(alpha = 0.24f),
+                    topLeft = Offset(startX, cy - trackHeight / 2f),
+                    size = Size(trackWidth, trackHeight),
+                    cornerRadius = corner,
+                )
+                ticks.forEach { tick ->
+                    val tickFrac = ((tick - valueRange.start) / span).coerceIn(0f, 1f)
+                    val tx = startX + trackWidth * tickFrac
+                    drawCircle(
+                        color = chrome.inkMuted.copy(alpha = 0.36f),
+                        radius = 1.6.dp.toPx(),
+                        center = Offset(tx, cy),
+                    )
+                }
+                val activeWidth = (thumbX - startX).coerceAtLeast(0f)
+                if (activeWidth > 0.5f) {
+                    drawRoundRect(
+                        color = chrome.accent,
+                        topLeft = Offset(startX, cy - trackHeight / 2f),
+                        size = Size(activeWidth, trackHeight),
+                        cornerRadius = corner,
+                    )
+                }
+            }
+        }
+        if (glassThumbAlpha > 0.02f && widthPx > 1f) {
+            Box(
+                modifier =
+                    Modifier
+                        .offset(x = thumbCenterXDp - glassThumbWidth / 2f)
+                        .requiredSize(width = glassThumbWidth, height = glassThumbHeight)
+                        .graphicsLayer { alpha = glassThumbAlpha }
+                        .shadow(4.dp, CircleShape)
+                        .quietLiquidGlassActiveLens(
+                            active = true,
+                            shape = CircleShape,
+                            chrome = chrome,
+                            lensBackdrop = lensBackdrop,
+                            maxRefractionHeightDp = 12f,
+                            maxRefractionAmountDp = 24f,
+                            expandProgress = glassThumbAlpha,
+                        ),
+            )
+        }
     }
 }
 

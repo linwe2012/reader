@@ -45,8 +45,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -94,6 +92,7 @@ import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.components.quietPressHighlight
@@ -1222,17 +1221,12 @@ private fun CoverLightSliderRow(
                 color = chrome.ink,
             )
         }
-        Slider(
+        QuietThinSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
-            colors =
-                SliderDefaults.colors(
-                    thumbColor = chrome.accent,
-                    activeTrackColor = chrome.accent,
-                    inactiveTrackColor = chrome.border,
-                ),
+            chrome = chrome,
         )
     }
 }

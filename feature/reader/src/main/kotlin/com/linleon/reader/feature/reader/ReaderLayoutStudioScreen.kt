@@ -25,11 +25,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -48,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -64,7 +63,9 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.SlidersHorizontal
+import com.linleon.reader.core.ui.components.LocalQuietOpaqueSurfaceColor
 import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
@@ -613,6 +614,7 @@ private fun CompactChromeToggleRow(
         label = "chrome toggle dot",
     )
 
+    val resolvedRowBg = bgColor.compositeOver(LocalQuietOpaqueSurfaceColor.current ?: chrome.surface)
     Row(
         modifier =
             modifier
@@ -622,7 +624,7 @@ private fun CompactChromeToggleRow(
                 .background(bgColor)
                 .border(1.dp, borderColor, RoundedCornerShape(10.dp))
                 .clickable { spec.onToggle(!spec.checked) }
-                .padding(start = 10.dp, end = 6.dp),
+                .padding(start = 10.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -641,19 +643,13 @@ private fun CompactChromeToggleRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Switch(
-            checked = spec.checked,
-            onCheckedChange = spec.onToggle,
-            modifier = Modifier.scale(0.68f),
-            colors =
-                SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = chrome.accent,
-                    uncheckedThumbColor = chrome.inkMuted,
-                    uncheckedTrackColor = chrome.border,
-                    uncheckedBorderColor = Color.Transparent,
-                ),
-        )
+        CompositionLocalProvider(LocalQuietOpaqueSurfaceColor provides resolvedRowBg) {
+            QuietSoftSwitch(
+                checked = spec.checked,
+                onCheckedChange = spec.onToggle,
+                chrome = chrome,
+            )
+        }
     }
 }
 

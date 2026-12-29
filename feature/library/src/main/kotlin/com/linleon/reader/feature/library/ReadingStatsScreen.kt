@@ -27,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,8 +54,11 @@ import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookFormat
@@ -95,6 +97,7 @@ fun ReadingStatsScreen(
     idleTimeoutMinutes: Int = ReaderSettings.DEFAULT_READING_STATS_IDLE_TIMEOUT_MINUTES,
     onSelectIdleTimeoutMinutes: (Int) -> Unit = {},
 ) {
+    val chrome = rememberMaterialQuietChrome()
     val accent = MaterialTheme.colorScheme.primary
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
@@ -322,9 +325,10 @@ fun ReadingStatsScreen(
                                     color = textSecondary,
                                 )
                             }
-                            Switch(
+                            QuietSoftSwitch(
                                 checked = trackingEnabled,
                                 onCheckedChange = onToggleTracking,
+                                chrome = chrome,
                             )
                         }
                         if (trackingEnabled) {
@@ -355,38 +359,15 @@ fun ReadingStatsScreen(
                                         color = textSecondary,
                                     )
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        ReaderSettings.READING_STATS_IDLE_TIMEOUT_OPTIONS.forEach { minutes ->
-                                            val selected = idleTimeoutMinutes == minutes
-                                            Surface(
-                                                onClick = { onSelectIdleTimeoutMinutes(minutes) },
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                                                shadowElevation = if (selected) 1.dp else 0.dp,
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(UiR.string.stats_idle_minutes_short, minutes),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                        color = if (selected) accent else textSecondary,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                val timeoutOptions = ReaderSettings.READING_STATS_IDLE_TIMEOUT_OPTIONS
+                                val timeoutLabels = timeoutOptions.map { stringResource(UiR.string.stats_idle_minutes_short, it) }
+                                QuietSegmentedControl(
+                                    items = timeoutLabels,
+                                    selectedIndex = timeoutOptions.indexOf(idleTimeoutMinutes).coerceAtLeast(0),
+                                    onSelect = { idx -> onSelectIdleTimeoutMinutes(timeoutOptions[idx]) },
+                                    chrome = chrome,
+                                    fillWidth = false,
+                                )
                             }
                         }
                     }
@@ -395,44 +376,19 @@ fun ReadingStatsScreen(
 
             // Period Selector
             item(key = "period_selector") {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(0.75.dp, borderColor),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        listOf(
-                            StatsPeriod.WEEK to stringResource(UiR.string.stats_period_7d),
-                            StatsPeriod.MONTH to stringResource(UiR.string.stats_period_30d),
-                            StatsPeriod.ALL to stringResource(UiR.string.stats_period_all),
-                        ).forEach { (period, label) ->
-                            val selected = selectedPeriod == period
-                            Surface(
-                                onClick = { selectedPeriodName = period.name },
-                                shape = RoundedCornerShape(9.dp),
-                                color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                                shadowElevation = if (selected) 1.dp else 0.dp,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) accent else textSecondary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                val periods = listOf(StatsPeriod.WEEK, StatsPeriod.MONTH, StatsPeriod.ALL)
+                val periodLabels =
+                    listOf(
+                        stringResource(UiR.string.stats_period_7d),
+                        stringResource(UiR.string.stats_period_30d),
+                        stringResource(UiR.string.stats_period_all),
+                    )
+                QuietSegmentedControl(
+                    items = periodLabels,
+                    selectedIndex = periods.indexOf(selectedPeriod).coerceAtLeast(0),
+                    onSelect = { idx -> selectedPeriodName = periods[idx].name },
+                    chrome = chrome,
+                )
             }
 
             // Hero 2x2 KPI Grid

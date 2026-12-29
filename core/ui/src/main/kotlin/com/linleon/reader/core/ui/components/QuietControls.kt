@@ -1,9 +1,11 @@
 package com.linleon.reader.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -42,7 +44,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -701,8 +703,8 @@ fun QuietSegmentedControl(
     val clampedIndex = selectedIndex.coerceIn(0, count - 1)
     val insideGlass = LocalInsideQuietGlassSurface.current
     val insideLiquid = LocalInsideLiquidGlass.current
-    val trackShape = RoundedCornerShape(12.dp)
-    val pillShape = RoundedCornerShape(9.dp)
+    val trackShape = CircleShape
+    val pillShape = CircleShape
     val trackFill =
         if (insideGlass) {
             if (chrome.isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.08f)
@@ -711,31 +713,12 @@ fun QuietSegmentedControl(
         } else {
             chrome.ink.copy(alpha = 0.07f)
         }
-    val pillFill =
-        if (insideGlass) {
-            if (chrome.isDark) {
-                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
-            } else {
-                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
-            }
-        } else {
-            chrome.card
-        }
-    val pillBorder =
-        if (insideGlass) {
-            BorderStroke(
-                0.6.dp,
-                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
-            )
-        } else {
-            null
-        }
     val segmentGap = 2.dp
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val useTopLens = useLiquidGlass && glassPolicy.allowLiveRefraction
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {
@@ -743,29 +726,108 @@ fun QuietSegmentedControl(
         } else {
             (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
         }
+    val wiggle = LocalQuietGlassConfig.current.liquidWiggle.coerceIn(0f, 1f)
+    val indexDamping = 0.90f - 0.14f * wiggle
+    val expandDamping = 0.88f - 0.12f * wiggle
     var isInteracting by remember { mutableStateOf(false) }
-    var isTransitioning by remember { mutableStateOf(false) }
-    var hasInitialized by remember { mutableStateOf(false) }
-    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    var dragIndex by remember { mutableStateOf<Float?>(null) }
+    var dragSpeedSlotsPerSec by remember { mutableFloatStateOf(0f) }
+    var dragEventSeq by remember { mutableIntStateOf(0) }
     val currentOnSelect by rememberUpdatedState(onSelect)
-    val effectiveIndex = (dragIndex ?: clampedIndex).coerceIn(0, count - 1)
-    LaunchedEffect(clampedIndex) {
-        if (!hasInitialized) {
-            hasInitialized = true
-            return@LaunchedEffect
+    val isDragging = dragIndex != null
+    val targetIndex = (dragIndex ?: clampedIndex.toFloat()).coerceIn(0f, (count - 1).toFloat())
+    val effectiveIndex =
+        kotlin.math
+            .round(targetIndex)
+            .toInt()
+            .coerceIn(0, count - 1)
+    val indexStiffness =
+        if (isDragging) {
+            (380f - 160f * wiggle).coerceAtLeast(200f)
+        } else {
+            Spring.StiffnessMediumLow
         }
-        if (useLiquidGlass) {
-            isTransitioning = true
-            delay(320L)
-            isTransitioning = false
+    val animatedIndex by animateFloatAsState(
+        targetValue = targetIndex,
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = indexDamping,
+                    stiffness = indexStiffness,
+                )
+            },
+        label = "quiet segmented pill index",
+    )
+    LaunchedEffect(isDragging, dragEventSeq) {
+        if (isDragging && dragSpeedSlotsPerSec > 0.01f) {
+            delay(48L)
+            dragSpeedSlotsPerSec = 0f
         }
     }
-    val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
+    val settleWiggle = remember { Animatable(0f) }
+    var wasDragging by remember { mutableStateOf(false) }
+    var prevSelectedIndex by remember { mutableIntStateOf(clampedIndex) }
+    LaunchedEffect(isDragging, clampedIndex, glassPolicy.reduceMotion, wiggle) {
+        val dragEnded = wasDragging && !isDragging
+        val tabChanged = clampedIndex != prevSelectedIndex
+        wasDragging = isDragging
+        prevSelectedIndex = clampedIndex
+        if (!glassPolicy.reduceMotion && wiggle > 0.01f && (dragEnded || (tabChanged && !isDragging))) {
+            val impulse = (0.045f + 0.045f * wiggle).coerceAtMost(0.09f)
+            settleWiggle.snapTo(impulse)
+            settleWiggle.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.36f, stiffness = 520f),
+            )
+        }
+    }
+    val travelDistance = kotlin.math.abs(animatedIndex - targetIndex)
+    val isLensActive = (isInteracting || isDragging || travelDistance > 0.04f) && useTopLens
     val lensExpand by animateFloatAsState(
-        targetValue = if (glassPillActive) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (isLensActive) 1f else 0f,
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = expandDamping,
+                    stiffness = Spring.StiffnessMediumLow,
+                )
+            },
         label = "quiet segmented lens expand",
     )
+    val rawMotionSpeed =
+        maxOf(
+            (dragSpeedSlotsPerSec / 5.2f).coerceIn(0f, 1f),
+            (travelDistance * 1.45f).coerceIn(0f, 1f),
+        )
+    val velocityStretch by animateFloatAsState(
+        targetValue = if (wiggle <= 0.01f) 0f else rawMotionSpeed,
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.78f, stiffness = 380f)
+            },
+        label = "quiet segmented velocity stretch",
+    )
+    val motionStretchX = (velocityStretch * (0.30f + 0.24f * wiggle)).coerceIn(0f, 0.50f)
+    val settlePulse = if (glassPolicy.reduceMotion) 0f else settleWiggle.value
+    val targetArea = 1f + 0.16f * lensExpand
+    val lensScaleX =
+        if (glassPolicy.reduceMotion) {
+            1f
+        } else {
+            (1f - 0.10f * lensExpand + motionStretchX + settlePulse).coerceIn(0.86f, 1.42f)
+        }
+    val lensScaleY =
+        if (glassPolicy.reduceMotion) {
+            1f
+        } else {
+            (targetArea / lensScaleX).coerceIn(0.80f, 1.36f)
+        }
 
     BoxWithConstraints(
         modifier =
@@ -777,40 +839,56 @@ fun QuietSegmentedControl(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         isInteracting = true
-
-                        fun xToIndex(x: Float): Int {
-                            val width = size.width.toFloat().coerceAtLeast(1f)
-                            return ((x / width) * count).toInt().coerceIn(0, count - 1)
-                        }
-                        var latestIdx = xToIndex(down.position.x)
-                        dragIndex = latestIdx
+                        dragSpeedSlotsPerSec = 0f
+                        val padPx = 3.dp.toPx()
+                        val innerWidth = (size.width - padPx * 2f).coerceAtLeast(1f)
+                        val slotW = innerWidth / count
+                        val touchSlop = viewConfiguration.touchSlop
+                        var dragged = false
+                        var latestFloatIdx =
+                            (((down.position.x - padPx) / slotW).toInt().coerceIn(0, count - 1)).toFloat()
+                        dragIndex = latestFloatIdx
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val activeChange = event.changes.firstOrNull { it.pressed } ?: break
                                 activeChange.consume()
-                                latestIdx = xToIndex(activeChange.position.x)
-                                dragIndex = latestIdx
+                                if (!dragged && kotlin.math.abs(activeChange.position.x - down.position.x) > touchSlop) {
+                                    dragged = true
+                                }
+                                if (dragged) {
+                                    val dtSec =
+                                        ((activeChange.uptimeMillis - activeChange.previousUptimeMillis).coerceAtLeast(8L)) /
+                                            1000f
+                                    val dx = kotlin.math.abs(activeChange.position.x - activeChange.previousPosition.x)
+                                    val instSpeed = (dx / slotW / dtSec).coerceIn(0f, 14f)
+                                    dragSpeedSlotsPerSec = dragSpeedSlotsPerSec * 0.45f + instSpeed * 0.55f
+                                    dragEventSeq += 1
+                                    latestFloatIdx =
+                                        (((activeChange.position.x - padPx) / slotW) - 0.5f)
+                                            .coerceIn(0f, (count - 1).toFloat())
+                                    dragIndex = latestFloatIdx
+                                }
                             }
-                            currentOnSelect(latestIdx)
+                            val finalIdx =
+                                kotlin.math
+                                    .round(latestFloatIdx)
+                                    .toInt()
+                                    .coerceIn(0, count - 1)
+                            currentOnSelect(finalIdx)
                         } finally {
                             isInteracting = false
                             dragIndex = null
+                            dragSpeedSlotsPerSec = 0f
                         }
                     }
                 },
     ) {
         val innerMaxWidth = (maxWidth - 6.dp).coerceAtLeast(0.dp)
         val segmentWidth = ((innerMaxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
-        val pillOffset by animateDpAsState(
-            targetValue = (segmentWidth + segmentGap) * effectiveIndex,
-            animationSpec =
-                spring(
-                    stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = if (insideGlass || useLiquidGlass) 0.72f else Spring.DampingRatioNoBouncy,
-                ),
-            label = "quiet segmented pill offset",
-        )
+        val slotStridePx = with(density) { (segmentWidth + segmentGap).toPx() }
+        val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
+        val baseHeight = with(density) { rowHeightPx.toDp() }
         Box(
             modifier =
                 Modifier
@@ -818,21 +896,25 @@ fun QuietSegmentedControl(
                     .background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
-            val restPillAlpha = (1f - lensExpand).coerceIn(0f, 1f)
             if (rowHeightPx > 0 && restPillAlpha > 0.02f) {
-                Surface(
-                    shape = pillShape,
-                    color = pillFill,
-                    border = pillBorder,
-                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
-                    tonalElevation = 0.dp,
+                QuietGlassLensPill(
+                    isBackdropDark = chrome.isDark,
+                    expandProgress = 0f,
+                    accentColor = chrome.accent,
+                    glassEnabled = useLiquidGlass,
+                    liquidGlass = useLiquidGlass,
                     modifier =
                         Modifier
-                            .offset(x = pillOffset)
+                            .offset { IntOffset(kotlin.math.round(animatedIndex * slotStridePx).toInt(), 0) }
                             .width(segmentWidth)
-                            .height(with(density) { rowHeightPx.toDp() })
-                            .graphicsLayer { alpha = restPillAlpha },
-                ) {}
+                            .height(baseHeight)
+                            .graphicsLayer {
+                                val restScaleX = (1f + settlePulse).coerceIn(0.90f, 1.12f)
+                                scaleX = restScaleX
+                                scaleY = 1f / restScaleX
+                                alpha = restPillAlpha
+                            },
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth().onSizeChanged { rowHeightPx = it.height },
@@ -866,7 +948,7 @@ fun QuietSegmentedControl(
         }
         // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
         // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
-        if (useVitroLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+        if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
             Box(
                 modifier =
                     Modifier
@@ -905,37 +987,27 @@ fun QuietSegmentedControl(
                 }
             }
         }
-        // Active clear Liquid Glass lens floating ABOVE the track & text.
+        // Active clear Liquid Glass lens floating ABOVE the track & text, matching LibraryBottomBar.
         // Sized via requiredSize (never graphicsLayer scale) so underlying text stays 1:1 stationary.
-        if (rowHeightPx > 0 && lensExpand > 0.02f) {
-            val baseHeight = with(density) { rowHeightPx.toDp() }
-            val extraX = 3.dp * lensExpand
-            val extraY = 3.dp * lensExpand
+        if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+            val lensWidth = (segmentWidth * lensScaleX).coerceAtLeast(1.dp)
+            val lensHeight = (baseHeight * lensScaleY).coerceAtLeast(1.dp)
             Box(
                 modifier =
                     Modifier
                         .padding(3.dp)
-                        .offset(x = pillOffset)
+                        .offset { IntOffset(kotlin.math.round(animatedIndex * slotStridePx).toInt(), 0) }
                         .width(segmentWidth)
                         .height(baseHeight),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .requiredSize(
-                                width = (segmentWidth + extraX * 2).coerceAtLeast(1.dp),
-                                height = (baseHeight + extraY * 2).coerceAtLeast(1.dp),
-                            ).shadow(4.dp, pillShape)
-                            .quietLiquidGlassActiveLens(
-                                active = true,
-                                shape = pillShape,
-                                chrome = chrome,
-                                lensBackdrop = lensBackdrop,
-                                maxRefractionHeightDp = 14f,
-                                maxRefractionAmountDp = 26f,
-                                expandProgress = lensExpand,
-                            ),
+                QuietGlassLensPill(
+                    isBackdropDark = chrome.isDark,
+                    expandProgress = lensExpand,
+                    lensBackdrop = lensBackdrop,
+                    glassEnabled = useLiquidGlass,
+                    liquidGlass = useLiquidGlass,
+                    modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                 )
             }
         }
@@ -955,8 +1027,8 @@ private fun CompactQuietSegmentedControl(
     val clampedIndex = selectedIndex.coerceIn(0, count - 1)
     val insideGlass = LocalInsideQuietGlassSurface.current
     val insideLiquid = LocalInsideLiquidGlass.current
-    val trackShape = RoundedCornerShape(12.dp)
-    val pillShape = RoundedCornerShape(9.dp)
+    val trackShape = CircleShape
+    val pillShape = CircleShape
     val trackFill =
         if (insideGlass) {
             if (chrome.isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.08f)
@@ -964,25 +1036,6 @@ private fun CompactQuietSegmentedControl(
             Color.Black.copy(alpha = 0.28f)
         } else {
             chrome.ink.copy(alpha = 0.07f)
-        }
-    val pillFill =
-        if (insideGlass) {
-            if (chrome.isDark) {
-                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
-            } else {
-                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
-            }
-        } else {
-            chrome.card
-        }
-    val pillBorder =
-        if (insideGlass) {
-            BorderStroke(
-                0.6.dp,
-                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
-            )
-        } else {
-            null
         }
     val segmentGap = 2.dp
     val density = LocalDensity.current
@@ -994,7 +1047,7 @@ private fun CompactQuietSegmentedControl(
     val gapPx = with(density) { segmentGap.toPx() }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val useTopLens = useLiquidGlass && glassPolicy.allowLiveRefraction
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {
@@ -1002,55 +1055,127 @@ private fun CompactQuietSegmentedControl(
         } else {
             (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
         }
+    val wiggle = LocalQuietGlassConfig.current.liquidWiggle.coerceIn(0f, 1f)
+    val indexDamping = 0.90f - 0.14f * wiggle
+    val expandDamping = 0.88f - 0.12f * wiggle
     var isInteracting by remember { mutableStateOf(false) }
-    var isTransitioning by remember { mutableStateOf(false) }
-    var hasInitialized by remember { mutableStateOf(false) }
-    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    var dragIndex by remember { mutableStateOf<Float?>(null) }
+    var dragSpeedSlotsPerSec by remember { mutableFloatStateOf(0f) }
+    var dragEventSeq by remember { mutableIntStateOf(0) }
     val currentOnSelect by rememberUpdatedState(onSelect)
-    val effectiveIndex = (dragIndex ?: clampedIndex).coerceIn(0, count - 1)
-    LaunchedEffect(clampedIndex) {
-        if (!hasInitialized) {
-            hasInitialized = true
-            return@LaunchedEffect
+    val isDragging = dragIndex != null
+    val targetIndex = (dragIndex ?: clampedIndex.toFloat()).coerceIn(0f, (count - 1).toFloat())
+    val effectiveIndex =
+        kotlin.math
+            .round(targetIndex)
+            .toInt()
+            .coerceIn(0, count - 1)
+    val indexStiffness =
+        if (isDragging) {
+            (380f - 160f * wiggle).coerceAtLeast(200f)
+        } else {
+            Spring.StiffnessMediumLow
         }
-        if (useLiquidGlass) {
-            isTransitioning = true
-            delay(320L)
-            isTransitioning = false
+    val animatedIndex by animateFloatAsState(
+        targetValue = targetIndex,
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = indexDamping,
+                    stiffness = indexStiffness,
+                )
+            },
+        label = "quiet compact segmented pill index",
+    )
+    LaunchedEffect(isDragging, dragEventSeq) {
+        if (isDragging && dragSpeedSlotsPerSec > 0.01f) {
+            delay(48L)
+            dragSpeedSlotsPerSec = 0f
         }
     }
-    val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
+    val settleWiggle = remember { Animatable(0f) }
+    var wasDragging by remember { mutableStateOf(false) }
+    var prevSelectedIndex by remember { mutableIntStateOf(clampedIndex) }
+    LaunchedEffect(isDragging, clampedIndex, glassPolicy.reduceMotion, wiggle) {
+        val dragEnded = wasDragging && !isDragging
+        val tabChanged = clampedIndex != prevSelectedIndex
+        wasDragging = isDragging
+        prevSelectedIndex = clampedIndex
+        if (!glassPolicy.reduceMotion && wiggle > 0.01f && (dragEnded || (tabChanged && !isDragging))) {
+            val impulse = (0.045f + 0.045f * wiggle).coerceAtMost(0.09f)
+            settleWiggle.snapTo(impulse)
+            settleWiggle.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.36f, stiffness = 520f),
+            )
+        }
+    }
+    val travelDistance = kotlin.math.abs(animatedIndex - targetIndex)
+    val isLensActive = (isInteracting || isDragging || travelDistance > 0.04f) && useTopLens
     val lensExpand by animateFloatAsState(
-        targetValue = if (glassPillActive) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (isLensActive) 1f else 0f,
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = expandDamping,
+                    stiffness = Spring.StiffnessMediumLow,
+                )
+            },
         label = "quiet compact segmented lens expand",
     )
-    val targetOffsetDp =
-        with(density) {
-            (segmentWidthsPx.take(effectiveIndex).sum() + effectiveIndex * gapPx).toDp()
-        }
-    val targetWidthDp =
-        with(density) {
-            segmentWidthsPx.getOrElse(effectiveIndex) { 0 }.toDp()
-        }
-    val pillOffset by animateDpAsState(
-        targetValue = targetOffsetDp,
+    val rawMotionSpeed =
+        maxOf(
+            (dragSpeedSlotsPerSec / 5.2f).coerceIn(0f, 1f),
+            (travelDistance * 1.45f).coerceIn(0f, 1f),
+        )
+    val velocityStretch by animateFloatAsState(
+        targetValue = if (wiggle <= 0.01f) 0f else rawMotionSpeed,
         animationSpec =
-            spring(
-                stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = if (insideGlass || useLiquidGlass) 0.72f else Spring.DampingRatioNoBouncy,
-            ),
-        label = "quiet compact segmented pill offset",
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.78f, stiffness = 380f)
+            },
+        label = "quiet compact segmented velocity stretch",
     )
-    val pillWidth by animateDpAsState(
-        targetValue = targetWidthDp,
-        animationSpec =
-            spring(
-                stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = if (insideGlass || useLiquidGlass) 0.72f else Spring.DampingRatioNoBouncy,
-            ),
-        label = "quiet compact segmented pill width",
-    )
+    val motionStretchX = (velocityStretch * (0.30f + 0.24f * wiggle)).coerceIn(0f, 0.50f)
+    val settlePulse = if (glassPolicy.reduceMotion) 0f else settleWiggle.value
+    val targetArea = 1f + 0.16f * lensExpand
+    val lensScaleX =
+        if (glassPolicy.reduceMotion) {
+            1f
+        } else {
+            (1f - 0.10f * lensExpand + motionStretchX + settlePulse).coerceIn(0.86f, 1.42f)
+        }
+    val lensScaleY =
+        if (glassPolicy.reduceMotion) {
+            1f
+        } else {
+            (targetArea / lensScaleX).coerceIn(0.80f, 1.36f)
+        }
+    val lowerIdx =
+        kotlin.math
+            .floor(animatedIndex)
+            .toInt()
+            .coerceIn(0, count - 1)
+    val upperIdx =
+        kotlin.math
+            .ceil(animatedIndex)
+            .toInt()
+            .coerceIn(0, count - 1)
+    val indexFrac = (animatedIndex - lowerIdx).coerceIn(0f, 1f)
+    val lowerOffsetPx = segmentWidthsPx.take(lowerIdx).sum() + lowerIdx * gapPx
+    val upperOffsetPx = segmentWidthsPx.take(upperIdx).sum() + upperIdx * gapPx
+    val pillOffsetPx = lowerOffsetPx + (upperOffsetPx - lowerOffsetPx) * indexFrac
+    val lowerWidthPx = segmentWidthsPx.getOrElse(lowerIdx) { 0 }.toFloat()
+    val upperWidthPx = segmentWidthsPx.getOrElse(upperIdx) { 0 }.toFloat()
+    val pillWidthDp = with(density) { (lowerWidthPx + (upperWidthPx - lowerWidthPx) * indexFrac).toDp() }
+    val baseHeight = with(density) { rowHeightPx.toDp() }
+    val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
 
     Box(
         modifier =
@@ -1061,9 +1186,13 @@ private fun CompactQuietSegmentedControl(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         isInteracting = true
+                        dragSpeedSlotsPerSec = 0f
+                        val padPx = 3.dp.toPx()
+                        val touchSlop = viewConfiguration.touchSlop
+                        var dragged = false
 
-                        fun xToIndex(x: Float): Int {
-                            var cursor = 0f
+                        fun xToDiscreteIndex(x: Float): Int {
+                            var cursor = padPx
                             for (i in 0 until count) {
                                 val w = segmentWidthsPx.getOrElse(i) { 0 }.toFloat()
                                 if (x <= cursor + w + gapPx / 2f || i == count - 1) return i
@@ -1071,20 +1200,59 @@ private fun CompactQuietSegmentedControl(
                             }
                             return count - 1
                         }
-                        var latestIdx = xToIndex(down.position.x)
-                        dragIndex = latestIdx
+
+                        fun xToFloatIndex(x: Float): Float {
+                            val centers = FloatArray(count)
+                            var cursor = padPx
+                            for (i in 0 until count) {
+                                val w = segmentWidthsPx.getOrElse(i) { 0 }.toFloat()
+                                centers[i] = cursor + w / 2f
+                                cursor += w + gapPx
+                            }
+                            if (count <= 1 || x <= centers[0]) return 0f
+                            if (x >= centers[count - 1]) return (count - 1).toFloat()
+                            for (i in 0 until count - 1) {
+                                if (x <= centers[i + 1]) {
+                                    val span = (centers[i + 1] - centers[i]).coerceAtLeast(1f)
+                                    return (i + (x - centers[i]) / span).coerceIn(0f, (count - 1).toFloat())
+                                }
+                            }
+                            return (count - 1).toFloat()
+                        }
+                        var latestFloatIdx = xToDiscreteIndex(down.position.x).toFloat()
+                        dragIndex = latestFloatIdx
+                        val avgSlotW =
+                            ((segmentWidthsPx.sum().toFloat() + gapPx * (count - 1)) / count).coerceAtLeast(1f)
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val activeChange = event.changes.firstOrNull { it.pressed } ?: break
                                 activeChange.consume()
-                                latestIdx = xToIndex(activeChange.position.x)
-                                dragIndex = latestIdx
+                                if (!dragged && kotlin.math.abs(activeChange.position.x - down.position.x) > touchSlop) {
+                                    dragged = true
+                                }
+                                if (dragged) {
+                                    val dtSec =
+                                        ((activeChange.uptimeMillis - activeChange.previousUptimeMillis).coerceAtLeast(8L)) /
+                                            1000f
+                                    val dx = kotlin.math.abs(activeChange.position.x - activeChange.previousPosition.x)
+                                    val instSpeed = (dx / avgSlotW / dtSec).coerceIn(0f, 14f)
+                                    dragSpeedSlotsPerSec = dragSpeedSlotsPerSec * 0.45f + instSpeed * 0.55f
+                                    dragEventSeq += 1
+                                    latestFloatIdx = xToFloatIndex(activeChange.position.x)
+                                    dragIndex = latestFloatIdx
+                                }
                             }
-                            currentOnSelect(latestIdx)
+                            val finalIdx =
+                                kotlin.math
+                                    .round(latestFloatIdx)
+                                    .toInt()
+                                    .coerceIn(0, count - 1)
+                            currentOnSelect(finalIdx)
                         } finally {
                             isInteracting = false
                             dragIndex = null
+                            dragSpeedSlotsPerSec = 0f
                         }
                     }
                 },
@@ -1095,21 +1263,25 @@ private fun CompactQuietSegmentedControl(
                     .background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
-            val restPillAlpha = (1f - lensExpand).coerceIn(0f, 1f)
-            if (rowHeightPx > 0 && pillWidth > 0.dp && restPillAlpha > 0.02f) {
-                Surface(
-                    shape = pillShape,
-                    color = pillFill,
-                    border = pillBorder,
-                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
-                    tonalElevation = 0.dp,
+            if (rowHeightPx > 0 && pillWidthDp > 0.dp && restPillAlpha > 0.02f) {
+                QuietGlassLensPill(
+                    isBackdropDark = chrome.isDark,
+                    expandProgress = 0f,
+                    accentColor = chrome.accent,
+                    glassEnabled = useLiquidGlass,
+                    liquidGlass = useLiquidGlass,
                     modifier =
                         Modifier
-                            .offset(x = pillOffset)
-                            .width(pillWidth)
-                            .height(with(density) { rowHeightPx.toDp() })
-                            .graphicsLayer { alpha = restPillAlpha },
-                ) {}
+                            .offset { IntOffset(kotlin.math.round(pillOffsetPx).toInt(), 0) }
+                            .width(pillWidthDp)
+                            .height(baseHeight)
+                            .graphicsLayer {
+                                val restScaleX = (1f + settlePulse).coerceIn(0.90f, 1.12f)
+                                scaleX = restScaleX
+                                scaleY = 1f / restScaleX
+                                alpha = restPillAlpha
+                            },
+                )
             }
             Row(
                 modifier = Modifier.onSizeChanged { rowHeightPx = it.height },
@@ -1147,7 +1319,7 @@ private fun CompactQuietSegmentedControl(
         }
         // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
         // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
-        if (useVitroLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+        if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
             Box(
                 modifier =
                     Modifier
@@ -1185,37 +1357,27 @@ private fun CompactQuietSegmentedControl(
                 }
             }
         }
-        // Active clear Liquid Glass lens floating ABOVE the track & text.
+        // Active clear Liquid Glass lens floating ABOVE the track & text, matching LibraryBottomBar.
         // Sized via requiredSize (never graphicsLayer scale) so underlying text stays 1:1 stationary.
-        if (rowHeightPx > 0 && pillWidth > 0.dp && lensExpand > 0.02f) {
-            val baseHeight = with(density) { rowHeightPx.toDp() }
-            val extraX = 3.dp * lensExpand
-            val extraY = 3.dp * lensExpand
+        if (useTopLens && rowHeightPx > 0 && pillWidthDp > 0.dp && lensExpand > 0.01f) {
+            val lensWidth = (pillWidthDp * lensScaleX).coerceAtLeast(1.dp)
+            val lensHeight = (baseHeight * lensScaleY).coerceAtLeast(1.dp)
             Box(
                 modifier =
                     Modifier
                         .padding(3.dp)
-                        .offset(x = pillOffset)
-                        .width(pillWidth)
+                        .offset { IntOffset(kotlin.math.round(pillOffsetPx).toInt(), 0) }
+                        .width(pillWidthDp)
                         .height(baseHeight),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .requiredSize(
-                                width = (pillWidth + extraX * 2).coerceAtLeast(1.dp),
-                                height = (baseHeight + extraY * 2).coerceAtLeast(1.dp),
-                            ).shadow(4.dp, pillShape)
-                            .quietLiquidGlassActiveLens(
-                                active = true,
-                                shape = pillShape,
-                                chrome = chrome,
-                                lensBackdrop = lensBackdrop,
-                                maxRefractionHeightDp = 14f,
-                                maxRefractionAmountDp = 26f,
-                                expandProgress = lensExpand,
-                            ),
+                QuietGlassLensPill(
+                    isBackdropDark = chrome.isDark,
+                    expandProgress = lensExpand,
+                    lensBackdrop = lensBackdrop,
+                    glassEnabled = useLiquidGlass,
+                    liquidGlass = useLiquidGlass,
+                    modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                 )
             }
         }
