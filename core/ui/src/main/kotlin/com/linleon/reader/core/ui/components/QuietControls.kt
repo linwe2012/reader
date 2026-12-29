@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -115,10 +117,17 @@ fun QuietSoftSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val insideGlass = LocalInsideQuietGlassSurface.current
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
     val lensBackdrop = rememberQuietGlassLensBackdrop()
+    val opaqueBaseBg =
+        if (insideGlass) {
+            if (chrome.isDark) Color(0xFF2A2927) else Color(0xFFF3F1EC)
+        } else {
+            (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
+        }
     var isActive by remember { mutableStateOf(false) }
     var isTransitioning by remember { mutableStateOf(false) }
     var hasInitialized by remember { mutableStateOf(false) }
@@ -217,17 +226,30 @@ fun QuietSoftSwitch(
         Box(
             modifier =
                 Modifier
-                    .requiredSize(width = 50.dp, height = 34.dp)
-                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens),
-            contentAlignment = Alignment.Center,
-        ) {
+                    .size(width = 38.dp, height = 22.dp)
+                    .clip(CircleShape)
+                    .background(trackColor),
+        )
+        if (useVitroLens && glassExpand > 0.01f) {
+            // Invisible on screen (alpha = 0.001f -> 0/255), but records 100% opaque pixels into
+            // lensBackdrop so Vitro's glassEffect refracts the track without black transparent edges.
             Box(
                 modifier =
                     Modifier
-                        .size(width = 38.dp, height = 22.dp)
-                        .clip(CircleShape)
-                        .background(trackColor),
-            )
+                        .requiredSize(width = 50.dp, height = 34.dp)
+                        .graphicsLayer { alpha = 0.001f }
+                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
+                        .background(opaqueBaseBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(width = 38.dp, height = 22.dp)
+                            .clip(CircleShape)
+                            .background(trackColor),
+                )
+            }
         }
         Box(
             modifier =
@@ -299,10 +321,17 @@ fun QuietThinSlider(
     val currentFraction by rememberUpdatedState(fraction)
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isPressed by remember { mutableStateOf(false) }
+    val insideGlass = LocalInsideQuietGlassSurface.current
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
     val lensBackdrop = rememberQuietGlassLensBackdrop()
+    val opaqueBaseBg =
+        if (insideGlass) {
+            if (chrome.isDark) Color(0xFF2A2927) else Color(0xFFF3F1EC)
+        } else {
+            (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
+        }
     val glassThumbActive = isPressed && useLiquidGlass
     val glassThumbAlpha by animateFloatAsState(
         targetValue = if (glassThumbActive) 1f else 0f,
@@ -340,7 +369,6 @@ fun QuietThinSlider(
                 Modifier
                     .fillMaxWidth()
                     .height(height)
-                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
                     .pointerInput(valueRange, steps, defaultValue, thumbRadiusPx, resetHitRadiusPx) {
                         fun xToFraction(x: Float): Float {
                             val startX = thumbRadiusPx
@@ -476,6 +504,65 @@ fun QuietThinSlider(
                     center = Offset(thumbX, centerY),
                     style = Stroke(width = ringStroke),
                 )
+            }
+        }
+        if (useVitroLens && glassThumbAlpha > 0.01f && widthPx > 1f) {
+            Canvas(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                        .graphicsLayer { alpha = 0.001f }
+                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true),
+            ) {
+                drawRect(color = opaqueBaseBg)
+                val trackHeight = 4.dp.toPx()
+                val thumbRadius = 7.5.dp.toPx()
+                val startX = thumbRadius
+                val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+                val trackWidth = endX - startX
+                val centerY = size.height / 2f
+                val thumbX = startX + trackWidth * fraction
+                val trackCorner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                drawRoundRect(
+                    color = chrome.inkMuted.copy(alpha = 0.22f),
+                    topLeft = Offset(startX, centerY - trackHeight / 2f),
+                    size = Size(trackWidth, trackHeight),
+                    cornerRadius = trackCorner,
+                )
+                val fillStartX:
+                    Float
+                val fillWidth:
+                    Float
+                if (bipolarOrigin != null) {
+                    val originFrac = ((bipolarOrigin - valueRange.start) / span).coerceIn(0f, 1f)
+                    val originX = startX + trackWidth * originFrac
+                    fillStartX = minOf(originX, thumbX)
+                    fillWidth = kotlin.math.abs(thumbX - originX)
+                } else {
+                    fillStartX = startX
+                    fillWidth = (thumbX - startX).coerceAtLeast(0f)
+                }
+                if (fillWidth > 0f) {
+                    drawRoundRect(
+                        color = chrome.accent,
+                        topLeft = Offset(fillStartX, centerY - trackHeight / 2f),
+                        size = Size(fillWidth, trackHeight),
+                        cornerRadius = trackCorner,
+                    )
+                }
+                if (defaultFrac != null) {
+                    val defaultX = startX + trackWidth * defaultFrac
+                    val tickWidth = 2.dp.toPx()
+                    val tickHeight = 12.dp.toPx()
+                    val isAtDefault = kotlin.math.abs(fraction - defaultFrac) < 0.015f
+                    drawRoundRect(
+                        color = chrome.inkMuted.copy(alpha = if (isAtDefault) 0.48f else 0.80f),
+                        topLeft = Offset(defaultX - tickWidth / 2f, centerY - tickHeight / 2f),
+                        size = Size(tickWidth, tickHeight),
+                        cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),
+                    )
+                }
             }
         }
         if (glassThumbAlpha > 0.02f && widthPx > 1f) {
@@ -650,6 +737,12 @@ fun QuietSegmentedControl(
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
     val lensBackdrop = rememberQuietGlassLensBackdrop()
+    val opaqueBaseBg =
+        if (insideGlass) {
+            if (chrome.isDark) Color(0xFF2A2927) else Color(0xFFF3F1EC)
+        } else {
+            (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
+        }
     var isInteracting by remember { mutableStateOf(false) }
     var isTransitioning by remember { mutableStateOf(false) }
     var hasInitialized by remember { mutableStateOf(false) }
@@ -718,12 +811,10 @@ fun QuietSegmentedControl(
                 ),
             label = "quiet segmented pill offset",
         )
-        // Base track + rest pill + labels captured for the clear Liquid Glass active lens overlay.
         Box(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
                     .background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
@@ -773,12 +864,53 @@ fun QuietSegmentedControl(
                 }
             }
         }
-        // Active clear Liquid Glass lens floating ABOVE the captured track & text.
+        // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
+        // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
+        if (useVitroLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+            Box(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = 0.001f }
+                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
+                        .background(opaqueBaseBg)
+                        .background(trackFill, trackShape)
+                        .padding(3.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                ) {
+                    items.forEachIndexed { index, label ->
+                        val active = index == effectiveIndex
+                        val textColor = if (active) chrome.ink else chrome.inkMuted
+                        Box(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .clip(pillShape)
+                                    .padding(vertical = verticalPadding, horizontal = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // Active clear Liquid Glass lens floating ABOVE the track & text.
         // Sized via requiredSize (never graphicsLayer scale) so underlying text stays 1:1 stationary.
         if (rowHeightPx > 0 && lensExpand > 0.02f) {
             val baseHeight = with(density) { rowHeightPx.toDp() }
-            val extraX = 4.dp * lensExpand
-            val extraY = 4.dp * lensExpand
+            val extraX = 3.dp * lensExpand
+            val extraY = 3.dp * lensExpand
             Box(
                 modifier =
                     Modifier
@@ -864,6 +996,12 @@ private fun CompactQuietSegmentedControl(
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
     val lensBackdrop = rememberQuietGlassLensBackdrop()
+    val opaqueBaseBg =
+        if (insideGlass) {
+            if (chrome.isDark) Color(0xFF2A2927) else Color(0xFFF3F1EC)
+        } else {
+            (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
+        }
     var isInteracting by remember { mutableStateOf(false) }
     var isTransitioning by remember { mutableStateOf(false) }
     var hasInitialized by remember { mutableStateOf(false) }
@@ -951,11 +1089,9 @@ private fun CompactQuietSegmentedControl(
                     }
                 },
     ) {
-        // Base track + rest pill + labels captured for the clear Liquid Glass active lens overlay.
         Box(
             modifier =
                 Modifier
-                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
                     .background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
@@ -1009,12 +1145,52 @@ private fun CompactQuietSegmentedControl(
                 }
             }
         }
-        // Active clear Liquid Glass lens floating ABOVE the captured track & text.
+        // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
+        // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
+        if (useVitroLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+            Box(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = 0.001f }
+                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
+                        .background(opaqueBaseBg)
+                        .background(trackFill, trackShape)
+                        .padding(3.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items.forEachIndexed { index, label ->
+                        val active = index == effectiveIndex
+                        val textColor = if (active) chrome.ink else chrome.inkMuted
+                        Box(
+                            modifier =
+                                Modifier
+                                    .clip(pillShape)
+                                    .padding(vertical = verticalPadding, horizontal = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // Active clear Liquid Glass lens floating ABOVE the track & text.
         // Sized via requiredSize (never graphicsLayer scale) so underlying text stays 1:1 stationary.
         if (rowHeightPx > 0 && pillWidth > 0.dp && lensExpand > 0.02f) {
             val baseHeight = with(density) { rowHeightPx.toDp() }
-            val extraX = 4.dp * lensExpand
-            val extraY = 4.dp * lensExpand
+            val extraX = 3.dp * lensExpand
+            val extraY = 3.dp * lensExpand
             Box(
                 modifier =
                     Modifier
@@ -1371,6 +1547,8 @@ fun QuietGroupCard(
                 effectiveBorder
             }
         }
+    val parentOpaqueBg = LocalQuietOpaqueSurfaceColor.current ?: chrome.surface
+    val resolvedCardBg = cardBg.compositeOver(parentOpaqueBg)
     Column(
         modifier =
             modifier
@@ -1383,8 +1561,15 @@ fun QuietGroupCard(
                     vertical = verticalPadding,
                 ),
         verticalArrangement = Arrangement.spacedBy(itemSpacing),
-        content = content,
-    )
+    ) {
+        if (insideGlass) {
+            content()
+        } else {
+            CompositionLocalProvider(LocalQuietOpaqueSurfaceColor provides resolvedCardBg) {
+                content()
+            }
+        }
+    }
 }
 
 /** Hairline divider tuned for QuietGroupCard rows. */
