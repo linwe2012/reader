@@ -819,6 +819,22 @@ fun LibraryScreen(
                     }
                 }
             }
+            if (useClearGlassContextMenu && contextMenuAnchor != null) {
+                val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val scrimColor =
+                    if (isDarkTheme) {
+                        Color.Black.copy(alpha = 0.64f)
+                    } else {
+                        Color(0xFF1E1A16).copy(alpha = 0.42f)
+                    }
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = contextMenuProgress.value.coerceIn(0f, 1f) }
+                            .background(scrimColor),
+                )
+            }
         }
 
         val activeAnchor = contextMenuAnchor

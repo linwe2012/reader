@@ -325,13 +325,14 @@ internal fun LibraryBookContextMenuOverlay(
         }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed backdrop scrim (pairs with API 31+ BlurEffect on the underlying Scaffold).
+        // Dimmed backdrop scrim (when clear Liquid Glass is active, the scrim is drawn inside the
+        // captured backdrop in LibraryScreen so cards refract the dimmed pixels without punching bright holes).
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                    .background(palette.scrim)
+                    .background(if (useClearLiquidGlass) Color.Transparent else palette.scrim)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
