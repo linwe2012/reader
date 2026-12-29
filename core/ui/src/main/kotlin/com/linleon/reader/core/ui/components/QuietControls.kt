@@ -840,13 +840,13 @@ fun QuietSegmentedControl(
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (1f + 0.14f * lensExpand + motionStretchX + settlePulse).coerceIn(0.95f, 1.50f)
+            (1f + 0.22f * lensExpand + motionStretchX + settlePulse).coerceIn(0.95f, 1.60f)
         }
     val lensScaleY =
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (1f + 0.48f * lensExpand - motionStretchX * 0.28f - settlePulse * 0.5f).coerceIn(0.95f, 1.58f)
+            (1f + 0.68f * lensExpand - motionStretchX * 0.28f - settlePulse * 0.5f).coerceIn(0.95f, 1.78f)
         }
 
     BoxWithConstraints(
@@ -979,7 +979,7 @@ fun QuietSegmentedControl(
                 Box(
                     modifier =
                         Modifier
-                            .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
+                            .requiredSize(width = trackWidth + 56.dp, height = trackHeight + 56.dp)
                             .graphicsLayer { alpha = 0.001f }
                             .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
                             .background(opaqueBaseBg),
@@ -1043,8 +1043,8 @@ fun QuietSegmentedControl(
                         lensBackdrop = lensBackdrop,
                         glassEnabled = useLiquidGlass,
                         liquidGlass = useLiquidGlass,
-                        maxRefractionHeightDp = 9f,
-                        maxRefractionAmountDp = 16f,
+                        maxRefractionHeightDp = 10f,
+                        maxRefractionAmountDp = 18f,
                         modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                     )
                 }
@@ -1208,13 +1208,13 @@ private fun CompactQuietSegmentedControl(
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (1f + 0.14f * lensExpand + motionStretchX + settlePulse).coerceIn(0.95f, 1.50f)
+            (1f + 0.22f * lensExpand + motionStretchX + settlePulse).coerceIn(0.95f, 1.60f)
         }
     val lensScaleY =
         if (glassPolicy.reduceMotion) {
             1f
         } else {
-            (1f + 0.48f * lensExpand - motionStretchX * 0.28f - settlePulse * 0.5f).coerceIn(0.95f, 1.58f)
+            (1f + 0.68f * lensExpand - motionStretchX * 0.28f - settlePulse * 0.5f).coerceIn(0.95f, 1.78f)
         }
     val lowerIdx =
         kotlin.math
@@ -1383,8 +1383,8 @@ private fun CompactQuietSegmentedControl(
         // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
         if (useTopLens && rowHeightPx > 0 && trackWidthPx > 0 && trackHeightPx > 0 && lensExpand > 0.01f) {
             val availableMaxWidth = maxWidth
-            val backdropWidth = with(density) { trackWidthPx.toDp() } + 36.dp
-            val backdropHeight = with(density) { trackHeightPx.toDp() } + 36.dp
+            val backdropWidth = with(density) { trackWidthPx.toDp() } + 56.dp
+            val backdropHeight = with(density) { trackHeightPx.toDp() } + 56.dp
             Box(
                 modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.Center,
@@ -1455,8 +1455,8 @@ private fun CompactQuietSegmentedControl(
                         lensBackdrop = lensBackdrop,
                         glassEnabled = useLiquidGlass,
                         liquidGlass = useLiquidGlass,
-                        maxRefractionHeightDp = 9f,
-                        maxRefractionAmountDp = 16f,
+                        maxRefractionHeightDp = 10f,
+                        maxRefractionAmountDp = 18f,
                         modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                     )
                 }
