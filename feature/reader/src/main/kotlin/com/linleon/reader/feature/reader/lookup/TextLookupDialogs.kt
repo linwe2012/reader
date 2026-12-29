@@ -69,8 +69,9 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietSearchBox
-import com.linleon.reader.core.ui.components.quietGlassBorderColor
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
+import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
+import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
+import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
@@ -216,23 +217,25 @@ fun TextLookupDialog(
             ((!registryState.isLoaded && registryState.lastError == null) || isExternalSearching)
 
     val glassEnabled = LocalQuietGlassEnabled.current
+    val dialogShape = RoundedCornerShape(24.dp)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        ApplyGlassWindowBlur(enabled = glassEnabled)
+        ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
+            shape = dialogShape,
+            color = quietLiquidPopupContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled, isLargeArea = true),
             contentColor = chrome.ink,
-            border = BorderStroke(1.dp, quietGlassBorderColor(isDark = chrome.isDark, fallback = chrome.border, enabled = glassEnabled)),
+            border = quietLiquidPopupBorder(isDark = chrome.isDark, fallback = chrome.border, enabled = glassEnabled, isLargeArea = true),
             tonalElevation = 0.dp,
             shadowElevation = 18.dp,
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp)
-                    .heightIn(max = 640.dp),
+                    .heightIn(max = 640.dp)
+                    .quietLiquidPopupSheen(isDark = chrome.isDark, shape = dialogShape, enabled = glassEnabled),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),

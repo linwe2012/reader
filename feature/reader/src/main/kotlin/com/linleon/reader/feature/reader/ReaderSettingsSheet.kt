@@ -112,6 +112,7 @@ import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSegmentedRow
+import com.linleon.reader.core.ui.components.QuietSheetDragHandle
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
@@ -312,6 +313,7 @@ fun ReaderSettingsSheet(
                 label = "reader settings preview reveal",
             )
             val dragThreshold = with(density) { 64.dp.toPx() }
+            var isHandleDragging by remember { mutableStateOf(false) }
             QuietGlassSurface(
                 chrome = chrome,
                 modifier =
@@ -324,6 +326,7 @@ fun ReaderSettingsSheet(
                 contentColor = chrome.ink,
                 tonalElevation = 0.dp,
                 shadowElevation = 14.dp,
+                isTextOverlay = true,
             ) {
                 val chrome = chrome.adaptedForQuietGlass()
                 Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -335,8 +338,12 @@ fun ReaderSettingsSheet(
                                 .pointerInput(expanded, dragThreshold) {
                                     var total = 0f
                                     detectVerticalDragGestures(
-                                        onDragStart = { total = 0f },
+                                        onDragStart = {
+                                            total = 0f
+                                            isHandleDragging = true
+                                        },
                                         onDragEnd = {
+                                            isHandleDragging = false
                                             if (total < -dragThreshold) {
                                                 expanded = true
                                             } else if (total > dragThreshold) {
@@ -344,7 +351,10 @@ fun ReaderSettingsSheet(
                                             }
                                             dragOffsetY = 0f
                                         },
-                                        onDragCancel = { dragOffsetY = 0f },
+                                        onDragCancel = {
+                                            isHandleDragging = false
+                                            dragOffsetY = 0f
+                                        },
                                         onVerticalDrag = { change, amount ->
                                             total += amount
                                             change.consume()
@@ -355,12 +365,9 @@ fun ReaderSettingsSheet(
                                 }.clickable { expanded = !expanded },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(chrome.inkMuted.copy(alpha = 0.35f)),
+                        QuietSheetDragHandle(
+                            chrome = chrome,
+                            active = isHandleDragging,
                         )
                     }
                     ReaderStyleDrawerContent(

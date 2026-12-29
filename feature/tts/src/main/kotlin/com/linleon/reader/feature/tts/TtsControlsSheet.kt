@@ -75,6 +75,7 @@ import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSegmentedRow
+import com.linleon.reader.core.ui.components.QuietSheetDragHandle
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -1153,6 +1154,7 @@ fun TtsControlsSheet(
         backdropDimAlpha = backdropDimAlpha,
         tonalElevation = 0.dp,
         shadowElevation = (clampedShadow * 22f).dp,
+        isTextOverlay = true,
     ) {
         val adaptiveInk = LocalQuietGlassContentColor.current
         val effectiveChrome =
@@ -1169,14 +1171,9 @@ fun TtsControlsSheet(
                     .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .padding(top = 10.dp, bottom = 6.dp)
-                        .width(40.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(effectiveChrome.inkMuted.copy(alpha = 0.36f)),
+            QuietSheetDragHandle(
+                chrome = effectiveChrome,
+                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
             )
             TtsDrawerContent(
                 state = state,

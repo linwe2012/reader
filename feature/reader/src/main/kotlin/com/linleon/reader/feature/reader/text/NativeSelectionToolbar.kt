@@ -1,15 +1,17 @@
 package com.linleon.reader.feature.reader.text
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
@@ -61,8 +63,14 @@ import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Underline
+import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
+import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.quietGlassBackground
+import com.linleon.reader.core.ui.components.quietLiquidGlassActiveLens
+import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
+import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -266,21 +274,43 @@ internal fun ReaderSelectionHost(
                 }
 
                 val glassEnabled = LocalQuietGlassEnabled.current
+                val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
+                val styleConfig = LocalQuietGlassConfig.current
                 val isDark = LocalReaderIsDark.current
+                val pillShape = RoundedCornerShape(999.dp)
                 Popup(
                     popupPositionProvider = positionProvider,
                     properties = PopupProperties(focusable = false),
                 ) {
+                    ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = false)
                     Box(
                         modifier =
-                            Modifier.quietGlassBackground(
-                                color = surfaceColor,
-                                isDark = isDark,
-                                shape = RoundedCornerShape(999.dp),
-                                enabled = glassEnabled,
-                                border = BorderStroke(1.dp, borderColor),
-                                shadowElevation = 10.dp,
-                            ),
+                            Modifier
+                                .quietGlassBackground(
+                                    color = surfaceColor,
+                                    isDark = isDark,
+                                    shape = pillShape,
+                                    enabled = glassEnabled,
+                                    liquidGlass = isLiquid,
+                                    blurRadius =
+                                        if (isLiquid) {
+                                            styleConfig.liquidBlurRadiusDp.dp
+                                        } else {
+                                            styleConfig.frostedBlurRadiusDp.dp
+                                        },
+                                    border =
+                                        quietLiquidPopupBorder(
+                                            isDark = isDark,
+                                            fallback = borderColor,
+                                            enabled = glassEnabled,
+                                            isLargeArea = false,
+                                        ),
+                                    shadowElevation = if (isLiquid) 14.dp else 10.dp,
+                                ).quietLiquidPopupSheen(
+                                    isDark = isDark,
+                                    shape = pillShape,
+                                    enabled = glassEnabled,
+                                ),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -291,6 +321,8 @@ internal fun ReaderSelectionHost(
                                 icon = Lucide.Languages,
                                 label = stringResource(UiR.string.annotation_define),
                                 tint = accentColor,
+                                isDark = isDark,
+                                isLiquid = isLiquid,
                                 onClick = { captureAndRun(latestOnDefine) },
                             )
                             VerticalDivider(
@@ -301,18 +333,24 @@ internal fun ReaderSelectionHost(
                                 icon = Lucide.Highlighter,
                                 label = stringResource(UiR.string.annotation_highlight),
                                 tint = inkColor,
+                                isDark = isDark,
+                                isLiquid = isLiquid,
                                 onClick = { captureAndRun(latestOnHighlight) },
                             )
                             SelectionActionPill(
                                 icon = Lucide.Underline,
                                 label = stringResource(UiR.string.annotation_underline),
                                 tint = inkColor,
+                                isDark = isDark,
+                                isLiquid = isLiquid,
                                 onClick = { captureAndRun(latestOnUnderline) },
                             )
                             SelectionActionPill(
                                 icon = Lucide.Pencil,
                                 label = stringResource(UiR.string.annotation_note),
                                 tint = accentColor,
+                                isDark = isDark,
+                                isLiquid = isLiquid,
                                 onClick = { captureAndRun(latestOnNote) },
                             )
                             if (copyItem != null) {
@@ -324,6 +362,8 @@ internal fun ReaderSelectionHost(
                                     icon = Lucide.Copy,
                                     label = stringResource(UiR.string.action_copy),
                                     tint = inkColor,
+                                    isDark = isDark,
+                                    isLiquid = isLiquid,
                                     onClick = {
                                         captureHolder.pending = null
                                         copyItem.onClick(menu.session)
@@ -344,13 +384,24 @@ private fun SelectionActionPill(
     icon: ImageVector,
     label: String,
     tint: Color,
+    isDark: Boolean,
+    isLiquid: Boolean,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     Row(
         modifier =
             Modifier
-                .clickable(onClick = onClick)
-                .padding(horizontal = 9.dp, vertical = 6.dp),
+                .quietLiquidGlassActiveLens(
+                    active = isPressed && isLiquid,
+                    shape = CircleShape,
+                    isDark = isDark,
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ).padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

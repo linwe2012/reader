@@ -6,6 +6,9 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -65,6 +69,7 @@ import io.github.itshedimisawi.vitro.glassBackdrop
 import io.github.itshedimisawi.vitro.glassEffect
 import io.github.itshedimisawi.vitro.rememberGlassBackdrop
 import io.github.itshedimisawi.vitro.rememberGlassEffectState
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Whether the current reader overlay scope should render with Gaussian blur and translucent glass. */
@@ -136,11 +141,11 @@ data class QuietGlassStyleConfig(
     val frostedBlurRadiusDp: Float = 22f,
     val frostedDimLevel: Float = 0.12f,
     val frostedTransparency: Float = 0.28f,
-    val liquidBlurRadiusDp: Float = 2f,
-    val liquidDimLevel: Float = 0.10f,
-    val liquidTransparency: Float = 0.55f,
-    val liquidRefractionHeightDp: Float = 8f,
-    val liquidRefraction: Float = 0.35f,
+    val liquidBlurRadiusDp: Float = 10f,
+    val liquidDimLevel: Float = 0.18f,
+    val liquidTransparency: Float = 0.80f,
+    val liquidRefractionHeightDp: Float = 10f,
+    val liquidRefraction: Float = 0.66f,
     val liquidDispersion: Float = 0.0f,
     val liquidHighlight: Float = 0.75f,
     val liquidLensRefractionHeightDp: Float = 20f,
@@ -654,6 +659,7 @@ fun QuietGlassSurface(
     liquidGlass: Boolean = LocalQuietGlassLiquid.current,
     backdropDimAlpha: Float = 0f,
     isTextOverlay: Boolean = false,
+    useThemeAppearance: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
@@ -765,6 +771,12 @@ fun QuietGlassSurface(
                 (if (isTextOverlay) styleConfig.liquidLargeHighlight else styleConfig.liquidHighlight)
                     .coerceIn(0f, 1.5f)
             val reduceMotion = policy.reduceMotion
+            val resolvedAppearance =
+                if (useThemeAppearance) {
+                    if (chrome.isDark) GlassAppearance.Dark else GlassAppearance.Light
+                } else {
+                    GlassAppearance.Automatic
+                }
             val glassConfig =
                 remember(
                     baseBlurDp,
@@ -779,6 +791,7 @@ fun QuietGlassSurface(
                     dispersionNorm,
                     highlightBase,
                     reduceMotion,
+                    resolvedAppearance,
                 ) {
                     Glass.Regular.copy(
                         blurRadius = baseBlurDp.coerceIn(0f, 40f).dp,
@@ -792,15 +805,27 @@ fun QuietGlassSurface(
                                 .coerceIn(0f, 1.5f),
                         shadowRadius = (effectiveShadow.value * 1.4f).coerceAtLeast(0f).dp,
                         shadowOpacity = if (effectiveShadow > 0.dp) (0.22f * alphaScale).coerceIn(0f, 0.35f) else 0f,
-                        appearance = GlassAppearance.Automatic,
+                        appearance = resolvedAppearance,
                     )
                 }
-            val adaptiveContentColor =
+            val rawDarkBackdrop =
                 when {
-                    effectiveDimAlpha >= 0.35f -> Color(0xFFF6F3EE)
-                    glassState.contentColor.luminance() > 0.5f -> Color(0xFFF6F3EE)
-                    else -> Color(0xFF181614)
+                    effectiveDimAlpha >= 0.35f -> true
+                    useThemeAppearance -> chrome.isDark
+                    else -> glassState.contentColor.luminance() > 0.5f
                 }
+            var debouncedDarkBackdrop by remember(chrome.isDark) { mutableStateOf(chrome.isDark) }
+            LaunchedEffect(rawDarkBackdrop) {
+                if (rawDarkBackdrop != debouncedDarkBackdrop) {
+                    delay(420L)
+                    debouncedDarkBackdrop = rawDarkBackdrop
+                }
+            }
+            val adaptiveContentColor by animateColorAsState(
+                targetValue = if (debouncedDarkBackdrop) Color(0xFFF6F3EE) else Color(0xFF181614),
+                animationSpec = if (reduceMotion) snap() else tween(durationMillis = 380),
+                label = "quiet_glass_adaptive_ink",
+            )
             Box(
                 modifier =
                     modifier
@@ -981,36 +1006,243 @@ fun QuietGlassLensPill(
 
 /**
  * Applies native Android 12+ (API 31+) window Gaussian blur behind a [Dialog], [AlertDialog],
- * or [ModalBottomSheet] window when [enabled] is true. Safe no-op on API < 31 or when disabled.
+ * [ModalBottomSheet], [DropdownMenu], or [Popup] window when [enabled] is true. Safe no-op on
+ * API < 31 or when disabled.
  */
 @Composable
 fun ApplyGlassWindowBlur(
     enabled: Boolean = LocalQuietGlassEnabled.current,
-    blurRadius: Dp = DEFAULT_DIALOG_BLUR_RADIUS,
+    blurRadius: Dp = Dp.Unspecified,
+    isLargeArea: Boolean = true,
 ) {
     if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val isLiquid = LocalQuietGlassLiquid.current
+    val styleConfig = LocalQuietGlassConfig.current
+    val resolvedBlurRadius =
+        if (blurRadius != Dp.Unspecified) {
+            blurRadius
+        } else if (isLiquid) {
+            val rawDp = if (isLargeArea) styleConfig.liquidLargeBlurRadiusDp else styleConfig.liquidBlurRadiusDp
+            rawDp.coerceIn(8f, 36f).dp
+        } else {
+            styleConfig.frostedBlurRadiusDp.coerceIn(8f, 36f).dp
+        }
     val view = LocalView.current
     val density = LocalDensity.current
-    val blurPx = remember(blurRadius, density) { with(density) { blurRadius.toPx().roundToInt() } }
+    val blurPx = remember(resolvedBlurRadius, density) { with(density) { resolvedBlurRadius.toPx().roundToInt() } }
     DisposableEffect(view, enabled, blurPx) {
-        val window = (view.parent as? DialogWindowProvider)?.window
-        if (window != null) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.setBackgroundBlurRadius(blurPx)
-            val attrs = window.attributes
+        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+        if (dialogWindow != null) {
+            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            dialogWindow.setBackgroundBlurRadius(blurPx)
+            val attrs = dialogWindow.attributes
             attrs.blurBehindRadius = blurPx
-            window.attributes = attrs
+            dialogWindow.attributes = attrs
+        } else {
+            val rootView = view.rootView
+            val lp = rootView.layoutParams as? WindowManager.LayoutParams
+            if (lp != null) {
+                runCatching {
+                    val wm = view.context.getSystemService(WindowManager::class.java)
+                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    lp.blurBehindRadius = blurPx
+                    wm?.updateViewLayout(rootView, lp)
+                }
+            }
         }
         onDispose {
-            if (window != null) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                window.setBackgroundBlurRadius(0)
-                val attrs = window.attributes
+            if (dialogWindow != null) {
+                dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                dialogWindow.setBackgroundBlurRadius(0)
+                val attrs = dialogWindow.attributes
                 attrs.blurBehindRadius = 0
-                window.attributes = attrs
+                dialogWindow.attributes = attrs
+            } else {
+                val rootView = view.rootView
+                val lp = rootView.layoutParams as? WindowManager.LayoutParams
+                if (lp != null) {
+                    runCatching {
+                        val wm = view.context.getSystemService(WindowManager::class.java)
+                        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                        lp.blurBehindRadius = 0
+                        wm?.updateViewLayout(rootView, lp)
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * Resolves the translucent container color for separate-window popups, menus, dialogs, and modal
+ * sheets. In Liquid Glass mode, uses the configured Large Area (or Regular) transparency and
+ * dimness so the live blurred backdrop reads clearly through the glass.
+ */
+@Composable
+fun quietLiquidPopupContainerColor(
+    baseColor: Color,
+    isDark: Boolean,
+    enabled: Boolean = LocalQuietGlassEnabled.current,
+    isLargeArea: Boolean = true,
+): Color {
+    if (!enabled) return baseColor
+    if (!LocalQuietGlassLiquid.current) {
+        return quietGlassContainerColor(baseColor = baseColor, isDark = isDark, enabled = true)
+    }
+    val styleConfig = LocalQuietGlassConfig.current
+    val transparency =
+        if (isLargeArea) {
+            styleConfig.liquidLargeTransparency.coerceIn(0f, 1f)
+        } else {
+            styleConfig.liquidTransparency.coerceIn(0f, 1f)
+        }
+    val dimLevel =
+        if (isLargeArea) {
+            styleConfig.liquidLargeDimLevel.coerceIn(0f, 1f)
+        } else {
+            styleConfig.liquidDimLevel.coerceIn(0f, 1f)
+        }
+    val baseSurface = styleConfig.tintColor ?: baseColor
+    val minAlpha = if (isLargeArea) 0.56f else 0.44f
+    val maxAlpha = if (isLargeArea) 0.84f else 0.76f
+    val targetAlpha = ((1f - transparency * 0.52f) + dimLevel * 0.16f).coerceIn(minAlpha, maxAlpha)
+    return baseSurface.copy(alpha = targetAlpha)
+}
+
+/**
+ * Resolves the border stroke for separate-window popups, menus, dialogs, and sheets. In Liquid
+ * Glass mode, renders a crisp diagonal specular glass bevel rim.
+ */
+@Composable
+fun quietLiquidPopupBorder(
+    isDark: Boolean,
+    fallback: Color,
+    enabled: Boolean = LocalQuietGlassEnabled.current,
+    isLargeArea: Boolean = true,
+): BorderStroke {
+    if (!enabled || !LocalQuietGlassLiquid.current) {
+        return BorderStroke(1.dp, quietGlassBorderColor(isDark = isDark, fallback = fallback, enabled = enabled))
+    }
+    val styleConfig = LocalQuietGlassConfig.current
+    val highlight =
+        if (isLargeArea) {
+            styleConfig.liquidLargeHighlight.coerceIn(0.25f, 1.5f)
+        } else {
+            styleConfig.liquidHighlight.coerceIn(0.25f, 1.5f)
+        }
+    val strength = highlight * 1.15f
+    val rimTop = (if (isDark) 0.34f else 0.78f) * strength
+    val rimMid = (if (isDark) 0.12f else 0.28f) * strength
+    val rimBottom = (if (isDark) 0.24f else 0.56f) * strength
+    return BorderStroke(
+        width = 1.25.dp,
+        brush = diagonalGlassRimBrush(topAlpha = rimTop, midAlpha = rimMid, bottomAlpha = rimBottom),
+    )
+}
+
+/**
+ * Adds a subtle diagonal specular gloss sheen to separate-window Liquid Glass popups, menus,
+ * dialogs, and modal sheets.
+ */
+@Composable
+fun Modifier.quietLiquidPopupSheen(
+    isDark: Boolean,
+    shape: Shape,
+    enabled: Boolean = LocalQuietGlassEnabled.current,
+): Modifier {
+    if (!enabled || !LocalQuietGlassLiquid.current) return this
+    val topAlpha = if (isDark) 0.13f else 0.30f
+    val midAlpha = if (isDark) 0.03f else 0.08f
+    return this.background(
+        brush =
+            Brush.linearGradient(
+                colorStops =
+                    arrayOf(
+                        0.0f to Color.White.copy(alpha = topAlpha),
+                        0.45f to Color.White.copy(alpha = midAlpha),
+                        1.0f to Color.Transparent,
+                    ),
+                start = Offset.Zero,
+                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+            ),
+        shape = shape,
+    )
+}
+
+/**
+ * Applies an iOS 26–style clear refractive Liquid Glass active lens to an interactive control thumb,
+ * sliding segmented pill, or gesture handle while [active] is true. Uses real Vitro shader refraction
+ * when a live [LocalQuietGlassBackdrop] is available, and falls back to a crisp translucent specular
+ * droplet rim on screens without a captured backdrop.
+ */
+@Composable
+fun Modifier.quietLiquidGlassActiveLens(
+    active: Boolean,
+    shape: CornerBasedShape,
+    chrome: QuietChromeTokens,
+): Modifier = quietLiquidGlassActiveLens(active = active, shape = shape, isDark = chrome.isDark)
+
+@Composable
+fun Modifier.quietLiquidGlassActiveLens(
+    active: Boolean,
+    shape: CornerBasedShape,
+    isDark: Boolean,
+): Modifier {
+    if (!active) return this
+    val backdrop = LocalQuietGlassBackdrop.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val styleConfig = LocalQuietGlassConfig.current
+    if (backdrop != null && policy.allowLiveRefraction) {
+        val glassState = rememberGlassEffectState()
+        val lensGlass =
+            remember(
+                styleConfig.liquidLensRefractionHeightDp,
+                styleConfig.liquidLensRefraction,
+                styleConfig.liquidLensDispersion,
+                styleConfig.liquidLensHighlight,
+                isDark,
+            ) {
+                Glass.Regular.copy(
+                    blurRadius = 1.dp,
+                    refractionHeight = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, 32f).dp,
+                    refractionAmount = (styleConfig.liquidLensRefraction * 36f).coerceIn(0f, 36f).dp,
+                    dispersion = (styleConfig.liquidLensDispersion * 0.6f).coerceIn(0f, 0.6f),
+                    dimming = 0f,
+                    tint = Color.White.copy(alpha = if (isDark) 0.14f else 0.18f),
+                    highlightIntensity = styleConfig.liquidLensHighlight.coerceIn(0f, 1.5f),
+                    shadowRadius = 8.dp,
+                    shadowOpacity = 0.22f,
+                    appearance = GlassAppearance.Automatic,
+                )
+            }
+        return this.glassEffect(
+            backdrop = backdrop.vitroBackdrop,
+            glass = lensGlass,
+            shape = shape,
+            state = glassState,
+        )
+    }
+    val topAlpha = if (isDark) 0.24f else 0.42f
+    val bottomAlpha = if (isDark) 0.08f else 0.14f
+    val rimBrush =
+        diagonalGlassRimBrush(
+            topAlpha = if (isDark) 0.46f else 0.90f,
+            midAlpha = if (isDark) 0.16f else 0.36f,
+            bottomAlpha = if (isDark) 0.34f else 0.70f,
+        )
+    return this
+        .clip(shape)
+        .background(
+            brush =
+                Brush.verticalGradient(
+                    colors =
+                        listOf(
+                            Color.White.copy(alpha = topAlpha),
+                            Color.White.copy(alpha = bottomAlpha),
+                        ),
+                ),
+            shape = shape,
+        ).border(BorderStroke(1.dp, rimBrush), shape)
 }
 
 private val DEFAULT_GLASS_BLUR_RADIUS = 22.dp

@@ -439,6 +439,8 @@ class MainActivity : AppCompatActivity() {
                 CompositionLocalProvider(
                     LocalCoverLightConfig provides appSettings.coverLightConfig,
                     LocalQuietGlassConfig provides appGlassConfig,
+                    LocalQuietGlassLiquid provides
+                        (appSettings.effectiveReaderOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS),
                 ) {
                     val navController = rememberNavController()
                     val scope = rememberCoroutineScope()

@@ -57,8 +57,10 @@ import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Underline
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietSheetDragHandle
 import com.linleon.reader.core.ui.components.QuietTextInput
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
+import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
+import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
@@ -180,20 +182,25 @@ internal fun NoteEditorBottomSheet(
     var noteText by remember(draft) { mutableStateOf(draft.initialNote) }
 
     val glassEnabled = LocalQuietGlassEnabled.current
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
+        shape = sheetShape,
+        containerColor = quietLiquidPopupContainerColor(chrome.surface, chrome.isDark, glassEnabled, isLargeArea = true),
         contentColor = chrome.ink,
         dragHandle = {
-            ApplyGlassWindowBlur(enabled = glassEnabled)
-            BottomSheetDefaults.DragHandle(color = chrome.inkMuted.copy(alpha = 0.35f))
+            ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
+            Box(modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) {
+                QuietSheetDragHandle(chrome = chrome)
+            }
         },
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .quietLiquidPopupSheen(isDark = chrome.isDark, shape = sheetShape, enabled = glassEnabled)
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp),
@@ -582,9 +589,9 @@ internal fun TextSelectionActionDialog(
     val glassEnabled = LocalQuietGlassEnabled.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
+        containerColor = quietLiquidPopupContainerColor(chrome.surface, chrome.isDark, glassEnabled, isLargeArea = true),
         title = {
-            ApplyGlassWindowBlur(enabled = glassEnabled)
+            ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
             Text(stringResource(UiR.string.annotation_selection), color = chrome.ink)
         },
         text = {

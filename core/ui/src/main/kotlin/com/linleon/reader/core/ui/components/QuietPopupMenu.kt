@@ -1,6 +1,7 @@
 package com.linleon.reader.core.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,6 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,22 +51,28 @@ fun QuietPopupMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
+    val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
+    val menuShape = RoundedCornerShape(if (isLiquid) 20.dp else 16.dp)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(16.dp),
+        shape = menuShape,
         containerColor =
-            quietGlassContainerColor(
+            quietLiquidPopupContainerColor(
                 baseColor = chrome.surface,
                 isDark = chrome.isDark,
                 enabled = glassEnabled,
+                isLargeArea = true,
             ),
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled)),
-        modifier = modifier.widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH),
+        shadowElevation = if (isLiquid) 14.dp else 8.dp,
+        border = quietLiquidPopupBorder(chrome.isDark, chrome.border, glassEnabled, isLargeArea = true),
+        modifier =
+            modifier
+                .widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH)
+                .quietLiquidPopupSheen(isDark = chrome.isDark, shape = menuShape, enabled = glassEnabled),
         content = {
-            ApplyGlassWindowBlur(enabled = glassEnabled)
+            ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
             content()
         },
     )
@@ -119,6 +128,10 @@ fun QuietPopupMenuItem(
     subtitleColor: Color = chrome.accent,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     DropdownMenuItem(
         text = {
             Column {
@@ -155,8 +168,17 @@ fun QuietPopupMenuItem(
         },
         trailingIcon = trailingContent,
         onClick = onClick,
+        interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        modifier = modifier.heightIn(min = QUIET_POPUP_MENU_ITEM_MIN_HEIGHT),
+        modifier =
+            modifier
+                .heightIn(min = QUIET_POPUP_MENU_ITEM_MIN_HEIGHT)
+                .padding(horizontal = if (isLiquid) 6.dp else 0.dp)
+                .quietLiquidGlassActiveLens(
+                    active = isPressed && isLiquid,
+                    shape = RoundedCornerShape(12.dp),
+                    chrome = chrome,
+                ),
     )
 }
 

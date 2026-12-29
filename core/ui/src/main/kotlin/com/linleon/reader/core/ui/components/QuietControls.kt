@@ -3,6 +3,7 @@ package com.linleon.reader.core.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -82,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import kotlinx.coroutines.delay
 
 /**
  * Derives [QuietChromeTokens] from the active [MaterialTheme.colorScheme] for screens
@@ -111,25 +114,86 @@ fun QuietSoftSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
+    var isActive by remember { mutableStateOf(false) }
+    var isTransitioning by remember { mutableStateOf(false) }
+    var hasInitialized by remember { mutableStateOf(false) }
+    var dragPreviewChecked by remember { mutableStateOf<Boolean?>(null) }
+    val effectiveChecked = dragPreviewChecked ?: checked
+    val currentChecked by rememberUpdatedState(checked)
+    val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
+    LaunchedEffect(checked) {
+        if (!hasInitialized) {
+            hasInitialized = true
+            return@LaunchedEffect
+        }
+        if (useLiquidGlass) {
+            isTransitioning = true
+            delay(220L)
+            isTransitioning = false
+        }
+    }
     val trackColor by animateColorAsState(
         targetValue =
             when {
                 !enabled -> chrome.inkMuted.copy(alpha = 0.14f)
-                checked -> chrome.accent
+                effectiveChecked -> chrome.accent
                 else -> chrome.inkMuted.copy(alpha = 0.24f)
             },
         label = "quiet switch track",
     )
+    val glassActive = enabled && (isActive || isTransitioning) && useLiquidGlass
+    val thumbWidth by animateDpAsState(
+        targetValue = if (glassActive) 24.dp else 18.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet switch thumb width",
+    )
+    val thumbHeight by animateDpAsState(
+        targetValue = if (glassActive) 20.dp else 18.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet switch thumb height",
+    )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 18.dp else 2.dp,
+        targetValue =
+            if (effectiveChecked) {
+                (38.dp - thumbWidth - 2.dp).coerceAtLeast(2.dp)
+            } else {
+                2.dp
+            },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.76f),
         label = "quiet switch thumb",
     )
-    val clickModifier =
+    val gestureModifier =
         if (enabled) {
-            Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onCheckedChange(!checked) }
+            Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    isActive = true
+                    var dragged = false
+                    val touchSlop = viewConfiguration.touchSlop
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val activeChange = event.changes.firstOrNull { it.pressed } ?: break
+                            activeChange.consume()
+                            if (!dragged && kotlin.math.abs(activeChange.position.x - down.position.x) > touchSlop) {
+                                dragged = true
+                            }
+                            if (dragged) {
+                                dragPreviewChecked = activeChange.position.x >= size.width / 2f
+                            }
+                        }
+                        val target = dragPreviewChecked ?: !currentChecked
+                        if (target != currentChecked) {
+                            currentOnCheckedChange(target)
+                        }
+                    } finally {
+                        isActive = false
+                        dragPreviewChecked = null
+                    }
+                }
+            }
         } else {
             Modifier
         }
@@ -139,17 +203,26 @@ fun QuietSoftSwitch(
                 .size(width = 38.dp, height = 22.dp)
                 .clip(CircleShape)
                 .background(trackColor)
-                .then(clickModifier),
+                .then(gestureModifier),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier =
                 Modifier
                     .offset(x = thumbOffset)
-                    .size(18.dp)
-                    .shadow(if (enabled) 2.dp else 0.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(if (enabled) Color.White else Color.White.copy(alpha = 0.65f)),
+                    .size(width = thumbWidth, height = thumbHeight)
+                    .then(
+                        if (glassActive) {
+                            Modifier
+                                .shadow(4.dp, CircleShape)
+                                .quietLiquidGlassActiveLens(active = true, shape = CircleShape, chrome = chrome)
+                        } else {
+                            Modifier
+                                .shadow(if (enabled) 2.dp else 0.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(if (enabled) Color.White else Color.White.copy(alpha = 0.65f))
+                        },
+                    ),
         )
     }
 }
@@ -194,144 +267,192 @@ fun QuietThinSlider(
     val currentOnDragStateChange by rememberUpdatedState(onDragStateChange)
     val currentFraction by rememberUpdatedState(fraction)
     var widthPx by remember { mutableFloatStateOf(1f) }
+    var isPressed by remember { mutableStateOf(false) }
+    val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
+    val glassThumbActive = isPressed && useLiquidGlass
+    val glassThumbAlpha by animateFloatAsState(
+        targetValue = if (glassThumbActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "quiet slider glass thumb alpha",
+    )
+    val glassThumbWidth by animateDpAsState(
+        targetValue = if (glassThumbActive) 28.dp else 16.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet slider glass thumb width",
+    )
+    val glassThumbHeight by animateDpAsState(
+        targetValue = if (glassThumbActive) 19.dp else 16.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet slider glass thumb height",
+    )
+    val thumbCenterXDp =
+        with(density) {
+            val startX = thumbRadiusPx
+            val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
+            (startX + (endX - startX) * fraction).toDp()
+        }
 
-    Canvas(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .height(height)
-                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(valueRange, steps, defaultValue, thumbRadiusPx, resetHitRadiusPx) {
-                    fun xToFraction(x: Float): Float {
-                        val startX = thumbRadiusPx
-                        val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
-                        return snapFraction((x - startX) / (endX - startX))
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        val startX = thumbRadiusPx
-                        val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
-                        val defaultX = defaultFrac?.let { startX + (endX - startX) * it }
-                        val downNearDefault =
-                            defaultValue != null &&
-                                defaultX != null &&
-                                kotlin.math.abs(down.position.x - defaultX) <= resetHitRadiusPx
-                        val touchSlop = viewConfiguration.touchSlop
-                        var dragged = false
-                        try {
-                            if (downNearDefault && defaultValue != null) {
-                                currentOnChange(defaultValue)
-                            } else {
-                                val initialFrac = xToFraction(down.position.x)
-                                currentOnChange(valueRange.start + initialFrac * span)
-                            }
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val activeChange = event.changes.firstOrNull { it.pressed } ?: break
-                                activeChange.consume()
-                                if (!dragged && kotlin.math.abs(activeChange.position.x - down.position.x) > touchSlop) {
-                                    dragged = true
-                                    currentOnDragStateChange?.invoke(true)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Canvas(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(height)
+                    .pointerInput(valueRange, steps, defaultValue, thumbRadiusPx, resetHitRadiusPx) {
+                        fun xToFraction(x: Float): Float {
+                            val startX = thumbRadiusPx
+                            val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
+                            return snapFraction((x - startX) / (endX - startX))
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            isPressed = true
+                            val startX = thumbRadiusPx
+                            val endX = (widthPx - thumbRadiusPx).coerceAtLeast(startX + 1f)
+                            val defaultX = defaultFrac?.let { startX + (endX - startX) * it }
+                            val downNearDefault =
+                                defaultValue != null &&
+                                    defaultX != null &&
+                                    kotlin.math.abs(down.position.x - defaultX) <= resetHitRadiusPx
+                            val touchSlop = viewConfiguration.touchSlop
+                            var dragged = false
+                            try {
+                                if (downNearDefault && defaultValue != null) {
+                                    currentOnChange(defaultValue)
+                                } else {
+                                    val initialFrac = xToFraction(down.position.x)
+                                    currentOnChange(valueRange.start + initialFrac * span)
                                 }
-                                if (!downNearDefault || dragged) {
-                                    val nextFrac = xToFraction(activeChange.position.x)
-                                    if (intervals == 0 || kotlin.math.abs(nextFrac - currentFraction) > 0.0001f) {
-                                        currentOnChange(valueRange.start + nextFrac * span)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val activeChange = event.changes.firstOrNull { it.pressed } ?: break
+                                    activeChange.consume()
+                                    if (!dragged && kotlin.math.abs(activeChange.position.x - down.position.x) > touchSlop) {
+                                        dragged = true
+                                        currentOnDragStateChange?.invoke(true)
+                                    }
+                                    if (!downNearDefault || dragged) {
+                                        val nextFrac = xToFraction(activeChange.position.x)
+                                        if (intervals == 0 || kotlin.math.abs(nextFrac - currentFraction) > 0.0001f) {
+                                            currentOnChange(valueRange.start + nextFrac * span)
+                                        }
                                     }
                                 }
+                            } finally {
+                                isPressed = false
+                                if (dragged) {
+                                    currentOnDragStateChange?.invoke(false)
+                                }
+                                currentOnFinish?.invoke()
                             }
-                        } finally {
-                            if (dragged) {
-                                currentOnDragStateChange?.invoke(false)
-                            }
-                            currentOnFinish?.invoke()
                         }
-                    }
-                },
-    ) {
-        val trackHeight = 4.dp.toPx()
-        val thumbRadius = 7.5.dp.toPx()
-        val ringStroke = 2.dp.toPx()
-        val startX = thumbRadius
-        val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
-        val trackWidth = endX - startX
-        val centerY = size.height / 2f
-        val thumbX = startX + trackWidth * fraction
-        val trackCorner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                    },
+        ) {
+            val trackHeight = 4.dp.toPx()
+            val thumbRadius = 7.5.dp.toPx()
+            val ringStroke = 2.dp.toPx()
+            val startX = thumbRadius
+            val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+            val trackWidth = endX - startX
+            val centerY = size.height / 2f
+            val thumbX = startX + trackWidth * fraction
+            val trackCorner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
-        drawRoundRect(
-            color = chrome.inkMuted.copy(alpha = 0.22f),
-            topLeft = Offset(startX, centerY - trackHeight / 2f),
-            size = Size(trackWidth, trackHeight),
-            cornerRadius = trackCorner,
-        )
-        val fillStartX: Float
-        val fillWidth: Float
-        if (bipolarOrigin != null) {
-            val originFrac = ((bipolarOrigin - valueRange.start) / span).coerceIn(0f, 1f)
-            val originX = startX + trackWidth * originFrac
-            fillStartX = minOf(originX, thumbX)
-            fillWidth = kotlin.math.abs(thumbX - originX)
-        } else {
-            fillStartX = startX
-            fillWidth = (thumbX - startX).coerceAtLeast(0f)
-        }
-        if (fillWidth > 0f) {
             drawRoundRect(
-                color = chrome.accent,
-                topLeft = Offset(fillStartX, centerY - trackHeight / 2f),
-                size = Size(fillWidth, trackHeight),
+                color = chrome.inkMuted.copy(alpha = 0.22f),
+                topLeft = Offset(startX, centerY - trackHeight / 2f),
+                size = Size(trackWidth, trackHeight),
                 cornerRadius = trackCorner,
             )
-        }
-        if (intervals > 0) {
-            val dotRadius = 1.4.dp.toPx()
-            for (i in 0..intervals) {
-                val stepFrac = i / intervals.toFloat()
-                if (defaultFrac != null && kotlin.math.abs(stepFrac - defaultFrac) < 0.001f) continue
-                val stepX = startX + trackWidth * stepFrac
-                val filled = stepFrac <= fraction + 0.001f
+            val fillStartX: Float
+            val fillWidth: Float
+            if (bipolarOrigin != null) {
+                val originFrac = ((bipolarOrigin - valueRange.start) / span).coerceIn(0f, 1f)
+                val originX = startX + trackWidth * originFrac
+                fillStartX = minOf(originX, thumbX)
+                fillWidth = kotlin.math.abs(thumbX - originX)
+            } else {
+                fillStartX = startX
+                fillWidth = (thumbX - startX).coerceAtLeast(0f)
+            }
+            if (fillWidth > 0f) {
+                drawRoundRect(
+                    color = chrome.accent,
+                    topLeft = Offset(fillStartX, centerY - trackHeight / 2f),
+                    size = Size(fillWidth, trackHeight),
+                    cornerRadius = trackCorner,
+                )
+            }
+            if (intervals > 0) {
+                val dotRadius = 1.4.dp.toPx()
+                for (i in 0..intervals) {
+                    val stepFrac = i / intervals.toFloat()
+                    if (defaultFrac != null && kotlin.math.abs(stepFrac - defaultFrac) < 0.001f) continue
+                    val stepX = startX + trackWidth * stepFrac
+                    val filled = stepFrac <= fraction + 0.001f
+                    drawCircle(
+                        color =
+                            if (filled) {
+                                chrome.surface.copy(alpha = 0.65f)
+                            } else {
+                                chrome.inkMuted.copy(alpha = 0.45f)
+                            },
+                        radius = dotRadius,
+                        center = Offset(stepX, centerY),
+                    )
+                }
+            }
+            if (defaultFrac != null) {
+                val defaultX = startX + trackWidth * defaultFrac
+                val tickWidth = 2.dp.toPx()
+                val tickHeight = 12.dp.toPx()
+                val isAtDefault = kotlin.math.abs(fraction - defaultFrac) < 0.015f
+                drawRoundRect(
+                    color = chrome.inkMuted.copy(alpha = if (isAtDefault) 0.48f else 0.80f),
+                    topLeft = Offset(defaultX - tickWidth / 2f, centerY - tickHeight / 2f),
+                    size = Size(tickWidth, tickHeight),
+                    cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),
+                )
+            }
+            val solidThumbAlpha = (1f - glassThumbAlpha).coerceIn(0f, 1f)
+            if (solidThumbAlpha > 0.02f) {
                 drawCircle(
-                    color =
-                        if (filled) {
-                            chrome.surface.copy(alpha = 0.65f)
-                        } else {
-                            chrome.inkMuted.copy(alpha = 0.45f)
-                        },
-                    radius = dotRadius,
-                    center = Offset(stepX, centerY),
+                    color = Color.Black.copy(alpha = 0.14f * solidThumbAlpha),
+                    radius = thumbRadius + ringStroke * 0.5f,
+                    center = Offset(thumbX, centerY + 1.dp.toPx()),
+                )
+                drawCircle(
+                    color = chrome.accent.copy(alpha = solidThumbAlpha),
+                    radius = thumbRadius,
+                    center = Offset(thumbX, centerY),
+                )
+                drawCircle(
+                    color = chrome.surface.copy(alpha = solidThumbAlpha),
+                    radius = thumbRadius,
+                    center = Offset(thumbX, centerY),
+                    style = Stroke(width = ringStroke),
                 )
             }
         }
-        if (defaultFrac != null) {
-            val defaultX = startX + trackWidth * defaultFrac
-            val tickWidth = 2.dp.toPx()
-            val tickHeight = 12.dp.toPx()
-            val isAtDefault = kotlin.math.abs(fraction - defaultFrac) < 0.015f
-            drawRoundRect(
-                color = chrome.inkMuted.copy(alpha = if (isAtDefault) 0.48f else 0.80f),
-                topLeft = Offset(defaultX - tickWidth / 2f, centerY - tickHeight / 2f),
-                size = Size(tickWidth, tickHeight),
-                cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),
+        if (glassThumbAlpha > 0.02f && widthPx > 1f) {
+            Box(
+                modifier =
+                    Modifier
+                        .offset(x = thumbCenterXDp - glassThumbWidth / 2f)
+                        .size(width = glassThumbWidth, height = glassThumbHeight)
+                        .graphicsLayer { alpha = glassThumbAlpha }
+                        .shadow(5.dp, CircleShape)
+                        .quietLiquidGlassActiveLens(active = true, shape = CircleShape, chrome = chrome),
             )
         }
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.14f),
-            radius = thumbRadius + ringStroke * 0.5f,
-            center = Offset(thumbX, centerY + 1.dp.toPx()),
-        )
-        drawCircle(
-            color = chrome.accent,
-            radius = thumbRadius,
-            center = Offset(thumbX, centerY),
-        )
-        drawCircle(
-            color = chrome.surface,
-            radius = thumbRadius,
-            center = Offset(thumbX, centerY),
-            style = Stroke(width = ringStroke),
-        )
     }
 }
 
@@ -481,6 +602,35 @@ fun QuietSegmentedControl(
     val segmentGap = 2.dp
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
+    val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
+    var isInteracting by remember { mutableStateOf(false) }
+    var isTransitioning by remember { mutableStateOf(false) }
+    var hasInitialized by remember { mutableStateOf(false) }
+    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val effectiveIndex = (dragIndex ?: clampedIndex).coerceIn(0, count - 1)
+    LaunchedEffect(clampedIndex) {
+        if (!hasInitialized) {
+            hasInitialized = true
+            return@LaunchedEffect
+        }
+        if (useLiquidGlass) {
+            isTransitioning = true
+            delay(260L)
+            isTransitioning = false
+        }
+    }
+    val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
+    val pillScaleX by animateFloatAsState(
+        targetValue = if (glassPillActive) 1.05f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet segmented pill scaleX",
+    )
+    val pillScaleY by animateFloatAsState(
+        targetValue = if (glassPillActive) 1.10f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet segmented pill scaleY",
+    )
 
     BoxWithConstraints(
         modifier =
@@ -488,38 +638,78 @@ fun QuietSegmentedControl(
                 .fillMaxWidth()
                 .clip(trackShape)
                 .background(trackFill, trackShape)
-                .padding(3.dp),
+                .pointerInput(count) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        isInteracting = true
+
+                        fun xToIndex(x: Float): Int {
+                            val width = size.width.toFloat().coerceAtLeast(1f)
+                            return ((x / width) * count).toInt().coerceIn(0, count - 1)
+                        }
+                        var latestIdx = xToIndex(down.position.x)
+                        dragIndex = latestIdx
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val activeChange = event.changes.firstOrNull { it.pressed } ?: break
+                                activeChange.consume()
+                                latestIdx = xToIndex(activeChange.position.x)
+                                dragIndex = latestIdx
+                            }
+                            currentOnSelect(latestIdx)
+                        } finally {
+                            isInteracting = false
+                            dragIndex = null
+                        }
+                    }
+                }.padding(3.dp),
     ) {
         val segmentWidth = ((maxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
         val pillOffset by animateDpAsState(
-            targetValue = (segmentWidth + segmentGap) * clampedIndex,
+            targetValue = (segmentWidth + segmentGap) * effectiveIndex,
             animationSpec =
                 spring(
                     stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = if (insideGlass) 0.78f else Spring.DampingRatioNoBouncy,
+                    dampingRatio = if (insideGlass || useLiquidGlass) 0.76f else Spring.DampingRatioNoBouncy,
                 ),
             label = "quiet segmented pill offset",
         )
         if (rowHeightPx > 0) {
-            Surface(
-                shape = pillShape,
-                color = pillFill,
-                border = pillBorder,
-                shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
-                tonalElevation = 0.dp,
-                modifier =
-                    Modifier
-                        .offset(x = pillOffset)
-                        .width(segmentWidth)
-                        .height(with(density) { rowHeightPx.toDp() }),
-            ) {}
+            val pillModifier =
+                Modifier
+                    .offset(x = pillOffset)
+                    .width(segmentWidth)
+                    .height(with(density) { rowHeightPx.toDp() })
+                    .graphicsLayer {
+                        scaleX = pillScaleX
+                        scaleY = pillScaleY
+                    }
+            if (glassPillActive) {
+                Box(
+                    modifier =
+                        pillModifier
+                            .shadow(4.dp, pillShape)
+                            .quietLiquidGlassActiveLens(active = true, shape = pillShape, chrome = chrome),
+                )
+            } else {
+                Surface(
+                    shape = pillShape,
+                    color = pillFill,
+                    border = pillBorder,
+                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
+                    tonalElevation = 0.dp,
+                    modifier = pillModifier,
+                ) {}
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth().onSizeChanged { rowHeightPx = it.height },
             horizontalArrangement = Arrangement.spacedBy(segmentGap),
         ) {
             items.forEachIndexed { index, label ->
-                val active = index == clampedIndex
+                val active = index == effectiveIndex
                 val textColor by animateColorAsState(
                     targetValue = if (active) chrome.ink else chrome.inkMuted,
                     label = "quiet segmented text",
@@ -529,10 +719,6 @@ fun QuietSegmentedControl(
                         Modifier
                             .weight(1f)
                             .clip(pillShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onSelect(index) }
                             .padding(vertical = verticalPadding, horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -600,20 +786,49 @@ private fun CompactQuietSegmentedControl(
             mutableStateListOf<Int>().apply { repeat(count) { add(0) } }
         }
     val gapPx = with(density) { segmentGap.toPx() }
+    val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
+    var isInteracting by remember { mutableStateOf(false) }
+    var isTransitioning by remember { mutableStateOf(false) }
+    var hasInitialized by remember { mutableStateOf(false) }
+    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val effectiveIndex = (dragIndex ?: clampedIndex).coerceIn(0, count - 1)
+    LaunchedEffect(clampedIndex) {
+        if (!hasInitialized) {
+            hasInitialized = true
+            return@LaunchedEffect
+        }
+        if (useLiquidGlass) {
+            isTransitioning = true
+            delay(260L)
+            isTransitioning = false
+        }
+    }
+    val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
+    val pillScaleX by animateFloatAsState(
+        targetValue = if (glassPillActive) 1.05f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet compact segmented pill scaleX",
+    )
+    val pillScaleY by animateFloatAsState(
+        targetValue = if (glassPillActive) 1.10f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet compact segmented pill scaleY",
+    )
     val targetOffsetDp =
         with(density) {
-            (segmentWidthsPx.take(clampedIndex).sum() + clampedIndex * gapPx).toDp()
+            (segmentWidthsPx.take(effectiveIndex).sum() + effectiveIndex * gapPx).toDp()
         }
     val targetWidthDp =
         with(density) {
-            segmentWidthsPx.getOrElse(clampedIndex) { 0 }.toDp()
+            segmentWidthsPx.getOrElse(effectiveIndex) { 0 }.toDp()
         }
     val pillOffset by animateDpAsState(
         targetValue = targetOffsetDp,
         animationSpec =
             spring(
                 stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = if (insideGlass) 0.78f else Spring.DampingRatioNoBouncy,
+                dampingRatio = if (insideGlass || useLiquidGlass) 0.76f else Spring.DampingRatioNoBouncy,
             ),
         label = "quiet compact segmented pill offset",
     )
@@ -622,7 +837,7 @@ private fun CompactQuietSegmentedControl(
         animationSpec =
             spring(
                 stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = if (insideGlass) 0.78f else Spring.DampingRatioNoBouncy,
+                dampingRatio = if (insideGlass || useLiquidGlass) 0.76f else Spring.DampingRatioNoBouncy,
             ),
         label = "quiet compact segmented pill width",
     )
@@ -632,21 +847,66 @@ private fun CompactQuietSegmentedControl(
             modifier
                 .clip(trackShape)
                 .background(trackFill, trackShape)
-                .padding(3.dp),
+                .pointerInput(count) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        isInteracting = true
+
+                        fun xToIndex(x: Float): Int {
+                            var cursor = 0f
+                            for (i in 0 until count) {
+                                val w = segmentWidthsPx.getOrElse(i) { 0 }.toFloat()
+                                if (x <= cursor + w + gapPx / 2f || i == count - 1) return i
+                                cursor += w + gapPx
+                            }
+                            return count - 1
+                        }
+                        var latestIdx = xToIndex(down.position.x)
+                        dragIndex = latestIdx
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val activeChange = event.changes.firstOrNull { it.pressed } ?: break
+                                activeChange.consume()
+                                latestIdx = xToIndex(activeChange.position.x)
+                                dragIndex = latestIdx
+                            }
+                            currentOnSelect(latestIdx)
+                        } finally {
+                            isInteracting = false
+                            dragIndex = null
+                        }
+                    }
+                }.padding(3.dp),
     ) {
         if (rowHeightPx > 0 && pillWidth > 0.dp) {
-            Surface(
-                shape = pillShape,
-                color = pillFill,
-                border = pillBorder,
-                shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
-                tonalElevation = 0.dp,
-                modifier =
-                    Modifier
-                        .offset(x = pillOffset)
-                        .width(pillWidth)
-                        .height(with(density) { rowHeightPx.toDp() }),
-            ) {}
+            val pillModifier =
+                Modifier
+                    .offset(x = pillOffset)
+                    .width(pillWidth)
+                    .height(with(density) { rowHeightPx.toDp() })
+                    .graphicsLayer {
+                        scaleX = pillScaleX
+                        scaleY = pillScaleY
+                    }
+            if (glassPillActive) {
+                Box(
+                    modifier =
+                        pillModifier
+                            .shadow(4.dp, pillShape)
+                            .quietLiquidGlassActiveLens(active = true, shape = pillShape, chrome = chrome),
+                )
+            } else {
+                Surface(
+                    shape = pillShape,
+                    color = pillFill,
+                    border = pillBorder,
+                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
+                    tonalElevation = 0.dp,
+                    modifier = pillModifier,
+                ) {}
+            }
         }
         Row(
             modifier = Modifier.onSizeChanged { rowHeightPx = it.height },
@@ -654,7 +914,7 @@ private fun CompactQuietSegmentedControl(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { index, label ->
-                val active = index == clampedIndex
+                val active = index == effectiveIndex
                 val textColor by animateColorAsState(
                     targetValue = if (active) chrome.ink else chrome.inkMuted,
                     label = "quiet compact segmented text",
@@ -667,10 +927,6 @@ private fun CompactQuietSegmentedControl(
                                     segmentWidthsPx[index] = size.width
                                 }
                             }.clip(pillShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onSelect(index) }
                             .padding(vertical = verticalPadding, horizontal = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -686,6 +942,47 @@ private fun CompactQuietSegmentedControl(
             }
         }
     }
+}
+
+/**
+ * Sheet and drawer gesture drag handle that morphs into a clear refractive Liquid Glass capsule
+ * while [active] (pressed or dragged) in Liquid Glass mode.
+ */
+@Composable
+fun QuietSheetDragHandle(
+    chrome: QuietChromeTokens,
+    active: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
+    val glassActive = active && useLiquidGlass
+    val handleWidth by animateDpAsState(
+        targetValue = if (glassActive) 48.dp else 36.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet drag handle width",
+    )
+    val handleHeight by animateDpAsState(
+        targetValue = if (glassActive) 10.dp else 4.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet drag handle height",
+    )
+    Box(
+        modifier =
+            modifier
+                .width(handleWidth)
+                .height(handleHeight)
+                .then(
+                    if (glassActive) {
+                        Modifier
+                            .shadow(4.dp, CircleShape)
+                            .quietLiquidGlassActiveLens(active = true, shape = CircleShape, chrome = chrome)
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(chrome.inkMuted.copy(alpha = 0.35f))
+                    },
+                ),
+    )
 }
 
 /**

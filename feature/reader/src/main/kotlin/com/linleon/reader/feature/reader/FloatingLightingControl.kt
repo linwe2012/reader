@@ -68,7 +68,9 @@ import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Sun
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.quietLiquidGlassActiveLens
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
@@ -435,6 +437,7 @@ internal fun FloatingLightingControl(
                     } else {
                         Alignment.TopEnd
                     }
+                val useActiveGlassHandle = isDragging && LocalQuietGlassLiquid.current
                 QuietGlassSurface(
                     chrome = chrome,
                     shape = handleShape,
@@ -445,6 +448,7 @@ internal fun FloatingLightingControl(
                             color = if (isDragging) chrome.accent else chrome.borderSubtle,
                         ),
                     shadowElevation = if (isDragging) 12.dp else 6.dp,
+                    glassEnabled = glassEnabled && !useActiveGlassHandle,
                     modifier =
                         Modifier
                             .graphicsLayer {
@@ -452,7 +456,11 @@ internal fun FloatingLightingControl(
                                 scaleY = dragScale
                             }.width(HANDLE_WIDTH_DP.dp)
                             .height(HANDLE_HEIGHT_DP.dp)
-                            .clip(handleShape)
+                            .quietLiquidGlassActiveLens(
+                                active = useActiveGlassHandle,
+                                shape = handleShape,
+                                chrome = chrome,
+                            ).clip(handleShape)
                             .pointerInput(Unit) {
                                 detectTapGestures(
                                     onTap = {

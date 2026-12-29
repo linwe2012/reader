@@ -2646,6 +2646,7 @@ fun LibraryBottomBar(
                             contentColor = chrome.ink,
                             border = BorderStroke(0.5.dp, chrome.borderSubtle),
                             shadowElevation = 14.dp,
+                            useThemeAppearance = true,
                             modifier = Modifier.matchParentSize(),
                         ) {
                             val currentInk = LocalQuietGlassContentColor.current
