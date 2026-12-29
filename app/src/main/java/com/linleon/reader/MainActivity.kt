@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -57,6 +58,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -91,6 +93,8 @@ import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.parseGlassTintHex
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
+import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
+import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderTheme
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.library.AboutScreen
@@ -113,6 +117,8 @@ import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.StorageCacheSettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
+import com.linleon.reader.feature.library.prewarmPbrCover
+import com.linleon.reader.feature.library.prewarmPbrCoverShader
 import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.feature.reader.EpubPageSnapshotCache
 import com.linleon.reader.feature.reader.GestureStudioScreen
@@ -143,6 +149,8 @@ import com.linleon.reader.feature.tts.TtsSettingsScreen
 import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppUpdateChecker
 import com.linleon.reader.model.Book
+import com.linleon.reader.model.BookCoverColorPresets
+import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
@@ -591,6 +599,18 @@ class MainActivity : AppCompatActivity() {
                     val shouldReduceMotion: () -> Boolean = {
                         !appSettings.animateBookOpenTransition || systemAnimatorDurationScale() == 0f
                     }
+                    // Defer Room lastOpenedAt writes until the open animation settles at OPEN so
+                    // the Library grid never re-sorts or recomposes underneath the opening cover.
+                    var pendingMarkOpenedBookId by remember { mutableStateOf<com.linleon.reader.model.BookId?>(null) }
+                    LaunchedEffect(bookStageController.phase, pendingMarkOpenedBookId) {
+                        val bookId = pendingMarkOpenedBookId ?: return@LaunchedEffect
+                        if (bookStageController.phase == BookStagePhase.OPEN) {
+                            pendingMarkOpenedBookId = null
+                            bookRepository.markOpened(bookId, System.currentTimeMillis())
+                        } else if (bookStageController.phase == BookStagePhase.CLOSED) {
+                            pendingMarkOpenedBookId = null
+                        }
+                    }
                     val openBookOnStage: (Book, String) -> Unit = { book, hostRoute ->
                         val canOpen =
                             !bookStageController.isTransitioning ||
@@ -613,9 +633,7 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 }
                             hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            scope.launch {
-                                bookRepository.markOpened(book.id, System.currentTimeMillis())
-                            }
+                            pendingMarkOpenedBookId = book.id
                             bookStageController.open(
                                 book = book,
                                 origin = origin,
@@ -656,9 +674,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     val finishScrubOpenBookOnStage: (Book, Boolean) -> Unit = { book, commit ->
                         if (commit) {
-                            scope.launch {
-                                bookRepository.markOpened(book.id, System.currentTimeMillis())
-                            }
+                            pendingMarkOpenedBookId = book.id
                         }
                         bookStageController.finishInteractiveOpen(
                             commit = commit,
@@ -848,6 +864,81 @@ class MainActivity : AppCompatActivity() {
                                             } else if (activeTab != "library" && activeTab !in uiState.readerSettings.libraryBarItems) {
                                                 activeTab = "library"
                                             }
+                                        }
+                                    }
+
+                                    // Pre-warm AGSL shaders and the top visible Library books' standard-res PBR maps
+                                    // once Library settles so opening a book from Library hits RAM on frame 0.
+                                    val libraryContext = LocalContext.current
+                                    val libraryCoverPalette = LocalReaderSemanticColors.current.coverPalette
+                                    val libraryFallbackColors =
+                                        MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                                    val libraryLightConfig = LocalCoverLightConfig.current
+                                    val prewarmCandidates =
+                                        remember(uiState.books, uiState.isLoading) {
+                                            if (uiState.isLoading) emptyList() else uiState.books.take(6)
+                                        }
+                                    LaunchedEffect(
+                                        prewarmCandidates,
+                                        uiState.readerSettings.bookCoverStyles,
+                                        libraryLightConfig,
+                                        libraryCoverPalette,
+                                        stageDensity,
+                                    ) {
+                                        if (prewarmCandidates.isEmpty()) return@LaunchedEffect
+                                        delay(450L)
+                                        withContext(Dispatchers.Default) {
+                                            prewarmPbrCoverShader()
+                                            prewarmPageLightingShader()
+                                        }
+                                        for (candidate in prewarmCandidates) {
+                                            if (bookStageController.isTransitioning) break
+                                            val style = uiState.readerSettings.coverStyleFor(candidate.id.value)
+                                            val needsPbr =
+                                                candidate.format != BookFormat.PDF &&
+                                                    (
+                                                        style.renderMode == BookCoverRenderMode.GENERATED ||
+                                                            candidate.effectiveCoverPath == null
+                                                    )
+                                            if (!needsPbr) continue
+                                            val defaultPair =
+                                                if (libraryCoverPalette.isEmpty()) {
+                                                    libraryFallbackColors
+                                                } else {
+                                                    libraryCoverPalette[
+                                                        candidate.id.value
+                                                            .hashCode()
+                                                            .mod(libraryCoverPalette.size),
+                                                    ]
+                                                }
+                                            val customHex = style.sanitizedColorHex
+                                            val paperColor =
+                                                if (customHex != null) {
+                                                    QuietReaderPalettes.parseHexColor(customHex)
+                                                } else {
+                                                    defaultPair.first
+                                                }
+                                            val autoInk =
+                                                if (customHex != null) {
+                                                    val inkHex = BookCoverColorPresets.contrastInkHex(customHex)
+                                                    QuietReaderPalettes.parseHexColor(inkHex)
+                                                } else {
+                                                    defaultPair.second
+                                                }
+                                            val inkColor =
+                                                style.sanitizedTextColorHex?.let {
+                                                    QuietReaderPalettes.parseHexColor(it)
+                                                } ?: autoInk
+                                            prewarmPbrCover(
+                                                context = libraryContext,
+                                                book = candidate,
+                                                bgColor = paperColor,
+                                                fgColor = inkColor,
+                                                coverStyle = style,
+                                                density = stageDensity,
+                                                lightConfig = libraryLightConfig,
+                                                highRes = false,
+                                            )
                                         }
                                     }
 
@@ -2656,9 +2747,10 @@ class MainActivity : AppCompatActivity() {
                                         ?: com.linleon.reader.model
                                             .BookCoverStyle(),
                                 useHighResCover =
-                                    appSettings.bookOpenRenderQuality.useHighResCover(
-                                        (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
-                                    ),
+                                    stageHostRoute == ROUTE_BOOK_DETAIL ||
+                                        appSettings.bookOpenRenderQuality.useHighResCover(
+                                            (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
+                                        ),
                                 onSeatDownHaptic = {
                                     hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 },

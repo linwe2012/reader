@@ -2727,6 +2727,16 @@ private fun AgslPageLightingOverlay(
     }
 }
 
+@Volatile
+private var pageLightingShaderWarmed = false
+
+/** Pre-compiles the page-lighting AGSL RuntimeShader once off the UI thread so first open from Library stays smooth. */
+internal fun prewarmPageLightingShader() {
+    if (pageLightingShaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    pageLightingShaderWarmed = true
+    runCatching { RuntimeShader(PAGE_LIGHTING_SHADOW_AGSL) }
+}
+
 private const val PAGE_LIGHTING_SHADOW_AGSL = """
     uniform float2 uResolution;
     uniform float3 uLightPos;

@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.library
 
+import android.content.Context
 import android.graphics.BitmapShader
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -42,6 +43,7 @@ import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.CoverLightConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.withPermit
@@ -51,6 +53,77 @@ import kotlin.math.roundToInt
 
 /** App-wide 3D reading-lamp point light configuration for PBR book covers. */
 val LocalCoverLightConfig = staticCompositionLocalOf { CoverLightConfig.DEFAULT }
+
+@Volatile
+private var pbrShaderWarmed = false
+
+/** Pre-compiles the cover AGSL RuntimeShader once off the UI thread so first open from Library stays smooth. */
+fun prewarmPbrCoverShader() {
+    if (pbrShaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    pbrShaderWarmed = true
+    runCatching { RuntimeShader(COVER_PBR_AGSL) }
+}
+
+/**
+ * Pre-warms a generated book cover's PBR map bundle in [GeneratedCoverCache] off the UI thread
+ * so opening a book from Library hits RAM immediately on frame 0.
+ */
+suspend fun prewarmPbrCover(
+    context: Context,
+    book: Book,
+    bgColor: Color,
+    fgColor: Color,
+    coverStyle: BookCoverStyle,
+    density: Float,
+    lightConfig: CoverLightConfig,
+    highRes: Boolean = false,
+) {
+    val resolvedMaterial = coverStyle.resolveMaterial()
+    val effectiveStyle =
+        if (coverStyle.materialAuto) coverStyle else coverStyle.copy(material = resolvedMaterial)
+    val formatText = if (book.format.name == "MARKDOWN") "MD" else book.format.name
+    val (bucketW, bucketH) = GeneratedCoverCache.bucketSize(compact = false, highRes = highRes)
+    val dBucket = GeneratedCoverCache.densityBucket(density)
+    val request =
+        CoverRenderRequest(
+            bookId = book.id.value,
+            title = book.effectiveTitle,
+            author = book.effectiveAuthor,
+            formatLabel = formatText,
+            bgColorArgb = bgColor.toArgb(),
+            fgColorArgb = fgColor.toArgb(),
+            style = effectiveStyle,
+            compact = false,
+            widthPx = bucketW,
+            heightPx = bucketH,
+            densityBucket = dBucket,
+            lightConfig = lightConfig.sanitized(),
+        )
+    val cacheKey = GeneratedCoverCache.computeKey(request)
+    if (GeneratedCoverCache.getPbrMemory(cacheKey) != null) return
+    val fromDisk = withContext(Dispatchers.IO) { GeneratedCoverCache.getPbrDisk(context, cacheKey) }
+    if (fromDisk != null) return
+    CoverMaterialCache.ensureReady(context)
+    if (!currentCoroutineContext().isActive) return
+    val rendered =
+        BookCoverPbrRenderer.renderSemaphore.withPermit {
+            withContext(Dispatchers.Default) {
+                val tile = CoverMaterialCache.pbrTile(resolvedMaterial)
+                BookCoverPbrRenderer.renderBundle(request, tile)
+            }
+        }
+    if (!currentCoroutineContext().isActive) {
+        rendered.albedo.recycle()
+        rendered.normal.recycle()
+        rendered.orm.recycle()
+        rendered.preview.recycle()
+        return
+    }
+    val stored = GeneratedCoverCache.putPbr(context, cacheKey, rendered, persistToDisk = false)
+    withContext(Dispatchers.IO) {
+        GeneratedCoverCache.persistPbrDisk(context, cacheKey, stored)
+    }
+}
 
 /** Selects which PBR map channel is displayed on the live 3D cover mesh/preview. */
 enum class PbrInspectChannel(

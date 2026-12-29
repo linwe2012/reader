@@ -988,6 +988,7 @@ fun BookDetailScreen(
                                 bgColor = activeSwatchColor,
                                 fgColor = heroInk,
                                 coverStyle = coverStyle,
+                                highRes = true,
                                 rotationYDegProvider = {
                                     90f * turnProgress.value.coerceIn(0f, 1f) + frontOverDragDeg.value + tiltY
                                 },
