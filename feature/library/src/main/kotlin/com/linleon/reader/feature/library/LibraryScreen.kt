@@ -146,6 +146,8 @@ import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
@@ -154,7 +156,9 @@ import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
+import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
@@ -2489,42 +2493,14 @@ fun LibraryBottomBar(
         val chrome = rememberMaterialQuietChrome()
         val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
         val density = LocalDensity.current
-        val edgeFadeColor =
-            MaterialTheme.colorScheme.background.copy(
-                alpha = if (glassPolicy.allowBackdropEffects) 0.72f else 0.95f,
-            )
-        val edgeFadeExtraTopDp = 24.dp
         Box(
             modifier = modifier.fillMaxWidth(),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            // Non-interactive scroll-edge gradient fade kept strictly inside layout bounds so
-            // layer snapshots and clips never slice a sharp horizontal edge across the fade.
-            Box(
-                modifier =
-                    Modifier
-                        .matchParentSize()
-                        .drawBehind {
-                            drawRect(
-                                brush =
-                                    Brush.verticalGradient(
-                                        colorStops =
-                                            arrayOf(
-                                                0.0f to Color.Transparent,
-                                                0.55f to edgeFadeColor.copy(alpha = edgeFadeColor.alpha * 0.65f),
-                                                1.0f to edgeFadeColor,
-                                            ),
-                                        startY = 0f,
-                                        endY = size.height,
-                                    ),
-                            )
-                        },
-            )
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = edgeFadeExtraTopDp)
                         .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
@@ -2572,12 +2548,30 @@ fun LibraryBottomBar(
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
                 val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
                 val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.74f) ?: MaterialTheme.colorScheme.onSurfaceVariant
+                val glassEnabled = LocalQuietGlassEnabled.current
+                val liquidGlass = LocalQuietGlassLiquid.current
+                val useTopLens = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction
+                val barLensBackdrop = rememberQuietGlassLensBackdrop()
 
-                Box(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
+                BoxWithConstraints(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 460.dp),
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        // Base floating glass bar pill
+                    val tabCount = tabs.size.coerceAtLeast(1)
+                    val innerMaxWidth = (maxWidth - 12.dp).coerceAtLeast(0.dp)
+                    val slotWidth = innerMaxWidth / tabCount
+                    val slotWidthPx = with(density) { slotWidth.toPx() }
+                    val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
+
+                    // Base floating glass bar + flat rest pill + tab icons/labels captured for the active lens overlay
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .captureQuietGlassLensBackdrop(barLensBackdrop, enabled = useTopLens),
+                    ) {
                         QuietGlassSurface(
                             chrome = chrome,
                             shape = CircleShape,
@@ -2593,7 +2587,7 @@ fun LibraryBottomBar(
                             }
                         }
 
-                        BoxWithConstraints(
+                        Box(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -2637,22 +2631,17 @@ fun LibraryBottomBar(
                                         )
                                     },
                         ) {
-                            val tabCount = tabs.size.coerceAtLeast(1)
-                            val slotWidth = maxWidth / tabCount
-                            val slotWidthPx = with(density) { slotWidth.toPx() }
-                            // Spring-animated Liquid Glass droplet behind the active tab so icons/labels stay razor sharp
+                            // Flat translucent inset pill behind the active tab at rest (zero refraction, zero color splitting)
                             QuietGlassLensPill(
                                 isBackdropDark = isBackdropDark,
-                                expandProgress = lensExpand,
+                                expandProgress = 0f,
                                 modifier =
                                     Modifier
                                         .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
                                         .width(slotWidth)
                                         .height(48.dp)
                                         .graphicsLayer {
-                                            scaleX = lensScaleX
-                                            scaleY = lensScaleY
-                                            clip = false
+                                            alpha = restPillAlpha
                                         },
                             )
                             Row(
@@ -2684,6 +2673,26 @@ fun LibraryBottomBar(
                                 }
                             }
                         }
+                    }
+
+                    // Active clear Liquid Glass lens floating ABOVE the captured bar & icons during press/drag/slide
+                    if (useTopLens && lensExpand > 0.01f) {
+                        QuietGlassLensPill(
+                            isBackdropDark = isBackdropDark,
+                            expandProgress = lensExpand,
+                            lensBackdrop = barLensBackdrop,
+                            modifier =
+                                Modifier
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
+                                    .width(slotWidth)
+                                    .height(48.dp)
+                                    .graphicsLayer {
+                                        scaleX = lensScaleX
+                                        scaleY = lensScaleY
+                                        clip = false
+                                    },
+                        )
                     }
                 }
             }
