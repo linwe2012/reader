@@ -371,6 +371,9 @@ class DataStoreReaderSettingsRepository(
             overlayLiquidHighlight =
                 (prefs[KEY_OVERLAY_LIQUID_HIGHLIGHT] ?: defaults.overlayLiquidHighlight)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidWiggle =
+                (prefs[KEY_OVERLAY_LIQUID_WIGGLE] ?: defaults.overlayLiquidWiggle)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_WIGGLE, ReaderSettings.MAX_OVERLAY_LIQUID_WIGGLE),
             overlayLiquidCornerRadiusDp =
                 (prefs[KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP] ?: defaults.overlayLiquidCornerRadiusDp)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
@@ -666,6 +669,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_OVERLAY_LIQUID_REFRACTION] = settings.sanitizedOverlayLiquidRefraction
         prefs[KEY_OVERLAY_LIQUID_DISPERSION] = settings.sanitizedOverlayLiquidDispersion
         prefs[KEY_OVERLAY_LIQUID_HIGHLIGHT] = settings.sanitizedOverlayLiquidHighlight
+        prefs[KEY_OVERLAY_LIQUID_WIGGLE] = settings.sanitizedOverlayLiquidWiggle
         prefs[KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP] = settings.sanitizedOverlayLiquidCornerRadiusDp
         prefs[KEY_OVERLAY_GLASS_TINT_HEX] = settings.overlayGlassTintHex.orEmpty()
         prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
@@ -861,6 +865,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_OVERLAY_LIQUID_REFRACTION = floatPreferencesKey("overlay_liquid_refraction")
         private val KEY_OVERLAY_LIQUID_DISPERSION = floatPreferencesKey("overlay_liquid_dispersion")
         private val KEY_OVERLAY_LIQUID_HIGHLIGHT = floatPreferencesKey("overlay_liquid_highlight")
+        private val KEY_OVERLAY_LIQUID_WIGGLE = floatPreferencesKey("overlay_liquid_wiggle")
         private val KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP = floatPreferencesKey("overlay_liquid_corner_radius_dp")
         private val KEY_OVERLAY_GLASS_TINT_HEX = stringPreferencesKey("overlay_glass_tint_hex")
         private val KEY_TTS_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("tts_overlay_blur_enabled")

@@ -106,6 +106,7 @@ class RoomAppDataBackupManagerTest {
                     overlayLiquidRefraction = 0.72f,
                     overlayLiquidDispersion = 0.05f,
                     overlayLiquidHighlight = 1.05f,
+                    overlayLiquidWiggle = 0.82f,
                     overlayLiquidCornerRadiusDp = 20f,
                     overlayGlassTintHex = "#2A4D69",
                     ttsOverlayBlurEnabled = true,
@@ -264,6 +265,7 @@ class RoomAppDataBackupManagerTest {
             assertEquals(0.72f, restoredSettings.overlayLiquidRefraction, 0.001f)
             assertEquals(0.05f, restoredSettings.overlayLiquidDispersion, 0.001f)
             assertEquals(1.05f, restoredSettings.overlayLiquidHighlight, 0.001f)
+            assertEquals(0.82f, restoredSettings.overlayLiquidWiggle, 0.001f)
             assertEquals(20f, restoredSettings.overlayLiquidCornerRadiusDp, 0.001f)
             assertEquals("#2A4D69", restoredSettings.overlayGlassTintHex)
             assertTrue(restoredSettings.ttsOverlayBlurEnabled)

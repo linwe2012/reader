@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
@@ -56,6 +57,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -415,6 +418,7 @@ class MainActivity : AppCompatActivity() {
                             liquidRefraction = appSettings.sanitizedOverlayLiquidRefraction,
                             liquidDispersion = appSettings.sanitizedOverlayLiquidDispersion,
                             liquidHighlight = appSettings.sanitizedOverlayLiquidHighlight,
+                            liquidWiggle = appSettings.sanitizedOverlayLiquidWiggle,
                             liquidCornerRadiusDp = appSettings.sanitizedOverlayLiquidCornerRadiusDp,
                             tintColor = parseGlassTintHex(appSettings.overlayGlassTintHex),
                         )
@@ -1488,6 +1492,16 @@ class MainActivity : AppCompatActivity() {
                                         }
                                         if (isFloatingBar) {
                                             var floatingBarHeightPx by remember { mutableStateOf(0) }
+                                            var floatingBarSizePx by remember { mutableStateOf(IntSize.Zero) }
+                                            val barSnapshotLayer = rememberGraphicsLayer()
+                                            val barSnapshotRecorded = remember { booleanArrayOf(false) }
+                                            val freezeGlassBar =
+                                                isStageOnTop &&
+                                                    appGlassEnabled &&
+                                                    barSnapshotRecorded[0] &&
+                                                    floatingBarSizePx.width > 0 &&
+                                                    floatingBarSizePx.height > 0
+                                            val captureLiveGlass = showBottomNav && !freezeGlassBar
                                             val floatingBarClearance =
                                                 if (showBottomNav) {
                                                     if (floatingBarHeightPx > 0) {
@@ -1507,9 +1521,9 @@ class MainActivity : AppCompatActivity() {
                                                             .fillMaxSize()
                                                             .captureQuietGlassBackdrop(
                                                                 state = tabBackdropState,
-                                                                enabled = appGlassEnabled && showBottomNav,
-                                                                captureVitro = appLiquidGlass && showBottomNav,
-                                                                captureFrosted = appGlassEnabled && !appLiquidGlass && showBottomNav,
+                                                                enabled = appGlassEnabled && captureLiveGlass,
+                                                                captureVitro = appLiquidGlass && captureLiveGlass,
+                                                                captureFrosted = appGlassEnabled && !appLiquidGlass && captureLiveGlass,
                                                             ).background(androidx.compose.material3.MaterialTheme.colorScheme.background),
                                                 ) {
                                                     CompositionLocalProvider(
@@ -1519,27 +1533,59 @@ class MainActivity : AppCompatActivity() {
                                                     }
                                                 }
                                                 if (showBottomNav) {
-                                                    CompositionLocalProvider(
-                                                        LocalQuietGlassBackdrop provides tabBackdropState,
-                                                        LocalQuietGlassEnabled provides appGlassEnabled,
-                                                        LocalQuietGlassLiquid provides appLiquidGlass,
-                                                    ) {
-                                                        com.linleon.reader.feature.library.LibraryBottomBar(
-                                                            enabledItems = uiState.readerSettings.libraryBarItems,
-                                                            activeKey = activeTab,
-                                                            floatingPill = true,
-                                                            onLibrary = { switchTab("library") },
-                                                            onCollections = { switchTab("collections") },
-                                                            onSources = { switchTab("sources") },
-                                                            onScan = { switchTab("scan") },
-                                                            onToolbox = { switchTab("toolbox") },
-                                                            onStats = { switchTab("stats") },
-                                                            onSettings = { switchTab("settings") },
+                                                    if (freezeGlassBar) {
+                                                        val barDensity = androidx.compose.ui.platform.LocalDensity.current
+                                                        val barWidthDp = with(barDensity) { floatingBarSizePx.width.toDp() }
+                                                        val barHeightDp = with(barDensity) { floatingBarSizePx.height.toDp() }
+                                                        // Replays the already-recorded GPU RenderNode with zero CPU readback
+                                                        // and zero live Vitro backdrop/shader work during book transitions.
+                                                        Box(
                                                             modifier =
                                                                 Modifier
                                                                     .align(Alignment.BottomCenter)
-                                                                    .onSizeChanged { floatingBarHeightPx = it.height },
+                                                                    .size(
+                                                                        width = barWidthDp,
+                                                                        height = barHeightDp,
+                                                                    ).drawWithContent {
+                                                                        drawLayer(barSnapshotLayer)
+                                                                    },
                                                         )
+                                                    } else {
+                                                        CompositionLocalProvider(
+                                                            LocalQuietGlassBackdrop provides tabBackdropState,
+                                                            LocalQuietGlassEnabled provides appGlassEnabled,
+                                                            LocalQuietGlassLiquid provides appLiquidGlass,
+                                                        ) {
+                                                            com.linleon.reader.feature.library.LibraryBottomBar(
+                                                                enabledItems = uiState.readerSettings.libraryBarItems,
+                                                                activeKey = activeTab,
+                                                                floatingPill = true,
+                                                                onLibrary = { switchTab("library") },
+                                                                onCollections = { switchTab("collections") },
+                                                                onSources = { switchTab("sources") },
+                                                                onScan = { switchTab("scan") },
+                                                                onToolbox = { switchTab("toolbox") },
+                                                                onStats = { switchTab("stats") },
+                                                                onSettings = { switchTab("settings") },
+                                                                modifier =
+                                                                    Modifier
+                                                                        .align(Alignment.BottomCenter)
+                                                                        .onSizeChanged { size ->
+                                                                            floatingBarHeightPx = size.height
+                                                                            floatingBarSizePx = size
+                                                                        }.drawWithContent {
+                                                                            if (appGlassEnabled && size.width > 0f && size.height > 0f) {
+                                                                                barSnapshotLayer.record {
+                                                                                    this@drawWithContent.drawContent()
+                                                                                }
+                                                                                barSnapshotRecorded[0] = true
+                                                                                drawLayer(barSnapshotLayer)
+                                                                            } else {
+                                                                                drawContent()
+                                                                            }
+                                                                        },
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

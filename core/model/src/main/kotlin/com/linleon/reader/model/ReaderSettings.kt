@@ -398,6 +398,7 @@ data class ReaderSettings(
     val overlayLiquidRefraction: Float = DEFAULT_OVERLAY_LIQUID_REFRACTION,
     val overlayLiquidDispersion: Float = DEFAULT_OVERLAY_LIQUID_DISPERSION,
     val overlayLiquidHighlight: Float = DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+    val overlayLiquidWiggle: Float = DEFAULT_OVERLAY_LIQUID_WIGGLE,
     val overlayLiquidCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
     val overlayGlassTintHex: String? = null,
     val ttsOverlayBlurEnabled: Boolean = true,
@@ -569,6 +570,9 @@ data class ReaderSettings(
 
     val sanitizedOverlayLiquidHighlight: Float
         get() = overlayLiquidHighlight.coerceIn(MIN_OVERLAY_LIQUID_HIGHLIGHT, MAX_OVERLAY_LIQUID_HIGHLIGHT)
+
+    val sanitizedOverlayLiquidWiggle: Float
+        get() = overlayLiquidWiggle.coerceIn(MIN_OVERLAY_LIQUID_WIGGLE, MAX_OVERLAY_LIQUID_WIGGLE)
 
     val sanitizedOverlayLiquidCornerRadiusDp: Float
         get() = overlayLiquidCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
@@ -908,6 +912,9 @@ data class ReaderSettings(
         const val MIN_OVERLAY_LIQUID_HIGHLIGHT = 0.0f
         const val MAX_OVERLAY_LIQUID_HIGHLIGHT = 1.5f
         const val DEFAULT_OVERLAY_LIQUID_HIGHLIGHT = 0.85f
+        const val MIN_OVERLAY_LIQUID_WIGGLE = 0.0f
+        const val MAX_OVERLAY_LIQUID_WIGGLE = 1.0f
+        const val DEFAULT_OVERLAY_LIQUID_WIGGLE = 0.55f
         const val MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP = 8f
         const val MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP = 32f
         const val DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP = 24f

@@ -145,6 +145,7 @@ import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
@@ -2505,6 +2506,9 @@ fun LibraryBottomBar(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                val wiggle = LocalQuietGlassConfig.current.liquidWiggle.coerceIn(0f, 1f)
+                val indexDamping = 0.92f + (0.42f - 0.92f) * wiggle
+                val expandDamping = 0.88f + (0.40f - 0.88f) * wiggle
                 var isBarPressed by remember { mutableStateOf(false) }
                 var dragIndex by remember { mutableStateOf<Float?>(null) }
                 val targetIndex = dragIndex ?: selectedIndex.toFloat()
@@ -2515,7 +2519,7 @@ fun LibraryBottomBar(
                             snap()
                         } else {
                             spring(
-                                dampingRatio = 0.72f,
+                                dampingRatio = indexDamping,
                                 stiffness = Spring.StiffnessMediumLow,
                             )
                         },
@@ -2531,19 +2535,25 @@ fun LibraryBottomBar(
                             snap()
                         } else {
                             spring(
-                                dampingRatio = 0.62f,
+                                dampingRatio = expandDamping,
                                 stiffness = Spring.StiffnessMediumLow,
                             )
                         },
                     label = "floating_pill_lens_expand",
                 )
+                val travelStretch = (travelDistance * (0.04f + 0.16f * wiggle)).coerceAtMost(0.08f + 0.18f * wiggle)
                 val lensScaleX =
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        1f + 0.16f * lensExpand + (travelDistance * 0.10f).coerceAtMost(0.14f)
+                        1f + 0.16f * lensExpand + travelStretch
                     }
-                val lensScaleY = if (glassPolicy.reduceMotion) 1f else 1f + 0.28f * lensExpand
+                val lensScaleY =
+                    if (glassPolicy.reduceMotion) {
+                        1f
+                    } else {
+                        (1f + 0.28f * lensExpand - travelStretch * 0.45f).coerceAtLeast(1f)
+                    }
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
                 val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)

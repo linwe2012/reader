@@ -534,6 +534,7 @@ class RoomAppDataBackupManager(
             .put("overlayLiquidRefraction", s.sanitizedOverlayLiquidRefraction.toDouble())
             .put("overlayLiquidDispersion", s.sanitizedOverlayLiquidDispersion.toDouble())
             .put("overlayLiquidHighlight", s.sanitizedOverlayLiquidHighlight.toDouble())
+            .put("overlayLiquidWiggle", s.sanitizedOverlayLiquidWiggle.toDouble())
             .put("overlayLiquidCornerRadiusDp", s.sanitizedOverlayLiquidCornerRadiusDp.toDouble())
             .put("overlayGlassTintHex", s.overlayGlassTintHex ?: JSONObject.NULL)
             .put("ttsOverlayBlurEnabled", s.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID)
@@ -817,6 +818,10 @@ class RoomAppDataBackupManager(
                 o
                     .optFloat("overlayLiquidHighlight", base.overlayLiquidHighlight)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidWiggle =
+                o
+                    .optFloat("overlayLiquidWiggle", base.overlayLiquidWiggle)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_WIGGLE, ReaderSettings.MAX_OVERLAY_LIQUID_WIGGLE),
             overlayLiquidCornerRadiusDp =
                 o
                     .optFloat("overlayLiquidCornerRadiusDp", base.overlayLiquidCornerRadiusDp)

@@ -105,6 +105,7 @@ fun OverlayGlassSettingsScreen(
                 liquidRefraction = settings.sanitizedOverlayLiquidRefraction,
                 liquidDispersion = settings.sanitizedOverlayLiquidDispersion,
                 liquidHighlight = settings.sanitizedOverlayLiquidHighlight,
+                liquidWiggle = settings.sanitizedOverlayLiquidWiggle,
                 liquidCornerRadiusDp = settings.sanitizedOverlayLiquidCornerRadiusDp,
                 tintColor = parseGlassTintHex(settings.overlayGlassTintHex),
             )
@@ -403,6 +404,17 @@ fun OverlayGlassSettingsScreen(
                         )
                         QuietHairlineDivider(chrome)
                         GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_wiggle),
+                            valueText = "${(settings.sanitizedOverlayLiquidWiggle * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidWiggle,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_WIGGLE..ReaderSettings.MAX_OVERLAY_LIQUID_WIGGLE,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidWiggle = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
                             label = stringResource(UiR.string.tts_player_corner_radius),
                             valueText = "${settings.sanitizedOverlayLiquidCornerRadiusDp.roundToInt()}dp",
                             value = settings.sanitizedOverlayLiquidCornerRadiusDp,
@@ -430,6 +442,7 @@ fun OverlayGlassSettingsScreen(
                                         overlayLiquidRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
                                         overlayLiquidDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
                                         overlayLiquidHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+                                        overlayLiquidWiggle = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
                                         overlayLiquidCornerRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
                                         overlayGlassTintHex = null,
                                     )

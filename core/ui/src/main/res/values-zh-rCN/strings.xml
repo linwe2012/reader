@@ -1369,6 +1369,7 @@
     <string name="glass_studio_refraction">折射强度</string>
     <string name="glass_studio_dispersion">色散彩虹</string>
     <string name="glass_studio_highlight">边缘高光</string>
+    <string name="glass_studio_wiggle">弹性摇晃</string>
     <string name="glass_studio_reset_mode">恢复默认</string>
     <string name="glass_studio_preview_card_title">实时玻璃预览</string>
     <string name="glass_studio_preview_solid_title">纯色预览</string>
