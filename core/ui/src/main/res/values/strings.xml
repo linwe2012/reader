@@ -1175,6 +1175,7 @@
     <string name="tts_player_transparency">Transparency</string>
     <string name="tts_player_blur_radius">Blur radius</string>
     <string name="tts_player_depth">3D depth</string>
+    <string name="tts_player_style_auto_short">Auto</string>
     <string name="tts_player_style_frosted_short">Frosted</string>
     <string name="tts_player_glass_style">Glass effect</string>
     <string name="tts_player_style_liquid_short">Liquid glass</string>
@@ -1375,6 +1376,9 @@
     <string name="glass_studio_section_active_lens">Active lens (moving pill)</string>
     <string name="glass_studio_tab_regular">Regular glass</string>
     <string name="glass_studio_tab_active_lens">Active lens</string>
+    <string name="glass_studio_tab_large_area">Large area</string>
+    <string name="glass_studio_preview_large_title">Large area glass</string>
+    <string name="glass_studio_preview_large_sub">Higher blur for sheets, drawers, and text-heavy panels.</string>
     <string name="glass_studio_reset_mode">Reset to defaults</string>
     <string name="glass_studio_preview_card_title">Live glass preview</string>
     <string name="glass_studio_preview_solid_title">Solid preview</string>

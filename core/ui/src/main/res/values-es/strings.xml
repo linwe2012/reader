@@ -1151,6 +1151,7 @@
     <string name="tts_player_transparency">Transparencia</string>
     <string name="tts_player_blur_radius">Radio de desenfoque</string>
     <string name="tts_player_depth">Relieve 3D</string>
+    <string name="tts_player_style_auto_short">Auto</string>
     <string name="tts_player_style_frosted_short">Esmerilado</string>
     <string name="tts_player_glass_style">Efecto de cristal</string>
     <string name="tts_player_style_liquid_short">Cristal líquido</string>
@@ -1375,6 +1376,9 @@
     <string name="glass_studio_section_active_lens">Lente activa (píldora móvil)</string>
     <string name="glass_studio_tab_regular">Vidrio normal</string>
     <string name="glass_studio_tab_active_lens">Lente activa</string>
+    <string name="glass_studio_tab_large_area">Área grande</string>
+    <string name="glass_studio_preview_large_title">Cristal de área grande</string>
+    <string name="glass_studio_preview_large_sub">Mayor desenfoque para paneles, cajones y vistas con mucho texto.</string>
     <string name="glass_studio_reset_mode">Restablecer valores</string>
     <string name="glass_studio_preview_card_title">Vista previa de cristal</string>
     <string name="glass_studio_preview_solid_title">Vista previa sólida</string>

@@ -113,6 +113,14 @@ class RoomAppDataBackupManagerTest {
                     overlayLiquidLensHighlight = 0.95f,
                     overlayLiquidWiggle = 0.82f,
                     overlayLiquidCornerRadiusDp = 20f,
+                    overlayLiquidLargeBlurRadiusDp = 28f,
+                    overlayLiquidLargeDimLevel = 0.24f,
+                    overlayLiquidLargeTransparency = 0.42f,
+                    overlayLiquidLargeRefractionHeightDp = 12f,
+                    overlayLiquidLargeRefraction = 0.34f,
+                    overlayLiquidLargeDispersion = 0.04f,
+                    overlayLiquidLargeHighlight = 0.78f,
+                    overlayLiquidLargeCornerRadiusDp = 26f,
                     overlayGlassTintHex = "#2A4D69",
                     ttsOverlayBlurEnabled = true,
                     ttsPlayerGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
@@ -277,6 +285,14 @@ class RoomAppDataBackupManagerTest {
             assertEquals(0.95f, restoredSettings.overlayLiquidLensHighlight, 0.001f)
             assertEquals(0.82f, restoredSettings.overlayLiquidWiggle, 0.001f)
             assertEquals(20f, restoredSettings.overlayLiquidCornerRadiusDp, 0.001f)
+            assertEquals(28f, restoredSettings.overlayLiquidLargeBlurRadiusDp, 0.001f)
+            assertEquals(0.24f, restoredSettings.overlayLiquidLargeDimLevel, 0.001f)
+            assertEquals(0.42f, restoredSettings.overlayLiquidLargeTransparency, 0.001f)
+            assertEquals(12f, restoredSettings.overlayLiquidLargeRefractionHeightDp, 0.001f)
+            assertEquals(0.34f, restoredSettings.overlayLiquidLargeRefraction, 0.001f)
+            assertEquals(0.04f, restoredSettings.overlayLiquidLargeDispersion, 0.001f)
+            assertEquals(0.78f, restoredSettings.overlayLiquidLargeHighlight, 0.001f)
+            assertEquals(26f, restoredSettings.overlayLiquidLargeCornerRadiusDp, 0.001f)
             assertEquals("#2A4D69", restoredSettings.overlayGlassTintHex)
             assertTrue(restoredSettings.ttsOverlayBlurEnabled)
             assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, restoredSettings.ttsPlayerGlassStyle)

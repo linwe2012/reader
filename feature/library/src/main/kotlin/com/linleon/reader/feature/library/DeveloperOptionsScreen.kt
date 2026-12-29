@@ -59,8 +59,8 @@ fun DeveloperOptionsScreen(
         )
     val glassStyleLabel =
         when (settings.effectiveReaderOverlayGlassStyle) {
+            TtsPlayerGlassStyle.AUTO, TtsPlayerGlassStyle.FROSTED -> stringResource(UiR.string.tts_player_style_frosted_short)
             TtsPlayerGlassStyle.SOLID -> stringResource(UiR.string.tts_player_style_solid_short)
-            TtsPlayerGlassStyle.FROSTED -> stringResource(UiR.string.tts_player_style_frosted_short)
             TtsPlayerGlassStyle.LIQUID_GLASS -> stringResource(UiR.string.tts_player_style_liquid_short)
         }
 

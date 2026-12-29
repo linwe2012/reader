@@ -1159,6 +1159,7 @@
     <string name="tts_player_transparency">透明度</string>
     <string name="tts_player_blur_radius">ぼかし半径</string>
     <string name="tts_player_depth">立体感</string>
+    <string name="tts_player_style_auto_short">自動</string>
     <string name="tts_player_style_frosted_short">すりガラス</string>
     <string name="tts_player_glass_style">ガラス効果</string>
     <string name="tts_player_style_liquid_short">リキッド</string>
@@ -1369,6 +1370,9 @@
     <string name="glass_studio_section_active_lens">アクティブレンズ（移動ピル）</string>
     <string name="glass_studio_tab_regular">レギュラーガラス</string>
     <string name="glass_studio_tab_active_lens">アクティブレンズ</string>
+    <string name="glass_studio_tab_large_area">大面積パネル</string>
+    <string name="glass_studio_preview_large_title">大面積リキッドガラス</string>
+    <string name="glass_studio_preview_large_sub">シートやドロワー、本文が多いパネル向けに強めのぼかしを適用。</string>
     <string name="glass_studio_reset_mode">デフォルトに戻す</string>
     <string name="glass_studio_preview_card_title">ライブガラスプレビュー</string>
     <string name="glass_studio_preview_solid_title">ソリッドプレビュー</string>

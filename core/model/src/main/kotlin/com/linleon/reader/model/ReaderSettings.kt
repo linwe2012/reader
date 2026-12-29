@@ -179,6 +179,7 @@ enum class ChineseScriptMode(
 
 /** Surface glass style for the TTS player, voice drawer, and voice popover. */
 enum class TtsPlayerGlassStyle {
+    AUTO,
     SOLID,
     FROSTED,
     LIQUID_GLASS,
@@ -405,9 +406,17 @@ data class ReaderSettings(
     val overlayLiquidLensHighlight: Float = DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
     val overlayLiquidWiggle: Float = DEFAULT_OVERLAY_LIQUID_WIGGLE,
     val overlayLiquidCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
+    val overlayLiquidLargeBlurRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP,
+    val overlayLiquidLargeDimLevel: Float = DEFAULT_OVERLAY_LIQUID_LARGE_DIM_LEVEL,
+    val overlayLiquidLargeTransparency: Float = DEFAULT_OVERLAY_LIQUID_LARGE_TRANSPARENCY,
+    val overlayLiquidLargeRefractionHeightDp: Float = DEFAULT_OVERLAY_LIQUID_LARGE_REFRACTION_HEIGHT_DP,
+    val overlayLiquidLargeRefraction: Float = DEFAULT_OVERLAY_LIQUID_LARGE_REFRACTION,
+    val overlayLiquidLargeDispersion: Float = DEFAULT_OVERLAY_LIQUID_LARGE_DISPERSION,
+    val overlayLiquidLargeHighlight: Float = DEFAULT_OVERLAY_LIQUID_LARGE_HIGHLIGHT,
+    val overlayLiquidLargeCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP,
     val overlayGlassTintHex: String? = null,
     val ttsOverlayBlurEnabled: Boolean = true,
-    val ttsPlayerGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.FROSTED,
+    val ttsPlayerGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
     val ttsPlayerDimLevel: Float = DEFAULT_TTS_PLAYER_DIM_LEVEL,
     val ttsPlayerTransparency: Float = DEFAULT_TTS_PLAYER_TRANSPARENCY,
     val ttsPlayerBlurRadiusDp: Float = DEFAULT_TTS_PLAYER_BLUR_RADIUS_DP,
@@ -605,6 +614,34 @@ data class ReaderSettings(
     val sanitizedOverlayLiquidCornerRadiusDp: Float
         get() = overlayLiquidCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
 
+    val sanitizedOverlayLiquidLargeBlurRadiusDp: Float
+        get() = overlayLiquidLargeBlurRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP, MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP)
+
+    val sanitizedOverlayLiquidLargeDimLevel: Float
+        get() = overlayLiquidLargeDimLevel.coerceIn(MIN_OVERLAY_GLASS_DIM_LEVEL, MAX_OVERLAY_GLASS_DIM_LEVEL)
+
+    val sanitizedOverlayLiquidLargeTransparency: Float
+        get() = overlayLiquidLargeTransparency.coerceIn(MIN_OVERLAY_LIQUID_TRANSPARENCY, MAX_OVERLAY_LIQUID_TRANSPARENCY)
+
+    val sanitizedOverlayLiquidLargeRefractionHeightDp: Float
+        get() =
+            overlayLiquidLargeRefractionHeightDp.coerceIn(
+                MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+            )
+
+    val sanitizedOverlayLiquidLargeRefraction: Float
+        get() = overlayLiquidLargeRefraction.coerceIn(MIN_OVERLAY_LIQUID_REFRACTION, MAX_OVERLAY_LIQUID_REFRACTION)
+
+    val sanitizedOverlayLiquidLargeDispersion: Float
+        get() = overlayLiquidLargeDispersion.coerceIn(MIN_OVERLAY_LIQUID_DISPERSION, MAX_OVERLAY_LIQUID_DISPERSION)
+
+    val sanitizedOverlayLiquidLargeHighlight: Float
+        get() = overlayLiquidLargeHighlight.coerceIn(MIN_OVERLAY_LIQUID_HIGHLIGHT, MAX_OVERLAY_LIQUID_HIGHLIGHT)
+
+    val sanitizedOverlayLiquidLargeCornerRadiusDp: Float
+        get() = overlayLiquidLargeCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
+
     val sanitizedPbrFullMinDurationMs: Int
         get() = pbrFullMinDurationMs.coerceIn(MIN_PBR_FULL_MIN_DURATION_MS, MAX_PBR_FULL_MIN_DURATION_MS)
 
@@ -671,18 +708,25 @@ data class ReaderSettings(
 
     val effectiveReaderOverlayGlassStyle: TtsPlayerGlassStyle
         get() =
-            if (readerOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
-                TtsPlayerGlassStyle.FROSTED
-            } else {
-                readerOverlayGlassStyle
+            when {
+                readerOverlayGlassStyle == TtsPlayerGlassStyle.AUTO -> TtsPlayerGlassStyle.FROSTED
+                readerOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled ->
+                    TtsPlayerGlassStyle.FROSTED
+                else -> readerOverlayGlassStyle
             }
 
     val effectiveTtsPlayerGlassStyle: TtsPlayerGlassStyle
         get() =
-            if (ttsPlayerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
-                TtsPlayerGlassStyle.FROSTED
-            } else {
-                ttsPlayerGlassStyle
+            when (ttsPlayerGlassStyle) {
+                TtsPlayerGlassStyle.AUTO ->
+                    if (effectiveReaderOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS) {
+                        TtsPlayerGlassStyle.LIQUID_GLASS
+                    } else {
+                        TtsPlayerGlassStyle.FROSTED
+                    }
+                TtsPlayerGlassStyle.LIQUID_GLASS ->
+                    if (developerOptionsEnabled) TtsPlayerGlassStyle.LIQUID_GLASS else TtsPlayerGlassStyle.FROSTED
+                TtsPlayerGlassStyle.SOLID, TtsPlayerGlassStyle.FROSTED -> ttsPlayerGlassStyle
             }
 
     fun toTtsDialogueConfig(): TtsDialogueConfig =
@@ -926,7 +970,7 @@ data class ReaderSettings(
 
         const val MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP = 0f
         const val MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP = 32f
-        const val DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP = 8f
+        const val DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP = 2f
         const val DEFAULT_OVERLAY_LIQUID_DIM_LEVEL = 0.10f
         const val MIN_OVERLAY_LIQUID_TRANSPARENCY = 0.0f
         const val MAX_OVERLAY_LIQUID_TRANSPARENCY = 0.90f
@@ -944,8 +988,8 @@ data class ReaderSettings(
         const val MAX_OVERLAY_LIQUID_HIGHLIGHT = 1.5f
         const val DEFAULT_OVERLAY_LIQUID_HIGHLIGHT = 0.75f
         const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP = 20f
-        const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION = 0.72f
-        const val DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION = 0.10f
+        const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION = 0.30f
+        const val DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION = 0.02f
         const val DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT = 0.85f
         const val MIN_OVERLAY_LIQUID_WIGGLE = 0.0f
         const val MAX_OVERLAY_LIQUID_WIGGLE = 1.0f
@@ -953,6 +997,15 @@ data class ReaderSettings(
         const val MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP = 8f
         const val MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP = 32f
         const val DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP = 24f
+        const val MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP = 40f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP = 22f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_DIM_LEVEL = 0.18f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_TRANSPARENCY = 0.38f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_REFRACTION_HEIGHT_DP = 10f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_REFRACTION = 0.25f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_DISPERSION = 0.0f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_HIGHLIGHT = 0.65f
+        const val DEFAULT_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP = 24f
 
         const val MIN_LIBRARY_GRID_COLUMNS = 2
         const val MAX_LIBRARY_GRID_COLUMNS = 4

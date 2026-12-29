@@ -119,11 +119,15 @@ class ModelContractTest {
         assertEquals(TtsPlayerGlassStyle.SOLID, defaults.readerOverlayGlassStyle)
         assertFalse(defaults.floatingLibraryBottomBar)
         assertEquals(0.0f, defaults.sanitizedOverlayLiquidDispersion, 0.001f)
-        assertEquals(0.10f, defaults.sanitizedOverlayLiquidLensDispersion, 0.001f)
+        assertEquals(0.02f, defaults.sanitizedOverlayLiquidLensDispersion, 0.001f)
+        assertEquals(0.30f, defaults.sanitizedOverlayLiquidLensRefraction, 0.001f)
+        assertEquals(2f, defaults.sanitizedOverlayLiquidBlurRadiusDp, 0.001f)
+        assertEquals(22f, defaults.sanitizedOverlayLiquidLargeBlurRadiusDp, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP, defaults.sanitizedOverlayFrostedBlurRadiusDp, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP, defaults.sanitizedOverlayLiquidBlurRadiusDp, 0.001f)
         assertTrue(defaults.ttsOverlayBlurEnabled)
-        assertEquals(TtsPlayerGlassStyle.FROSTED, defaults.ttsPlayerGlassStyle)
+        assertEquals(TtsPlayerGlassStyle.AUTO, defaults.ttsPlayerGlassStyle)
+        assertEquals(TtsPlayerGlassStyle.FROSTED, defaults.effectiveTtsPlayerGlassStyle)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_DIM_LEVEL, defaults.sanitizedTtsPlayerDimLevel, 0.001f)
         assertEquals(0.50f, defaults.sanitizedTtsPlayerDimLevel, 0.001f)
         assertEquals(ReaderSettings.DEFAULT_TTS_PLAYER_TRANSPARENCY, defaults.sanitizedTtsPlayerTransparency, 0.001f)
@@ -211,6 +215,30 @@ class ModelContractTest {
             )
         assertEquals(TtsPlayerGlassStyle.SOLID, devOffStandard.effectiveReaderOverlayGlassStyle)
         assertEquals(TtsPlayerGlassStyle.FROSTED, devOffStandard.effectiveTtsPlayerGlassStyle)
+
+        val autoOverSolid =
+            ReaderSettings(
+                developerOptionsEnabled = true,
+                readerOverlayGlassStyle = TtsPlayerGlassStyle.SOLID,
+                ttsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
+            )
+        assertEquals(TtsPlayerGlassStyle.FROSTED, autoOverSolid.effectiveTtsPlayerGlassStyle)
+
+        val autoOverFrosted =
+            ReaderSettings(
+                developerOptionsEnabled = true,
+                readerOverlayGlassStyle = TtsPlayerGlassStyle.FROSTED,
+                ttsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
+            )
+        assertEquals(TtsPlayerGlassStyle.FROSTED, autoOverFrosted.effectiveTtsPlayerGlassStyle)
+
+        val autoOverLiquid =
+            ReaderSettings(
+                developerOptionsEnabled = true,
+                readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
+                ttsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
+            )
+        assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, autoOverLiquid.effectiveTtsPlayerGlassStyle)
     }
 
     @Test

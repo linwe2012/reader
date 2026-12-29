@@ -398,6 +398,33 @@ class DataStoreReaderSettingsRepository(
             overlayLiquidCornerRadiusDp =
                 (prefs[KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP] ?: defaults.overlayLiquidCornerRadiusDp)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
+            overlayLiquidLargeBlurRadiusDp =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP] ?: defaults.overlayLiquidLargeBlurRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP),
+            overlayLiquidLargeDimLevel =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_DIM_LEVEL] ?: defaults.overlayLiquidLargeDimLevel)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL, ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL),
+            overlayLiquidLargeTransparency =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_TRANSPARENCY] ?: defaults.overlayLiquidLargeTransparency)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY, ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY),
+            overlayLiquidLargeRefractionHeightDp =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_REFRACTION_HEIGHT_DP] ?: defaults.overlayLiquidLargeRefractionHeightDp)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                    ),
+            overlayLiquidLargeRefraction =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_REFRACTION] ?: defaults.overlayLiquidLargeRefraction)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION, ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION),
+            overlayLiquidLargeDispersion =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_DISPERSION] ?: defaults.overlayLiquidLargeDispersion)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION, ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION),
+            overlayLiquidLargeHighlight =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_HIGHLIGHT] ?: defaults.overlayLiquidLargeHighlight)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidLargeCornerRadiusDp =
+                (prefs[KEY_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP] ?: defaults.overlayLiquidLargeCornerRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
             overlayGlassTintHex = prefs[KEY_OVERLAY_GLASS_TINT_HEX]?.takeIf { it.isNotBlank() },
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
             ttsPlayerGlassStyle = resolvedTtsGlassStyle,
@@ -697,6 +724,14 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_OVERLAY_LIQUID_LENS_HIGHLIGHT] = settings.sanitizedOverlayLiquidLensHighlight
         prefs[KEY_OVERLAY_LIQUID_WIGGLE] = settings.sanitizedOverlayLiquidWiggle
         prefs[KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP] = settings.sanitizedOverlayLiquidCornerRadiusDp
+        prefs[KEY_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP] = settings.sanitizedOverlayLiquidLargeBlurRadiusDp
+        prefs[KEY_OVERLAY_LIQUID_LARGE_DIM_LEVEL] = settings.sanitizedOverlayLiquidLargeDimLevel
+        prefs[KEY_OVERLAY_LIQUID_LARGE_TRANSPARENCY] = settings.sanitizedOverlayLiquidLargeTransparency
+        prefs[KEY_OVERLAY_LIQUID_LARGE_REFRACTION_HEIGHT_DP] = settings.sanitizedOverlayLiquidLargeRefractionHeightDp
+        prefs[KEY_OVERLAY_LIQUID_LARGE_REFRACTION] = settings.sanitizedOverlayLiquidLargeRefraction
+        prefs[KEY_OVERLAY_LIQUID_LARGE_DISPERSION] = settings.sanitizedOverlayLiquidLargeDispersion
+        prefs[KEY_OVERLAY_LIQUID_LARGE_HIGHLIGHT] = settings.sanitizedOverlayLiquidLargeHighlight
+        prefs[KEY_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP] = settings.sanitizedOverlayLiquidLargeCornerRadiusDp
         prefs[KEY_OVERLAY_GLASS_TINT_HEX] = settings.overlayGlassTintHex.orEmpty()
         prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
         prefs[KEY_TTS_PLAYER_GLASS_STYLE] = settings.ttsPlayerGlassStyle.name
@@ -899,6 +934,14 @@ class DataStoreReaderSettingsRepository(
         private val KEY_OVERLAY_LIQUID_LENS_HIGHLIGHT = floatPreferencesKey("overlay_liquid_lens_highlight")
         private val KEY_OVERLAY_LIQUID_WIGGLE = floatPreferencesKey("overlay_liquid_wiggle")
         private val KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP = floatPreferencesKey("overlay_liquid_corner_radius_dp")
+        private val KEY_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP = floatPreferencesKey("overlay_liquid_large_blur_radius_dp")
+        private val KEY_OVERLAY_LIQUID_LARGE_DIM_LEVEL = floatPreferencesKey("overlay_liquid_large_dim_level")
+        private val KEY_OVERLAY_LIQUID_LARGE_TRANSPARENCY = floatPreferencesKey("overlay_liquid_large_transparency")
+        private val KEY_OVERLAY_LIQUID_LARGE_REFRACTION_HEIGHT_DP = floatPreferencesKey("overlay_liquid_large_refraction_height_dp")
+        private val KEY_OVERLAY_LIQUID_LARGE_REFRACTION = floatPreferencesKey("overlay_liquid_large_refraction")
+        private val KEY_OVERLAY_LIQUID_LARGE_DISPERSION = floatPreferencesKey("overlay_liquid_large_dispersion")
+        private val KEY_OVERLAY_LIQUID_LARGE_HIGHLIGHT = floatPreferencesKey("overlay_liquid_large_highlight")
+        private val KEY_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP = floatPreferencesKey("overlay_liquid_large_corner_radius_dp")
         private val KEY_OVERLAY_GLASS_TINT_HEX = stringPreferencesKey("overlay_glass_tint_hex")
         private val KEY_TTS_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("tts_overlay_blur_enabled")
         private val KEY_TTS_PLAYER_GLASS_STYLE = stringPreferencesKey("tts_player_glass_style")

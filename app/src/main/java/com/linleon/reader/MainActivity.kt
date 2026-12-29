@@ -425,6 +425,14 @@ class MainActivity : AppCompatActivity() {
                             liquidLensHighlight = appSettings.sanitizedOverlayLiquidLensHighlight,
                             liquidWiggle = appSettings.sanitizedOverlayLiquidWiggle,
                             liquidCornerRadiusDp = appSettings.sanitizedOverlayLiquidCornerRadiusDp,
+                            liquidLargeBlurRadiusDp = appSettings.sanitizedOverlayLiquidLargeBlurRadiusDp,
+                            liquidLargeDimLevel = appSettings.sanitizedOverlayLiquidLargeDimLevel,
+                            liquidLargeTransparency = appSettings.sanitizedOverlayLiquidLargeTransparency,
+                            liquidLargeRefractionHeightDp = appSettings.sanitizedOverlayLiquidLargeRefractionHeightDp,
+                            liquidLargeRefraction = appSettings.sanitizedOverlayLiquidLargeRefraction,
+                            liquidLargeDispersion = appSettings.sanitizedOverlayLiquidLargeDispersion,
+                            liquidLargeHighlight = appSettings.sanitizedOverlayLiquidLargeHighlight,
+                            liquidLargeCornerRadiusDp = appSettings.sanitizedOverlayLiquidLargeCornerRadiusDp,
                             tintColor = parseGlassTintHex(appSettings.overlayGlassTintHex),
                         )
                     }
@@ -3651,6 +3659,8 @@ class MainActivity : AppCompatActivity() {
                         onLoadIrImage = readerViewModel::loadIrImage,
                         onRenderIrSvg = readerViewModel::renderIrSvg,
                         onRenderIrMath = readerViewModel::renderIrMath,
+                        onResolveIrInternalLink = readerViewModel::resolveIrInternalLink,
+                        onResolveIrFootnotePreview = readerViewModel::resolveIrFootnotePreview,
                     ),
             )
 
@@ -3735,7 +3745,8 @@ class MainActivity : AppCompatActivity() {
                                 )
                             }
                         },
-                        ttsPlayerGlassStyle = effectiveTtsGlassStyle,
+                        ttsPlayerGlassStyle = state.settings.ttsPlayerGlassStyle,
+                        globalOverlayGlassStyle = state.settings.effectiveReaderOverlayGlassStyle,
                         developerOptionsEnabled = state.settings.developerOptionsEnabled,
                         onSetTtsPlayerGlassStyle = { style ->
                             readerViewModel.updateSettings {

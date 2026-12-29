@@ -541,6 +541,14 @@ class RoomAppDataBackupManager(
             .put("overlayLiquidLensHighlight", s.sanitizedOverlayLiquidLensHighlight.toDouble())
             .put("overlayLiquidWiggle", s.sanitizedOverlayLiquidWiggle.toDouble())
             .put("overlayLiquidCornerRadiusDp", s.sanitizedOverlayLiquidCornerRadiusDp.toDouble())
+            .put("overlayLiquidLargeBlurRadiusDp", s.sanitizedOverlayLiquidLargeBlurRadiusDp.toDouble())
+            .put("overlayLiquidLargeDimLevel", s.sanitizedOverlayLiquidLargeDimLevel.toDouble())
+            .put("overlayLiquidLargeTransparency", s.sanitizedOverlayLiquidLargeTransparency.toDouble())
+            .put("overlayLiquidLargeRefractionHeightDp", s.sanitizedOverlayLiquidLargeRefractionHeightDp.toDouble())
+            .put("overlayLiquidLargeRefraction", s.sanitizedOverlayLiquidLargeRefraction.toDouble())
+            .put("overlayLiquidLargeDispersion", s.sanitizedOverlayLiquidLargeDispersion.toDouble())
+            .put("overlayLiquidLargeHighlight", s.sanitizedOverlayLiquidLargeHighlight.toDouble())
+            .put("overlayLiquidLargeCornerRadiusDp", s.sanitizedOverlayLiquidLargeCornerRadiusDp.toDouble())
             .put("overlayGlassTintHex", s.overlayGlassTintHex ?: JSONObject.NULL)
             .put("ttsOverlayBlurEnabled", s.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID)
             .put("ttsPlayerGlassStyle", s.ttsPlayerGlassStyle.name)
@@ -856,6 +864,41 @@ class RoomAppDataBackupManager(
             overlayLiquidCornerRadiusDp =
                 o
                     .optFloat("overlayLiquidCornerRadiusDp", base.overlayLiquidCornerRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
+            overlayLiquidLargeBlurRadiusDp =
+                o
+                    .optFloat("overlayLiquidLargeBlurRadiusDp", base.overlayLiquidLargeBlurRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP),
+            overlayLiquidLargeDimLevel =
+                o
+                    .optFloat("overlayLiquidLargeDimLevel", base.overlayLiquidLargeDimLevel)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL, ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL),
+            overlayLiquidLargeTransparency =
+                o
+                    .optFloat("overlayLiquidLargeTransparency", base.overlayLiquidLargeTransparency)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY, ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY),
+            overlayLiquidLargeRefractionHeightDp =
+                o
+                    .optFloat("overlayLiquidLargeRefractionHeightDp", base.overlayLiquidLargeRefractionHeightDp)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                    ),
+            overlayLiquidLargeRefraction =
+                o
+                    .optFloat("overlayLiquidLargeRefraction", base.overlayLiquidLargeRefraction)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION, ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION),
+            overlayLiquidLargeDispersion =
+                o
+                    .optFloat("overlayLiquidLargeDispersion", base.overlayLiquidLargeDispersion)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION, ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION),
+            overlayLiquidLargeHighlight =
+                o
+                    .optFloat("overlayLiquidLargeHighlight", base.overlayLiquidLargeHighlight)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidLargeCornerRadiusDp =
+                o
+                    .optFloat("overlayLiquidLargeCornerRadiusDp", base.overlayLiquidLargeCornerRadiusDp)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
             overlayGlassTintHex = o.optString("overlayGlassTintHex").takeIf { !o.isNull("overlayGlassTintHex") && it.isNotBlank() },
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,

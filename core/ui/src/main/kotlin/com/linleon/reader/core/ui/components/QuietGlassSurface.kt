@@ -136,7 +136,7 @@ data class QuietGlassStyleConfig(
     val frostedBlurRadiusDp: Float = 22f,
     val frostedDimLevel: Float = 0.12f,
     val frostedTransparency: Float = 0.28f,
-    val liquidBlurRadiusDp: Float = 8f,
+    val liquidBlurRadiusDp: Float = 2f,
     val liquidDimLevel: Float = 0.10f,
     val liquidTransparency: Float = 0.55f,
     val liquidRefractionHeightDp: Float = 8f,
@@ -144,11 +144,19 @@ data class QuietGlassStyleConfig(
     val liquidDispersion: Float = 0.0f,
     val liquidHighlight: Float = 0.75f,
     val liquidLensRefractionHeightDp: Float = 20f,
-    val liquidLensRefraction: Float = 0.72f,
-    val liquidLensDispersion: Float = 0.10f,
+    val liquidLensRefraction: Float = 0.30f,
+    val liquidLensDispersion: Float = 0.02f,
     val liquidLensHighlight: Float = 0.85f,
     val liquidWiggle: Float = 0.55f,
     val liquidCornerRadiusDp: Float = 24f,
+    val liquidLargeBlurRadiusDp: Float = 22f,
+    val liquidLargeDimLevel: Float = 0.18f,
+    val liquidLargeTransparency: Float = 0.38f,
+    val liquidLargeRefractionHeightDp: Float = 10f,
+    val liquidLargeRefraction: Float = 0.25f,
+    val liquidLargeDispersion: Float = 0.0f,
+    val liquidLargeHighlight: Float = 0.65f,
+    val liquidLargeCornerRadiusDp: Float = 24f,
     val tintColor: Color? = null,
 )
 
@@ -708,37 +716,54 @@ fun QuietGlassSurface(
         CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
             val glassState = rememberGlassEffectState()
             val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(0.dp)
-            val baseDim = if (backdropDimAlpha > 0.001f) backdropDimAlpha else styleConfig.liquidDimLevel
+            val baseDim =
+                if (backdropDimAlpha > 0.001f) {
+                    backdropDimAlpha
+                } else if (isTextOverlay) {
+                    styleConfig.liquidLargeDimLevel
+                } else {
+                    styleConfig.liquidDimLevel
+                }
             val effectiveDimAlpha = baseDim.coerceIn(0f, 0.85f) * alphaScale
             val clampedSheen = sheenStrength.coerceIn(0f, 1.8f)
             val baseBlurDp =
                 if (blurRadius == DEFAULT_GLASS_BLUR_RADIUS) {
                     if (isTextOverlay) {
-                        styleConfig.liquidBlurRadiusDp.coerceAtLeast(22f)
+                        styleConfig.liquidLargeBlurRadiusDp
                     } else {
                         styleConfig.liquidBlurRadiusDp
                     }
                 } else {
-                    (blurRadius.value * 0.35f).coerceIn(0f, 32f)
+                    (blurRadius.value * 0.35f).coerceIn(0f, 40f)
                 }
             val tintSource = styleConfig.tintColor ?: color
             val rawTintAlpha =
                 if (lightAlpha == DEFAULT_LIGHT_GLASS_ALPHA && darkAlpha == DEFAULT_DARK_GLASS_ALPHA) {
-                    (1f - styleConfig.liquidTransparency).coerceIn(0.05f, 0.90f)
+                    val transparency =
+                        if (isTextOverlay) styleConfig.liquidLargeTransparency else styleConfig.liquidTransparency
+                    (1f - transparency).coerceIn(0.05f, 0.92f)
                 } else {
                     if (chrome.isDark) darkAlpha else lightAlpha
                 }
             val glassTintAlpha =
                 if (isTextOverlay) {
-                    rawTintAlpha.coerceAtLeast(0.56f).coerceAtMost(0.88f) * alphaScale
+                    rawTintAlpha.coerceIn(0.12f, 0.90f) * alphaScale
                 } else {
                     (rawTintAlpha * 0.66f).coerceIn(0.24f, 0.74f) * alphaScale
                 }
             val effectiveShadow = shadowElevation * alphaScale
-            val refractionHeightDp = styleConfig.liquidRefractionHeightDp.coerceIn(0f, 32f)
-            val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
-            val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
-            val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
+            val refractionHeightDp =
+                (if (isTextOverlay) styleConfig.liquidLargeRefractionHeightDp else styleConfig.liquidRefractionHeightDp)
+                    .coerceIn(0f, 32f)
+            val refractionNorm =
+                (if (isTextOverlay) styleConfig.liquidLargeRefraction else styleConfig.liquidRefraction)
+                    .coerceIn(0f, 1f)
+            val dispersionNorm =
+                (if (isTextOverlay) styleConfig.liquidLargeDispersion else styleConfig.liquidDispersion)
+                    .coerceIn(0f, 1f)
+            val highlightBase =
+                (if (isTextOverlay) styleConfig.liquidLargeHighlight else styleConfig.liquidHighlight)
+                    .coerceIn(0f, 1.5f)
             val reduceMotion = policy.reduceMotion
             val glassConfig =
                 remember(
@@ -756,7 +781,7 @@ fun QuietGlassSurface(
                     reduceMotion,
                 ) {
                     Glass.Regular.copy(
-                        blurRadius = baseBlurDp.coerceIn(0f, 32f).dp,
+                        blurRadius = baseBlurDp.coerceIn(0f, 40f).dp,
                         refractionHeight = refractionHeightDp.dp,
                         refractionAmount = (refractionNorm * 36f).coerceIn(0f, 36f).dp,
                         dispersion = (dispersionNorm * 0.6f).coerceIn(0f, 0.6f),
