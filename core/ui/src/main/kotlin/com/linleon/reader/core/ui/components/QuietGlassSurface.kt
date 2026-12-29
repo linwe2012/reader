@@ -141,11 +141,11 @@ data class QuietGlassStyleConfig(
     val frostedBlurRadiusDp: Float = 22f,
     val frostedDimLevel: Float = 0.12f,
     val frostedTransparency: Float = 0.28f,
-    val liquidBlurRadiusDp: Float = 10f,
-    val liquidDimLevel: Float = 0.18f,
-    val liquidTransparency: Float = 0.80f,
-    val liquidRefractionHeightDp: Float = 10f,
-    val liquidRefraction: Float = 0.66f,
+    val liquidBlurRadiusDp: Float = 2f,
+    val liquidDimLevel: Float = 0.10f,
+    val liquidTransparency: Float = 0.50f,
+    val liquidRefractionHeightDp: Float = 8f,
+    val liquidRefraction: Float = 0.35f,
     val liquidDispersion: Float = 0.0f,
     val liquidHighlight: Float = 0.75f,
     val liquidLensRefractionHeightDp: Float = 20f,
@@ -154,11 +154,11 @@ data class QuietGlassStyleConfig(
     val liquidLensHighlight: Float = 0.85f,
     val liquidWiggle: Float = 0.55f,
     val liquidCornerRadiusDp: Float = 24f,
-    val liquidLargeBlurRadiusDp: Float = 22f,
+    val liquidLargeBlurRadiusDp: Float = 10f,
     val liquidLargeDimLevel: Float = 0.18f,
-    val liquidLargeTransparency: Float = 0.38f,
+    val liquidLargeTransparency: Float = 0.80f,
     val liquidLargeRefractionHeightDp: Float = 10f,
-    val liquidLargeRefraction: Float = 0.25f,
+    val liquidLargeRefraction: Float = 0.66f,
     val liquidLargeDispersion: Float = 0.0f,
     val liquidLargeHighlight: Float = 0.65f,
     val liquidLargeCornerRadiusDp: Float = 24f,
@@ -182,6 +182,12 @@ val LocalInsideQuietGlassSurface = compositionLocalOf { false }
 
 /** True only inside an active Liquid Glass [QuietGlassSurface] subtree. */
 val LocalInsideLiquidGlass = compositionLocalOf { false }
+
+/**
+ * Exact opaque background color of the nearest enclosing opaque container (such as [QuietGroupCard]),
+ * so local Vitro active-lens backdrops match their parent container seamlessly without a visible box.
+ */
+val LocalQuietOpaqueSurfaceColor = compositionLocalOf<Color?> { null }
 
 /**
  * Extra bottom clearance reserved for a floating overlay bottom navigation bar so scrollable tab
