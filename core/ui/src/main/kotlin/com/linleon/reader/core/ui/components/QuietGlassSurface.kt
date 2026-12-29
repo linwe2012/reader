@@ -1005,9 +1005,11 @@ fun QuietGlassLensPill(
 }
 
 /**
- * Applies native Android 12+ (API 31+) window Gaussian blur behind a [Dialog], [AlertDialog],
- * [ModalBottomSheet], [DropdownMenu], or [Popup] window when [enabled] is true. Safe no-op on
- * API < 31 or when disabled.
+ * Applies native Android 12+ (API 31+) window-scoped background blur to a [Dialog], [AlertDialog],
+ * or [ModalBottomSheet] window when [enabled] is true. Uses ONLY [Window.setBackgroundBlurRadius]
+ * (never `FLAG_BLUR_BEHIND` / `blurBehindRadius`) so only the dialog/sheet surface itself is
+ * blurred and the reading page outside the popover stays completely sharp. Safe no-op on API < 31,
+ * on [Popup] windows, or when disabled.
  */
 @Composable
 fun ApplyGlassWindowBlur(
@@ -1033,41 +1035,12 @@ fun ApplyGlassWindowBlur(
     DisposableEffect(view, enabled, blurPx) {
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
         if (dialogWindow != null) {
-            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             dialogWindow.setBackgroundBlurRadius(blurPx)
-            val attrs = dialogWindow.attributes
-            attrs.blurBehindRadius = blurPx
-            dialogWindow.attributes = attrs
-        } else {
-            val rootView = view.rootView
-            val lp = rootView.layoutParams as? WindowManager.LayoutParams
-            if (lp != null) {
-                runCatching {
-                    val wm = view.context.getSystemService(WindowManager::class.java)
-                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                    lp.blurBehindRadius = blurPx
-                    wm?.updateViewLayout(rootView, lp)
-                }
-            }
         }
         onDispose {
             if (dialogWindow != null) {
-                dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 dialogWindow.setBackgroundBlurRadius(0)
-                val attrs = dialogWindow.attributes
-                attrs.blurBehindRadius = 0
-                dialogWindow.attributes = attrs
-            } else {
-                val rootView = view.rootView
-                val lp = rootView.layoutParams as? WindowManager.LayoutParams
-                if (lp != null) {
-                    runCatching {
-                        val wm = view.context.getSystemService(WindowManager::class.java)
-                        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                        lp.blurBehindRadius = 0
-                        wm?.updateViewLayout(rootView, lp)
-                    }
-                }
             }
         }
     }
@@ -1180,56 +1153,61 @@ fun Modifier.quietLiquidGlassActiveLens(
     active: Boolean,
     shape: CornerBasedShape,
     chrome: QuietChromeTokens,
-): Modifier = quietLiquidGlassActiveLens(active = active, shape = shape, isDark = chrome.isDark)
+    lensBackdrop: QuietGlassLensBackdropState? = null,
+): Modifier = quietLiquidGlassActiveLens(active = active, shape = shape, isDark = chrome.isDark, lensBackdrop = lensBackdrop)
 
 @Composable
 fun Modifier.quietLiquidGlassActiveLens(
     active: Boolean,
     shape: CornerBasedShape,
     isDark: Boolean,
+    lensBackdrop: QuietGlassLensBackdropState? = null,
 ): Modifier {
     if (!active) return this
-    val backdrop = LocalQuietGlassBackdrop.current
+    val outerBackdrop = LocalQuietGlassBackdrop.current
+    val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: outerBackdrop?.vitroBackdrop
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val styleConfig = LocalQuietGlassConfig.current
-    if (backdrop != null && policy.allowLiveRefraction) {
+    val rimBrush =
+        diagonalGlassRimBrush(
+            topAlpha = if (isDark) 0.42f else 0.88f,
+            midAlpha = if (isDark) 0.14f else 0.32f,
+            bottomAlpha = if (isDark) 0.30f else 0.64f,
+        )
+    if (effectiveVitroBackdrop != null && policy.allowLiveRefraction) {
         val glassState = rememberGlassEffectState()
+        val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
         val lensGlass =
             remember(
                 styleConfig.liquidLensRefractionHeightDp,
                 styleConfig.liquidLensRefraction,
                 styleConfig.liquidLensDispersion,
                 styleConfig.liquidLensHighlight,
-                isDark,
+                glassAppearance,
             ) {
-                Glass.Regular.copy(
-                    blurRadius = 1.dp,
-                    refractionHeight = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, 32f).dp,
-                    refractionAmount = (styleConfig.liquidLensRefraction * 36f).coerceIn(0f, 36f).dp,
-                    dispersion = (styleConfig.liquidLensDispersion * 0.6f).coerceIn(0f, 0.6f),
+                Glass.Clear.copy(
+                    blurRadius = 0.dp,
+                    refractionHeight = styleConfig.liquidLensRefractionHeightDp.coerceIn(12f, 32f).dp,
+                    refractionAmount = (styleConfig.liquidLensRefraction * 44f).coerceIn(10f, 44f).dp,
+                    dispersion = (styleConfig.liquidLensDispersion * 0.7f).coerceIn(0f, 0.7f),
                     dimming = 0f,
-                    tint = Color.White.copy(alpha = if (isDark) 0.14f else 0.18f),
-                    highlightIntensity = styleConfig.liquidLensHighlight.coerceIn(0f, 1.5f),
+                    tint = Color.Unspecified,
+                    highlightIntensity = (styleConfig.liquidLensHighlight * 0.85f).coerceIn(0.25f, 1.25f),
                     shadowRadius = 8.dp,
-                    shadowOpacity = 0.22f,
-                    appearance = GlassAppearance.Automatic,
+                    shadowOpacity = 0.20f,
+                    appearance = glassAppearance,
                 )
             }
-        return this.glassEffect(
-            backdrop = backdrop.vitroBackdrop,
-            glass = lensGlass,
-            shape = shape,
-            state = glassState,
-        )
+        return this
+            .glassEffect(
+                backdrop = effectiveVitroBackdrop,
+                glass = lensGlass,
+                shape = shape,
+                state = glassState,
+            ).border(BorderStroke(1.dp, rimBrush), shape)
     }
-    val topAlpha = if (isDark) 0.24f else 0.42f
-    val bottomAlpha = if (isDark) 0.08f else 0.14f
-    val rimBrush =
-        diagonalGlassRimBrush(
-            topAlpha = if (isDark) 0.46f else 0.90f,
-            midAlpha = if (isDark) 0.16f else 0.36f,
-            bottomAlpha = if (isDark) 0.34f else 0.70f,
-        )
+    val topAlpha = if (isDark) 0.22f else 0.38f
+    val bottomAlpha = if (isDark) 0.06f else 0.10f
     return this
         .clip(shape)
         .background(

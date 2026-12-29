@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -115,6 +116,9 @@ fun QuietSoftSwitch(
     enabled: Boolean = true,
 ) {
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
     var isActive by remember { mutableStateOf(false) }
     var isTransitioning by remember { mutableStateOf(false) }
     var hasInitialized by remember { mutableStateOf(false) }
@@ -129,7 +133,7 @@ fun QuietSoftSwitch(
         }
         if (useLiquidGlass) {
             isTransitioning = true
-            delay(220L)
+            delay(320L)
             isTransitioning = false
         }
     }
@@ -144,23 +148,23 @@ fun QuietSoftSwitch(
     )
     val glassActive = enabled && (isActive || isTransitioning) && useLiquidGlass
     val thumbWidth by animateDpAsState(
-        targetValue = if (glassActive) 24.dp else 18.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassActive) 34.dp else 18.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet switch thumb width",
     )
     val thumbHeight by animateDpAsState(
-        targetValue = if (glassActive) 20.dp else 18.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassActive) 30.dp else 18.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet switch thumb height",
     )
     val thumbOffset by animateDpAsState(
         targetValue =
             if (effectiveChecked) {
-                (38.dp - thumbWidth - 2.dp).coerceAtLeast(2.dp)
+                if (glassActive) 38.dp - thumbWidth + 4.dp else (38.dp - thumbWidth - 2.dp).coerceAtLeast(2.dp)
             } else {
-                2.dp
+                if (glassActive) (-4).dp else 2.dp
             },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.76f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
         label = "quiet switch thumb",
     )
     val gestureModifier =
@@ -201,21 +205,33 @@ fun QuietSoftSwitch(
         modifier =
             modifier
                 .size(width = 38.dp, height = 22.dp)
-                .clip(CircleShape)
-                .background(trackColor)
+                .graphicsLayer { clip = false }
                 .then(gestureModifier),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier =
                 Modifier
+                    .matchParentSize()
+                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
+                    .clip(CircleShape)
+                    .background(trackColor),
+        )
+        Box(
+            modifier =
+                Modifier
                     .offset(x = thumbOffset)
-                    .size(width = thumbWidth, height = thumbHeight)
+                    .requiredSize(width = thumbWidth, height = thumbHeight)
                     .then(
                         if (glassActive) {
                             Modifier
-                                .shadow(4.dp, CircleShape)
-                                .quietLiquidGlassActiveLens(active = true, shape = CircleShape, chrome = chrome)
+                                .shadow(6.dp, CircleShape)
+                                .quietLiquidGlassActiveLens(
+                                    active = true,
+                                    shape = CircleShape,
+                                    chrome = chrome,
+                                    lensBackdrop = lensBackdrop,
+                                )
                         } else {
                             Modifier
                                 .shadow(if (enabled) 2.dp else 0.dp, CircleShape)
@@ -269,20 +285,23 @@ fun QuietThinSlider(
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isPressed by remember { mutableStateOf(false) }
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
     val glassThumbActive = isPressed && useLiquidGlass
     val glassThumbAlpha by animateFloatAsState(
         targetValue = if (glassThumbActive) 1f else 0f,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = 130),
         label = "quiet slider glass thumb alpha",
     )
     val glassThumbWidth by animateDpAsState(
-        targetValue = if (glassThumbActive) 28.dp else 16.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassThumbActive) 42.dp else 16.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet slider glass thumb width",
     )
     val glassThumbHeight by animateDpAsState(
-        targetValue = if (glassThumbActive) 19.dp else 16.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassThumbActive) 28.dp else 16.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet slider glass thumb height",
     )
     val thumbCenterXDp =
@@ -297,6 +316,7 @@ fun QuietThinSlider(
             modifier
                 .fillMaxWidth()
                 .height(height)
+                .graphicsLayer { clip = false }
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -305,6 +325,7 @@ fun QuietThinSlider(
                 Modifier
                     .fillMaxWidth()
                     .height(height)
+                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
                     .pointerInput(valueRange, steps, defaultValue, thumbRadiusPx, resetHitRadiusPx) {
                         fun xToFraction(x: Float): Float {
                             val startX = thumbRadiusPx
@@ -447,10 +468,15 @@ fun QuietThinSlider(
                 modifier =
                     Modifier
                         .offset(x = thumbCenterXDp - glassThumbWidth / 2f)
-                        .size(width = glassThumbWidth, height = glassThumbHeight)
+                        .requiredSize(width = glassThumbWidth, height = glassThumbHeight)
                         .graphicsLayer { alpha = glassThumbAlpha }
-                        .shadow(5.dp, CircleShape)
-                        .quietLiquidGlassActiveLens(active = true, shape = CircleShape, chrome = chrome),
+                        .shadow(6.dp, CircleShape)
+                        .quietLiquidGlassActiveLens(
+                            active = true,
+                            shape = CircleShape,
+                            chrome = chrome,
+                            lensBackdrop = lensBackdrop,
+                        ),
             )
         }
     }
@@ -603,6 +629,9 @@ fun QuietSegmentedControl(
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
     var isInteracting by remember { mutableStateOf(false) }
     var isTransitioning by remember { mutableStateOf(false) }
     var hasInitialized by remember { mutableStateOf(false) }
@@ -616,19 +645,19 @@ fun QuietSegmentedControl(
         }
         if (useLiquidGlass) {
             isTransitioning = true
-            delay(260L)
+            delay(320L)
             isTransitioning = false
         }
     }
     val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
     val pillScaleX by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.05f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassPillActive) 1.10f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet segmented pill scaleX",
     )
     val pillScaleY by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.10f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassPillActive) 1.28f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet segmented pill scaleY",
     )
 
@@ -636,8 +665,7 @@ fun QuietSegmentedControl(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(trackShape)
-                .background(trackFill, trackShape)
+                .graphicsLayer { clip = false }
                 .pointerInput(count) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -664,74 +692,91 @@ fun QuietSegmentedControl(
                             dragIndex = null
                         }
                     }
-                }.padding(3.dp),
+                },
     ) {
-        val segmentWidth = ((maxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
+        val innerMaxWidth = (maxWidth - 6.dp).coerceAtLeast(0.dp)
+        val segmentWidth = ((innerMaxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
         val pillOffset by animateDpAsState(
             targetValue = (segmentWidth + segmentGap) * effectiveIndex,
             animationSpec =
                 spring(
                     stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = if (insideGlass || useLiquidGlass) 0.76f else Spring.DampingRatioNoBouncy,
+                    dampingRatio = if (insideGlass || useLiquidGlass) 0.72f else Spring.DampingRatioNoBouncy,
                 ),
             label = "quiet segmented pill offset",
         )
-        if (rowHeightPx > 0) {
-            val pillModifier =
+        Box(
+            modifier =
                 Modifier
-                    .offset(x = pillOffset)
-                    .width(segmentWidth)
-                    .height(with(density) { rowHeightPx.toDp() })
-                    .graphicsLayer {
-                        scaleX = pillScaleX
-                        scaleY = pillScaleY
-                    }
-            if (glassPillActive) {
-                Box(
-                    modifier =
-                        pillModifier
-                            .shadow(4.dp, pillShape)
-                            .quietLiquidGlassActiveLens(active = true, shape = pillShape, chrome = chrome),
-                )
-            } else {
+                    .fillMaxWidth()
+                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
+                    .clip(trackShape)
+                    .background(trackFill, trackShape)
+                    .padding(3.dp),
+        ) {
+            if (rowHeightPx > 0 && !glassPillActive) {
                 Surface(
                     shape = pillShape,
                     color = pillFill,
                     border = pillBorder,
                     shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
                     tonalElevation = 0.dp,
-                    modifier = pillModifier,
-                ) {}
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().onSizeChanged { rowHeightPx = it.height },
-            horizontalArrangement = Arrangement.spacedBy(segmentGap),
-        ) {
-            items.forEachIndexed { index, label ->
-                val active = index == effectiveIndex
-                val textColor by animateColorAsState(
-                    targetValue = if (active) chrome.ink else chrome.inkMuted,
-                    label = "quiet segmented text",
-                )
-                Box(
                     modifier =
                         Modifier
-                            .weight(1f)
-                            .clip(pillShape)
-                            .padding(vertical = verticalPadding, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = textColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                            .offset(x = pillOffset)
+                            .width(segmentWidth)
+                            .height(with(density) { rowHeightPx.toDp() }),
+                ) {}
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().onSizeChanged { rowHeightPx = it.height },
+                horizontalArrangement = Arrangement.spacedBy(segmentGap),
+            ) {
+                items.forEachIndexed { index, label ->
+                    val active = index == effectiveIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (active) chrome.ink else chrome.inkMuted,
+                        label = "quiet segmented text",
                     )
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .clip(pillShape)
+                                .padding(vertical = verticalPadding, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
+        }
+        if (rowHeightPx > 0 && glassPillActive) {
+            Box(
+                modifier =
+                    Modifier
+                        .padding(3.dp)
+                        .offset(x = pillOffset)
+                        .width(segmentWidth)
+                        .height(with(density) { rowHeightPx.toDp() })
+                        .graphicsLayer {
+                            scaleX = pillScaleX
+                            scaleY = pillScaleY
+                        }.shadow(6.dp, pillShape)
+                        .quietLiquidGlassActiveLens(
+                            active = true,
+                            shape = pillShape,
+                            chrome = chrome,
+                            lensBackdrop = lensBackdrop,
+                        ),
+            )
         }
     }
 }
@@ -787,6 +832,9 @@ private fun CompactQuietSegmentedControl(
         }
     val gapPx = with(density) { segmentGap.toPx() }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
     var isInteracting by remember { mutableStateOf(false) }
     var isTransitioning by remember { mutableStateOf(false) }
     var hasInitialized by remember { mutableStateOf(false) }
@@ -800,19 +848,19 @@ private fun CompactQuietSegmentedControl(
         }
         if (useLiquidGlass) {
             isTransitioning = true
-            delay(260L)
+            delay(320L)
             isTransitioning = false
         }
     }
     val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
     val pillScaleX by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.05f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassPillActive) 1.10f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet compact segmented pill scaleX",
     )
     val pillScaleY by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.10f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassPillActive) 1.28f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet compact segmented pill scaleY",
     )
     val targetOffsetDp =
@@ -828,7 +876,7 @@ private fun CompactQuietSegmentedControl(
         animationSpec =
             spring(
                 stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = if (insideGlass || useLiquidGlass) 0.76f else Spring.DampingRatioNoBouncy,
+                dampingRatio = if (insideGlass || useLiquidGlass) 0.72f else Spring.DampingRatioNoBouncy,
             ),
         label = "quiet compact segmented pill offset",
     )
@@ -837,7 +885,7 @@ private fun CompactQuietSegmentedControl(
         animationSpec =
             spring(
                 stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = if (insideGlass || useLiquidGlass) 0.76f else Spring.DampingRatioNoBouncy,
+                dampingRatio = if (insideGlass || useLiquidGlass) 0.72f else Spring.DampingRatioNoBouncy,
             ),
         label = "quiet compact segmented pill width",
     )
@@ -845,8 +893,7 @@ private fun CompactQuietSegmentedControl(
     Box(
         modifier =
             modifier
-                .clip(trackShape)
-                .background(trackFill, trackShape)
+                .graphicsLayer { clip = false }
                 .pointerInput(count) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -878,68 +925,83 @@ private fun CompactQuietSegmentedControl(
                             dragIndex = null
                         }
                     }
-                }.padding(3.dp),
+                },
     ) {
-        if (rowHeightPx > 0 && pillWidth > 0.dp) {
-            val pillModifier =
+        Box(
+            modifier =
                 Modifier
-                    .offset(x = pillOffset)
-                    .width(pillWidth)
-                    .height(with(density) { rowHeightPx.toDp() })
-                    .graphicsLayer {
-                        scaleX = pillScaleX
-                        scaleY = pillScaleY
-                    }
-            if (glassPillActive) {
-                Box(
-                    modifier =
-                        pillModifier
-                            .shadow(4.dp, pillShape)
-                            .quietLiquidGlassActiveLens(active = true, shape = pillShape, chrome = chrome),
-                )
-            } else {
+                    .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
+                    .clip(trackShape)
+                    .background(trackFill, trackShape)
+                    .padding(3.dp),
+        ) {
+            if (rowHeightPx > 0 && pillWidth > 0.dp && !glassPillActive) {
                 Surface(
                     shape = pillShape,
                     color = pillFill,
                     border = pillBorder,
                     shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
                     tonalElevation = 0.dp,
-                    modifier = pillModifier,
-                ) {}
-            }
-        }
-        Row(
-            modifier = Modifier.onSizeChanged { rowHeightPx = it.height },
-            horizontalArrangement = Arrangement.spacedBy(segmentGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEachIndexed { index, label ->
-                val active = index == effectiveIndex
-                val textColor by animateColorAsState(
-                    targetValue = if (active) chrome.ink else chrome.inkMuted,
-                    label = "quiet compact segmented text",
-                )
-                Box(
                     modifier =
                         Modifier
-                            .onSizeChanged { size ->
-                                if (index < segmentWidthsPx.size) {
-                                    segmentWidthsPx[index] = size.width
-                                }
-                            }.clip(pillShape)
-                            .padding(vertical = verticalPadding, horizontal = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = textColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                            .offset(x = pillOffset)
+                            .width(pillWidth)
+                            .height(with(density) { rowHeightPx.toDp() }),
+                ) {}
+            }
+            Row(
+                modifier = Modifier.onSizeChanged { rowHeightPx = it.height },
+                horizontalArrangement = Arrangement.spacedBy(segmentGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEachIndexed { index, label ->
+                    val active = index == effectiveIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (active) chrome.ink else chrome.inkMuted,
+                        label = "quiet compact segmented text",
                     )
+                    Box(
+                        modifier =
+                            Modifier
+                                .onSizeChanged { size ->
+                                    if (index < segmentWidthsPx.size) {
+                                        segmentWidthsPx[index] = size.width
+                                    }
+                                }.clip(pillShape)
+                                .padding(vertical = verticalPadding, horizontal = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
+        }
+        if (rowHeightPx > 0 && pillWidth > 0.dp && glassPillActive) {
+            Box(
+                modifier =
+                    Modifier
+                        .padding(3.dp)
+                        .offset(x = pillOffset)
+                        .width(pillWidth)
+                        .height(with(density) { rowHeightPx.toDp() })
+                        .graphicsLayer {
+                            scaleX = pillScaleX
+                            scaleY = pillScaleY
+                        }.shadow(6.dp, pillShape)
+                        .quietLiquidGlassActiveLens(
+                            active = true,
+                            shape = pillShape,
+                            chrome = chrome,
+                            lensBackdrop = lensBackdrop,
+                        ),
+            )
         }
     }
 }
@@ -957,13 +1019,13 @@ fun QuietSheetDragHandle(
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
     val glassActive = active && useLiquidGlass
     val handleWidth by animateDpAsState(
-        targetValue = if (glassActive) 48.dp else 36.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassActive) 56.dp else 36.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet drag handle width",
     )
     val handleHeight by animateDpAsState(
-        targetValue = if (glassActive) 10.dp else 4.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (glassActive) 16.dp else 4.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
         label = "quiet drag handle height",
     )
     Box(
@@ -974,7 +1036,7 @@ fun QuietSheetDragHandle(
                 .then(
                     if (glassActive) {
                         Modifier
-                            .shadow(4.dp, CircleShape)
+                            .shadow(6.dp, CircleShape)
                             .quietLiquidGlassActiveLens(active = true, shape = CircleShape, chrome = chrome)
                     } else {
                         Modifier
