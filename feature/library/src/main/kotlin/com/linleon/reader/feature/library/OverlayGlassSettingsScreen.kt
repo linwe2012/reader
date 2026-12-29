@@ -102,9 +102,14 @@ fun OverlayGlassSettingsScreen(
                 liquidBlurRadiusDp = settings.sanitizedOverlayLiquidBlurRadiusDp,
                 liquidDimLevel = settings.sanitizedOverlayLiquidDimLevel,
                 liquidTransparency = settings.sanitizedOverlayLiquidTransparency,
+                liquidRefractionHeightDp = settings.sanitizedOverlayLiquidRefractionHeightDp,
                 liquidRefraction = settings.sanitizedOverlayLiquidRefraction,
                 liquidDispersion = settings.sanitizedOverlayLiquidDispersion,
                 liquidHighlight = settings.sanitizedOverlayLiquidHighlight,
+                liquidLensRefractionHeightDp = settings.sanitizedOverlayLiquidLensRefractionHeightDp,
+                liquidLensRefraction = settings.sanitizedOverlayLiquidLensRefraction,
+                liquidLensDispersion = settings.sanitizedOverlayLiquidLensDispersion,
+                liquidLensHighlight = settings.sanitizedOverlayLiquidLensHighlight,
                 liquidWiggle = settings.sanitizedOverlayLiquidWiggle,
                 liquidCornerRadiusDp = settings.sanitizedOverlayLiquidCornerRadiusDp,
                 tintColor = parseGlassTintHex(settings.overlayGlassTintHex),
@@ -337,6 +342,9 @@ fun OverlayGlassSettingsScreen(
                     }
                 }
                 TtsPlayerGlassStyle.LIQUID_GLASS -> {
+                    val bezelRange =
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP
+                    SettingsSectionLabel(stringResource(UiR.string.glass_studio_section_regular), chrome)
                     QuietGroupCard(chrome = chrome) {
                         GlassSliderRow(
                             label = stringResource(UiR.string.tts_player_blur_radius),
@@ -367,6 +375,16 @@ fun OverlayGlassSettingsScreen(
                                 ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY,
                             defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
                             onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidTransparency = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_bezel_width),
+                            valueText = "${settings.sanitizedOverlayLiquidRefractionHeightDp.roundToInt()}dp",
+                            value = settings.sanitizedOverlayLiquidRefractionHeightDp,
+                            valueRange = bezelRange,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidRefractionHeightDp = v) } },
                             chrome = chrome,
                         )
                         QuietHairlineDivider(chrome)
@@ -404,17 +422,6 @@ fun OverlayGlassSettingsScreen(
                         )
                         QuietHairlineDivider(chrome)
                         GlassSliderRow(
-                            label = stringResource(UiR.string.glass_studio_wiggle),
-                            valueText = "${(settings.sanitizedOverlayLiquidWiggle * 100f).roundToInt()}%",
-                            value = settings.sanitizedOverlayLiquidWiggle,
-                            valueRange =
-                                ReaderSettings.MIN_OVERLAY_LIQUID_WIGGLE..ReaderSettings.MAX_OVERLAY_LIQUID_WIGGLE,
-                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
-                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidWiggle = v) } },
-                            chrome = chrome,
-                        )
-                        QuietHairlineDivider(chrome)
-                        GlassSliderRow(
                             label = stringResource(UiR.string.tts_player_corner_radius),
                             valueText = "${settings.sanitizedOverlayLiquidCornerRadiusDp.roundToInt()}dp",
                             value = settings.sanitizedOverlayLiquidCornerRadiusDp,
@@ -430,6 +437,62 @@ fun OverlayGlassSettingsScreen(
                             onSelectHex = { hex -> onUpdateSettings { it.copy(overlayGlassTintHex = hex) } },
                             chrome = chrome,
                         )
+                    }
+                    SettingsSectionLabel(stringResource(UiR.string.glass_studio_section_active_lens), chrome)
+                    QuietGroupCard(chrome = chrome) {
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_bezel_width),
+                            valueText = "${settings.sanitizedOverlayLiquidLensRefractionHeightDp.roundToInt()}dp",
+                            value = settings.sanitizedOverlayLiquidLensRefractionHeightDp,
+                            valueRange = bezelRange,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensRefractionHeightDp = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_refraction),
+                            valueText = "${(settings.sanitizedOverlayLiquidLensRefraction * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidLensRefraction,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensRefraction = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_dispersion),
+                            valueText = "${(settings.sanitizedOverlayLiquidLensDispersion * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidLensDispersion,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION..ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensDispersion = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_highlight),
+                            valueText = "${(settings.sanitizedOverlayLiquidLensHighlight * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidLensHighlight,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT..ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLensHighlight = v) } },
+                            chrome = chrome,
+                        )
+                        QuietHairlineDivider(chrome)
+                        GlassSliderRow(
+                            label = stringResource(UiR.string.glass_studio_wiggle),
+                            valueText = "${(settings.sanitizedOverlayLiquidWiggle * 100f).roundToInt()}%",
+                            value = settings.sanitizedOverlayLiquidWiggle,
+                            valueRange =
+                                ReaderSettings.MIN_OVERLAY_LIQUID_WIGGLE..ReaderSettings.MAX_OVERLAY_LIQUID_WIGGLE,
+                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
+                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidWiggle = v) } },
+                            chrome = chrome,
+                        )
                         QuietHairlineDivider(chrome)
                         GlassResetRow(
                             chrome = chrome,
@@ -439,9 +502,16 @@ fun OverlayGlassSettingsScreen(
                                         overlayLiquidBlurRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
                                         overlayLiquidDimLevel = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
                                         overlayLiquidTransparency = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
+                                        overlayLiquidRefractionHeightDp =
+                                            ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
                                         overlayLiquidRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_REFRACTION,
                                         overlayLiquidDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_DISPERSION,
                                         overlayLiquidHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+                                        overlayLiquidLensRefractionHeightDp =
+                                            ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP,
+                                        overlayLiquidLensRefraction = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION,
+                                        overlayLiquidLensDispersion = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION,
+                                        overlayLiquidLensHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
                                         overlayLiquidWiggle = ReaderSettings.DEFAULT_OVERLAY_LIQUID_WIGGLE,
                                         overlayLiquidCornerRadiusDp = ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
                                         overlayGlassTintHex = null,

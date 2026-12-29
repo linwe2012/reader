@@ -1370,6 +1370,9 @@
     <string name="glass_studio_dispersion">色散彩虹</string>
     <string name="glass_studio_highlight">边缘高光</string>
     <string name="glass_studio_wiggle">弹性摇晃</string>
+    <string name="glass_studio_bezel_width">边框弧宽</string>
+    <string name="glass_studio_section_regular">常规玻璃（导航栏与卡片）</string>
+    <string name="glass_studio_section_active_lens">激活透镜（滑动胶囊）</string>
     <string name="glass_studio_reset_mode">恢复默认</string>
     <string name="glass_studio_preview_card_title">实时玻璃预览</string>
     <string name="glass_studio_preview_solid_title">纯色预览</string>

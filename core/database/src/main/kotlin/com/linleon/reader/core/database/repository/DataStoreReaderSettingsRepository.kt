@@ -362,6 +362,12 @@ class DataStoreReaderSettingsRepository(
             overlayLiquidTransparency =
                 (prefs[KEY_OVERLAY_LIQUID_TRANSPARENCY] ?: defaults.overlayLiquidTransparency)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY, ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY),
+            overlayLiquidRefractionHeightDp =
+                (prefs[KEY_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP] ?: defaults.overlayLiquidRefractionHeightDp)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                    ),
             overlayLiquidRefraction =
                 (prefs[KEY_OVERLAY_LIQUID_REFRACTION] ?: defaults.overlayLiquidRefraction)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION, ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION),
@@ -370,6 +376,21 @@ class DataStoreReaderSettingsRepository(
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION, ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION),
             overlayLiquidHighlight =
                 (prefs[KEY_OVERLAY_LIQUID_HIGHLIGHT] ?: defaults.overlayLiquidHighlight)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidLensRefractionHeightDp =
+                (prefs[KEY_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP] ?: defaults.overlayLiquidLensRefractionHeightDp)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                    ),
+            overlayLiquidLensRefraction =
+                (prefs[KEY_OVERLAY_LIQUID_LENS_REFRACTION] ?: defaults.overlayLiquidLensRefraction)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION, ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION),
+            overlayLiquidLensDispersion =
+                (prefs[KEY_OVERLAY_LIQUID_LENS_DISPERSION] ?: defaults.overlayLiquidLensDispersion)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION, ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION),
+            overlayLiquidLensHighlight =
+                (prefs[KEY_OVERLAY_LIQUID_LENS_HIGHLIGHT] ?: defaults.overlayLiquidLensHighlight)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
             overlayLiquidWiggle =
                 (prefs[KEY_OVERLAY_LIQUID_WIGGLE] ?: defaults.overlayLiquidWiggle)
@@ -666,9 +687,14 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_OVERLAY_LIQUID_BLUR_RADIUS_DP] = settings.sanitizedOverlayLiquidBlurRadiusDp
         prefs[KEY_OVERLAY_LIQUID_DIM_LEVEL] = settings.sanitizedOverlayLiquidDimLevel
         prefs[KEY_OVERLAY_LIQUID_TRANSPARENCY] = settings.sanitizedOverlayLiquidTransparency
+        prefs[KEY_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP] = settings.sanitizedOverlayLiquidRefractionHeightDp
         prefs[KEY_OVERLAY_LIQUID_REFRACTION] = settings.sanitizedOverlayLiquidRefraction
         prefs[KEY_OVERLAY_LIQUID_DISPERSION] = settings.sanitizedOverlayLiquidDispersion
         prefs[KEY_OVERLAY_LIQUID_HIGHLIGHT] = settings.sanitizedOverlayLiquidHighlight
+        prefs[KEY_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP] = settings.sanitizedOverlayLiquidLensRefractionHeightDp
+        prefs[KEY_OVERLAY_LIQUID_LENS_REFRACTION] = settings.sanitizedOverlayLiquidLensRefraction
+        prefs[KEY_OVERLAY_LIQUID_LENS_DISPERSION] = settings.sanitizedOverlayLiquidLensDispersion
+        prefs[KEY_OVERLAY_LIQUID_LENS_HIGHLIGHT] = settings.sanitizedOverlayLiquidLensHighlight
         prefs[KEY_OVERLAY_LIQUID_WIGGLE] = settings.sanitizedOverlayLiquidWiggle
         prefs[KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP] = settings.sanitizedOverlayLiquidCornerRadiusDp
         prefs[KEY_OVERLAY_GLASS_TINT_HEX] = settings.overlayGlassTintHex.orEmpty()
@@ -862,9 +888,15 @@ class DataStoreReaderSettingsRepository(
         private val KEY_OVERLAY_LIQUID_BLUR_RADIUS_DP = floatPreferencesKey("overlay_liquid_blur_radius_dp")
         private val KEY_OVERLAY_LIQUID_DIM_LEVEL = floatPreferencesKey("overlay_liquid_dim_level")
         private val KEY_OVERLAY_LIQUID_TRANSPARENCY = floatPreferencesKey("overlay_liquid_transparency")
+        private val KEY_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = floatPreferencesKey("overlay_liquid_refraction_height_dp")
         private val KEY_OVERLAY_LIQUID_REFRACTION = floatPreferencesKey("overlay_liquid_refraction")
         private val KEY_OVERLAY_LIQUID_DISPERSION = floatPreferencesKey("overlay_liquid_dispersion")
         private val KEY_OVERLAY_LIQUID_HIGHLIGHT = floatPreferencesKey("overlay_liquid_highlight")
+        private val KEY_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP =
+            floatPreferencesKey("overlay_liquid_lens_refraction_height_dp")
+        private val KEY_OVERLAY_LIQUID_LENS_REFRACTION = floatPreferencesKey("overlay_liquid_lens_refraction")
+        private val KEY_OVERLAY_LIQUID_LENS_DISPERSION = floatPreferencesKey("overlay_liquid_lens_dispersion")
+        private val KEY_OVERLAY_LIQUID_LENS_HIGHLIGHT = floatPreferencesKey("overlay_liquid_lens_highlight")
         private val KEY_OVERLAY_LIQUID_WIGGLE = floatPreferencesKey("overlay_liquid_wiggle")
         private val KEY_OVERLAY_LIQUID_CORNER_RADIUS_DP = floatPreferencesKey("overlay_liquid_corner_radius_dp")
         private val KEY_OVERLAY_GLASS_TINT_HEX = stringPreferencesKey("overlay_glass_tint_hex")

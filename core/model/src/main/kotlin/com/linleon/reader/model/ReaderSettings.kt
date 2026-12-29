@@ -395,9 +395,14 @@ data class ReaderSettings(
     val overlayLiquidBlurRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
     val overlayLiquidDimLevel: Float = DEFAULT_OVERLAY_LIQUID_DIM_LEVEL,
     val overlayLiquidTransparency: Float = DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
+    val overlayLiquidRefractionHeightDp: Float = DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
     val overlayLiquidRefraction: Float = DEFAULT_OVERLAY_LIQUID_REFRACTION,
     val overlayLiquidDispersion: Float = DEFAULT_OVERLAY_LIQUID_DISPERSION,
     val overlayLiquidHighlight: Float = DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
+    val overlayLiquidLensRefractionHeightDp: Float = DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP,
+    val overlayLiquidLensRefraction: Float = DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION,
+    val overlayLiquidLensDispersion: Float = DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION,
+    val overlayLiquidLensHighlight: Float = DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT,
     val overlayLiquidWiggle: Float = DEFAULT_OVERLAY_LIQUID_WIGGLE,
     val overlayLiquidCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
     val overlayGlassTintHex: String? = null,
@@ -562,6 +567,13 @@ data class ReaderSettings(
     val sanitizedOverlayLiquidTransparency: Float
         get() = overlayLiquidTransparency.coerceIn(MIN_OVERLAY_LIQUID_TRANSPARENCY, MAX_OVERLAY_LIQUID_TRANSPARENCY)
 
+    val sanitizedOverlayLiquidRefractionHeightDp: Float
+        get() =
+            overlayLiquidRefractionHeightDp.coerceIn(
+                MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+            )
+
     val sanitizedOverlayLiquidRefraction: Float
         get() = overlayLiquidRefraction.coerceIn(MIN_OVERLAY_LIQUID_REFRACTION, MAX_OVERLAY_LIQUID_REFRACTION)
 
@@ -570,6 +582,22 @@ data class ReaderSettings(
 
     val sanitizedOverlayLiquidHighlight: Float
         get() = overlayLiquidHighlight.coerceIn(MIN_OVERLAY_LIQUID_HIGHLIGHT, MAX_OVERLAY_LIQUID_HIGHLIGHT)
+
+    val sanitizedOverlayLiquidLensRefractionHeightDp: Float
+        get() =
+            overlayLiquidLensRefractionHeightDp.coerceIn(
+                MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+            )
+
+    val sanitizedOverlayLiquidLensRefraction: Float
+        get() = overlayLiquidLensRefraction.coerceIn(MIN_OVERLAY_LIQUID_REFRACTION, MAX_OVERLAY_LIQUID_REFRACTION)
+
+    val sanitizedOverlayLiquidLensDispersion: Float
+        get() = overlayLiquidLensDispersion.coerceIn(MIN_OVERLAY_LIQUID_DISPERSION, MAX_OVERLAY_LIQUID_DISPERSION)
+
+    val sanitizedOverlayLiquidLensHighlight: Float
+        get() = overlayLiquidLensHighlight.coerceIn(MIN_OVERLAY_LIQUID_HIGHLIGHT, MAX_OVERLAY_LIQUID_HIGHLIGHT)
 
     val sanitizedOverlayLiquidWiggle: Float
         get() = overlayLiquidWiggle.coerceIn(MIN_OVERLAY_LIQUID_WIGGLE, MAX_OVERLAY_LIQUID_WIGGLE)
@@ -898,20 +926,27 @@ data class ReaderSettings(
 
         const val MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP = 0f
         const val MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP = 32f
-        const val DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP = 24f
-        const val DEFAULT_OVERLAY_LIQUID_DIM_LEVEL = 0.18f
+        const val DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP = 8f
+        const val DEFAULT_OVERLAY_LIQUID_DIM_LEVEL = 0.10f
         const val MIN_OVERLAY_LIQUID_TRANSPARENCY = 0.0f
         const val MAX_OVERLAY_LIQUID_TRANSPARENCY = 0.90f
-        const val DEFAULT_OVERLAY_LIQUID_TRANSPARENCY = 0.36f
+        const val DEFAULT_OVERLAY_LIQUID_TRANSPARENCY = 0.55f
+        const val MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = 0f
+        const val MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = 32f
+        const val DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = 8f
         const val MIN_OVERLAY_LIQUID_REFRACTION = 0.0f
         const val MAX_OVERLAY_LIQUID_REFRACTION = 1.0f
-        const val DEFAULT_OVERLAY_LIQUID_REFRACTION = 0.55f
+        const val DEFAULT_OVERLAY_LIQUID_REFRACTION = 0.35f
         const val MIN_OVERLAY_LIQUID_DISPERSION = 0.0f
         const val MAX_OVERLAY_LIQUID_DISPERSION = 1.0f
         const val DEFAULT_OVERLAY_LIQUID_DISPERSION = 0.0f
         const val MIN_OVERLAY_LIQUID_HIGHLIGHT = 0.0f
         const val MAX_OVERLAY_LIQUID_HIGHLIGHT = 1.5f
-        const val DEFAULT_OVERLAY_LIQUID_HIGHLIGHT = 0.85f
+        const val DEFAULT_OVERLAY_LIQUID_HIGHLIGHT = 0.75f
+        const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP = 20f
+        const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION = 0.72f
+        const val DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION = 0.45f
+        const val DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT = 0.85f
         const val MIN_OVERLAY_LIQUID_WIGGLE = 0.0f
         const val MAX_OVERLAY_LIQUID_WIGGLE = 1.0f
         const val DEFAULT_OVERLAY_LIQUID_WIGGLE = 0.55f

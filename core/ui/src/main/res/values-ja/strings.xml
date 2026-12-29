@@ -1364,6 +1364,9 @@
     <string name="glass_studio_dispersion">虹色分散</string>
     <string name="glass_studio_highlight">ハイライト</string>
     <string name="glass_studio_wiggle">揺れ・弾力</string>
+    <string name="glass_studio_bezel_width">ベゼル幅</string>
+    <string name="glass_studio_section_regular">レギュラーガラス（バー・カード）</string>
+    <string name="glass_studio_section_active_lens">アクティブレンズ（移動ピル）</string>
     <string name="glass_studio_reset_mode">デフォルトに戻す</string>
     <string name="glass_studio_preview_card_title">ライブガラスプレビュー</string>
     <string name="glass_studio_preview_solid_title">ソリッドプレビュー</string>

@@ -531,9 +531,14 @@ class RoomAppDataBackupManager(
             .put("overlayLiquidBlurRadiusDp", s.sanitizedOverlayLiquidBlurRadiusDp.toDouble())
             .put("overlayLiquidDimLevel", s.sanitizedOverlayLiquidDimLevel.toDouble())
             .put("overlayLiquidTransparency", s.sanitizedOverlayLiquidTransparency.toDouble())
+            .put("overlayLiquidRefractionHeightDp", s.sanitizedOverlayLiquidRefractionHeightDp.toDouble())
             .put("overlayLiquidRefraction", s.sanitizedOverlayLiquidRefraction.toDouble())
             .put("overlayLiquidDispersion", s.sanitizedOverlayLiquidDispersion.toDouble())
             .put("overlayLiquidHighlight", s.sanitizedOverlayLiquidHighlight.toDouble())
+            .put("overlayLiquidLensRefractionHeightDp", s.sanitizedOverlayLiquidLensRefractionHeightDp.toDouble())
+            .put("overlayLiquidLensRefraction", s.sanitizedOverlayLiquidLensRefraction.toDouble())
+            .put("overlayLiquidLensDispersion", s.sanitizedOverlayLiquidLensDispersion.toDouble())
+            .put("overlayLiquidLensHighlight", s.sanitizedOverlayLiquidLensHighlight.toDouble())
             .put("overlayLiquidWiggle", s.sanitizedOverlayLiquidWiggle.toDouble())
             .put("overlayLiquidCornerRadiusDp", s.sanitizedOverlayLiquidCornerRadiusDp.toDouble())
             .put("overlayGlassTintHex", s.overlayGlassTintHex ?: JSONObject.NULL)
@@ -806,6 +811,13 @@ class RoomAppDataBackupManager(
                 o
                     .optFloat("overlayLiquidTransparency", base.overlayLiquidTransparency)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY, ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY),
+            overlayLiquidRefractionHeightDp =
+                o
+                    .optFloat("overlayLiquidRefractionHeightDp", base.overlayLiquidRefractionHeightDp)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                    ),
             overlayLiquidRefraction =
                 o
                     .optFloat("overlayLiquidRefraction", base.overlayLiquidRefraction)
@@ -817,6 +829,25 @@ class RoomAppDataBackupManager(
             overlayLiquidHighlight =
                 o
                     .optFloat("overlayLiquidHighlight", base.overlayLiquidHighlight)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidLensRefractionHeightDp =
+                o
+                    .optFloat("overlayLiquidLensRefractionHeightDp", base.overlayLiquidLensRefractionHeightDp)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                    ),
+            overlayLiquidLensRefraction =
+                o
+                    .optFloat("overlayLiquidLensRefraction", base.overlayLiquidLensRefraction)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION, ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION),
+            overlayLiquidLensDispersion =
+                o
+                    .optFloat("overlayLiquidLensDispersion", base.overlayLiquidLensDispersion)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION, ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION),
+            overlayLiquidLensHighlight =
+                o
+                    .optFloat("overlayLiquidLensHighlight", base.overlayLiquidLensHighlight)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
             overlayLiquidWiggle =
                 o

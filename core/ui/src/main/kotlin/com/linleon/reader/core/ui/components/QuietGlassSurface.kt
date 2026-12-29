@@ -136,12 +136,17 @@ data class QuietGlassStyleConfig(
     val frostedBlurRadiusDp: Float = 22f,
     val frostedDimLevel: Float = 0.12f,
     val frostedTransparency: Float = 0.28f,
-    val liquidBlurRadiusDp: Float = 24f,
-    val liquidDimLevel: Float = 0.18f,
-    val liquidTransparency: Float = 0.36f,
-    val liquidRefraction: Float = 0.55f,
+    val liquidBlurRadiusDp: Float = 8f,
+    val liquidDimLevel: Float = 0.10f,
+    val liquidTransparency: Float = 0.55f,
+    val liquidRefractionHeightDp: Float = 8f,
+    val liquidRefraction: Float = 0.35f,
     val liquidDispersion: Float = 0.0f,
-    val liquidHighlight: Float = 0.85f,
+    val liquidHighlight: Float = 0.75f,
+    val liquidLensRefractionHeightDp: Float = 20f,
+    val liquidLensRefraction: Float = 0.72f,
+    val liquidLensDispersion: Float = 0.45f,
+    val liquidLensHighlight: Float = 0.85f,
     val liquidWiggle: Float = 0.55f,
     val liquidCornerRadiusDp: Float = 24f,
     val tintColor: Color? = null,
@@ -718,6 +723,7 @@ fun QuietGlassSurface(
                     (rawTintAlpha * 0.62f).coerceIn(0.18f, 0.72f) * alphaScale
                 }
             val effectiveShadow = shadowElevation * alphaScale
+            val refractionHeightDp = styleConfig.liquidRefractionHeightDp.coerceIn(0f, 32f)
             val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
             val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
             val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
@@ -731,6 +737,7 @@ fun QuietGlassSurface(
                     glassTintAlpha,
                     effectiveShadow,
                     alphaScale,
+                    refractionHeightDp,
                     refractionNorm,
                     dispersionNorm,
                     highlightBase,
@@ -738,8 +745,8 @@ fun QuietGlassSurface(
                 ) {
                     Glass.Regular.copy(
                         blurRadius = baseBlurDp.coerceIn(0f, 32f).dp,
-                        refractionHeight = (4f + refractionNorm * 16f).dp,
-                        refractionAmount = (6f + refractionNorm * 30f).dp,
+                        refractionHeight = refractionHeightDp.dp,
+                        refractionAmount = (refractionNorm * 36f).coerceIn(0f, 36f).dp,
                         dispersion = (dispersionNorm * 0.6f).coerceIn(0f, 0.6f),
                         dimming = effectiveDimAlpha,
                         tint = if (glassTintAlpha > 0.01f) tintSource.copy(alpha = glassTintAlpha) else Color.Unspecified,
@@ -851,24 +858,25 @@ fun QuietGlassLensPill(
     val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: backdrop?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
     if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.01f) {
-        val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
-        val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
-        val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
+        val lensHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, 32f)
+        val lensRefractionNorm = styleConfig.liquidLensRefraction.coerceIn(0f, 1f)
+        val lensDispersionNorm = styleConfig.liquidLensDispersion.coerceIn(0f, 1f)
+        val lensHighlightBase = styleConfig.liquidLensHighlight.coerceIn(0f, 1.5f)
         val glassAppearance = if (isBackdropDark) GlassAppearance.Dark else GlassAppearance.Light
         val glassConfig =
-            remember(refractionNorm, dispersionNorm, highlightBase, expand, glassAppearance) {
+            remember(lensHeightDp, lensRefractionNorm, lensDispersionNorm, lensHighlightBase, expand, glassAppearance) {
                 // Use Glass.Clear (not Glass.Regular) with unspecified tint and zero dimming/blur so the
                 // active lens stays transparent in all cases instead of flipping to a white frosted veil.
                 Glass.Clear.copy(
                     blurRadius = 0.dp,
-                    refractionHeight = (expand * (6f + refractionNorm * 6f)).coerceIn(0f, 12f).dp,
-                    refractionAmount = (expand * (10f + refractionNorm * 12f)).coerceIn(0f, 22f).dp,
-                    dispersion = (expand * dispersionNorm * 0.18f).coerceIn(0f, 0.18f),
+                    refractionHeight = (expand * lensHeightDp).coerceIn(0f, 32f).dp,
+                    refractionAmount = (expand * lensRefractionNorm * 44f).coerceIn(0f, 44f).dp,
+                    dispersion = (expand * lensDispersionNorm * 0.60f).coerceIn(0f, 0.60f),
                     dimming = 0f,
                     tint = Color.Unspecified,
-                    highlightIntensity = (expand * highlightBase * 0.30f).coerceIn(0f, 0.45f),
+                    highlightIntensity = (expand * lensHighlightBase * 0.55f).coerceIn(0f, 0.90f),
                     shadowRadius = (expand * 6f).dp,
-                    shadowOpacity = (expand * 0.12f).coerceIn(0f, 0.16f),
+                    shadowOpacity = (expand * 0.14f).coerceIn(0f, 0.18f),
                     appearance = glassAppearance,
                 )
             }

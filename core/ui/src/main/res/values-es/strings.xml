@@ -1370,6 +1370,9 @@
     <string name="glass_studio_dispersion">Dispersión arcoíris</string>
     <string name="glass_studio_highlight">Brillo especular</string>
     <string name="glass_studio_wiggle">Elasticidad</string>
+    <string name="glass_studio_bezel_width">Ancho del bisel</string>
+    <string name="glass_studio_section_regular">Vidrio normal (barras y tarjetas)</string>
+    <string name="glass_studio_section_active_lens">Lente activa (píldora móvil)</string>
     <string name="glass_studio_reset_mode">Restablecer valores</string>
     <string name="glass_studio_preview_card_title">Vista previa de cristal</string>
     <string name="glass_studio_preview_solid_title">Vista previa sólida</string>

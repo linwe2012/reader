@@ -103,9 +103,14 @@ class RoomAppDataBackupManagerTest {
                     overlayLiquidBlurRadiusDp = 12f,
                     overlayLiquidDimLevel = 0.16f,
                     overlayLiquidTransparency = 0.62f,
+                    overlayLiquidRefractionHeightDp = 11f,
                     overlayLiquidRefraction = 0.72f,
                     overlayLiquidDispersion = 0.05f,
                     overlayLiquidHighlight = 1.05f,
+                    overlayLiquidLensRefractionHeightDp = 22f,
+                    overlayLiquidLensRefraction = 0.84f,
+                    overlayLiquidLensDispersion = 0.52f,
+                    overlayLiquidLensHighlight = 0.95f,
                     overlayLiquidWiggle = 0.82f,
                     overlayLiquidCornerRadiusDp = 20f,
                     overlayGlassTintHex = "#2A4D69",
@@ -262,9 +267,14 @@ class RoomAppDataBackupManagerTest {
             assertEquals(12f, restoredSettings.overlayLiquidBlurRadiusDp, 0.001f)
             assertEquals(0.16f, restoredSettings.overlayLiquidDimLevel, 0.001f)
             assertEquals(0.62f, restoredSettings.overlayLiquidTransparency, 0.001f)
+            assertEquals(11f, restoredSettings.overlayLiquidRefractionHeightDp, 0.001f)
             assertEquals(0.72f, restoredSettings.overlayLiquidRefraction, 0.001f)
             assertEquals(0.05f, restoredSettings.overlayLiquidDispersion, 0.001f)
             assertEquals(1.05f, restoredSettings.overlayLiquidHighlight, 0.001f)
+            assertEquals(22f, restoredSettings.overlayLiquidLensRefractionHeightDp, 0.001f)
+            assertEquals(0.84f, restoredSettings.overlayLiquidLensRefraction, 0.001f)
+            assertEquals(0.52f, restoredSettings.overlayLiquidLensDispersion, 0.001f)
+            assertEquals(0.95f, restoredSettings.overlayLiquidLensHighlight, 0.001f)
             assertEquals(0.82f, restoredSettings.overlayLiquidWiggle, 0.001f)
             assertEquals(20f, restoredSettings.overlayLiquidCornerRadiusDp, 0.001f)
             assertEquals("#2A4D69", restoredSettings.overlayGlassTintHex)
