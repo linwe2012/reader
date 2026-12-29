@@ -131,6 +131,7 @@
     <string name="reader_tab_font">Font</string>
     <string name="reader_tab_layout">Layout</string>
     <string name="reader_tab_nav">Nav</string>
+    <string name="reader_tab_manga">Manga</string>
     <string name="reader_customize_layout">Customize reader layout</string>
     <string name="reader_bottom_tab_bar">Show bottom tab bar</string>
     <string name="reader_bottom_tab_bar_sub">Hiding folds items into ⋯. Turning it back on restores your exact order.</string>
@@ -1007,6 +1008,8 @@
     <string name="book_detail_custom_hex">Custom hex color</string>
     <string name="book_detail_metadata_section">Metadata</string>
     <string name="book_detail_refresh">Refresh</string>
+    <string name="book_detail_file_path">File path</string>
+    <string name="book_detail_path_copied">File path copied</string>
     <string name="library_download">Download</string>
     <string name="library_remove_action">Remove from library</string>
     <string name="library_settings_book_animation_section">Book animation</string>
@@ -1131,6 +1134,11 @@
     <string name="stats_top_authors">Top authors</string>
     <string name="comic_direction_ltr">LTR</string>
     <string name="comic_direction_rtl">RTL · Manga</string>
+    <string name="reader_comic_reading_mode">Reading mode</string>
+    <string name="reader_comic_direction">Page direction</string>
+    <string name="reader_manga_defaults_hint">Applies to CBZ manga &amp; comics separately from text books.</string>
+    <string name="reader_manga_preview_page">Page %1$d</string>
+    <string name="reader_manga_preview_webtoon">Webtoon scroll</string>
     <string name="comic_direction_toggle_cd">Toggle reading direction</string>
     <string name="comic_page_cd">Comic page %1$d of %2$d</string>
     <string name="comic_empty_archive">No supported images found in this CBZ archive.</string>

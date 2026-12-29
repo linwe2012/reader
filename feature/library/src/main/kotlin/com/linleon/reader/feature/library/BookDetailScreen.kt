@@ -73,8 +73,11 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
@@ -110,8 +115,10 @@ import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.CoverLightConfig
 import com.linleon.reader.model.LibraryViewMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
+import java.net.URLDecoder
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -563,6 +570,13 @@ fun BookDetailScreen(
                     ) {
                         Text(stringResource(UiR.string.action_save))
                     }
+                }
+                val displayPath = remember(book) { resolveBookDisplayPath(book) }
+                if (displayPath != null) {
+                    BookDetailFilePathRow(
+                        path = displayPath,
+                        chrome = chrome,
+                    )
                 }
             }
 
@@ -1179,6 +1193,103 @@ fun BookDetailScreen(
             },
         )
     }
+}
+
+@Composable
+private fun BookDetailFilePathRow(
+    path: String,
+    chrome: QuietChromeTokens,
+) {
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500L)
+            copied = false
+        }
+    }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    ) {
+        Text(
+            text = stringResource(UiR.string.book_detail_file_path),
+            style = MaterialTheme.typography.labelMedium,
+            color = chrome.inkMuted,
+        )
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .quietPressHighlight(
+                        chrome = chrome,
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(path))
+                            copied = true
+                        },
+                        cornerRadius = 12.dp,
+                        bleedHorizontal = 6.dp,
+                    ).padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = path,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = chrome.ink,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (copied) Lucide.Check else Lucide.Copy,
+                contentDescription =
+                    stringResource(
+                        if (copied) UiR.string.book_detail_path_copied else UiR.string.action_copy,
+                    ),
+                tint = if (copied) chrome.accent else chrome.inkMuted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+internal fun resolveBookDisplayPath(book: Book): String? {
+    book.localFilePath?.takeIf { it.isNotBlank() }?.let { return it }
+    if (book.isRemote) {
+        book.remotePath?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    val rawUri = book.sourceUri.trim()
+    if (rawUri.isEmpty()) return null
+    if (rawUri.startsWith("file://", ignoreCase = true)) {
+        val withoutScheme = rawUri.removePrefix("file://").substringBefore('?').substringBefore('#')
+        return runCatching { URLDecoder.decode(withoutScheme, "UTF-8") }.getOrDefault(withoutScheme)
+    }
+    if (rawUri.startsWith("content://com.android.externalstorage.documents/", ignoreCase = true)) {
+        val docMarker = "/document/"
+        val markerIdx = rawUri.indexOf(docMarker)
+        if (markerIdx >= 0) {
+            val encodedDocId =
+                rawUri
+                    .substring(markerIdx + docMarker.length)
+                    .substringBefore('?')
+                    .substringBefore('#')
+            val docId = runCatching { URLDecoder.decode(encodedDocId, "UTF-8") }.getOrDefault(encodedDocId)
+            val colonIdx = docId.indexOf(':')
+            if (colonIdx > 0) {
+                val volume = docId.substring(0, colonIdx)
+                val relativePath = docId.substring(colonIdx + 1).trimStart('/')
+                val root =
+                    if (volume.equals("primary", ignoreCase = true)) {
+                        "/storage/emulated/0"
+                    } else {
+                        "/storage/$volume"
+                    }
+                return if (relativePath.isEmpty()) root else "$root/$relativePath"
+            }
+        }
+    }
+    return rawUri
 }
 
 @Composable

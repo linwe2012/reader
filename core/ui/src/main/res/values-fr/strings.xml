@@ -131,6 +131,7 @@
     <string name="reader_tab_font">Police</string>
     <string name="reader_tab_layout">Mise en page</string>
     <string name="reader_tab_nav">Nav</string>
+    <string name="reader_tab_manga">Manga</string>
     <string name="reader_customize_layout">Personnaliser le lecteur</string>
     <string name="reader_bottom_tab_bar">Afficher la barre du bas</string>
     <string name="reader_bottom_tab_bar_sub">Masquée, elle se replie dans ⋯ et retrouve son ordre.</string>
@@ -983,6 +984,8 @@
     <string name="book_detail_custom_hex">Couleur hexadécimale</string>
     <string name="book_detail_metadata_section">Métadonnées</string>
     <string name="book_detail_refresh">Actualiser</string>
+    <string name="book_detail_file_path">Chemin du fichier</string>
+    <string name="book_detail_path_copied">Chemin du fichier copié</string>
     <string name="library_download">Télécharger</string>
     <string name="library_remove_action">Retirer de la bibliothèque</string>
     <string name="library_settings_book_animation_section">Animation du livre</string>
@@ -1107,6 +1110,11 @@
     <string name="stats_top_authors">Auteurs principaux</string>
     <string name="comic_direction_ltr">G→D</string>
     <string name="comic_direction_rtl">D→G · Manga</string>
+    <string name="reader_comic_reading_mode">Mode de lecture</string>
+    <string name="reader_comic_direction">Sens des pages</string>
+    <string name="reader_manga_defaults_hint">S\'applique aux mangas et BD CBZ indépendamment des livres texte.</string>
+    <string name="reader_manga_preview_page">Page %1$d</string>
+    <string name="reader_manga_preview_webtoon">Défilement vertical</string>
     <string name="comic_direction_toggle_cd">Changer le sens de lecture</string>
     <string name="comic_page_cd">Page %1$d sur %2$d</string>
     <string name="comic_empty_archive">Aucune image compatible trouvée dans cette archive CBZ.</string>

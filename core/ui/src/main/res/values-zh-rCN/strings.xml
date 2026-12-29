@@ -131,6 +131,7 @@
     <string name="reader_tab_font">字体</string>
     <string name="reader_tab_layout">排版</string>
     <string name="reader_tab_nav">导航</string>
+    <string name="reader_tab_manga">漫画</string>
     <string name="reader_customize_layout">自定义阅读器布局</string>
     <string name="reader_bottom_tab_bar">显示底部标签栏</string>
     <string name="reader_bottom_tab_bar_sub">隐藏时项目会折叠至 ⋯，重新开启后按原顺序恢复。</string>
@@ -997,6 +998,8 @@
     <string name="book_detail_custom_hex">自定义十六进制颜色</string>
     <string name="book_detail_metadata_section">元数据</string>
     <string name="book_detail_refresh">刷新</string>
+    <string name="book_detail_file_path">文件路径</string>
+    <string name="book_detail_path_copied">已复制文件路径</string>
     <string name="library_download">下载</string>
     <string name="library_remove_action">从书库移除</string>
     <string name="library_settings_book_animation_section">翻开动画</string>
@@ -1121,6 +1124,11 @@
     <string name="stats_top_authors">常读作者</string>
     <string name="comic_direction_ltr">从左向右</string>
     <string name="comic_direction_rtl">从右向左 · 漫画</string>
+    <string name="reader_comic_reading_mode">阅读模式</string>
+    <string name="reader_comic_direction">翻页方向</string>
+    <string name="reader_manga_defaults_hint">单独应用于 CBZ 漫画，不影响普通电子书的阅读模式。</string>
+    <string name="reader_manga_preview_page">第 %1$d 页</string>
+    <string name="reader_manga_preview_webtoon">条漫滚动</string>
     <string name="comic_direction_toggle_cd">切换翻页方向</string>
     <string name="comic_page_cd">第 %1$d / %2$d 页</string>
     <string name="comic_empty_archive">此 CBZ 压缩包中未找到受支持的图片。</string>
