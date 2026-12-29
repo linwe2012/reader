@@ -134,7 +134,7 @@
     <string name="reader_customize_layout">Personalizar diseño del lector</string>
     <string name="reader_bottom_tab_bar">Mostrar barra inferior</string>
     <string name="reader_bottom_tab_bar_sub">Al ocultarla se pliega en ⋯; al mostrarla recupera el orden.</string>
-    <string name="reader_bottom_status_bar">Barra de estado inferior</string>
+    <string name="reader_bottom_status_bar">Pie de estado de lectura</string>
     <string name="reader_bottom_status_bar_sub">Mostrar capítulo, progreso y número de página</string>
     <string name="reader_layout_controls_title">Menú y barras</string>
     <string name="reader_layout_hint">Arrastra para reordenar</string>
@@ -1357,7 +1357,7 @@
     <string name="settings_keep_screen_on_always">Siempre</string>
     <string name="reader_layout_short_status_bar">Barra de estado</string>
     <string name="reader_layout_short_brightness">Brillo lateral</string>
-    <string name="reader_layout_short_footer">Pie de estado</string>
+    <string name="reader_layout_short_footer">Estado lectura</string>
     <string name="reader_layout_short_bottom_bar">Barra de pestañas</string>
     <string name="reader_layout_short_nav_bar">Barra del sistema</string>
 </resources>

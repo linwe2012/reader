@@ -134,7 +134,7 @@
     <string name="reader_customize_layout">Personnaliser le lecteur</string>
     <string name="reader_bottom_tab_bar">Afficher la barre du bas</string>
     <string name="reader_bottom_tab_bar_sub">Masquée, elle se replie dans ⋯ et retrouve son ordre.</string>
-    <string name="reader_bottom_status_bar">Barre d\'état inférieure</string>
+    <string name="reader_bottom_status_bar">Pied de statut de lecture</string>
     <string name="reader_bottom_status_bar_sub">Afficher chapitre, progression et numéro de page</string>
     <string name="reader_layout_controls_title">Menu et barres</string>
     <string name="reader_layout_hint">Glisser pour réorganiser</string>
@@ -1357,7 +1357,7 @@
     <string name="settings_keep_screen_on_always">Toujours</string>
     <string name="reader_layout_short_status_bar">Barre d\'état</string>
     <string name="reader_layout_short_brightness">Curseur luminosité</string>
-    <string name="reader_layout_short_footer">Pied de page</string>
+    <string name="reader_layout_short_footer">Statut lecture</string>
     <string name="reader_layout_short_bottom_bar">Barre d\'onglets</string>
     <string name="reader_layout_short_nav_bar">Barre système</string>
 </resources>

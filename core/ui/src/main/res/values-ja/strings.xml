@@ -134,7 +134,7 @@
     <string name="reader_customize_layout">リーダー配置をカスタマイズ</string>
     <string name="reader_bottom_tab_bar">下部タブバーを表示</string>
     <string name="reader_bottom_tab_bar_sub">非表示中は ⋯ に格納され、再表示で元の順序に戻ります。</string>
-    <string name="reader_bottom_status_bar">下部ステータスバー</string>
+    <string name="reader_bottom_status_bar">読書ステータスフッター</string>
     <string name="reader_bottom_status_bar_sub">読書中に章タイトル・進捗・ページ番号を表示</string>
     <string name="reader_layout_controls_title">メニューとバー</string>
     <string name="reader_layout_hint">ドラッグして並べ替え</string>
@@ -1351,7 +1351,7 @@
     <string name="settings_keep_screen_on_always">常に</string>
     <string name="reader_layout_short_status_bar">ステータスバー</string>
     <string name="reader_layout_short_brightness">明るさバー</string>
-    <string name="reader_layout_short_footer">下部ステータス</string>
+    <string name="reader_layout_short_footer">読書ステータス</string>
     <string name="reader_layout_short_bottom_bar">下部タブバー</string>
     <string name="reader_layout_short_nav_bar">システムナビ</string>
 </resources>

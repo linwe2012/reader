@@ -40,8 +40,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -53,10 +55,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Wifi
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -250,14 +254,6 @@ private fun ReaderChromeCalloutCard(
                         cardOrigin = coords.boundsInRoot().topLeft
                     },
         ) {
-            CalloutLeaderLinesOverlay(
-                specs = toggleSpecs,
-                cardOrigin = cardOrigin,
-                previewBounds = previewBounds,
-                controlBounds = controlBounds,
-                chrome = chrome,
-                modifier = Modifier.matchParentSize(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -285,6 +281,14 @@ private fun ReaderChromeCalloutCard(
                     }
                 }
             }
+            CalloutLeaderLinesOverlay(
+                specs = toggleSpecs,
+                cardOrigin = cardOrigin,
+                previewBounds = previewBounds,
+                controlBounds = controlBounds,
+                chrome = chrome,
+                modifier = Modifier.matchParentSize(),
+            )
         }
     }
 }
@@ -330,7 +334,7 @@ private fun CondensedReaderSchematic(
                     .clip(screenShape)
                     .background(paperColor),
         ) {
-            // 1. Status bar
+            // 1. Status bar (time, signal, Wi-Fi, battery)
             Row(
                 modifier =
                     Modifier
@@ -338,15 +342,33 @@ private fun CondensedReaderSchematic(
                         .height(18.dp)
                         .alpha(statusAlpha)
                         .background(if (showStatus) barColor else Color.Transparent)
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 7.dp)
                         .onGloballyPositioned { coords ->
                             onRegionBounds(ChromeCalloutKey.STATUS_BAR, coords.boundsInRoot())
                         },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(width = 14.dp, height = 4.dp).clip(CircleShape).background(chrome.inkMuted))
-                Box(Modifier.size(width = 18.dp, height = 4.dp).clip(CircleShape).background(chrome.accent.copy(alpha = 0.7f)))
+                Text(
+                    text = "9:41", // i18n-ignore
+                    fontSize = 6.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink.copy(alpha = 0.85f),
+                    maxLines = 1,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                ) {
+                    MiniSignalBars(color = chrome.ink.copy(alpha = 0.78f))
+                    Icon(
+                        imageVector = Lucide.Wifi,
+                        contentDescription = null,
+                        tint = chrome.ink.copy(alpha = 0.78f),
+                        modifier = Modifier.size(7.5.dp),
+                    )
+                    MiniBatteryIcon(color = chrome.ink.copy(alpha = 0.82f), fillFraction = 0.82f)
+                }
             }
 
             // 2. Thin top bar indicator
@@ -374,16 +396,40 @@ private fun CondensedReaderSchematic(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
                 ) {
-                    Box(Modifier.fillMaxWidth(0.92f).height(5.dp).clip(CircleShape).background(lineColor))
-                    Box(Modifier.fillMaxWidth(0.76f).height(5.dp).clip(CircleShape).background(lineColor))
-                    Box(Modifier.fillMaxWidth(0.86f).height(5.dp).clip(CircleShape).background(lineColor))
-                    Box(Modifier.fillMaxWidth(0.60f).height(5.dp).clip(CircleShape).background(lineColor))
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.92f)
+                            .height(4.5.dp)
+                            .clip(CircleShape)
+                            .background(lineColor),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.76f)
+                            .height(4.5.dp)
+                            .clip(CircleShape)
+                            .background(lineColor),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.86f)
+                            .height(4.5.dp)
+                            .clip(CircleShape)
+                            .background(lineColor),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.60f)
+                            .height(4.5.dp)
+                            .clip(CircleShape)
+                            .background(lineColor),
+                    )
                 }
                 Box(
                     modifier =
@@ -412,22 +458,63 @@ private fun CondensedReaderSchematic(
                 }
             }
 
-            // 4. Status footer bar
-            Row(
+            // 4. Reading status footer (progress bar, chapter, percentage, battery)
+            Column(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(14.dp)
+                        .height(22.dp)
                         .alpha(footerAlpha)
-                        .padding(horizontal = 8.dp)
+                        .background(if (showFooter) barColor.copy(alpha = 0.55f) else Color.Transparent)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                         .onGloballyPositioned { coords ->
                             onRegionBounds(ChromeCalloutKey.FOOTER, coords.boundsInRoot())
                         },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Box(Modifier.size(width = 24.dp, height = 3.dp).clip(CircleShape).background(chrome.inkMuted.copy(alpha = 0.7f)))
-                Box(Modifier.size(width = 16.dp, height = 3.dp).clip(CircleShape).background(chrome.accent.copy(alpha = 0.75f)))
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(chrome.inkMuted.copy(alpha = 0.22f)),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(0.39f)
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(chrome.accent.copy(alpha = 0.85f)),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Ch. 1", // i18n-ignore
+                        fontSize = 5.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.inkMuted.copy(alpha = 0.9f),
+                        maxLines = 1,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "39%", // i18n-ignore
+                            fontSize = 5.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = chrome.accent.copy(alpha = 0.9f),
+                            maxLines = 1,
+                        )
+                        MiniBatteryIcon(color = chrome.inkMuted.copy(alpha = 0.85f), fillFraction = 0.72f)
+                    }
+                }
             }
 
             // 5. Bottom tab bar
@@ -583,6 +670,59 @@ private fun CalloutLeaderLinesOverlay(
             drawCircle(color = color, radius = 4f, center = start)
             drawCircle(color = color, radius = 4f, center = end)
         }
+    }
+}
+
+@Composable
+private fun MiniSignalBars(color: Color) {
+    Canvas(modifier = Modifier.size(width = 8.5.dp, height = 6.dp)) {
+        val barWidth = size.width / 5.5f
+        val gap = (size.width - barWidth * 4f) / 3f
+        val heights = floatArrayOf(0.38f, 0.58f, 0.78f, 1.0f)
+        heights.forEachIndexed { i, frac ->
+            val h = size.height * frac
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * (barWidth + gap), size.height - h),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(1f, 1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniBatteryIcon(
+    color: Color,
+    fillFraction: Float,
+) {
+    Canvas(modifier = Modifier.size(width = 10.dp, height = 5.5.dp)) {
+        val stroke = 0.8.dp.toPx()
+        val nubWidth = 1.1.dp.toPx()
+        val bodyWidth = size.width - nubWidth - 0.6.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(stroke / 2f, stroke / 2f),
+            size = Size(bodyWidth - stroke, size.height - stroke),
+            cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        val innerPad = stroke * 1.4f
+        val innerW = (bodyWidth - innerPad * 2f).coerceAtLeast(1f) * fillFraction.coerceIn(0f, 1f)
+        val innerH = (size.height - innerPad * 2f).coerceAtLeast(1f)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(innerPad, innerPad),
+            size = Size(innerW, innerH),
+            cornerRadius = CornerRadius(0.6.dp.toPx(), 0.6.dp.toPx()),
+        )
+        val nubH = size.height * 0.45f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyWidth + 0.4.dp.toPx(), (size.height - nubH) / 2f),
+            size = Size(nubWidth, nubH),
+            cornerRadius = CornerRadius(0.5.dp.toPx(), 0.5.dp.toPx()),
+        )
     }
 }
 
