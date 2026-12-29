@@ -103,6 +103,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -2492,19 +2493,18 @@ fun LibraryBottomBar(
             MaterialTheme.colorScheme.background.copy(
                 alpha = if (glassPolicy.allowBackdropEffects) 0.72f else 0.95f,
             )
-        val edgeFadeExtraTopPx = with(density) { 24.dp.toPx() }
+        val edgeFadeExtraTopDp = 24.dp
         Box(
             modifier = modifier.fillMaxWidth(),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            // Non-interactive scroll-edge gradient fade behind the floating pill
+            // Non-interactive scroll-edge gradient fade kept strictly inside layout bounds so
+            // layer snapshots and clips never slice a sharp horizontal edge across the fade.
             Box(
                 modifier =
                     Modifier
                         .matchParentSize()
                         .drawBehind {
-                            val topY = -edgeFadeExtraTopPx
-                            val totalHeight = size.height + edgeFadeExtraTopPx
                             drawRect(
                                 brush =
                                     Brush.verticalGradient(
@@ -2514,11 +2514,9 @@ fun LibraryBottomBar(
                                                 0.55f to edgeFadeColor.copy(alpha = edgeFadeColor.alpha * 0.65f),
                                                 1.0f to edgeFadeColor,
                                             ),
-                                        startY = topY,
+                                        startY = 0f,
                                         endY = size.height,
                                     ),
-                                topLeft = Offset(0f, topY),
-                                size = Size(size.width, totalHeight),
                             )
                         },
             )
@@ -2526,10 +2524,12 @@ fun LibraryBottomBar(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .padding(top = edgeFadeExtraTopDp)
                         .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                var isBarPressed by remember { mutableStateOf(false) }
                 var dragIndex by remember { mutableStateOf<Float?>(null) }
                 val targetIndex = dragIndex ?: selectedIndex.toFloat()
                 val animatedIndex by animateFloatAsState(
@@ -2547,7 +2547,7 @@ fun LibraryBottomBar(
                 )
                 val isDragging = dragIndex != null
                 val travelDistance = kotlin.math.abs(animatedIndex - targetIndex)
-                val isLensActive = isDragging || travelDistance > 0.04f
+                val isLensActive = isBarPressed || isDragging || travelDistance > 0.04f
                 val lensExpand by animateFloatAsState(
                     targetValue = if (isLensActive) 1f else 0f,
                     animationSpec =
@@ -2598,7 +2598,14 @@ fun LibraryBottomBar(
                                 Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
-                                    .pointerInput(tabs.size, tabs.map { it.key }) {
+                                    .pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                isBarPressed = event.changes.any { it.pressed }
+                                            }
+                                        }
+                                    }.pointerInput(tabs.size, tabs.map { it.key }) {
                                         val count = tabs.size.coerceAtLeast(1)
                                         detectHorizontalDragGestures(
                                             onDragStart = { offset ->

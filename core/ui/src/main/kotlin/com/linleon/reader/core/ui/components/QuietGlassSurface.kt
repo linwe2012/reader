@@ -849,7 +849,7 @@ fun QuietGlassLensPill(
     val backdrop = LocalQuietGlassBackdrop.current
     val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: backdrop?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
-    if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction) {
+    if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.01f) {
         val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
         val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
         val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
@@ -857,36 +857,36 @@ fun QuietGlassLensPill(
             if (isBackdropDark) {
                 Color.White.copy(alpha = 0.12f + expand * 0.06f)
             } else {
-                Color.White.copy(alpha = 0.26f + expand * 0.12f)
+                Color.White.copy(alpha = 0.24f + expand * 0.12f)
             }
         val glassConfig =
             remember(refractionNorm, dispersionNorm, highlightBase, expand, lensTint) {
                 Glass.Regular.copy(
-                    blurRadius = (1.2f * (1f - expand * 0.5f)).coerceAtLeast(0.4f).dp,
-                    refractionHeight = (6f + refractionNorm * 4f + expand * 3f).coerceIn(6f, 13f).dp,
-                    refractionAmount = (8f + refractionNorm * 8f + expand * 6f).coerceIn(8f, 22f).dp,
-                    dispersion = (dispersionNorm * 0.35f).coerceIn(0f, 0.35f),
+                    blurRadius = (1.0f * (1f - expand * 0.6f)).coerceAtLeast(0.4f).dp,
+                    refractionHeight = (expand * (7f + refractionNorm * 6f)).coerceIn(0f, 13f).dp,
+                    refractionAmount = (expand * (12f + refractionNorm * 10f)).coerceIn(0f, 22f).dp,
+                    dispersion = (expand * dispersionNorm * 0.25f).coerceIn(0f, 0.25f),
                     dimming = 0f,
                     tint = lensTint,
-                    highlightIntensity = (highlightBase + 0.25f + expand * 0.35f).coerceIn(0.8f, 1.5f),
-                    shadowRadius = (4f + expand * 10f).dp,
-                    shadowOpacity = (0.14f + expand * 0.16f).coerceIn(0f, 0.32f),
+                    highlightIntensity = (expand * (highlightBase + 0.35f)).coerceIn(0f, 1.5f),
+                    shadowRadius = (expand * 12f).dp,
+                    shadowOpacity = (expand * 0.22f).coerceIn(0f, 0.28f),
                     appearance = GlassAppearance.Automatic,
                 )
             }
-        val subtleRim =
+        val activeRim =
             remember(isBackdropDark, expand) {
                 if (isBackdropDark) {
                     diagonalGlassRimBrush(
-                        topAlpha = 0.34f + expand * 0.16f,
-                        midAlpha = 0.06f + expand * 0.04f,
-                        bottomAlpha = 0.20f + expand * 0.12f,
+                        topAlpha = (0.36f + expand * 0.22f) * expand,
+                        midAlpha = 0.08f * expand,
+                        bottomAlpha = (0.20f + expand * 0.16f) * expand,
                     )
                 } else {
                     diagonalGlassRimBrush(
-                        topAlpha = 0.72f + expand * 0.14f,
-                        midAlpha = 0.16f + expand * 0.08f,
-                        bottomAlpha = 0.44f + expand * 0.14f,
+                        topAlpha = (0.74f + expand * 0.18f) * expand,
+                        midAlpha = 0.18f * expand,
+                        bottomAlpha = (0.44f + expand * 0.18f) * expand,
                     )
                 }
             }
@@ -898,38 +898,23 @@ fun QuietGlassLensPill(
                             backdrop = effectiveVitroBackdrop,
                             glass = glassConfig,
                             shape = CircleShape,
-                        ).border(0.6.dp, subtleRim, CircleShape),
+                        ).border(0.6.dp, activeRim, CircleShape),
             )
         }
     } else {
-        val rimBrush =
-            remember(isBackdropDark, expand) {
-                if (isBackdropDark) {
-                    diagonalGlassRimBrush(
-                        topAlpha = 0.38f + expand * 0.22f,
-                        midAlpha = 0.08f + expand * 0.06f,
-                        bottomAlpha = 0.22f + expand * 0.18f,
-                    )
-                } else {
-                    diagonalGlassRimBrush(
-                        topAlpha = 0.82f + expand * 0.14f,
-                        midAlpha = 0.22f + expand * 0.10f,
-                        bottomAlpha = 0.54f + expand * 0.18f,
-                    )
-                }
-            }
-        val lensFill =
+        // At rest (and when Liquid Glass isn't active): flat, translucent inset pill with zero refraction
+        // and zero color splitting behind the icon and label (matching iOS 26 tab bar behavior).
+        val restFill =
             if (isBackdropDark) {
-                Color.White.copy(alpha = 0.18f + expand * 0.08f)
+                Color.White.copy(alpha = 0.14f + expand * 0.06f)
             } else {
-                Color.Black.copy(alpha = 0.09f + expand * 0.04f)
+                Color.Black.copy(alpha = 0.08f + expand * 0.04f)
             }
         Box(
             modifier =
                 modifier
                     .clip(CircleShape)
-                    .background(lensFill)
-                    .border(0.65.dp, rimBrush, CircleShape),
+                    .background(restFill),
         )
     }
 }
