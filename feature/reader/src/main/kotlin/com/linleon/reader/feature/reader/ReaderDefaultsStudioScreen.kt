@@ -221,27 +221,89 @@ private fun MiniSampleReaderPreview(
                 )
             }
             if (settings.showFooterBar) {
-                Row(
+                val batteryPercent = rememberBatteryPercent(settings.showFooterBattery)
+                val clockLabel = rememberFormattedClock(settings.footerTimeFormat)
+                val tint = palette.textColor.copy(alpha = 0.55f)
+                val rightParts =
+                    buildList {
+                        if (settings.showFooterProgress) add("24%")
+                        if (settings.showFooterPageNumber) add("12 / 50")
+                    }
+                Column(
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .background(palette.backgroundColor.copy(alpha = 0.6f))
                             .padding(horizontal = 14.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = sampleTitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textColor.copy(alpha = 0.55f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "24% · 12 / 50",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textColor.copy(alpha = 0.55f),
-                    )
+                    if (settings.showFooterSeparator) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(0.75.dp)
+                                    .background(palette.textColor.copy(alpha = 0.16f)),
+                        )
+                    }
+                    if (settings.showFooterProgressBar) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(2.5.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(palette.textColor.copy(alpha = 0.14f)),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(0.24f)
+                                        .height(2.5.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(palette.textColor.copy(alpha = 0.48f)),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (settings.showFooterChapter) sampleTitle else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (rightParts.isNotEmpty()) {
+                                Text(
+                                    text = rightParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tint,
+                                )
+                            }
+                            if (batteryPercent != null) {
+                                BatteryLevelIcon(
+                                    percent = batteryPercent,
+                                    tint = tint,
+                                )
+                            }
+                            if (clockLabel.isNotBlank()) {
+                                Text(
+                                    text = clockLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tint,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

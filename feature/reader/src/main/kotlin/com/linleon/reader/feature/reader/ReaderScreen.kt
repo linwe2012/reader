@@ -1279,13 +1279,22 @@ fun ReaderScreen(
                 (
                     state.settings.showFooterProgressBar ||
                         state.settings.showFooterSeparator ||
+                        state.settings.showFooterChapter ||
+                        state.settings.showFooterProgress ||
                         state.settings.showFooterBattery ||
                         state.settings.footerTimeFormat != com.linleon.reader.model.FooterTimeFormat.OFF
                 )
             ) {
                 val fraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
+                val pct = (fraction * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
                 val batteryPercent = rememberBatteryPercent(state.settings.showFooterBattery)
                 val clockLabel = rememberFormattedClock(state.settings.footerTimeFormat)
+                val footerTint = palette.textColor.copy(alpha = 0.55f)
+                val showFooterRow =
+                    (state.settings.showFooterChapter && currentChapterTitle.isNotBlank()) ||
+                        state.settings.showFooterProgress ||
+                        batteryPercent != null ||
+                        clockLabel.isNotBlank()
                 Column(
                     modifier =
                         Modifier
@@ -1323,24 +1332,44 @@ fun ReaderScreen(
                             )
                         }
                     }
-                    if (batteryPercent != null || clockLabel.isNotBlank()) {
+                    if (showFooterRow) {
                         Row(
-                            modifier = Modifier.align(Alignment.End),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            if (batteryPercent != null) {
-                                BatteryLevelIcon(
-                                    percent = batteryPercent,
-                                    tint = palette.textColor.copy(alpha = 0.55f),
-                                )
-                            }
-                            if (clockLabel.isNotBlank()) {
-                                Text(
-                                    text = clockLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textColor.copy(alpha = 0.55f),
-                                )
+                            Text(
+                                text = if (state.settings.showFooterChapter) currentChapterTitle else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = footerTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (state.settings.showFooterProgress) {
+                                    Text(
+                                        text = "$pct%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = footerTint,
+                                    )
+                                }
+                                if (batteryPercent != null) {
+                                    BatteryLevelIcon(
+                                        percent = batteryPercent,
+                                        tint = footerTint,
+                                    )
+                                }
+                                if (clockLabel.isNotBlank()) {
+                                    Text(
+                                        text = clockLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = footerTint,
+                                    )
+                                }
                             }
                         }
                     }
