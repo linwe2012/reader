@@ -6,6 +6,8 @@ cd "$REPO_ROOT"
 
 SERIAL=""
 SKIP_BUILD=false
+DEBUG_KEY=false
+NO_LAUNCH=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -17,12 +19,105 @@ while [[ $# -gt 0 ]]; do
       SKIP_BUILD=true
       shift
       ;;
+    --debug-key)
+      DEBUG_KEY=true
+      shift
+      ;;
+    --no-launch)
+      NO_LAUNCH=true
+      shift
+      ;;
     *)
       SERIAL="$1"
       shift
       ;;
   esac
 done
+
+read_prop() {
+  local file="$1"
+  local key="$2"
+  awk -F= -v k="$key" '
+    $0 !~ /^[[:space:]]*#/ && $1 ~ "^[[:space:]]*" k "[[:space:]]*$" {
+      sub(/^[^=]*=/, "")
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+      print
+      exit
+    }
+  ' "$file"
+}
+
+sign_apk() {
+  local apksigner_bin="$1"
+  local apk_path="$2"
+  local force_debug="$3"
+
+  local ks_path="${READER_KEYSTORE_PATH:-${KEYSTORE_PATH:-}}"
+  local ks_alias="${READER_KEYSTORE_ALIAS:-${READER_KEY_ALIAS:-${KEY_ALIAS:-}}}"
+  local ks_pass="${READER_KEYSTORE_PASS:-${KEYSTORE_PASS:-}}"
+  local key_pass="${READER_KEY_PASS:-${KEY_PASS:-}}"
+
+  if [[ -z "$ks_path" && -f "${REPO_ROOT}/keystore.properties" ]]; then
+    ks_path="$(read_prop "${REPO_ROOT}/keystore.properties" "storeFile")"
+    ks_alias="${ks_alias:-$(read_prop "${REPO_ROOT}/keystore.properties" "keyAlias")}"
+    ks_pass="${ks_pass:-$(read_prop "${REPO_ROOT}/keystore.properties" "storePassword")}"
+    key_pass="${key_pass:-$(read_prop "${REPO_ROOT}/keystore.properties" "keyPassword")}"
+  fi
+
+  if [[ "$force_debug" == true ]]; then
+    local debug_ks="${HOME}/.android/debug.keystore"
+    if [[ ! -f "$debug_ks" ]]; then
+      echo "Debug keystore not found at $debug_ks." >&2
+      return 1
+    fi
+    echo "Signing with debug keystore (explicit --debug-key)."
+    "$apksigner_bin" sign \
+      --ks "$debug_ks" \
+      --ks-pass pass:android \
+      --key-pass pass:android \
+      --ks-key-alias androiddebugkey \
+      "$apk_path"
+  elif [[ -n "$ks_path" ]]; then
+    ks_path="${ks_path/#\~/$HOME}"
+    if [[ ! -f "$ks_path" ]]; then
+      echo "Configured release keystore not found at $ks_path." >&2
+      return 1
+    fi
+    if [[ -z "$ks_alias" || -z "$ks_pass" ]]; then
+      echo "Release keystore is set ($ks_path), but READER_KEYSTORE_ALIAS / READER_KEYSTORE_PASS are empty." >&2
+      echo "Fill them in ~/.config/dev-executor/config.toml (and restart dev-executor), or pass --debug-key." >&2
+      return 1
+    fi
+    key_pass="${key_pass:-$ks_pass}"
+    local -a sign_args=(--ks "$ks_path" --ks-key-alias "$ks_alias")
+    local ks_lower
+    ks_lower="$(printf '%s' "$ks_path" | tr '[:upper:]' '[:lower:]')"
+    if [[ "$ks_lower" == *.p12 || "$ks_lower" == *.pfx ]]; then
+      sign_args+=(--ks-type PKCS12)
+    fi
+    echo "Signing with release keystore: $(basename "$ks_path") (alias: ${ks_alias})"
+    _READER_KS_PASS="$ks_pass" _READER_KEY_PASS="$key_pass" \
+      "$apksigner_bin" sign \
+      "${sign_args[@]}" \
+      --ks-pass env:_READER_KS_PASS \
+      --key-pass env:_READER_KEY_PASS \
+      "$apk_path"
+  else
+    local debug_ks="${HOME}/.android/debug.keystore"
+    if [[ ! -f "$debug_ks" ]]; then
+      echo "No release keystore configured and debug keystore not found at $debug_ks." >&2
+      return 1
+    fi
+    echo "WARNING: No release keystore configured; signing with debug.keystore." >&2
+    "$apksigner_bin" sign \
+      --ks "$debug_ks" \
+      --ks-pass pass:android \
+      --key-pass pass:android \
+      --ks-key-alias androiddebugkey \
+      "$apk_path"
+  fi
+  "$apksigner_bin" verify --print-certs "$apk_path" | grep -E "SHA-256|DN:" | head -n 4
+}
 
 if [[ "$SKIP_BUILD" != true ]]; then
   ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease
@@ -52,24 +147,12 @@ if [[ -z "$APKSIGNER" ]]; then
   exit 1
 fi
 
-KEYSTORE="${HOME}/.android/debug.keystore"
-if [[ ! -f "$KEYSTORE" ]]; then
-  echo "Debug keystore not found at $KEYSTORE." >&2
-  exit 1
-fi
-
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 SIGNED_APK="${TMP_DIR}/reader-arm64-release-signed.apk"
 
 cp "$UNSIGNED_APK" "$SIGNED_APK"
-"$APKSIGNER" sign \
-  --ks "$KEYSTORE" \
-  --ks-pass pass:android \
-  --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
-  "$SIGNED_APK"
-"$APKSIGNER" verify "$SIGNED_APK"
+sign_apk "$APKSIGNER" "$SIGNED_APK" "$DEBUG_KEY"
 ls -lh "$SIGNED_APK"
 
 if [[ -z "$SERIAL" ]]; then
@@ -84,5 +167,9 @@ if [[ -z "$SERIAL" ]]; then
 fi
 
 adb -s "$SERIAL" install -r "$SIGNED_APK"
-adb -s "$SERIAL" shell am start -W -n com.linleon.reader/.MainActivity
-echo "Signed release APK installed and launched on ${SERIAL}."
+if [[ "$NO_LAUNCH" != true ]]; then
+  adb -s "$SERIAL" shell am start -W -n com.linleon.reader/.MainActivity
+  echo "Signed release APK installed and launched on ${SERIAL}."
+else
+  echo "Signed release APK installed on ${SERIAL} (launch skipped)."
+fi
