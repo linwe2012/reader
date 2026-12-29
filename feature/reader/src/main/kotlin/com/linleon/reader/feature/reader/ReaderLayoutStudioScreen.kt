@@ -52,15 +52,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.SlidersHorizontal
-import com.composables.icons.lucide.Wifi
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -321,12 +324,18 @@ private fun CondensedReaderSchematic(
     Box(
         modifier =
             modifier
-                .height(198.dp)
+                .height(200.dp)
                 .clip(shellShape)
                 .background(if (chrome.isDark) Color(0xFF0E0F12) else Color(0xFF2B2824))
                 .border(1.dp, chrome.border, shellShape)
                 .padding(5.dp),
     ) {
+        val miniTextLineHeightStyle =
+            LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.Both,
+            )
+        val miniPlatformStyle = PlatformTextStyle(includeFontPadding = false)
         Column(
             modifier =
                 Modifier
@@ -351,8 +360,14 @@ private fun CondensedReaderSchematic(
             ) {
                 Text(
                     text = "9:41", // i18n-ignore
-                    fontSize = 6.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style =
+                        TextStyle(
+                            fontSize = 6.sp,
+                            lineHeight = 6.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            platformStyle = miniPlatformStyle,
+                            lineHeightStyle = miniTextLineHeightStyle,
+                        ),
                     color = chrome.ink.copy(alpha = 0.85f),
                     maxLines = 1,
                 )
@@ -360,14 +375,9 @@ private fun CondensedReaderSchematic(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                 ) {
-                    MiniSignalBars(color = chrome.ink.copy(alpha = 0.78f))
-                    Icon(
-                        imageVector = Lucide.Wifi,
-                        contentDescription = null,
-                        tint = chrome.ink.copy(alpha = 0.78f),
-                        modifier = Modifier.size(7.5.dp),
-                    )
-                    MiniBatteryIcon(color = chrome.ink.copy(alpha = 0.82f), fillFraction = 0.82f)
+                    MiniSignalBars(color = chrome.ink.copy(alpha = 0.8f), height = 5.2.dp)
+                    MiniWifiIcon(color = chrome.ink.copy(alpha = 0.8f), height = 5.2.dp)
+                    MiniBatteryIcon(color = chrome.ink.copy(alpha = 0.8f), fillFraction = 0.82f, height = 5.2.dp)
                 }
             }
 
@@ -463,14 +473,14 @@ private fun CondensedReaderSchematic(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(22.dp)
+                        .height(24.dp)
                         .alpha(footerAlpha)
                         .background(if (showFooter) barColor.copy(alpha = 0.55f) else Color.Transparent)
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .padding(horizontal = 7.dp, vertical = 3.5.dp)
                         .onGloballyPositioned { coords ->
                             onRegionBounds(ChromeCalloutKey.FOOTER, coords.boundsInRoot())
                         },
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             ) {
                 Box(
                     modifier =
@@ -496,23 +506,39 @@ private fun CondensedReaderSchematic(
                 ) {
                     Text(
                         text = "Ch. 1", // i18n-ignore
-                        fontSize = 5.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        style =
+                            TextStyle(
+                                fontSize = 5.5.sp,
+                                lineHeight = 5.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                platformStyle = miniPlatformStyle,
+                                lineHeightStyle = miniTextLineHeightStyle,
+                            ),
                         color = chrome.inkMuted.copy(alpha = 0.9f),
                         maxLines = 1,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                     ) {
                         Text(
                             text = "39%", // i18n-ignore
-                            fontSize = 5.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style =
+                                TextStyle(
+                                    fontSize = 5.5.sp,
+                                    lineHeight = 5.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    platformStyle = miniPlatformStyle,
+                                    lineHeightStyle = miniTextLineHeightStyle,
+                                ),
                             color = chrome.accent.copy(alpha = 0.9f),
                             maxLines = 1,
                         )
-                        MiniBatteryIcon(color = chrome.inkMuted.copy(alpha = 0.85f), fillFraction = 0.72f)
+                        MiniBatteryIcon(
+                            color = chrome.inkMuted.copy(alpha = 0.85f),
+                            fillFraction = 0.72f,
+                            height = 4.8.dp,
+                        )
                     }
                 }
             }
@@ -674,18 +700,49 @@ private fun CalloutLeaderLinesOverlay(
 }
 
 @Composable
-private fun MiniSignalBars(color: Color) {
-    Canvas(modifier = Modifier.size(width = 8.5.dp, height = 6.dp)) {
+private fun MiniSignalBars(
+    color: Color,
+    height: Dp = 5.5.dp,
+) {
+    Canvas(modifier = Modifier.size(width = height * 1.28f, height = height)) {
         val barWidth = size.width / 5.5f
         val gap = (size.width - barWidth * 4f) / 3f
-        val heights = floatArrayOf(0.38f, 0.58f, 0.78f, 1.0f)
+        val heights = floatArrayOf(0.35f, 0.56f, 0.78f, 1.0f)
         heights.forEachIndexed { i, frac ->
             val h = size.height * frac
             drawRoundRect(
                 color = color,
                 topLeft = Offset(i * (barWidth + gap), size.height - h),
                 size = Size(barWidth, h),
-                cornerRadius = CornerRadius(1f, 1f),
+                cornerRadius = CornerRadius(barWidth * 0.45f, barWidth * 0.45f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniWifiIcon(
+    color: Color,
+    height: Dp = 5.5.dp,
+) {
+    Canvas(modifier = Modifier.size(width = height * 1.28f, height = height)) {
+        val stroke = 0.7.dp.toPx()
+        val cx = size.width / 2f
+        val bottomY = size.height - stroke * 0.4f
+        drawCircle(
+            color = color,
+            radius = stroke * 0.7f,
+            center = Offset(cx, bottomY - stroke * 0.35f),
+        )
+        listOf(size.height * 0.48f, size.height * 0.86f).forEach { radius ->
+            drawArc(
+                color = color,
+                startAngle = -140f,
+                sweepAngle = 100f,
+                useCenter = false,
+                topLeft = Offset(cx - radius, bottomY - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
         }
     }
@@ -695,33 +752,35 @@ private fun MiniSignalBars(color: Color) {
 private fun MiniBatteryIcon(
     color: Color,
     fillFraction: Float,
+    height: Dp = 5.5.dp,
 ) {
-    Canvas(modifier = Modifier.size(width = 10.dp, height = 5.5.dp)) {
-        val stroke = 0.8.dp.toPx()
-        val nubWidth = 1.1.dp.toPx()
-        val bodyWidth = size.width - nubWidth - 0.6.dp.toPx()
+    Canvas(modifier = Modifier.size(width = height * 1.9f, height = height)) {
+        val stroke = 0.65.dp.toPx()
+        val nubWidth = 0.9.dp.toPx()
+        val nubGap = 0.45.dp.toPx()
+        val bodyWidth = size.width - nubWidth - nubGap
         drawRoundRect(
             color = color,
             topLeft = Offset(stroke / 2f, stroke / 2f),
             size = Size(bodyWidth - stroke, size.height - stroke),
-            cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx()),
+            cornerRadius = CornerRadius(1.0.dp.toPx(), 1.0.dp.toPx()),
             style = Stroke(width = stroke),
         )
-        val innerPad = stroke * 1.4f
+        val innerPad = stroke * 1.5f
         val innerW = (bodyWidth - innerPad * 2f).coerceAtLeast(1f) * fillFraction.coerceIn(0f, 1f)
         val innerH = (size.height - innerPad * 2f).coerceAtLeast(1f)
         drawRoundRect(
             color = color,
             topLeft = Offset(innerPad, innerPad),
             size = Size(innerW, innerH),
-            cornerRadius = CornerRadius(0.6.dp.toPx(), 0.6.dp.toPx()),
+            cornerRadius = CornerRadius(0.5.dp.toPx(), 0.5.dp.toPx()),
         )
-        val nubH = size.height * 0.45f
+        val nubH = size.height * 0.42f
         drawRoundRect(
             color = color,
-            topLeft = Offset(bodyWidth + 0.4.dp.toPx(), (size.height - nubH) / 2f),
+            topLeft = Offset(bodyWidth + nubGap, (size.height - nubH) / 2f),
             size = Size(nubWidth, nubH),
-            cornerRadius = CornerRadius(0.5.dp.toPx(), 0.5.dp.toPx()),
+            cornerRadius = CornerRadius(0.45.dp.toPx(), 0.45.dp.toPx()),
         )
     }
 }
