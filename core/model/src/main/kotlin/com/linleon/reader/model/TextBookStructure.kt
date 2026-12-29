@@ -9,6 +9,7 @@ enum class HeadingPreset(
     val pattern: String?,
 ) {
     OFF("Off", null),
+    AUTO("Auto (detect from content)", null),
     NUMBERED_LINE("Numbered line (333.)", "^[ \\t]*[0-9]+\\.[ \\t]*$"),
     NUMBER_AND_TITLE("Number and title (333. Return)", "^[ \\t]*[0-9]+\\.[ \\t]*[^0-9\\s\\.].*$"),
     ENGLISH_CHAPTER("English (Chapter 12)", "^[ \\t]*(?:chapter|part|book|prologue|epilogue)\\b.*$"),
@@ -225,7 +226,7 @@ data class HeadingRuleConfig(
     val bookId: BookId,
     val detectChaptersEnabled: Boolean = true,
     val suggestTitleEnabled: Boolean = true,
-    val preset: HeadingPreset = HeadingPreset.ENGLISH_CHAPTER,
+    val preset: HeadingPreset = HeadingPreset.AUTO,
     val customRegex: String = "",
     val enableLocalLlmSuggestions: Boolean = false,
     val acceptedLlmHeadingLines: Set<Int> = emptySet(),
@@ -252,6 +253,7 @@ data class HeadingPreviewResult(
     val errorMessage: String? = null,
     val suggestedTitle: String? = null,
     val headings: List<DetectedHeading> = emptyList(),
+    val inferredPreset: HeadingPreset? = null,
 )
 
 /** Parsed block types for TXT, Markdown, and Rust Book IR rendering. */
@@ -418,7 +420,10 @@ interface TextStructureRepository {
 
     suspend fun getRuleConfig(bookId: BookId): HeadingRuleConfig?
 
-    suspend fun saveRuleConfig(config: HeadingRuleConfig)
+    suspend fun saveRuleConfig(
+        config: HeadingRuleConfig,
+        initialConfig: HeadingRuleConfig? = null,
+    )
 
     suspend fun undoLastRuleConfig(bookId: BookId): HeadingRuleConfig?
 }
@@ -429,6 +434,12 @@ object TextBookAnalyzer {
     private const val MAX_TITLE_SCAN_LINES = 20
     private const val BODY_TEXT_PUNCTUATION_LIMIT = 2
     private const val MAX_SINGLE_BLOCK_CHARS = 1_200
+    private const val MAX_AUTO_SCAN_NON_BLANK_LINES = 2_000
+    private const val MAX_AUTO_HEADING_LINE_LENGTH = 100
+    private const val MAX_AUTO_NUMBER_TITLE_LENGTH = 80
+    private const val SPECIFIC_PRESET_WEIGHT = 4
+    private const val GENERIC_NUMBER_WEIGHT = 2
+    private const val MIN_GENERIC_NUMBER_MATCHES = 2
 
     private val markdownHeadingRegex = Regex("^ {0,3}(#{1,6})[ \\t]+(.+?)\\s*#*$")
     private val fenceRegex = Regex("^ {0,3}(```|~~~)(.*)$")
@@ -437,11 +448,67 @@ object TextBookAnalyzer {
     private val blockQuoteRegex = Regex("^[ \\t]*>[ \\t]?(.*)$")
     private val thematicBreakRegex = Regex("^ {0,3}(?:(\\*[ \\t]*){3,}|(-[ \\t]*){3,}|(_[ \\t]*){3,})$")
     private val inlineBodyNumberRegex = Regex("^\\s*[0-9]+\\.[0-9]+")
+    private val autoChineseRegex = Regex(requireNotNull(HeadingPreset.CHINESE_CHAPTER.pattern))
+    private val autoEnglishRegex = Regex(requireNotNull(HeadingPreset.ENGLISH_CHAPTER.pattern), RegexOption.IGNORE_CASE)
+    private val autoNumberAndTitleRegex = Regex(requireNotNull(HeadingPreset.NUMBER_AND_TITLE.pattern))
+    private val autoNumberedLineRegex = Regex(requireNotNull(HeadingPreset.NUMBERED_LINE.pattern))
+
+    fun inferBestPreset(
+        lines: List<String>,
+        format: BookFormat = BookFormat.TXT,
+    ): HeadingPreset? {
+        var chineseMatches = 0
+        var englishMatches = 0
+        var numberAndTitleMatches = 0
+        var numberedLineMatches = 0
+        var scannedNonBlank = 0
+        var inFence = false
+
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (format == BookFormat.MARKDOWN && fenceRegex.matches(line)) {
+                inFence = !inFence
+                continue
+            }
+            if (inFence) continue
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            scannedNonBlank += 1
+            if (scannedNonBlank > MAX_AUTO_SCAN_NON_BLANK_LINES) break
+            if (format == BookFormat.MARKDOWN && markdownHeadingRegex.matches(line)) continue
+            if (inlineBodyNumberRegex.containsMatchIn(line)) continue
+            if (trimmed.length > MAX_AUTO_HEADING_LINE_LENGTH) continue
+
+            when {
+                autoChineseRegex.matches(line) -> chineseMatches += 1
+                autoEnglishRegex.matches(line) -> englishMatches += 1
+                trimmed.length <= MAX_AUTO_NUMBER_TITLE_LENGTH && autoNumberAndTitleRegex.matches(line) ->
+                    numberAndTitleMatches += 1
+                autoNumberedLineRegex.matches(line) && isBlankOrEdge(lines, i - 1) && isBlankOrEdge(lines, i + 1) ->
+                    numberedLineMatches += 1
+            }
+        }
+
+        val candidates =
+            listOf(
+                HeadingPreset.CHINESE_CHAPTER to (if (chineseMatches >= 1) chineseMatches * SPECIFIC_PRESET_WEIGHT else 0),
+                HeadingPreset.ENGLISH_CHAPTER to (if (englishMatches >= 1) englishMatches * SPECIFIC_PRESET_WEIGHT else 0),
+                HeadingPreset.NUMBER_AND_TITLE to
+                    (if (numberAndTitleMatches >= MIN_GENERIC_NUMBER_MATCHES) numberAndTitleMatches * GENERIC_NUMBER_WEIGHT else 0),
+                HeadingPreset.NUMBERED_LINE to
+                    (if (numberedLineMatches >= MIN_GENERIC_NUMBER_MATCHES) numberedLineMatches * GENERIC_NUMBER_WEIGHT else 0),
+            )
+        val best = candidates.maxByOrNull { it.second }
+        return if (best != null && best.second > 0) best.first else null
+    }
 
     fun compilePattern(config: HeadingRuleConfig): Result<Regex?> {
         if (config.detectionMode == HeadingDetectionMode.OFF ||
             !config.detectChaptersEnabled ||
-            (config.detectionMode == HeadingDetectionMode.HEURISTICS && config.preset == HeadingPreset.OFF)
+            (
+                config.detectionMode == HeadingDetectionMode.HEURISTICS &&
+                    (config.preset == HeadingPreset.OFF || config.preset == HeadingPreset.AUTO)
+            )
         ) {
             return Result.success(null)
         }
@@ -483,7 +550,14 @@ object TextBookAnalyzer {
         fallbackFileName: String,
         config: HeadingRuleConfig,
     ): HeadingPreviewResult {
-        val patternResult = compilePattern(config)
+        val lines = normalizeLines(rawText)
+        val isAutoPreset =
+            config.detectionMode == HeadingDetectionMode.HEURISTICS &&
+                config.detectChaptersEnabled &&
+                config.preset == HeadingPreset.AUTO
+        val inferred = if (isAutoPreset) inferBestPreset(lines, format) else null
+        val effectiveConfig = if (isAutoPreset) config.copy(preset = inferred ?: HeadingPreset.OFF) else config
+        val patternResult = compilePattern(effectiveConfig)
         val compiledRegex =
             patternResult.getOrElse { err ->
                 return HeadingPreviewResult(
@@ -491,14 +565,15 @@ object TextBookAnalyzer {
                     errorMessage = err.message ?: "Invalid heading pattern",
                     suggestedTitle = suggestTitle(rawText, format, fallbackFileName, config.suggestTitleEnabled),
                     headings = emptyList(),
+                    inferredPreset = inferred,
                 )
             }
-        val lines = normalizeLines(rawText)
-        val headings = detectHeadings(lines, format, config, compiledRegex)
+        val headings = detectHeadings(lines, format, effectiveConfig, compiledRegex)
         return HeadingPreviewResult(
             isValid = true,
             suggestedTitle = suggestTitle(rawText, format, fallbackFileName, config.suggestTitleEnabled),
             headings = headings,
+            inferredPreset = inferred,
         )
     }
 
@@ -510,8 +585,18 @@ object TextBookAnalyzer {
         llmAcceptedHeadings: List<DetectedHeading> = emptyList(),
     ): AnalyzedTextBook {
         val lines = normalizeLines(rawText)
-        val compiledRegex = compilePattern(config).getOrNull()
-        val detected = detectHeadings(lines, format, config, compiledRegex).toMutableList()
+        val isAutoPreset =
+            config.detectionMode == HeadingDetectionMode.HEURISTICS &&
+                config.detectChaptersEnabled &&
+                config.preset == HeadingPreset.AUTO
+        val effectiveConfig =
+            if (isAutoPreset) {
+                config.copy(preset = inferBestPreset(lines, format) ?: HeadingPreset.OFF)
+            } else {
+                config
+            }
+        val compiledRegex = compilePattern(effectiveConfig).getOrNull()
+        val detected = detectHeadings(lines, format, effectiveConfig, compiledRegex).toMutableList()
         val existingLines = detected.mapTo(mutableSetOf()) { it.lineIndex }
         for (extra in llmAcceptedHeadings) {
             if (extra.lineIndex in config.acceptedLlmHeadingLines &&

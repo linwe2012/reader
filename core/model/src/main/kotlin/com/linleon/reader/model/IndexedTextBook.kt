@@ -102,6 +102,15 @@ data class TextHeadingEntry(
     val source: HeadingSource = HeadingSource.PATTERN,
 )
 
+fun textLineForProgression(
+    progression: Double,
+    totalLines: Int,
+): Int {
+    val line = progression.coerceIn(0.0, 1.0) * (totalLines - 1).coerceAtLeast(0)
+    // A saved line fraction can multiply back to one floating-point step below its integer.
+    return Math.nextUp(line).toInt()
+}
+
 /**
  * Compact persistent byte-offset index for a TXT book.
  * Chunk boundaries are guaranteed to sit strictly after a line terminator so UTF-8, GB18030,
@@ -163,6 +172,8 @@ data class TextBookIndex(
     fun findChunkForProgression(progression: Double): Int {
         if (chunkCount <= 1) return 0
         val clamped = progression.coerceIn(0.0, 1.0)
+        // Continuous TXT seeks by line. Only single-line documents use byte fractions.
+        if (totalLines > 1) return findChunkForLine(textLineForProgression(clamped, totalLines))
         val targetByte = (bomOffset + clamped * (fileSizeBytes - bomOffset).coerceAtLeast(0L)).toLong()
         return findChunkForByteOffset(targetByte)
     }
@@ -338,7 +349,12 @@ data class TextBookWindow(
     val endLineIndexExclusive: Int,
     val totalLines: Int,
     val analyzedBook: AnalyzedTextBook,
+    // A percentage seek across blank chunks may resolve outside this window.
+    val resolvedForLine: Int? = null,
+    private val progressionEndExclusive: Int = endLineIndexExclusive,
 ) {
+    fun coversProgressionTarget(line: Int): Boolean = line == resolvedForLine || line in startLineIndex until progressionEndExclusive
+
     val hasMoreBefore: Boolean get() = startChunk > 0
     val hasMoreAfter: Boolean get() = endChunkInclusive < totalChunks - 1
 }
@@ -359,6 +375,7 @@ object TextBookIndexer {
         val raw =
             buildString {
                 append(config.detectChaptersEnabled).append('|')
+                append(config.detectionMode.name).append('|')
                 append(config.suggestTitleEnabled).append('|')
                 append(config.preset.name).append('|')
                 append(config.customRegex).append('|')
@@ -457,14 +474,32 @@ object TextBookIndexer {
             error("This file appears to be binary rather than plain text.")
         }
 
-        val compiledRegex = TextBookAnalyzer.compilePattern(config).getOrNull()
-        val isIsolatedNumberRule = config.preset == HeadingPreset.NUMBERED_LINE
+        val isAutoPreset =
+            config.detectionMode == HeadingDetectionMode.HEURISTICS &&
+                config.detectChaptersEnabled &&
+                config.preset == HeadingPreset.AUTO
         var activeCharset = detected.charset
         val bomOffset = detected.bomOffset
 
         // Single-pass index build; restarts at most once if an ASCII-only head hid a legacy encoding.
         var retriedEncoding = false
         while (true) {
+            val effectiveConfig =
+                if (isAutoPreset) {
+                    val sampleText =
+                        decodeLenientBytes(
+                            probe,
+                            (probeSize - bomOffset).coerceAtLeast(0),
+                            activeCharset,
+                            bomOffset,
+                        )
+                    val inferred = TextBookAnalyzer.inferBestPreset(normalizeWindowLines(sampleText), BookFormat.TXT)
+                    config.copy(preset = inferred ?: HeadingPreset.OFF)
+                } else {
+                    config
+                }
+            val compiledRegex = TextBookAnalyzer.compilePattern(effectiveConfig).getOrNull()
+            val isIsolatedNumberRule = effectiveConfig.preset == HeadingPreset.NUMBERED_LINE
             val result =
                 scanFileForIndex(
                     source = source,
@@ -784,6 +819,13 @@ object TextBookIndexer {
             endLineIndexExclusive = baseLine + lines.size,
             totalLines = totalLines,
             analyzedBook = analyzed,
+            // A blank tail may lead to the next passage in a later chunk.
+            progressionEndExclusive =
+                if (safeEnd < index.chunkCount - 1) {
+                    blocks.lastOrNull()?.lineIndex?.plus(1) ?: baseLine
+                } else {
+                    baseLine + lines.size
+                },
         )
     }
 
@@ -821,7 +863,6 @@ object TextBookIndexer {
 
         val charset = runCatching { Charset.forName(index.charsetName) }.getOrDefault(Charsets.UTF_8)
         val hits = mutableListOf<TextBookSearchHit>()
-        val totalLines = index.totalLines.coerceAtLeast(1)
         val headings = index.headings
         var buf = ByteArray(0)
 
@@ -862,7 +903,7 @@ object TextBookIndexer {
                     val matchStart = (prefix.length + (idx - start) - leadingTrim).coerceIn(0, snippet.length)
                     val matchEnd = (matchStart + needle.length).coerceIn(matchStart, snippet.length)
                     val chapter = findHeadingTitleForLine(headings, globalLine)
-                    val progression = (globalLine.toDouble() / totalLines).coerceIn(0.0, 1.0)
+                    val progression = index.lineToProgression(globalLine)
                     hits +=
                         TextBookSearchHit(
                             lineIndex = globalLine,

@@ -668,6 +668,14 @@
     <string name="headings_turned_off">此书已关闭章节检测。</string>
     <string name="headings_preview_count">预览（%1$d 个章节）</string>
     <string name="headings_preset_off">关闭</string>
+    <string name="headings_preset_auto">自动</string>
+    <string name="headings_auto_inferred">自动识别：%1$s</string>
+    <string name="headings_auto_none">未匹配到章节标题规则</string>
+    <string name="reader_no_chapters_empty">未检测到章节</string>
+    <string name="reader_detect_chapters">检测章节</string>
+    <string name="reader_no_chapters_prompt_title">未检测到章节</string>
+    <string name="reader_no_chapters_prompt_body">本书尚未检测到任何章节。要现在配置章节检测规则吗？</string>
+    <string name="reader_no_chapters_not_now">暂不</string>
     <string name="headings_preset_numbered_line">纯数字行（333.）</string>
     <string name="headings_preset_number_and_title">数字加标题（333. Return）</string>
     <string name="headings_preset_english">英文（Chapter 12）</string>
@@ -1409,4 +1417,11 @@
     <string name="settings_reader_defaults">阅读默认设置</string>
     <string name="reader_defaults_sample_title">第一章 · 晨光</string>
     <string name="reader_defaults_sample_body">安静的房间里只有轻柔的翻页声，以及一束慢慢掠过书桌的晨光。调整下方的字体、边距、行距或主题，即可实时预览书籍的排版效果。</string>
+    <string name="tts_engine_system">系统朗读</string>
+    <string name="tts_engine_offline_neural">离线神经语音</string>
+    <string name="tts_offline_packs_hint">下载一次量化 Sherpa-ONNX 语音包，即可完全离线朗读。</string>
+    <string name="tts_pack_download">下载</string>
+    <string name="tts_pack_extracting">解压中…</string>
+    <string name="tts_pack_use">使用</string>
+    <string name="tts_pack_active">使用中</string>
 </resources>

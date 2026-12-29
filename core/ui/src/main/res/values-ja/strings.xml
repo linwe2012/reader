@@ -662,6 +662,14 @@
     <string name="headings_turned_off">この本の章検出はオフになっています。</string>
     <string name="headings_preview_count">プレビュー（%1$d 件の見出し）</string>
     <string name="headings_preset_off">オフ</string>
+    <string name="headings_preset_auto">自動</string>
+    <string name="headings_auto_inferred">自動検出: %1$s</string>
+    <string name="headings_auto_none">一致する見出しパターンが見つかりませんでした</string>
+    <string name="reader_no_chapters_empty">章が検出されませんでした</string>
+    <string name="reader_detect_chapters">章を検出</string>
+    <string name="reader_no_chapters_prompt_title">章が検出されませんでした</string>
+    <string name="reader_no_chapters_prompt_body">この本にはまだ章が検出されていません。今すぐ章の検出ルールを設定しますか？</string>
+    <string name="reader_no_chapters_not_now">後で</string>
     <string name="headings_preset_numbered_line">番号行 (333.)</string>
     <string name="headings_preset_number_and_title">番号とタイトル (333. Return)</string>
     <string name="headings_preset_english">英語 (Chapter 12)</string>
@@ -1403,4 +1411,11 @@
     <string name="settings_reader_defaults">読書の基本設定</string>
     <string name="reader_defaults_sample_title">第一章 · 朝の光</string>
     <string name="reader_defaults_sample_body">静かな部屋にはページをめくる柔らかな音と、机の上をゆっくりと移ろう細い陽光だけがあった。下のフォント・余白・行間・テーマを調整して、読書画面の見え方を試せます。</string>
+    <string name="tts_engine_system">システム TTS</string>
+    <string name="tts_engine_offline_neural">オフライン音声</string>
+    <string name="tts_offline_packs_hint">量子化 Sherpa-ONNX 音声パックを一度ダウンロードすると、完全にオフラインで読み上げできます。</string>
+    <string name="tts_pack_download">ダウンロード</string>
+    <string name="tts_pack_extracting">展開中…</string>
+    <string name="tts_pack_use">使用</string>
+    <string name="tts_pack_active">使用中</string>
 </resources>

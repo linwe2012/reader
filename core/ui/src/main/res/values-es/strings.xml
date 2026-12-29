@@ -668,6 +668,14 @@
     <string name="headings_turned_off">La detección de capítulos está desactivada para este libro.</string>
     <string name="headings_preview_count">Vista previa (%1$d encabezados)</string>
     <string name="headings_preset_off">Desactivado</string>
+    <string name="headings_preset_auto">Automático</string>
+    <string name="headings_auto_inferred">Detectado automáticamente: %1$s</string>
+    <string name="headings_auto_none">No se encontró ningún patrón de título coincidente</string>
+    <string name="reader_no_chapters_empty">No se detectaron capítulos</string>
+    <string name="reader_detect_chapters">Detectar capítulos</string>
+    <string name="reader_no_chapters_prompt_title">No se detectaron capítulos</string>
+    <string name="reader_no_chapters_prompt_body">Todavía no se han detectado capítulos en este libro. ¿Quieres configurar las reglas de detección ahora?</string>
+    <string name="reader_no_chapters_not_now">Ahora no</string>
     <string name="headings_preset_numbered_line">Línea numerada (333.)</string>
     <string name="headings_preset_number_and_title">Número y título (333. Return)</string>
     <string name="headings_preset_english">Inglés (Chapter 12)</string>
@@ -1409,4 +1417,11 @@
     <string name="settings_reader_defaults">Preferencias de lectura</string>
     <string name="reader_defaults_sample_title">Capítulo 1 · Luz de la mañana</string>
     <string name="reader_defaults_sample_body">La habitación tranquila solo guardaba el suave pasar de las páginas y una fina franja de luz cruzando el escritorio. Ajusta la fuente, los márgenes, el interlineado o el tema para ver la vista previa.</string>
+    <string name="tts_engine_system">TTS del sistema</string>
+    <string name="tts_engine_offline_neural">Voz neuronal sin conexión</string>
+    <string name="tts_offline_packs_hint">Descarga una vez un paquete de voz Sherpa-ONNX cuantizado para leer totalmente sin conexión.</string>
+    <string name="tts_pack_download">Descargar</string>
+    <string name="tts_pack_extracting">Extrayendo…</string>
+    <string name="tts_pack_use">Usar</string>
+    <string name="tts_pack_active">Activo</string>
 </resources>

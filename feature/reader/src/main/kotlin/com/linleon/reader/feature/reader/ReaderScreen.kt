@@ -270,6 +270,8 @@ data class ReaderScreenCallbacks(
     val onSetTocVisible: (Boolean) -> Unit,
     val onSetSettingsVisible: (Boolean) -> Unit,
     val onSetHeadingRulesVisible: (Boolean) -> Unit = {},
+    val onDismissNoChaptersPrompt: () -> Unit = {},
+    val onDetectChaptersFromPrompt: () -> Unit = {},
     val onApplyHeadingConfig: (HeadingRuleConfig) -> Unit = {},
     val onApplySuggestedTitle: (String) -> Unit = {},
     val onUndoHeadingConfig: () -> Unit = {},
@@ -1681,6 +1683,12 @@ fun ReaderScreen(
                             }
                         },
                         onSelectToc = ::selectTocItem,
+                        canDetectChapters = isPlainTextBook,
+                        onDetectChapters = {
+                            activePopover = null
+                            drawerDetent = DrawerDetent.COLLAPSED
+                            callbacks.onSetHeadingRulesVisible(true)
+                        },
                         onSelectBookmark = ::selectBookmarkItem,
                         onEditBookmark = { bm ->
                             val line =
@@ -1866,6 +1874,12 @@ fun ReaderScreen(
                                     isExpanded = true,
                                     chrome = chrome,
                                     onSelectToc = ::selectTocItem,
+                                    canDetectChapters = isPlainTextBook,
+                                    onDetectChapters = {
+                                        activePopover = null
+                                        drawerDetent = DrawerDetent.COLLAPSED
+                                        callbacks.onSetHeadingRulesVisible(true)
+                                    },
                                     onSelectBookmark = ::selectBookmarkItem,
                                     onEditBookmark = { bm ->
                                         val line =
@@ -1999,6 +2013,48 @@ fun ReaderScreen(
                     onOpenLocalAiSettings = {
                         callbacks.onSetHeadingRulesVisible(false)
                         callbacks.onOpenLocalAiSettings()
+                    },
+                )
+            }
+
+            if (state.showNoChaptersPrompt && isPlainTextBook && !state.isLoading && !state.showHeadingRulesSheet) {
+                val glassEnabled = LocalQuietGlassEnabled.current
+                AlertDialog(
+                    onDismissRequest = callbacks.onDismissNoChaptersPrompt,
+                    containerColor =
+                        quietGlassContainerColor(
+                            baseColor = chrome.surface,
+                            isDark = chrome.isDark,
+                            enabled = glassEnabled,
+                        ),
+                    title = {
+                        ApplyGlassWindowBlur(enabled = glassEnabled)
+                        Text(
+                            text = stringResource(UiR.string.reader_no_chapters_prompt_title),
+                            color = chrome.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(UiR.string.reader_no_chapters_prompt_body),
+                            color = chrome.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = callbacks.onDetectChaptersFromPrompt) {
+                            Text(
+                                text = stringResource(UiR.string.reader_detect_chapters),
+                                color = chrome.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = callbacks.onDismissNoChaptersPrompt) {
+                            Text(
+                                text = stringResource(UiR.string.reader_no_chapters_not_now),
+                                color = chrome.inkMuted,
+                            )
+                        }
                     },
                 )
             }
@@ -2712,6 +2768,8 @@ private fun QuietReaderBottomDrawer(
     onDetentChange: (DrawerDetent) -> Unit,
     onSeekProgression: (Float) -> Unit,
     onSelectToc: (TocItem) -> Unit,
+    canDetectChapters: Boolean = false,
+    onDetectChapters: () -> Unit = {},
     onSelectBookmark: (Bookmark) -> Unit,
     onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
@@ -2968,6 +3026,8 @@ private fun QuietReaderBottomDrawer(
                                         isExpanded = detent != DrawerDetent.COLLAPSED,
                                         chrome = chrome,
                                         onSelectToc = onSelectToc,
+                                        canDetectChapters = canDetectChapters,
+                                        onDetectChapters = onDetectChapters,
                                         onSelectBookmark = onSelectBookmark,
                                         onEditBookmark = onEditBookmark,
                                         onDeleteBookmark = onDeleteBookmark,
@@ -3354,6 +3414,8 @@ private fun QuietChaptersDrawerPanel(
     isExpanded: Boolean,
     chrome: QuietChromeTokens,
     onSelectToc: (TocItem) -> Unit,
+    canDetectChapters: Boolean = false,
+    onDetectChapters: () -> Unit = {},
     onSelectBookmark: (Bookmark) -> Unit,
     onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
@@ -3472,21 +3534,47 @@ private fun QuietChaptersDrawerPanel(
             verticalAlignment = Alignment.Top,
         ) { page ->
             if (page == 0) {
-                LazyColumn(
-                    state = chaptersListState,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    itemsIndexed(
-                        items = displayedChapters,
-                        key = { _, (originalIndex, item) -> "$originalIndex:${item.href}" },
-                    ) { index, (originalIndex, item) ->
-                        ChapterListRow(
-                            item = item,
-                            isCurrent = originalIndex == activeChapterIndex,
-                            showDivider = index < displayedChapters.lastIndex,
-                            chrome = chrome,
-                            onClick = { onSelectToc(item) },
+                if (displayedChapters.isEmpty()) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 20.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.reader_no_chapters_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = chrome.inkMuted,
+                            textAlign = TextAlign.Center,
                         )
+                        if (canDetectChapters) {
+                            OutlinedButton(onClick = onDetectChapters) {
+                                Text(
+                                    text = stringResource(UiR.string.reader_detect_chapters),
+                                    color = chrome.accent,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = chaptersListState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(
+                            items = displayedChapters,
+                            key = { _, (originalIndex, item) -> "$originalIndex:${item.href}" },
+                        ) { index, (originalIndex, item) ->
+                            ChapterListRow(
+                                item = item,
+                                isCurrent = originalIndex == activeChapterIndex,
+                                showDivider = index < displayedChapters.lastIndex,
+                                chrome = chrome,
+                                onClick = { onSelectToc(item) },
+                            )
+                        }
                     }
                 }
             } else {

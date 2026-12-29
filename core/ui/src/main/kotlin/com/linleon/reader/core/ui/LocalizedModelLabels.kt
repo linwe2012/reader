@@ -123,6 +123,7 @@ fun LocalAiModelSpec.localizedDescription(): String =
 fun HeadingPreset.localizedLabel(): String =
     when (this) {
         HeadingPreset.OFF -> stringResource(R.string.headings_preset_off)
+        HeadingPreset.AUTO -> stringResource(R.string.headings_preset_auto)
         HeadingPreset.NUMBERED_LINE -> stringResource(R.string.headings_preset_numbered_line)
         HeadingPreset.NUMBER_AND_TITLE -> stringResource(R.string.headings_preset_number_and_title)
         HeadingPreset.ENGLISH_CHAPTER -> stringResource(R.string.headings_preset_english)

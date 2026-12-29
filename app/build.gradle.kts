@@ -1,8 +1,11 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 android {
@@ -14,8 +17,8 @@ android {
         applicationId = "com.linleon.reader"
         minSdk = 26
         targetSdk = 37
-        versionCode = 117
-        versionName = "0.2.115"
+        versionCode = 118
+        versionName = "0.2.116"
     }
 
     buildTypes {
@@ -79,8 +82,37 @@ configurations.configureEach {
     resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.20")
 }
 
+baselineProfile {
+    mergeIntoMain = true
+    saveInSrc = true
+    automaticGenerationDuringBuild = false
+}
+
+val sherpaVersion = "2.0.4"
+val sherpaAarFile =
+    providers
+        .environmentVariable("READER_SHERPA_AAR")
+        .orNull
+        ?.let(::file)
+        ?: run {
+            val isMac = providers.systemProperty("os.name").map { it.startsWith("Mac", ignoreCase = true) }.orElse(false).get()
+            if (isMac) {
+                file("${providers.systemProperty("user.home").get()}/Library/Caches/reader/libs/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar")
+            } else {
+                rootProject.layout.buildDirectory.file("libs/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar").get().asFile
+            }
+        }
+if (!sherpaAarFile.exists()) {
+    sherpaAarFile.parentFile.mkdirs()
+    val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar"
+    URI(url).toURL().openStream().use { input ->
+        sherpaAarFile.outputStream().use { output -> input.copyTo(output) }
+    }
+}
+
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
+    implementation(files(sherpaAarFile))
 
     implementation(projects.core.model)
     implementation(projects.core.database)
@@ -102,10 +134,12 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.hilt.android)
     implementation(libs.okhttp)
     implementation(libs.litertlm.android)
     ksp(libs.hilt.compiler)
+    baselineProfile(projects.baselineprofile)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

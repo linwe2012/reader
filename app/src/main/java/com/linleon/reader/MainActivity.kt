@@ -102,6 +102,7 @@ import com.linleon.reader.feature.library.BackupRestoreScreen
 import com.linleon.reader.feature.library.BookDetailHeroFlight
 import com.linleon.reader.feature.library.BookDetailHeroFlightOverlay
 import com.linleon.reader.feature.library.BookDetailScreen
+import com.linleon.reader.feature.library.DeveloperOptionsScreen
 import com.linleon.reader.feature.library.FileScanScreen
 import com.linleon.reader.feature.library.FileScanScreenCallbacks
 import com.linleon.reader.feature.library.FileScanUiState
@@ -123,8 +124,8 @@ import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.feature.reader.EpubPageSnapshotCache
 import com.linleon.reader.feature.reader.GestureStudioScreen
 import com.linleon.reader.feature.reader.PageSnapshotSignature
-import com.linleon.reader.feature.reader.ReaderLayoutStudioScreen
 import com.linleon.reader.feature.reader.ReaderDefaultsStudioScreen
+import com.linleon.reader.feature.reader.ReaderLayoutStudioScreen
 import com.linleon.reader.feature.reader.ReaderNavigatorController
 import com.linleon.reader.feature.reader.ReaderScreen
 import com.linleon.reader.feature.reader.ReaderScreenCallbacks
@@ -135,6 +136,7 @@ import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionarySettingsScreen
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
+import com.linleon.reader.feature.reader.pageturn.prewarmPageTurnShader
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
 import com.linleon.reader.feature.reader.style.ReaderStyleMapper
@@ -489,6 +491,8 @@ class MainActivity : AppCompatActivity() {
                         clearCustomFontUriCache()
                         clearTextureCaches()
                         scope.launch(Dispatchers.IO) {
+                            com.linleon.reader.feature.library
+                                .clearLibraryCoverCaches(this@MainActivity)
                             pageSnapshotCache.clearAll()
                             publicationSession.clearPublicationCache()
                             publicationSession.clearConvertedEpubsCache()
@@ -789,7 +793,7 @@ class MainActivity : AppCompatActivity() {
                                 },
                                 exitTransition = {
                                     if (targetState.destination.route == ROUTE_BOOK_DETAIL && detailHeroFlight != null) {
-                                        fadeOut(animationSpec = tween(180))
+                                        fadeOut(animationSpec = tween(durationMillis = 220, delayMillis = 120))
                                     } else if (isPushAnimatedRoute(targetState.destination.route)) {
                                         slideOutHorizontally(
                                             animationSpec = tween(PUSH_ANIM_MS, easing = PushAnimEasing),
@@ -882,15 +886,17 @@ class MainActivity : AppCompatActivity() {
                                     LaunchedEffect(
                                         prewarmCandidates,
                                         uiState.readerSettings.bookCoverStyles,
+                                        uiState.readerSettings.pageTurnStyle,
                                         libraryLightConfig,
                                         libraryCoverPalette,
                                         stageDensity,
                                     ) {
                                         if (prewarmCandidates.isEmpty()) return@LaunchedEffect
-                                        delay(450L)
+                                        delay(200L)
                                         withContext(Dispatchers.Default) {
                                             prewarmPbrCoverShader()
                                             prewarmPageLightingShader()
+                                            prewarmPageTurnShader(uiState.readerSettings.pageTurnStyle)
                                         }
                                         for (candidate in prewarmCandidates) {
                                             if (bookStageController.isTransitioning) break
@@ -1380,11 +1386,11 @@ class MainActivity : AppCompatActivity() {
                                                             onOpenBackupRestore = {
                                                                 navController.navigate(ROUTE_BACKUP_RESTORE)
                                                             },
-                                                            onOpenReaderLayoutStudio = {
-                                                                navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
-                                                            },
                                                             onOpenReaderDefaults = {
                                                                 navController.navigate(ROUTE_READER_DEFAULTS)
+                                                            },
+                                                            onOpenReaderLayoutStudio = {
+                                                                navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
                                                             },
                                                             onOpenGestureStudio = {
                                                                 navController.navigate(ROUTE_GESTURE_STUDIO)
@@ -1406,6 +1412,9 @@ class MainActivity : AppCompatActivity() {
                                                             },
                                                             onOpenAbout = {
                                                                 navController.navigate(ROUTE_ABOUT)
+                                                            },
+                                                            onOpenDeveloperOptions = {
+                                                                navController.navigate(ROUTE_DEVELOPER_OPTIONS)
                                                             },
                                                             onExportBackup = launchExportBackup,
                                                             onImportBackup = launchImportBackup,
@@ -1582,14 +1591,14 @@ class MainActivity : AppCompatActivity() {
                                         onOpenBackupRestore = {
                                             navController.navigate(ROUTE_BACKUP_RESTORE)
                                         },
+                                        onOpenReaderDefaults = {
+                                            navController.navigate(ROUTE_READER_DEFAULTS)
+                                        },
                                         onOpenReaderLayoutStudio = {
                                             navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
                                         },
                                         onOpenGestureStudio = {
                                             navController.navigate(ROUTE_GESTURE_STUDIO)
-                                        },
-                                        onOpenReaderDefaults = {
-                                            navController.navigate(ROUTE_READER_DEFAULTS)
                                         },
                                         onOpenDictionarySettings = {
                                             navController.navigate(ROUTE_DICTIONARY_SETTINGS)
@@ -1608,6 +1617,9 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         onOpenAbout = {
                                             navController.navigate(ROUTE_ABOUT)
+                                        },
+                                        onOpenDeveloperOptions = {
+                                            navController.navigate(ROUTE_DEVELOPER_OPTIONS)
                                         },
                                         onExportBackup = launchExportBackup,
                                         onImportBackup = launchImportBackup,
@@ -1848,6 +1860,8 @@ class MainActivity : AppCompatActivity() {
                                             spineShowRibbons = uiState.readerSettings.librarySpineShowRibbons,
                                             modifier = Modifier.onPlaced { coverBoundsRegistry.shelfRoot = it },
                                             developerOptionsEnabled = uiState.readerSettings.developerOptionsEnabled,
+                                            showPbrVisuals = uiState.readerSettings.developerPbrVisualsEnabled,
+                                            pomEnabled = uiState.readerSettings.pbrPomEnabled,
                                             isHeroHidden =
                                                 detailHeroFlight?.book?.id == targetBook.id ||
                                                     (
@@ -2100,17 +2114,6 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 }
 
-                                composable(ROUTE_READER_LAYOUT_STUDIO) {
-                                    val settings by settingsRepository.settings.collectAsStateWithLifecycle(
-                                        initialValue =
-                                            com.linleon.reader.model
-                                                .ReaderSettings(),
-                                    )
-                                    val scope = rememberCoroutineScope()
-                                    ReaderLayoutStudioScreen(
-                                        settings = settings,
-                                        onBack = { navController.popBackStack() },
-                                        onUpdateSettings = { transform ->
                                 composable(ROUTE_READER_DEFAULTS) {
                                     val settings by settingsRepository.settings.collectAsStateWithLifecycle(
                                         initialValue =
@@ -2136,6 +2139,17 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 }
 
+                                composable(ROUTE_READER_LAYOUT_STUDIO) {
+                                    val settings by settingsRepository.settings.collectAsStateWithLifecycle(
+                                        initialValue =
+                                            com.linleon.reader.model
+                                                .ReaderSettings(),
+                                    )
+                                    val scope = rememberCoroutineScope()
+                                    ReaderLayoutStudioScreen(
+                                        settings = settings,
+                                        onBack = { navController.popBackStack() },
+                                        onUpdateSettings = { transform ->
                                             scope.launch { settingsRepository.update(transform) }
                                         },
                                         onOpenGestureStudio = {
@@ -2493,6 +2507,13 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                         },
+                                        onSetEngine = ttsController::setEngine,
+                                        onInstallVoicePack = { packId ->
+                                            scope.launch { ttsController.installVoicePack(packId) }
+                                        },
+                                        onRemoveVoicePack = { packId ->
+                                            scope.launch { ttsController.removeVoicePack(packId) }
+                                        },
                                         dialogueConfig = appSettings.toTtsDialogueConfig(),
                                         installedAiModels = installedAiModels,
                                         onUpdateDialogueConfig = { next ->
@@ -2630,6 +2651,22 @@ class MainActivity : AppCompatActivity() {
                                             scope.launch { settingsRepository.update(transform) }
                                         },
                                         onClearCache = handleClearCache,
+                                    )
+                                }
+
+                                composable(ROUTE_DEVELOPER_OPTIONS) {
+                                    DeveloperOptionsScreen(
+                                        settings = appSettings,
+                                        onBack = { navController.popBackStack() },
+                                        onUpdateSettings = { transform ->
+                                            scope.launch { settingsRepository.update(transform) }
+                                        },
+                                        onOpenGlassSettings = {
+                                            navController.navigate(ROUTE_OVERLAY_GLASS_SETTINGS)
+                                        },
+                                        onOpenTtsSettings = {
+                                            navController.navigate(ROUTE_TTS_SETTINGS)
+                                        },
                                     )
                                 }
 
@@ -2783,6 +2820,34 @@ class MainActivity : AppCompatActivity() {
                                         appSettings.bookOpenRenderQuality.useHighResCover(
                                             (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
                                         ),
+                                enableLiveCoverPbr =
+                                    appSettings
+                                        .resolveBookOpenEffects(
+                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
+                                            effectiveDurationMs =
+                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
+                                        ).liveCoverPbr,
+                                enableCoverPom =
+                                    appSettings
+                                        .resolveBookOpenEffects(
+                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
+                                            effectiveDurationMs =
+                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
+                                        ).coverPom,
+                                enablePageLightingOverlay =
+                                    appSettings
+                                        .resolveBookOpenEffects(
+                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
+                                            effectiveDurationMs =
+                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
+                                        ).pageLightingOverlay,
+                                maxCoverRenderHeightPx =
+                                    appSettings
+                                        .resolveBookOpenEffects(
+                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
+                                            effectiveDurationMs =
+                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
+                                        ).maxCoverRenderHeightPx,
                                 onSeatDownHaptic = {
                                     hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 },
@@ -2964,6 +3029,7 @@ class MainActivity : AppCompatActivity() {
                 state.showCollectionsDialog ||
                 state.showSettingsSheet ||
                 state.showHeadingRulesSheet ||
+                state.showNoChaptersPrompt ||
                 state.showTocSheet ||
                 state.focusModeEnabled
         androidx.activity.compose.BackHandler(enabled = isForegroundOnTop && hasOpenPopupOrOverlay) {
@@ -2974,6 +3040,7 @@ class MainActivity : AppCompatActivity() {
                 state.showCollectionsDialog -> readerViewModel.setCollectionsDialogVisible(false)
                 state.showSettingsSheet -> readerViewModel.setSettingsSheetVisible(false)
                 state.showHeadingRulesSheet -> readerViewModel.setHeadingRulesSheetVisible(false)
+                state.showNoChaptersPrompt -> readerViewModel.dismissNoChaptersPrompt()
                 state.showTocSheet -> readerViewModel.setTocSheetVisible(false)
                 state.focusModeEnabled -> readerViewModel.setFocusMode(false)
             }
@@ -3257,6 +3324,8 @@ class MainActivity : AppCompatActivity() {
                         onSetTocVisible = readerViewModel::setTocSheetVisible,
                         onSetSettingsVisible = readerViewModel::setSettingsSheetVisible,
                         onSetHeadingRulesVisible = readerViewModel::setHeadingRulesSheetVisible,
+                        onDismissNoChaptersPrompt = readerViewModel::dismissNoChaptersPrompt,
+                        onDetectChaptersFromPrompt = readerViewModel::openHeadingRulesFromNoChaptersPrompt,
                         onApplyHeadingConfig = readerViewModel::applyHeadingRuleConfig,
                         onApplySuggestedTitle = readerViewModel::applySuggestedTitle,
                         onUndoHeadingConfig = readerViewModel::undoHeadingRuleConfig,
@@ -3586,6 +3655,7 @@ class MainActivity : AppCompatActivity() {
         private const val ARG_BOOK_ID = "bookId"
         private const val ROUTE_THEME_STUDIO = "theme_studio"
         private const val ROUTE_THEME_STUDIO_PATTERN = "$ROUTE_THEME_STUDIO?$ARG_BOOK_ID={$ARG_BOOK_ID}"
+        private const val ROUTE_READER_DEFAULTS = "reader_defaults"
         private const val ROUTE_READER_LAYOUT_STUDIO = "reader_layout_studio"
         private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
@@ -3597,6 +3667,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_BOOK_DETAIL = "book_detail/{$ARG_BOOK_ID}"
         private const val ROUTE_FILE_SCAN = "file_scan"
         private const val ROUTE_STORAGE_CACHE = "storage_cache"
+        private const val ROUTE_DEVELOPER_OPTIONS = "developer_options"
         private const val ROUTE_TOOLBOX = "toolbox"
         private const val ROUTE_SOURCES = "sources"
         private const val PUSH_ANIM_MS = 300
@@ -3613,6 +3684,7 @@ class MainActivity : AppCompatActivity() {
                 ROUTE_BACKUP_RESTORE,
                 ROUTE_THEME_STUDIO,
                 ROUTE_THEME_STUDIO_PATTERN,
+                ROUTE_READER_DEFAULTS,
                 ROUTE_READER_LAYOUT_STUDIO,
                 ROUTE_GESTURE_STUDIO,
                 ROUTE_TTS_SETTINGS,
@@ -3624,6 +3696,7 @@ class MainActivity : AppCompatActivity() {
                 ROUTE_BOOK_DETAIL,
                 ROUTE_FILE_SCAN,
                 ROUTE_STORAGE_CACHE,
+                ROUTE_DEVELOPER_OPTIONS,
                 ROUTE_TOOLBOX,
                 ROUTE_SOURCES,
             )
@@ -3641,7 +3714,6 @@ class MainActivity : AppCompatActivity() {
 private const val ADAPTIVE_ICON_PREVIEW_SCALE = 1.5f
 
 private val TopLeftDiagonalShape =
-        private const val ROUTE_READER_DEFAULTS = "reader_defaults"
     GenericShape { size, _ ->
         moveTo(0f, 0f)
         lineTo(size.width, 0f)
@@ -3670,7 +3742,6 @@ private fun AdaptiveIconLayers(
                     ),
         )
     }
-                ROUTE_READER_DEFAULTS,
 }
 
 @Composable

@@ -3,8 +3,10 @@ package com.linleon.reader.model
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class RoadmapContractsTest {
     private val sampleBookId = BookId("roadmap-test-book")
@@ -282,5 +284,77 @@ class RoadmapContractsTest {
                 block is TextBlock.Paragraph && block.text.length <= 1_200
             },
         )
+    }
+
+    @Test
+    fun autoPresetInfersChineseEnglishNumberedAndHandlesPlainProse() {
+        val chinesePreview =
+            TextBookAnalyzer.preview(
+                rawText = "第一章 初见\n他走进了安静的图书馆。\n第二章 重逢\n窗外下着小雨。",
+                format = BookFormat.TXT,
+                fallbackFileName = "cn.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.AUTO),
+            )
+        assertEquals(HeadingPreset.CHINESE_CHAPTER, chinesePreview.inferredPreset)
+        assertEquals(listOf("第一章 初见", "第二章 重逢"), chinesePreview.headings.map { it.text })
+
+        val englishPreview =
+            TextBookAnalyzer.preview(
+                rawText = "Chapter 1: Dawn\nThe sun rose.\nChapter 2: Dusk\nNight fell.",
+                format = BookFormat.TXT,
+                fallbackFileName = "en.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.AUTO),
+            )
+        assertEquals(HeadingPreset.ENGLISH_CHAPTER, englishPreview.inferredPreset)
+        assertEquals(listOf("Chapter 1: Dawn", "Chapter 2: Dusk"), englishPreview.headings.map { it.text })
+
+        val numTitlePreview =
+            TextBookAnalyzer.preview(
+                rawText = "1. The Beginning\nSome prose.\n2. The Journey\nMore prose.",
+                format = BookFormat.TXT,
+                fallbackFileName = "numtitle.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.AUTO),
+            )
+        assertEquals(HeadingPreset.NUMBER_AND_TITLE, numTitlePreview.inferredPreset)
+        assertEquals(listOf("1. The Beginning", "2. The Journey"), numTitlePreview.headings.map { it.text })
+
+        val numberedPreview =
+            TextBookAnalyzer.preview(
+                rawText = "Intro\n\n1.\n\nBody one.\n\n2.\n\nBody two.",
+                format = BookFormat.TXT,
+                fallbackFileName = "num.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.AUTO),
+            )
+        assertEquals(HeadingPreset.NUMBERED_LINE, numberedPreview.inferredPreset)
+        assertEquals(listOf("1.", "2."), numberedPreview.headings.map { it.text })
+
+        val plainPreview =
+            TextBookAnalyzer.preview(
+                rawText = "Just a quiet afternoon in the park.\nNothing structured here at all.",
+                format = BookFormat.TXT,
+                fallbackFileName = "plain.txt",
+                config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.AUTO),
+            )
+        assertNull(plainPreview.inferredPreset)
+        assertTrue(plainPreview.headings.isEmpty())
+    }
+
+    @Test
+    fun indexedTextBookIndexerSupportsAutoPreset() {
+        val tempFile = File.createTempFile("auto-preset-test", ".txt")
+        try {
+            tempFile.writeText("第一章 开始\n正文第一段。\n第二章 继续\n正文第二段。")
+            FileSeekableTextSource(tempFile).use { source ->
+                val index =
+                    TextBookIndexer.buildIndex(
+                        source = source,
+                        fallbackFileName = tempFile.name,
+                        config = HeadingRuleConfig(sampleBookId, preset = HeadingPreset.AUTO),
+                    )
+                assertEquals(listOf("第一章 开始", "第二章 继续"), index.headings.map { it.text })
+            }
+        } finally {
+            tempFile.delete()
+        }
     }
 }

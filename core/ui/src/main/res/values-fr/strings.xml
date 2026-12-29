@@ -668,6 +668,14 @@
     <string name="headings_turned_off">La détection de chapitres est désactivée pour ce livre.</string>
     <string name="headings_preview_count">Aperçu (%1$d chapitres)</string>
     <string name="headings_preset_off">Désactivé</string>
+    <string name="headings_preset_auto">Auto</string>
+    <string name="headings_auto_inferred">Détection auto : %1$s</string>
+    <string name="headings_auto_none">Aucun modèle de titre correspondant trouvé</string>
+    <string name="reader_no_chapters_empty">Aucun chapitre détecté</string>
+    <string name="reader_detect_chapters">Détecter les chapitres</string>
+    <string name="reader_no_chapters_prompt_title">Aucun chapitre détecté</string>
+    <string name="reader_no_chapters_prompt_body">Aucun chapitre n\'a encore été détecté pour ce livre. Voulez-vous configurer les règles de détection maintenant ?</string>
+    <string name="reader_no_chapters_not_now">Plus tard</string>
     <string name="headings_preset_numbered_line">Ligne numérotée (333.)</string>
     <string name="headings_preset_number_and_title">Numéro et titre (333. Return)</string>
     <string name="headings_preset_english">Anglais (Chapter 12)</string>
@@ -1409,4 +1417,11 @@
     <string name="settings_reader_defaults">Paramètres de lecture</string>
     <string name="reader_defaults_sample_title">Chapitre 1 · Lumière du matin</string>
     <string name="reader_defaults_sample_body">La pièce silencieuse ne connaissait que le léger froissement des pages et un mince rayon de soleil glissant sur le bureau. Ajustez la police, les marges, l\'espacement ou le thème ci-dessous pour prévisualiser vos livres.</string>
+    <string name="tts_engine_system">TTS système</string>
+    <string name="tts_engine_offline_neural">Voix neuronale hors ligne</string>
+    <string name="tts_offline_packs_hint">Téléchargez une fois un pack vocal Sherpa-ONNX quantifié pour lire entièrement hors ligne.</string>
+    <string name="tts_pack_download">Télécharger</string>
+    <string name="tts_pack_extracting">Extraction…</string>
+    <string name="tts_pack_use">Utiliser</string>
+    <string name="tts_pack_active">Actif</string>
 </resources>

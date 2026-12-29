@@ -678,6 +678,14 @@
     <string name="headings_turned_off">Chapter detection is turned off for this book.</string>
     <string name="headings_preview_count">Preview (%1$d headings)</string>
     <string name="headings_preset_off">Off</string>
+    <string name="headings_preset_auto">Auto</string>
+    <string name="headings_auto_inferred">Auto-detected: %1$s</string>
+    <string name="headings_auto_none">No matching heading pattern found</string>
+    <string name="reader_no_chapters_empty">No chapters detected</string>
+    <string name="reader_detect_chapters">Detect chapters</string>
+    <string name="reader_no_chapters_prompt_title">No chapters detected</string>
+    <string name="reader_no_chapters_prompt_body">This book doesn\'t have any detected chapters yet. Would you like to configure chapter detection rules now?</string>
+    <string name="reader_no_chapters_not_now">Not now</string>
     <string name="headings_preset_numbered_line">Numbered line (333.)</string>
     <string name="headings_preset_number_and_title">Number and title (333. Return)</string>
     <string name="headings_preset_english">English (Chapter 12)</string>
@@ -1409,4 +1417,11 @@
     <string name="settings_reader_defaults">Reader defaults</string>
     <string name="reader_defaults_sample_title">Chapter 1 · Morning Light</string>
     <string name="reader_defaults_sample_body">The quiet room held only the steady turn of paper and a thin band of sunlight moving slowly across the desk. Adjust any font, margin, spacing, or theme control below to preview how your books will look.</string>
+    <string name="tts_engine_system">System TTS</string>
+    <string name="tts_engine_offline_neural">Offline Neural</string>
+    <string name="tts_offline_packs_hint">Download a quantized Sherpa-ONNX voice pack once to read completely offline.</string>
+    <string name="tts_pack_download">Download</string>
+    <string name="tts_pack_extracting">Extracting…</string>
+    <string name="tts_pack_use">Use</string>
+    <string name="tts_pack_active">Active</string>
 </resources>

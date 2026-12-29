@@ -348,7 +348,7 @@ private fun HeadingRulesControls(
                                     when {
                                         mode == HeadingDetectionMode.OFF -> HeadingPreset.OFF
                                         mode == HeadingDetectionMode.HEURISTICS && draft.preset == HeadingPreset.OFF ->
-                                            HeadingPreset.ENGLISH_CHAPTER
+                                            HeadingPreset.AUTO
                                         else -> draft.preset
                                     }
                                 onDraftChange(
@@ -487,6 +487,19 @@ private fun HeadingRulesControls(
                             },
                         )
                     }
+                }
+                if (draft.preset == HeadingPreset.AUTO) {
+                    val inferredPreset = preview.inferredPreset
+                    Text(
+                        text =
+                            if (inferredPreset != null) {
+                                stringResource(UiR.string.headings_auto_inferred, inferredPreset.localizedLabel())
+                            } else {
+                                stringResource(UiR.string.headings_auto_none)
+                            },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                    )
                 }
                 if (draft.preset == HeadingPreset.CUSTOM) {
                     QuietTextInput(
