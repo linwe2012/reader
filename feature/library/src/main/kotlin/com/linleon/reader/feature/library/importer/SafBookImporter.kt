@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -926,7 +927,22 @@ class SafBookImporter(
         existing != null &&
             !existing.accessRevoked &&
             existing.fileSizeBytes == sizeBytes &&
-            !TextEncodingDetector.looksGarbled(existing.title)
+            !TextEncodingDetector.looksGarbled(existing.title) &&
+            !isPdfCoverStale(existing)
+
+    private fun isPdfCoverStale(existing: ScanLookupBook): Boolean {
+        if (existing.format != BookFormat.PDF) return false
+        val path = existing.coverPath?.takeIf { it.isNotBlank() } ?: return false
+        if (!path.endsWith(".png", ignoreCase = true)) return true
+        val file = File(path)
+        if (!file.isFile) {
+            return path.contains("${File.separator}covers${File.separator}")
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        return maxDim in 1 until MIN_PDF_COVER_DIM_PX
+    }
 
     override suspend fun refreshBookMetadata(bookId: BookId): Boolean =
         withContext(Dispatchers.IO) {
@@ -1376,6 +1392,7 @@ class SafBookImporter(
 
     companion object {
         private const val PENDING_REFRESH = -1L
+        private const val MIN_PDF_COVER_DIM_PX = 1000
         private const val HYDRATION_CONCURRENCY = 4
         private const val HYDRATION_ITEM_TIMEOUT_MS = 3_000L
         private const val HYDRATION_BATCH_SIZE = 15

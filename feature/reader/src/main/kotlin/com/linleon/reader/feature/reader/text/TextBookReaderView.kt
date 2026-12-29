@@ -148,6 +148,7 @@ import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextBookAnalyzer.isSpeechBoundary
 import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TtsSentence
+import com.linleon.reader.model.textLineForProgression
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -326,7 +327,7 @@ internal fun continuousProgressionBlockIndex(
     if (blocks.isEmpty()) return 0
     if (totalLines <= 1) return progressionPageIndex(progression, blocks.size)
 
-    val targetLine = (progression.coerceIn(0.0, 1.0) * (totalLines - 1)).toInt()
+    val targetLine = textLineForProgression(progression, totalLines)
     return resolveTextBlockIndexForAnchor(blocks, targetLine, 0, characterOffsets)
 }
 
@@ -1423,30 +1424,6 @@ fun TextBookReaderView(
                     val renderPagedTextPage: @Composable (pageIdx: Int, interactive: Boolean) -> Unit = { pageIdx, interactive ->
                         val page = pages.getOrNull(pageIdx)
                         if (page != null) {
-                            val chapterTitle =
-                                remember(page.firstLineIndex, analyzedBook.headings) {
-                                    analyzedBook.headings
-                                        .lastOrNull { it.lineIndex <= page.firstLineIndex }
-                                        ?.text
-                                        .orEmpty()
-                                }
-                            val pageProgression =
-                                if (textWindow != null && textWindow.totalLines > 1) {
-                                    (page.firstLineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
-                                } else if (pages.size <= 1) {
-                                    0.0
-                                } else {
-                                    pageIdx.toDouble() / (pages.size - 1)
-                                }
-                            val pageLabel = pagedTextPageLabel(pageIdx, pages.size, textWindow)
-                            val footerRight =
-                                buildFooterMetricText(
-                                    showProgress = settings.showFooterProgress,
-                                    showPageNumber = settings.showFooterPageNumber,
-                                    progression = pageProgression,
-                                    pageOrLineLabel = pageLabel,
-                                    clockLabel = clockLabel,
-                                )
                             val renderBlocks: @Composable () -> Unit = {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1538,18 +1515,6 @@ fun TextBookReaderView(
                                     } else {
                                         renderBlocks()
                                     }
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    if (settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
-                                        ReaderFooterBar(
-                                            chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
-                                            rightLabel = footerRight,
-                                            batteryPercent = batteryPercent,
-                                            textColor = palette.textColor,
-                                            showProgressBar = settings.showFooterProgressBar,
-                                            showSeparator = settings.showFooterSeparator,
-                                            progression = pageProgression,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1580,8 +1545,6 @@ fun TextBookReaderView(
                                 isTtsPlayerActive,
                                 activeTtsSentence,
                                 annotations,
-                                clockLabel,
-                                batteryPercent,
                                 textWindow,
                             ) {
                                 listOf(
@@ -1593,8 +1556,6 @@ fun TextBookReaderView(
                                     isTtsPlayerActive,
                                     activeTtsSentence,
                                     annotations,
-                                    clockLabel,
-                                    batteryPercent,
                                     textWindow,
                                 )
                             }
@@ -1737,6 +1698,55 @@ fun TextBookReaderView(
                             }
                         }
                     }
+
+                    // Keep the reading HUD footer pinned outside page-turn animations (matching EPUB/PDF
+                    // and continuous scroll) so it never curls, slides, or doubles up during midway flips.
+                    if (pageLayoutReady && pages.isNotEmpty() && settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
+                        val activePageIdx = pagerState.currentPage.coerceIn(0, pages.lastIndex)
+                        val activePage = pages[activePageIdx]
+                        val chapterTitle =
+                            remember(activePage.firstLineIndex, analyzedBook.headings) {
+                                analyzedBook.headings
+                                    .lastOrNull { it.lineIndex <= activePage.firstLineIndex }
+                                    ?.text
+                                    .orEmpty()
+                            }
+                        val pageProgression =
+                            if (textWindow != null && textWindow.totalLines > 1) {
+                                (activePage.firstLineIndex.toDouble() / (textWindow.totalLines - 1)).coerceIn(0.0, 1.0)
+                            } else if (pages.size <= 1) {
+                                0.0
+                            } else {
+                                activePageIdx.toDouble() / (pages.size - 1)
+                            }
+                        val pageLabel = pagedTextPageLabel(activePageIdx, pages.size, textWindow)
+                        val footerRight =
+                            buildFooterMetricText(
+                                showProgress = settings.showFooterProgress,
+                                showPageNumber = settings.showFooterPageNumber,
+                                progression = pageProgression,
+                                pageOrLineLabel = pageLabel,
+                                clockLabel = clockLabel,
+                            )
+                        ReaderFooterBar(
+                            chapterTitle = if (settings.showFooterChapter) chapterTitle else "",
+                            rightLabel = footerRight,
+                            batteryPercent = batteryPercent,
+                            textColor = palette.textColor,
+                            showProgressBar = settings.showFooterProgressBar,
+                            showSeparator = settings.showFooterSeparator,
+                            progression = pageProgression,
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .windowInsetsPadding(readerInsets)
+                                    .padding(
+                                        start = settings.sanitizedHorizontalMarginDp.dp,
+                                        end = settings.sanitizedHorizontalMarginDp.dp,
+                                        bottom = settings.sanitizedVerticalMarginDp.dp,
+                                    ),
+                        )
+                    }
                 }
             } else {
                 val blocks = analyzedBook.blocks
@@ -1817,13 +1827,11 @@ fun TextBookReaderView(
                                 }
                                 progressionPageIndex(localProgression, blocks.size)
                             } else {
-                                val targetLine =
-                                    (requestedProgression * (textWindow.totalLines - 1).coerceAtLeast(1)).toInt()
-                                if (targetLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
+                                val targetLine = textLineForProgression(requestedProgression, textWindow.totalLines)
+                                if (!textWindow.coversProgressionTarget(targetLine)) {
                                     onRequestWindowForProgression?.invoke(requestedProgression)
                                     return@LaunchedEffect
                                 }
-                                scrollAnchor.line = targetLine
                                 scrollAnchor.charOffset = 0
                                 continuousProgressionBlockIndex(
                                     requestedProgression,
@@ -1833,8 +1841,8 @@ fun TextBookReaderView(
                                 )
                             }
                         val targetBlock = blocks.getOrNull(targetIdx)
+                        scrollAnchor.line = targetBlock?.lineIndex ?: scrollAnchor.line
                         if (textWindow.totalLines <= 1) {
-                            scrollAnchor.line = targetBlock?.lineIndex ?: scrollAnchor.line
                             scrollAnchor.charOffset = blockCharacterOffsets.getOrElse(targetIdx) { 0 }
                         }
                         if (requestedProgression >= 1.0 && !textWindow.hasMoreAfter) {
@@ -1849,7 +1857,7 @@ fun TextBookReaderView(
                     }
                     val targetLine = pendingScrollLine ?: scrollAnchor.line
                     if (pendingScrollLine != null && textWindow != null &&
-                        targetLine !in textWindow.startLineIndex until textWindow.endLineIndexExclusive
+                        !textWindow.coversProgressionTarget(targetLine)
                     ) {
                         return@LaunchedEffect
                     }
@@ -1875,7 +1883,7 @@ fun TextBookReaderView(
                 LaunchedEffect(controller, blocks, textWindow) {
                     controller.jumpToLine = { line, charOffset, onlyIfOffscreen ->
                         pendingScrollProgression = null
-                        if (textWindow != null && line !in textWindow.startLineIndex until textWindow.endLineIndexExclusive) {
+                        if (textWindow != null && !textWindow.coversProgressionTarget(line)) {
                             pendingScrollLine = line
                             pendingScrollCharOffset = charOffset
                             scrollAnchor.line = line

@@ -116,6 +116,14 @@ class TextBookReaderViewTest {
     }
 
     @Test
+    fun continuousProgressionRestoresExactLineWithoutRoundingUpEarlierFractions() {
+        val blocks = (0..22).map { TextBlock.Paragraph(it, it, it / 22.0, "Passage $it") }
+        val offsets = textBlockCharacterOffsets(blocks)
+        assertEquals(15, continuousProgressionBlockIndex(15.0 / 22, blocks, 23, offsets))
+        assertEquals(14, continuousProgressionBlockIndex(14.99 / 22, blocks, 23, offsets))
+    }
+
+    @Test
     fun continuousProgressionUsesLocalSlicesForOneLineAndLineAnchorsForWrappedText() {
         val singleLineBlocks = textSlices(lineIndex = 42, texts = listOf("abc", "def", "ghi", "jkl"))
         val singleLineOffsets = textBlockCharacterOffsets(singleLineBlocks)

@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
@@ -27,6 +28,7 @@ import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
@@ -37,12 +39,15 @@ import com.linleon.reader.model.ReadingProgressRepository
 import com.linleon.reader.model.ReadingStatsRepository
 import com.linleon.reader.model.ReadingTimeOfDay
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.model.TextStructureRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -87,6 +92,7 @@ class ReaderViewModelTest {
         initialBook: Book? = null,
         observedBook: Flow<Book?> = MutableStateFlow(book),
         progressGate: CompletableDeferred<Unit>? = null,
+        rules: TextStructureRepository? = null,
         bookmarkGate: CompletableDeferred<Unit>? = null,
         beforeSave: suspend (ReadingProgress) -> Unit = {},
         onProgressRead: () -> Unit = {},
@@ -223,6 +229,7 @@ class ReaderViewModelTest {
             appContext = context,
             debounceDelayMs = 500L,
             initialBook = initialBook,
+            textStructureRepository = rules,
         )
     }
 
@@ -292,7 +299,7 @@ class ReaderViewModelTest {
                 assertEquals("line:1", locator.href)
                 assertEquals(0, locator.position ?: 0)
                 assertEquals("", saved.excerpt)
-                assertEquals(last.progression, saved.progression, 0.0)
+                assertEquals(1.0, saved.progression, 0.0)
             } finally {
                 reopened.clear()
             }
@@ -320,25 +327,297 @@ class ReaderViewModelTest {
     fun progressOnlyTextRestoreFindsNextPassage() =
         verifyTextRestore("First passage\n" + (" ".repeat(255) + "\n").repeat(2048) + "Second passage\n", null, 2049, 0.5)
 
+    @Test
+    fun progressOnlyTextRestoreKeepsExactNumberedLine() =
+        verifyTextRestore((0..22).joinToString("\n") { "Passage $it" }, null, 15, 15.0 / 22, "Passage 15")
+
+    @Test
+    fun blankGapJumpFindsNextPassage() = verifyBlankJump(true)
+
+    @Test
+    fun blankGapJumpAtEndFindsPreviousPassage() = verifyBlankJump(false)
+
+    @Test
+    fun blankGapJumpInsideLoadedBlankTailFindsNextPassage() = verifyBlankJump(true, 0.01)
+
+    @Test
+    fun blankGapJumpInsideLoadedBlankTailAtEndKeepsPreviousPassage() = verifyBlankJump(false, 0.01)
+
+    @Test
+    fun blankGapDirectLineFindsNextPassage() = verifyBlankJump(true, direct = true)
+
+    @Test
+    fun blankGapDirectLineAtEndFindsPreviousPassage() = verifyBlankJump(false, direct = true)
+
+    @Test
+    fun blankGapDirectLineInLoadedTailFindsNextPassage() = verifyBlankJump(true, 0.01, direct = true)
+
+    private fun verifyBlankJump(
+        interior: Boolean,
+        fraction: Double = 0.5,
+        direct: Boolean = false,
+    ) = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file =
+            File(context.cacheDir, "jump.txt").apply {
+                writeText("First passage\n" + (" ".repeat(255) + "\n").repeat(2048))
+                if (interior) appendText("Second passage")
+            }
+        val book =
+            Book(
+                BookId("jump"),
+                BookSourceType.LOCAL_SAF,
+                file.toURI().toString(),
+                format = BookFormat.TXT,
+                title = "Jump",
+                localFilePath = file.absolutePath,
+            )
+        val factory =
+            viewModelFactory {
+                initializer { createReader(context, book, mutableListOf(), MutableStateFlow(emptyList())) }
+            }
+        val store = ViewModelStore()
+        try {
+            val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+            val initial = vm.uiState.first { !it.isLoading }
+            val first = checkNotNull(initial.textWindow)
+            val target = (fraction * (first.totalLines - 1)).toInt()
+            if (fraction == 0.01) {
+                assertTrue(target in first.startLineIndex until first.endLineIndexExclusive)
+                assertTrue(first.coversProgressionTarget(0))
+                assertTrue(!first.coversProgressionTarget(target))
+            }
+            if (direct) vm.requestTextWindowForLine(target) else vm.requestTextWindowForProgression(fraction)
+            val window = checkNotNull(vm.uiState.first { it.textWindow != initial.textWindow }.textWindow)
+            assertEquals(listOf(if (interior) 2049 else 0), window.analyzedBook.blocks.map { it.lineIndex })
+            assertTrue(window.coversProgressionTarget(target))
+            assertTrue(!window.coversProgressionTarget(target + 1))
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
+    fun unevenTextMidpointKeepsBookmarkAndReopensOnSameLine() =
+        verifyTextRestore(
+            (0..10000).joinToString("\n") { if (it < 1000) "x".repeat(512) else "Passage $it" },
+            null,
+            5000,
+            0.5,
+            "Passage 5000",
+        )
+
+    @Test
+    fun progressOnlyTextRestoreKeepsFinalLineProgress() = verifyTextRestore("First passage\nSecond passage", null, 1, 1.0)
+
+    @Test
+    fun headingRebuildKeepsLatestRuleAfterDelayedSave() = verifyDelayedRuleSave(closeReader = false)
+
+    @Test
+    fun headingRebuildReopensWithPendingRuleAfterBack() = verifyDelayedRuleSave(closeReader = true)
+
+    private fun verifyDelayedRuleSave(closeReader: Boolean) =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val file = File(context.cacheDir, "rules.txt").apply { writeText("Chapter 1\nFirst passage\nChapter 2\nSecond passage") }
+            val book =
+                Book(
+                    BookId("rules"),
+                    BookSourceType.LOCAL_SAF,
+                    file.toURI().toString(),
+                    format = BookFormat.TXT,
+                    title = "Rules",
+                    localFilePath = file.absolutePath,
+                )
+            val saved = MutableStateFlow<HeadingRuleConfig?>(null)
+            val release = CompletableDeferred<Unit>()
+            val rules =
+                object : TextStructureRepository {
+                    override fun observeRuleConfig(bookId: BookId) = saved
+
+                    override suspend fun getRuleConfig(bookId: BookId) = saved.value
+
+                    override suspend fun saveRuleConfig(
+                        config: HeadingRuleConfig,
+                        initialConfig: HeadingRuleConfig?,
+                    ) {
+                        if (!config.detectChaptersEnabled) {
+                            assertEquals(HeadingRuleConfig(book.id), initialConfig)
+                            release.await()
+                        }
+                        saved.value = config
+                    }
+
+                    override suspend fun undoLastRuleConfig(bookId: BookId): HeadingRuleConfig? = null
+                }
+            val store = ViewModelStore()
+            val factory =
+                viewModelFactory {
+                    initializer { createReader(context, book, mutableListOf(), MutableStateFlow(emptyList()), rules = rules) }
+                }
+            try {
+                val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+                val initial = vm.uiState.first { !it.isLoading }
+                val latest = checkNotNull(initial.headingRuleConfig)
+                assertEquals(2, initial.tocItems.size)
+                val jobs = vm.viewModelScope.coroutineContext.job
+                val existing = jobs.children.toSet()
+                val disabled = latest.copy(detectChaptersEnabled = false)
+                vm.applyHeadingRuleConfig(disabled)
+                if (closeReader) {
+                    runCurrent()
+                    store.clear()
+                    val reopened = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+                    runCurrent()
+                    release.complete(Unit)
+                    val restored = reopened.uiState.first { !it.isLoading }
+                    assertEquals(disabled, restored.headingRuleConfig)
+                    assertEquals(0, restored.tocItems.size)
+                    assertEquals(initial.headingRuleConfig, vm.uiState.value.headingRuleConfig)
+                    return@runTest
+                }
+                vm.applyHeadingRuleConfig(latest)
+                runCurrent()
+                val changes = jobs.children.filterNot { it in existing }.toList()
+                release.complete(Unit)
+                changes.joinAll()
+                assertEquals(latest, saved.value)
+                assertEquals(latest, vm.uiState.value.headingRuleConfig)
+                assertEquals(initial.tocItems, vm.uiState.value.tocItems)
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
+    fun headingRebuildKeepsNavigationDuringIndexing() = checkIndexedNavigation()
+
+    @Test
+    fun backDuringIndexedRebuildClosesSource() = checkIndexedNavigation(closeDuringRebuild = true)
+
+    @Test
+    fun backDuringIndexedOpenClosesSource() = checkIndexedNavigation(closeDuringOpen = true)
+
+    private fun checkIndexedNavigation(
+        closeDuringRebuild: Boolean = false,
+        closeDuringOpen: Boolean = false,
+    ) = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(context.cacheDir, "navigate.txt")
+        file.bufferedWriter().use { writer ->
+            repeat(20000) { writer.appendLine("Numbered passage $it") }
+        }
+        val provider = MediaTextProvider(file)
+        provider.attachInfo(context, ProviderInfo().apply { authority = "media" })
+        ShadowContentResolver.registerProviderInternal("media", provider)
+        val book =
+            Book(
+                BookId("navigate"),
+                BookSourceType.LOCAL_SAF,
+                "content://media/external/file/44",
+                format = BookFormat.TXT,
+                title = "Navigate",
+            )
+        val store = ViewModelStore()
+        val progress = mutableListOf<ReadingProgress>()
+        val bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
+        val factory = viewModelFactory { initializer { createReader(context, book, progress, bookmarks) } }
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        try {
+            val pauseQuery = {
+                started.complete(Unit)
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            if (closeDuringOpen) provider.beforeQuery = pauseQuery
+            val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+            if (!closeDuringOpen) {
+                val initial = vm.uiState.first { !it.isLoading }
+                provider.beforeQuery = pauseQuery
+                vm.applyHeadingRuleConfig(checkNotNull(initial.headingRuleConfig))
+            }
+            started.await()
+            if (closeDuringOpen || closeDuringRebuild) {
+                val descriptor = checkNotNull(provider.lastDescriptor)
+                assertTrue(descriptor.valid())
+                val jobs = vm.viewModelScope.coroutineContext.job
+                val window = vm.uiState.value.textWindow
+                store.clear()
+                release.countDown()
+                jobs.join()
+                assertTrue(provider.lastDescriptor?.valid() == false)
+                assertTrue(window === vm.uiState.value.textWindow)
+                return@runTest
+            }
+            vm.requestTextWindowForLine(16000)
+            vm.uiState.first { it.textWindow?.coversProgressionTarget(16000) == true }
+            val target = LocatorData(href = "line:16000", type = BookFormat.TXT.mimeType, progression = 0.8)
+            vm.onLocatorChanged(target)
+            release.countDown()
+            val state = vm.uiState.first { it.statusMessage?.startsWith("Updated chapters") == true }
+            assertEquals(target, state.currentLocator)
+            val passage = checkNotNull(state.textWindow).analyzedBook.blocks.single { it.lineIndex == 16000 }
+            assertEquals("Numbered passage 16000", (passage as TextBlock.Paragraph).text)
+            vm.toggleBookmarkAtCurrentPosition()
+            vm.flushProgressNow()
+            runCurrent()
+            assertEquals(target.href, LocatorCodec.decode(bookmarks.value.single().locatorJson)?.href)
+            assertEquals(target.href, LocatorCodec.decode(progress.last().locatorJson)?.href)
+        } finally {
+            release.countDown()
+            store.clear()
+        }
+    }
+
+    @Test
+    fun headingRebuildAfterReplacementFindsNextPassage() =
+        verifyTextRestore(
+            "First passage\n" + (" ".repeat(255) + "\n").repeat(2048) + "Second passage",
+            1024,
+            2049,
+            rebuild = true,
+        )
+
+    @Test
+    fun headingRebuildAfterTruncationFindsLastPassage() = verifyTextRestore("First passage\nSecond passage", 1024, 1, rebuild = true)
+
+    @Test
+    fun shortenedMarkdownRestoresAndBookmarksLastPassage() =
+        verifyTextRestore("# First passage\nSecond passage\n\n", 16000, 1, format = BookFormat.MARKDOWN)
+
+    @Test
+    fun markdownFirstOpenBookmarksFirstVisiblePassage() =
+        verifyTextRestore("\n\nSecond passage\n\nThird passage", null, 2, format = BookFormat.MARKDOWN)
+
+    @Test
+    fun markdownProgressWithoutLocatorRestoresAndBookmarksMiddlePassage() =
+        verifyTextRestore("# First passage\nSecond passage\n\nThird passage", null, 1, fraction = 0.5, format = BookFormat.MARKDOWN)
+
     private fun verifyTextRestore(
         text: String,
         savedLine: Int?,
         expectedLine: Int,
         fraction: Double? = null,
+        expectedText: String = "Second passage",
+        rebuild: Boolean = false,
+        format: BookFormat = BookFormat.TXT,
     ) = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val file = File(context.cacheDir, "shortened.txt").apply { writeText(text) }
+        val file =
+            File(context.cacheDir, "shortened.txt").apply {
+                writeText(if (rebuild) "Original passage\n".repeat(1100) else text)
+            }
         val book =
             Book(
                 BookId("shortened"),
                 BookSourceType.LOCAL_SAF,
                 file.toURI().toString(),
-                format = BookFormat.TXT,
+                format = format,
                 title = "First",
                 localFilePath = file.absolutePath,
             )
         val store = ViewModelStore()
-        val old = LocatorData(href = "line:$savedLine", position = 12, type = BookFormat.TXT.mimeType, highlightText = "Removed")
+        val old = LocatorData(href = "line:$savedLine", position = 12, type = format.mimeType, highlightText = "Removed")
         val progress = mutableListOf<ReadingProgress>()
         if (savedLine != null) progress.add(ReadingProgress(book.id, old.toJson(), 0.8))
         if (fraction != null) progress.add(ReadingProgress(book.id, "", fraction))
@@ -350,37 +629,114 @@ class ReaderViewModelTest {
             }
         try {
             val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
-            val state = vm.uiState.first { !it.isLoading }
-            val last = checkNotNull(state.textWindow).analyzedBook.blocks.last() as TextBlock.Paragraph
-            assertEquals("Second passage", last.text)
+            val initial = vm.uiState.first { !it.isLoading }
+            val state =
+                if (rebuild) {
+                    assertEquals(old.href, initial.currentLocator?.href)
+                    vm.onLocatorChanged(old)
+                    advanceTimeBy(501L)
+                    assertEquals(initialCount + 1, progress.size)
+                    file.writeText(text)
+                    vm.applyHeadingRuleConfig(checkNotNull(initial.headingRuleConfig))
+                    vm.uiState.first { it.statusMessage?.startsWith("Updated chapters") == true }
+                } else {
+                    initial
+                }
+            val target = checkNotNull(state.analyzedTextBook).blocks.single { it.lineIndex == expectedLine } as TextBlock.Paragraph
+            assertEquals(expectedText, target.text)
             vm.toggleBookmarkAtCurrentPosition()
             runCurrent()
             val saved = bookmarks.value.single()
             assertEquals("line:$expectedLine", LocatorCodec.decode(saved.locatorJson)?.href)
+            assertEquals(format.mimeType, LocatorCodec.decode(saved.locatorJson)?.type)
             assertEquals("line:$expectedLine", state.currentLocator?.href)
             assertEquals(null, LocatorCodec.decode(saved.locatorJson)?.position)
             assertEquals("", saved.excerpt)
-            assertEquals(last.progression, state.currentProgression, 0.0)
+            val expectedProgress =
+                state.textWindow?.let { expectedLine.toDouble() / (it.totalLines - 1).coerceAtLeast(1) }
+                    ?: fraction ?: if (initialCount == 0) 0.0 else target.progression
+            assertEquals(expectedProgress, state.currentProgression, 0.0)
             assertEquals(state.currentProgression, saved.progression, 0.0)
+            if (initialCount == 0) assertEquals(expectedProgress, LocatorCodec.decode(saved.locatorJson)?.totalProgression)
             vm.flushProgressNow()
         } finally {
             store.clear()
         }
         runCurrent()
         assertEquals("line:$expectedLine", LocatorCodec.decode(progress.last().locatorJson)?.href)
-        assertEquals(initialCount + 1, progress.size)
-        file.appendText((4..16001).joinToString("\n") { "New passage $it" })
+        assertEquals(initialCount + (if (rebuild) 2 else 1), progress.size)
+        file.appendText("\n" + (4..16001).joinToString("\n") { "New passage $it" })
         val reopened = ViewModelStore()
         try {
             val vm = ViewModelProvider(reopened, factory)[ReaderViewModel::class.java]
             val state = vm.uiState.first { !it.isLoading }
             assertEquals("line:$expectedLine", state.currentLocator?.href)
-            val block = checkNotNull(state.textWindow).analyzedBook.blocks.single { it.lineIndex == expectedLine }
-            assertEquals("Second passage", (block as TextBlock.Paragraph).text)
+            val block = checkNotNull(state.analyzedTextBook).blocks.single { it.lineIndex == expectedLine }
+            assertEquals(expectedText, (block as TextBlock.Paragraph).text)
         } finally {
             reopened.clear()
         }
     }
+
+    @Test
+    fun finalTextSearchAndAnnotationKeepFullProgress() = verifyFinalAnnotation(BookFormat.TXT)
+
+    @Test
+    fun finalMarkdownSearchAndAnnotationKeepFullProgress() = verifyFinalAnnotation(BookFormat.MARKDOWN)
+
+    private fun verifyFinalAnnotation(format: BookFormat) =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val file = File(context.cacheDir, "annotation.txt").apply { writeText("# First passage\nSecond passage") }
+            val book =
+                Book(
+                    BookId("annotation"),
+                    BookSourceType.LOCAL_SAF,
+                    file.toURI().toString(),
+                    format = format,
+                    title = "Annotation",
+                    localFilePath = file.absolutePath,
+                )
+            val progress = mutableListOf<ReadingProgress>()
+            val bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
+            val factory =
+                viewModelFactory {
+                    initializer { createReader(context, book, progress, bookmarks) }
+                }
+            val store = ViewModelStore()
+            try {
+                val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+                vm.uiState.first { !it.isLoading }
+                vm.onSearchQueryChanged("Second")
+                val results = vm.uiState.first { !it.isSearching }
+                val hit = results.searchMatches.single()
+                assertEquals(1, hit.lineIndex)
+                vm.addTextAnnotation(AnnotationKind.NOTE, hit.lineIndex, "Second", "memo")
+                runCurrent()
+                val note = bookmarks.value.single()
+                val locator = checkNotNull(LocatorCodec.decode(note.locatorJson))
+                assertEquals("line:1", locator.href)
+                assertEquals(format.mimeType, locator.type)
+                assertEquals(1.0, hit.progression, 0.0)
+                assertEquals(1.0, note.progression, 0.0)
+                assertEquals(1.0, locator.progression)
+                assertEquals(1.0, locator.totalProgression)
+                vm.onLocatorChanged(locator)
+                vm.flushProgressNow()
+            } finally {
+                store.clear()
+            }
+            val reopened = ViewModelStore()
+            try {
+                val vm = ViewModelProvider(reopened, factory)[ReaderViewModel::class.java]
+                val state = vm.uiState.first { !it.isLoading }
+                assertEquals("line:1", state.currentLocator?.href)
+                assertEquals(format.mimeType, state.currentLocator?.type)
+                assertEquals(1.0, state.currentProgression, 0.0)
+            } finally {
+                reopened.clear()
+            }
+        }
 
     @Test
     fun firstTextOpenReadsMissingProgressOnlyOnce() =
@@ -440,19 +796,32 @@ class ReaderViewModelTest {
     @Test
     fun coldRestoreKeepsTitleDuringIndexing() = checkMovedText(moveDuringLoad = true, indexing = true, renamed = true, cold = true)
 
+    @Test
+    fun markdownMovedDuringReadUsesLatestSource() = checkMovedText(true, indexing = true, markdown = true)
+
+    @Test
+    fun markdownRemovedDuringReadDiscardsText() = checkMovedText(true, removed = true, indexing = true, markdown = true)
+
+    @Test
+    fun markdownTitleChangedDuringReadSurvivesWithoutReopening() = checkMovedText(true, indexing = true, renamed = true, markdown = true)
+
+    @Test
+    fun markdownMovedWhileProgressLoadsUsesLatestSource() = checkMovedText(true, markdown = true)
+
     private fun checkMovedText(
         moveDuringLoad: Boolean,
         removed: Boolean = false,
         indexing: Boolean = false,
         renamed: Boolean = false,
         cold: Boolean = false,
+        markdown: Boolean = false,
     ) = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val old = File(context.cacheDir, "replacement.txt")
         val moved = File(context.cacheDir, "original.txt")
         for (file in listOf(old, moved)) {
             file.bufferedWriter().use { writer ->
-                repeat(20000) { line -> writer.appendLine("${file.name} passage $line") }
+                repeat(if (markdown) 2 else 20000) { line -> writer.appendLine("${file.name} passage $line") }
             }
         }
         val started = CompletableDeferred<Unit>()
@@ -460,11 +829,12 @@ class ReaderViewModelTest {
         var queries = 0
         val provider = MediaTextProvider(if (indexing && !renamed) old else moved)
         if (indexing) {
-            provider.beforeQuery = {
+            val pause = {
                 queries++
                 started.complete(Unit)
                 check(release.await(10, TimeUnit.SECONDS))
             }
+            if (markdown) provider.beforeOpen = pause else provider.beforeQuery = pause
         }
         provider.attachInfo(context, ProviderInfo().apply { authority = "media" })
         ShadowContentResolver.registerProviderInternal("media", provider)
@@ -473,7 +843,7 @@ class ReaderViewModelTest {
                 BookId("stale-tap"),
                 BookSourceType.LOCAL_SAF,
                 "content://media/external/file/43",
-                format = BookFormat.TXT,
+                format = if (markdown) BookFormat.MARKDOWN else BookFormat.TXT,
                 title = "Original",
             )
         val staged = if (indexing) book else book.copy(localFilePath = old.absolutePath)
@@ -483,7 +853,7 @@ class ReaderViewModelTest {
                 indexing -> book.copy(localFilePath = moved.absolutePath)
                 else -> book
             }
-        val locator = LocatorData(href = "line:16000", type = BookFormat.TXT.mimeType)
+        val locator = LocatorData(href = if (markdown) "line:1" else "line:16000", type = book.format.mimeType)
         val progress = mutableListOf(ReadingProgress(book.id, locator.toJson(), 0.8))
         val store = ViewModelStore()
         val observed = MutableStateFlow<Book?>(if (moveDuringLoad) staged else book)
@@ -508,14 +878,19 @@ class ReaderViewModelTest {
             gate.complete(Unit)
             val state = vm.uiState.first { !it.isLoading }
             if (removed) {
+                assertEquals(null, state.analyzedTextBook)
                 assertEquals(null, state.textWindow)
                 assertEquals("Book not found", state.errorMessage)
                 return@runTest
             }
-            val window = checkNotNull(state.textWindow) { state.errorMessage ?: "Missing indexed window" }
             assertEquals(locator.href, state.currentLocator?.href)
-            val passage = window.analyzedBook.blocks.single { it.lineIndex == 16000 } as TextBlock.Paragraph
-            assertEquals("original.txt passage 16000", passage.text)
+            if (markdown) {
+                assertEquals(moved.readText(), state.rawText)
+            } else {
+                val window = checkNotNull(state.textWindow) { state.errorMessage ?: "Missing indexed window" }
+                val passage = window.analyzedBook.blocks.single { it.lineIndex == 16000 } as TextBlock.Paragraph
+                assertEquals("original.txt passage 16000", passage.text)
+            }
             assertEquals(latest, state.book)
             if (renamed) assertEquals(1, queries)
         } finally {
@@ -523,6 +898,174 @@ class ReaderViewModelTest {
             store.clear()
         }
     }
+
+    @Test
+    fun failedIndexedProbeClosesDescriptor() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(context.cacheDir, "probe.txt").apply { writeText("Probe") }
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { first ->
+            val descriptor = first.fileDescriptor
+            val broken =
+                object : ParcelFileDescriptor(first) {
+                    override fun getFileDescriptor() = java.io.FileDescriptor()
+
+                    override fun close() = first.close()
+                }
+            assertEquals(null, probeTextSource(broken) { 0L })
+            assertTrue(!descriptor.valid())
+        }
+    }
+
+    @Test
+    fun backDuringMarkdownReadStopsAtBlockedChunk() =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val started = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            val stream =
+                object : java.io.ByteArrayInputStream(ByteArray(128 * 1024) { 65 }) {
+                    var closed = false
+
+                    override fun read(
+                        buffer: ByteArray,
+                        offset: Int,
+                        length: Int,
+                    ): Int {
+                        started.complete(Unit)
+                        check(release.await(10, TimeUnit.SECONDS))
+                        return super.read(buffer, offset, minOf(length, 1024))
+                    }
+
+                    override fun close() {
+                        closed = true
+                        super.close()
+                    }
+                }
+            val uri = "content://media/external/file/45"
+            org.robolectric.Shadows
+                .shadowOf(context.contentResolver)
+                .registerInputStream(Uri.parse(uri), stream)
+            val book = Book(BookId("blocked"), BookSourceType.LOCAL_SAF, uri, format = BookFormat.MARKDOWN, title = "Blocked")
+            val store = ViewModelStore()
+            try {
+                val factory =
+                    viewModelFactory {
+                        initializer { createReader(context, book, mutableListOf(), MutableStateFlow(emptyList())) }
+                    }
+                val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+                started.await()
+                val jobs = vm.viewModelScope.coroutineContext.job
+                store.clear()
+                release.countDown()
+                jobs.join()
+                assertTrue(stream.closed)
+                assertEquals(127 * 1024, stream.available())
+                assertEquals("", vm.uiState.value.rawText)
+            } finally {
+                release.countDown()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun markdownAtMemoryLimitKeepsLastByte() = checkMarkdownLimit(false)
+
+    @Test
+    fun markdownBeyondMemoryLimitDoesNotOpenPartialBook() = checkMarkdownLimit(true)
+
+    private fun checkMarkdownLimit(overflow: Boolean) =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val file = File(context.cacheDir, "boundary.md")
+            file.bufferedWriter().use { writer ->
+                val line = " ".repeat(1023)
+                repeat(24 * 1024 - 1) { writer.appendLine(line) }
+                writer.write("a".repeat(1023))
+                writer.write(if (overflow) "XY" else "X")
+            }
+            val book =
+                Book(
+                    BookId("boundary"),
+                    BookSourceType.LOCAL_SAF,
+                    file.toURI().toString(),
+                    localFilePath = file.path,
+                    format = BookFormat.MARKDOWN,
+                    title = "Boundary",
+                )
+            val store = ViewModelStore()
+            try {
+                val factory =
+                    viewModelFactory {
+                        initializer { createReader(context, book, mutableListOf(), MutableStateFlow(emptyList())) }
+                    }
+                val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+                val state = vm.uiState.first { !it.isLoading }
+                if (overflow) {
+                    assertEquals(context.getString(com.linleon.reader.core.ui.R.string.reader_text_too_large), state.errorMessage)
+                    assertEquals(null, state.analyzedTextBook)
+                    assertTrue(state.rawText.isEmpty())
+                } else {
+                    assertEquals(null, state.errorMessage)
+                    assertTrue(state.rawText.endsWith("X"))
+                }
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
+    fun failedIndexedProbeFallsBackToStream() = checkStreamedBook(0)
+
+    @Test
+    fun streamedTxtResumesPastMemoryLimit() = checkStreamedBook(24 * 1024)
+
+    private fun checkStreamedBook(prefixLines: Int) =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val file = File(context.cacheDir, "stream.txt").apply { writeText("") }
+            val provider = MediaTextProvider(file)
+            provider.attachInfo(context, ProviderInfo().apply { authority = "media" })
+            ShadowContentResolver.registerProviderInternal("media", provider)
+            val payload = File(context.cacheDir, "payload.txt")
+            payload.bufferedWriter().use { writer ->
+                val line = " ".repeat(1023)
+                repeat(prefixLines) { writer.appendLine(line) }
+                writer.write("Streamed passage")
+            }
+            org.robolectric.Shadows
+                .shadowOf(context.contentResolver)
+                .registerInputStream(Uri.parse("content://media/external/file/43"), payload.inputStream())
+            val book =
+                Book(
+                    BookId("stream-txt"),
+                    BookSourceType.LOCAL_SAF,
+                    "content://media/external/file/43",
+                    format = BookFormat.TXT,
+                    title = "Stream",
+                )
+            val locator = LocatorData(href = "line:$prefixLines", type = BookFormat.TXT.mimeType)
+            val progress = mutableListOf(ReadingProgress(book.id, locator.toJson(), 0.99))
+            val store = ViewModelStore()
+            try {
+                val factory =
+                    viewModelFactory {
+                        initializer { createReader(context, book, progress, MutableStateFlow(emptyList())) }
+                    }
+                val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+                val state = vm.uiState.first { !it.isLoading }
+                assertEquals(null, state.errorMessage)
+                val blocks = checkNotNull(state.analyzedTextBook).blocks
+                val passage = blocks.filterIsInstance<TextBlock.Paragraph>().lastOrNull()
+                assertEquals("Streamed passage", passage?.text)
+                assertEquals(prefixLines, passage?.lineIndex)
+                val files = context.cacheDir.listFiles().orEmpty()
+                assertTrue(files.none { it.name.startsWith("reader-stream-") })
+                assertEquals(locator.href, state.currentLocator?.href)
+                assertTrue(provider.lastDescriptor?.valid() == false)
+            } finally {
+                store.clear()
+            }
+        }
 
     @Test
     fun movedMediaTextResumesAtSavedLineAndRefreshesChangedChapter() =
@@ -576,6 +1119,8 @@ class ReaderViewModelTest {
         val file: File,
     ) : ContentProvider() {
         var modified = 1000L
+        var lastDescriptor: java.io.FileDescriptor? = null
+        var beforeOpen: (() -> Unit)? = null
         var beforeQuery: (() -> Unit)? = null
 
         override fun onCreate() = true
@@ -603,7 +1148,10 @@ class ReaderViewModelTest {
         override fun openFile(
             uri: Uri,
             mode: String,
-        ): ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        ): ParcelFileDescriptor {
+            beforeOpen?.invoke()
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).also { lastDescriptor = it.fileDescriptor }
+        }
 
         override fun query(
             uri: Uri,

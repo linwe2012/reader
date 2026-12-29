@@ -169,7 +169,13 @@ fi
 adb -s "$SERIAL" install -r "$SIGNED_APK"
 if [[ "$NO_LAUNCH" != true ]]; then
   adb -s "$SERIAL" shell am start -W -n com.linleon.reader/.MainActivity
-  echo "Signed release APK installed and launched on ${SERIAL}."
+  # Let ProfileInstaller unpack assets/dexopt/baseline.prof on first launch before compiling.
+  sleep 2
+  echo "Compiling with speed-profile on ${SERIAL}..."
+  adb -s "$SERIAL" shell cmd package compile -m speed-profile -f com.linleon.reader || true
+  echo "Signed release APK installed, compiled (speed-profile), and launched on ${SERIAL}."
 else
+  echo "Compiling with speed-profile on ${SERIAL}..."
+  adb -s "$SERIAL" shell cmd package compile -m speed-profile -f com.linleon.reader || true
   echo "Signed release APK installed on ${SERIAL} (launch skipped)."
 fi

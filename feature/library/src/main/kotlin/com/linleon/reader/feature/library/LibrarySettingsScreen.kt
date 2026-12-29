@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.library
 
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -22,14 +23,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.QuietGroupCard
@@ -583,14 +592,26 @@ fun LibrarySettingsScreen(
                     val speedMultiplier = settings.sanitizedBookAnimationSpeedMultiplier
                     val speedStops = ReaderSettings.BOOK_ANIMATION_SPEED_STOPS
                     val speedIndex = ReaderSettings.bookAnimationSpeedStopIndex(speedMultiplier)
-                    val durationMs = settings.bookGridListDurationMs
+                    val systemScale = rememberSystemAnimatorDurationScale()
+                    val effectiveDurationMs = kotlin.math.round(settings.bookGridListDurationMs * systemScale).toInt()
                     val speedLabel =
                         if (kotlin.math.abs(speedMultiplier * 10f - kotlin.math.round(speedMultiplier * 10f)) < 0.001f) {
                             String.format(java.util.Locale.US, "%.1f×", speedMultiplier)
                         } else {
                             String.format(java.util.Locale.US, "%.2f×", speedMultiplier)
                         }
-                    val formattedSpeed = "$speedLabel · $durationMs ms"
+                    val formattedSpeed =
+                        if (kotlin.math.abs(systemScale - 1f) < 0.001f) {
+                            "$speedLabel · $effectiveDurationMs ms" // i18n-ignore
+                        } else {
+                            val scaleLabel = formatAnimatorScale(systemScale)
+                            stringResource(
+                                UiR.string.library_settings_animation_speed_scaled,
+                                speedLabel,
+                                effectiveDurationMs,
+                                scaleLabel,
+                            )
+                        }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -684,6 +705,16 @@ fun LibrarySettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = chrome.inkMuted,
                         modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.library_settings_disable_anim_under_load),
+                        subtitle = stringResource(UiR.string.library_settings_disable_anim_under_load_sub),
+                        checked = settings.disableAnimationUnderSystemLoad,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(disableAnimationUnderSystemLoad = enabled) }
+                        },
+                        chrome = chrome,
                     )
                 }
             }
@@ -781,3 +812,38 @@ private const val COVER_RADIUS_SHARP = 2
 private const val COVER_RADIUS_SOFT = 10
 private const val COVER_RADIUS_ROUNDED = 16
 private const val LIVE_PREVIEW_HEIGHT_DP = 328
+
+@Composable
+internal fun rememberSystemAnimatorDurationScale(): Float {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val readScale = {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }.getOrDefault(1f).coerceAtLeast(0f)
+    }
+    var scale by remember(context) { mutableFloatStateOf(readScale()) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    scale = readScale()
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return scale
+}
+
+internal fun formatAnimatorScale(scale: Float): String {
+    val rounded = kotlin.math.round(scale * 100f) / 100f
+    return when {
+        kotlin.math.abs(rounded - kotlin.math.round(rounded)) < 0.001f ->
+            String.format(java.util.Locale.US, "%.0f", rounded)
+        kotlin.math.abs(rounded * 10f - kotlin.math.round(rounded * 10f)) < 0.001f ->
+            String.format(java.util.Locale.US, "%.1f", rounded)
+        else ->
+            String.format(java.util.Locale.US, "%.2f", rounded)
+    }
+}

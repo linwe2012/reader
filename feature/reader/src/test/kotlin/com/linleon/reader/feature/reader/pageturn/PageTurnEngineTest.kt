@@ -546,6 +546,62 @@ class PageTurnEngineTest {
     }
 
     @Test
+    fun pageTurnController_triangleFoldMatchesHorizontalFallWindowAndUnfoldsCleanly() {
+        fun countForwardReleaseFrames(
+            startY: Float,
+            endPos: Offset,
+        ): Int {
+            val ctrl =
+                PageTurnController(
+                    initialPage = 1,
+                    totalPages = 10,
+                    initialStyle = PageTurnStyle.PHYSICAL_CURL,
+                )
+            ctrl.updateViewport(1000f, 1800f)
+            assertTrue(ctrl.onDragStart(Offset(920f, startY), initialDx = -20f))
+            ctrl.onDragMove(endPos)
+            repeat(7) { ctrl.stepFrame(1f / 60f) }
+            ctrl.onDragEnd(velocityXPxPerSec = -250f)
+            assertEquals(PageTurnAnimMode.FORWARD, ctrl.animMode)
+            var frames = 0
+            while (ctrl.stepFrame(1f / 60f) && frames < 120) frames++
+            return frames
+        }
+
+        val horizontalFrames = countForwardReleaseFrames(startY = 900f, endPos = Offset(300f, 900f))
+        val triangleFrames = countForwardReleaseFrames(startY = 1550f, endPos = Offset(300f, 220f))
+        assertTrue(
+            "Triangle fold ($triangleFrames frames) should finish in roughly the same crisp window as horizontal ($horizontalFrames frames)",
+            kotlin.math.abs(triangleFrames - horizontalFrames) <= 4 && triangleFrames in 8..20,
+        )
+
+        // Mid-release of a steep triangle fold should have already unfolded most of the vertical offset.
+        val midGeom =
+            computePhysicalCurlGeometry(
+                1000f,
+                1800f,
+                TurnRenderParams(
+                    progress = 0.99f,
+                    isDragging = false,
+                    animMode = PageTurnAnimMode.FORWARD,
+                    direction = PageTurnDirection.NEXT,
+                    curlAnchorYNorm = 0.85f,
+                    pointerPx = Offset(300f, 220f),
+                    releaseStartPx = Offset(300f, 220f),
+                    releaseT = 0.7f,
+                    ridgePushYNorm = 0.85f,
+                    originNorm = Offset(0.9f, 0.85f),
+                    deltaSec = 0.016f,
+                    paperBackColor = 0xFFF5F1E8.toInt(),
+                ),
+            )
+        assertTrue(
+            "Triangle fold should settle vertically toward anchorY before exit (peeledY=${midGeom.peeledY})",
+            midGeom.peeledY > 1300f,
+        )
+    }
+
+    @Test
     fun bitmapPinStore_retainsTargetThroughCommitAndHoldsOnCancelOrMissingTarget() {
         val traces = mutableListOf<String>()
         val store = PageTurnBitmapPinStore<String>(traceSink = { traces += it })

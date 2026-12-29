@@ -1,9 +1,12 @@
 package com.linleon.reader
 
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -602,7 +605,12 @@ class MainActivity : AppCompatActivity() {
                         }.getOrDefault(1f).coerceAtLeast(0f)
                     }
                     val shouldReduceMotion: () -> Boolean = {
-                        !appSettings.animateBookOpenTransition || systemAnimatorDurationScale() == 0f
+                        !appSettings.animateBookOpenTransition ||
+                            systemAnimatorDurationScale() == 0f ||
+                            (
+                                appSettings.disableAnimationUnderSystemLoad &&
+                                    readDeviceLoadTier(this@MainActivity) == com.linleon.reader.model.DeviceLoadTier.SEVERE
+                            )
                     }
                     // Defer Room lastOpenedAt writes until the open animation settles at OPEN so
                     // the Library grid never re-sorts or recomposes underneath the opening cover.
@@ -2791,6 +2799,27 @@ class MainActivity : AppCompatActivity() {
                                     bookStageController.cancelPredictiveBack(scope)
                                 }
                             }
+                            val openLoadTier =
+                                remember(
+                                    appSettings.disableAnimationUnderSystemLoad,
+                                    bookStageController.activeBook?.id,
+                                    bookStageController.phase == BookStagePhase.OPENING,
+                                    bookStageController.phase == BookStagePhase.CLOSING,
+                                ) {
+                                    if (appSettings.disableAnimationUnderSystemLoad) {
+                                        readDeviceLoadTier(this@MainActivity)
+                                    } else {
+                                        com.linleon.reader.model.DeviceLoadTier.NORMAL
+                                    }
+                                }
+                            val effectiveOpenDurationMs =
+                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt()
+                            val openEffects =
+                                appSettings.resolveBookOpenEffects(
+                                    fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
+                                    effectiveDurationMs = effectiveOpenDurationMs,
+                                    loadTier = openLoadTier,
+                                )
                             BookOpenStage(
                                 controller = bookStageController,
                                 readerBackgroundColor = readerPalette.backgroundColor,
@@ -2817,37 +2846,14 @@ class MainActivity : AppCompatActivity() {
                                             .BookCoverStyle(),
                                 useHighResCover =
                                     stageHostRoute == ROUTE_BOOK_DETAIL ||
-                                        appSettings.bookOpenRenderQuality.useHighResCover(
-                                            (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
+                                        (
+                                            openLoadTier == com.linleon.reader.model.DeviceLoadTier.NORMAL &&
+                                                appSettings.bookOpenRenderQuality.useHighResCover(effectiveOpenDurationMs)
                                         ),
-                                enableLiveCoverPbr =
-                                    appSettings
-                                        .resolveBookOpenEffects(
-                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
-                                            effectiveDurationMs =
-                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
-                                        ).liveCoverPbr,
-                                enableCoverPom =
-                                    appSettings
-                                        .resolveBookOpenEffects(
-                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
-                                            effectiveDurationMs =
-                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
-                                        ).coverPom,
-                                enablePageLightingOverlay =
-                                    appSettings
-                                        .resolveBookOpenEffects(
-                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
-                                            effectiveDurationMs =
-                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
-                                        ).pageLightingOverlay,
-                                maxCoverRenderHeightPx =
-                                    appSettings
-                                        .resolveBookOpenEffects(
-                                            fromDetailPage = stageHostRoute == ROUTE_BOOK_DETAIL,
-                                            effectiveDurationMs =
-                                                (appSettings.bookGridListDurationMs * systemAnimatorDurationScale()).toInt(),
-                                        ).maxCoverRenderHeightPx,
+                                enableLiveCoverPbr = openEffects.liveCoverPbr,
+                                enableCoverPom = openEffects.coverPom,
+                                enablePageLightingOverlay = openEffects.pageLightingOverlay,
+                                maxCoverRenderHeightPx = openEffects.maxCoverRenderHeightPx,
                                 onSeatDownHaptic = {
                                     hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 },
@@ -3547,6 +3553,32 @@ class MainActivity : AppCompatActivity() {
         activeReaderViewModel?.setForegroundActive(false)
         activeReaderViewModel?.flushProgressNow()
         super.onPause()
+    }
+
+    private fun readDeviceLoadTier(context: Context): com.linleon.reader.model.DeviceLoadTier {
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val lowMemory =
+            runCatching {
+                val info = ActivityManager.MemoryInfo()
+                activityManager?.getMemoryInfo(info)
+                info.lowMemory
+            }.getOrDefault(false)
+        val thermal =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching { power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
+                    .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+            } else {
+                PowerManager.THERMAL_STATUS_NONE
+            }
+        return when {
+            lowMemory || thermal >= PowerManager.THERMAL_STATUS_SEVERE ->
+                com.linleon.reader.model.DeviceLoadTier.SEVERE
+            power?.isPowerSaveMode == true || thermal >= PowerManager.THERMAL_STATUS_MODERATE ->
+                com.linleon.reader.model.DeviceLoadTier.MODERATE
+            else ->
+                com.linleon.reader.model.DeviceLoadTier.NORMAL
+        }
     }
 
     override fun onTrimMemory(level: Int) {

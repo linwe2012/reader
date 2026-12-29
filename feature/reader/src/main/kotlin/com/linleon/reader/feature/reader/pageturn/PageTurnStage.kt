@@ -17,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -248,6 +249,25 @@ internal class PageTurnBitmapPinStore<T : Any>(
     }
 }
 
+/** Pre-compiles the selected page-turn style's AGSL RuntimeShader off the UI thread for instant first flip. */
+fun prewarmPageTurnShader(style: PageTurnStyle) {
+    when (style) {
+        PageTurnStyle.PHYSICAL_CURL -> PhysicalCurlRenderer.prewarmShader()
+        PageTurnStyle.RIDGE_PUSH -> RidgePushRenderer.prewarmShader()
+        PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer.prewarmShader()
+        PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer.prewarmShader()
+        PageTurnStyle.SLIDE, PageTurnStyle.NONE -> Unit
+    }
+}
+
+private fun createPageTurnRenderer(style: PageTurnStyle): PageTurnRenderer =
+    when (style) {
+        PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.SLIDE, PageTurnStyle.NONE -> PhysicalCurlRenderer()
+        PageTurnStyle.RIDGE_PUSH -> RidgePushRenderer()
+        PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer()
+        PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer()
+    }
+
 /**
  * Single-engine host for the four procedural 2.5D page-turn styles
  * ([PageTurnStyle.PHYSICAL_CURL], [PageTurnStyle.RIDGE_PUSH],
@@ -292,10 +312,9 @@ internal fun PageTurnStage(
 
     val bitmapCache = remember { ComposePageBitmapCache<Bitmap>(maxEntries = 5) }
     val bitmapPinStore = remember { PageTurnBitmapPinStore<Bitmap>(isValid = { !it.isRecycled }) }
-    val physicalCurlRenderer = remember { PhysicalCurlRenderer() }
-    val ridgePushRenderer = remember { RidgePushRenderer() }
-    val burnThroughRenderer = remember { BurnThroughRenderer() }
-    val fluidInkWashRenderer = remember { FluidInkWashRenderer() }
+    // Lazily create only the active style's renderer on a background thread so opening the reader
+    // never compiles unused AGSL shaders on the main thread.
+    val renderersByStyle = remember { mutableStateMapOf<PageTurnStyle, PageTurnRenderer>() }
 
     val paperMaterial by produceState<PaperMaterialMaps?>(
         null,
@@ -359,8 +378,17 @@ internal fun PageTurnStage(
 
     LaunchedEffect(style) {
         controller.style = style
-        burnThroughRenderer.reset()
-        fluidInkWashRenderer.reset()
+        val resolvedStyle =
+            when (style) {
+                PageTurnStyle.SLIDE, PageTurnStyle.NONE -> PageTurnStyle.PHYSICAL_CURL
+                else -> style
+            }
+        if (resolvedStyle !in renderersByStyle) {
+            val built = withContext(Dispatchers.Default) { createPageTurnRenderer(resolvedStyle) }
+            renderersByStyle[resolvedStyle] = built
+        }
+        renderersByStyle[PageTurnStyle.BURN_THROUGH]?.reset()
+        renderersByStyle[PageTurnStyle.FLUID_INK_WASH]?.reset()
         frameTick++
     }
 
@@ -395,13 +423,10 @@ internal fun PageTurnStage(
         }
     }
 
-    val activeRenderer: PageTurnRenderer =
+    val activeRenderer: PageTurnRenderer? =
         when (style) {
-            PageTurnStyle.PHYSICAL_CURL -> physicalCurlRenderer
-            PageTurnStyle.RIDGE_PUSH -> ridgePushRenderer
-            PageTurnStyle.BURN_THROUGH -> burnThroughRenderer
-            PageTurnStyle.FLUID_INK_WASH -> fluidInkWashRenderer
-            PageTurnStyle.SLIDE, PageTurnStyle.NONE -> physicalCurlRenderer
+            PageTurnStyle.SLIDE, PageTurnStyle.NONE -> renderersByStyle[PageTurnStyle.PHYSICAL_CURL]
+            else -> renderersByStyle[style]
         }
 
     val displayedCenterPage = currentPage.coerceIn(0, safePageCount - 1)
@@ -609,8 +634,9 @@ internal fun PageTurnStage(
                     rawParams.copy(progress = 0f, isDragging = false, animMode = PageTurnAnimMode.IDLE)
                 }
 
+            val renderer = activeRenderer ?: return@Canvas
             drawIntoCanvas { composeCanvas ->
-                activeRenderer.draw(
+                renderer.draw(
                     canvas = composeCanvas.nativeCanvas,
                     width = size.width,
                     height = size.height,

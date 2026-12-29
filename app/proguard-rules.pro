@@ -23,5 +23,9 @@
 # WorkManager workers instantiated via reflection
 -keep class com.linleon.reader.download.DownloadBookWorker { *; }
 
+# Sherpa-ONNX JNI bindings for offline neural TTS
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-dontwarn com.k2fsa.sherpa.onnx.**
+
 # Keep source file and line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable

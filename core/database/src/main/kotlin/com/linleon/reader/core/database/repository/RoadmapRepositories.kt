@@ -95,9 +95,12 @@ class RoomTextStructureRepository(
 
     override suspend fun getRuleConfig(bookId: BookId): HeadingRuleConfig? = dao.getConfig(bookId.value)?.toDomain()
 
-    override suspend fun saveRuleConfig(config: HeadingRuleConfig) {
+    override suspend fun saveRuleConfig(
+        config: HeadingRuleConfig,
+        initialConfig: HeadingRuleConfig?,
+    ) {
         val existing = dao.getConfig(config.bookId.value)
-        val snapshot = existing?.toDomain()?.let(::encodeSnapshot) ?: config.previousConfigJson
+        val snapshot = (existing?.toDomain() ?: initialConfig)?.let(::encodeSnapshot) ?: config.previousConfigJson
         dao.upsertConfig(config.copy(previousConfigJson = snapshot).toEntity())
     }
 
@@ -150,7 +153,7 @@ class RoomTextStructureRepository(
             .toSet()
 
     private fun encodeSnapshot(config: HeadingRuleConfig): String =
-        listOf(
+        listOfNotNull(
             config.detectChaptersEnabled.toString(),
             config.suggestTitleEnabled.toString(),
             config.preset.name,
@@ -160,13 +163,15 @@ class RoomTextStructureRepository(
             config.rejectedLlmHeadingLines.sorted().joinToString(","),
             config.detectionMode.name,
             config.aiSampleChars.toString(),
+            // Keep the legacy fields readable and store a lossless tail only when needed.
+            config.customRegex.takeIf { '\t' in it || '\n' in it },
         ).joinToString(SNAPSHOT_SEP)
 
     private fun decodeSnapshot(
         bookId: BookId,
         raw: String,
     ): HeadingRuleConfig? {
-        val parts = raw.split(SNAPSHOT_SEP)
+        val parts = raw.split(SNAPSHOT_SEP, limit = SNAPSHOT_RAW_REGEX_INDEX + 1)
         if (parts.size < SNAPSHOT_MIN_FIELDS) return null
         val mode =
             parts
@@ -179,7 +184,7 @@ class RoomTextStructureRepository(
             detectChaptersEnabled = parts[0].toBooleanStrictOrNull() ?: true,
             suggestTitleEnabled = parts[1].toBooleanStrictOrNull() ?: true,
             preset = runCatching { HeadingPreset.valueOf(parts[2]) }.getOrDefault(HeadingPreset.ENGLISH_CHAPTER),
-            customRegex = parts[3],
+            customRegex = parts.getOrNull(SNAPSHOT_RAW_REGEX_INDEX) ?: parts[3],
             enableLocalLlmSuggestions = parts[4].toBooleanStrictOrNull() ?: false,
             acceptedLlmHeadingLines = decodeIntSet(parts[5]),
             rejectedLlmHeadingLines = decodeIntSet(parts[6]),
@@ -192,5 +197,6 @@ class RoomTextStructureRepository(
     companion object {
         private const val SNAPSHOT_SEP = "\t"
         private const val SNAPSHOT_MIN_FIELDS = 7
+        private const val SNAPSHOT_RAW_REGEX_INDEX = 9
     }
 }

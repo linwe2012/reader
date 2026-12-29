@@ -211,4 +211,83 @@ class ModelContractTest {
         assertEquals(TtsPlayerGlassStyle.SOLID, devOffStandard.effectiveReaderOverlayGlassStyle)
         assertEquals(TtsPlayerGlassStyle.FROSTED, devOffStandard.effectiveTtsPlayerGlassStyle)
     }
+
+    @Test
+    fun pbrInspectorRequiresDeveloperOptionsAndVisualsToggle() {
+        assertEquals(
+            false,
+            ReaderSettings(developerOptionsEnabled = false, developerPbrVisualsEnabled = true).showPbrInspectorControls,
+        )
+        assertEquals(
+            false,
+            ReaderSettings(developerOptionsEnabled = true, developerPbrVisualsEnabled = false).showPbrInspectorControls,
+        )
+        assertEquals(
+            true,
+            ReaderSettings(developerOptionsEnabled = true, developerPbrVisualsEnabled = true).showPbrInspectorControls,
+        )
+    }
+
+    @Test
+    fun deviceLoadTierDegradesShadersUnderPressure() {
+        val autoSettings = ReaderSettings(pbrLibraryOpenMode = BookOpenShaderMode.AUTO)
+        val fullNormal = autoSettings.resolveBookOpenEffects(fromDetailPage = false, effectiveDurationMs = 900)
+        assertEquals(true, fullNormal.liveCoverPbr)
+
+        val moderateAuto =
+            autoSettings.resolveBookOpenEffects(
+                fromDetailPage = false,
+                effectiveDurationMs = 900,
+                loadTier = DeviceLoadTier.MODERATE,
+            )
+        assertEquals(false, moderateAuto.liveCoverPbr)
+        assertEquals(false, moderateAuto.coverPom)
+        assertEquals(false, moderateAuto.pageLightingOverlay)
+
+        // Manual FULL override stays honored under MODERATE load, but drops under SEVERE load.
+        val manualFull = ReaderSettings(pbrLibraryOpenMode = BookOpenShaderMode.FULL)
+        assertEquals(
+            true,
+            manualFull
+                .resolveBookOpenEffects(
+                    fromDetailPage = false,
+                    effectiveDurationMs = 300,
+                    loadTier = DeviceLoadTier.MODERATE,
+                ).liveCoverPbr,
+        )
+        assertEquals(
+            false,
+            manualFull
+                .resolveBookOpenEffects(
+                    fromDetailPage = false,
+                    effectiveDurationMs = 900,
+                    loadTier = DeviceLoadTier.SEVERE,
+                ).liveCoverPbr,
+        )
+
+        // Turning off disableAnimationUnderSystemLoad keeps animations/effects active under load.
+        val loadOptOut =
+            ReaderSettings(
+                pbrLibraryOpenMode = BookOpenShaderMode.AUTO,
+                disableAnimationUnderSystemLoad = false,
+            )
+        assertEquals(
+            true,
+            loadOptOut
+                .resolveBookOpenEffects(
+                    fromDetailPage = false,
+                    effectiveDurationMs = 900,
+                    loadTier = DeviceLoadTier.SEVERE,
+                ).liveCoverPbr,
+        )
+        assertEquals(
+            true,
+            loadOptOut
+                .resolveBookOpenEffects(
+                    fromDetailPage = false,
+                    effectiveDurationMs = 900,
+                    loadTier = DeviceLoadTier.MODERATE,
+                ).liveCoverPbr,
+        )
+    }
 }

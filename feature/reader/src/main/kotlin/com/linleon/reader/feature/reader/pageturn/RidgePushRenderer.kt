@@ -435,9 +435,36 @@ class RidgePushRenderer : PageTurnRenderer {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun createMatteStripShader(): RuntimeShader? = runCatching { RuntimeShader(MATTE_STRIP_AGSL) }.getOrNull()
+    private fun createMatteStripShader(): RuntimeShader? = acquireShader()
 
     companion object {
+        @Volatile
+        private var shaderWarmed = false
+
+        @Volatile
+        private var prewarmedShader: Any? = null
+
+        fun prewarmShader() {
+            if (shaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+            shaderWarmed = true
+            prewarmedShader = runCatching { RuntimeShader(MATTE_STRIP_AGSL) }.getOrNull()
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun acquireShader(): RuntimeShader? {
+            val warmed = prewarmedShader as? RuntimeShader
+            if (warmed != null) {
+                synchronized(MATTE_STRIP_AGSL) {
+                    val taken = prewarmedShader as? RuntimeShader
+                    if (taken != null) {
+                        prewarmedShader = null
+                        return taken
+                    }
+                }
+            }
+            return runCatching { RuntimeShader(MATTE_STRIP_AGSL) }.getOrNull()
+        }
+
         const val STRIPS = 76
         const val TIP_THRESHOLD = 0.62f
         const val MAX_ALPHA = 1.98f

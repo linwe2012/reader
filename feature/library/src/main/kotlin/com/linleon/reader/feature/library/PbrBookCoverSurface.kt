@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.CoverLightConfig
+import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -57,11 +58,29 @@ val LocalCoverLightConfig = staticCompositionLocalOf { CoverLightConfig.DEFAULT 
 @Volatile
 private var pbrShaderWarmed = false
 
+@Volatile
+private var prewarmedPbrShader: Any? = null
+
 /** Pre-compiles the cover AGSL RuntimeShader once off the UI thread so first open from Library stays smooth. */
 fun prewarmPbrCoverShader() {
     if (pbrShaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     pbrShaderWarmed = true
-    runCatching { RuntimeShader(COVER_PBR_AGSL) }
+    prewarmedPbrShader = runCatching { RuntimeShader(COVER_PBR_AGSL) }.getOrNull()
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun acquirePbrCoverShader(): RuntimeShader? {
+    val warmed = prewarmedPbrShader as? RuntimeShader
+    if (warmed != null) {
+        synchronized(COVER_PBR_AGSL) {
+            val taken = prewarmedPbrShader as? RuntimeShader
+            if (taken != null) {
+                prewarmedPbrShader = null
+                return taken
+            }
+        }
+    }
+    return runCatching { RuntimeShader(COVER_PBR_AGSL) }.getOrNull()
 }
 
 /**
@@ -178,6 +197,8 @@ fun PbrBookCoverSurface(
     liveLightConfigProvider: (() -> CoverLightConfig)? = null,
     inspectChannel: PbrInspectChannel = PbrInspectChannel.LIT,
     persistToDisk: Boolean = true,
+    livePbrEnabled: Boolean = true,
+    pomEnabled: Boolean = true,
     onPbrShaderActive: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -307,7 +328,7 @@ fun PbrBookCoverSurface(
     val restPreview = exactMemoryPreview ?: displayedPreview
 
     val loaded = bundle
-    val pbrReady = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && loaded != null
+    val pbrReady = livePbrEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && loaded != null
     LaunchedEffect(pbrReady) { onPbrShaderActive(pbrReady) }
     val isDarkBg = bgColor.luminance() < 0.45f
 
@@ -317,7 +338,7 @@ fun PbrBookCoverSurface(
                 .background(bgColor)
                 .semantics { text = AnnotatedString(book.effectiveTitle) },
     ) {
-        if (loaded != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (livePbrEnabled && loaded != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             AgslPbrCanvas(
                 bundle = loaded,
                 sheen = resolvedMaterial.pbrParams.sheen,
@@ -329,6 +350,7 @@ fun PbrBookCoverSurface(
                 lightConfig = shaderLight,
                 liveLightConfigProvider = liveLightConfigProvider,
                 inspectChannel = inspectChannel,
+                pomEnabled = pomEnabled,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -397,9 +419,18 @@ private fun AgslPbrCanvas(
     lightConfig: CoverLightConfig,
     liveLightConfigProvider: (() -> CoverLightConfig)?,
     inspectChannel: PbrInspectChannel,
+    pomEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val shader = remember(bundle) { runCatching { RuntimeShader(COVER_PBR_AGSL) }.getOrNull() }
+    val shader = remember { acquirePbrCoverShader() }
+    val bindingCache =
+        remember {
+            object {
+                var bundle: CachedPbrBundle? = null
+                var width: Float = -1f
+                var height: Float = -1f
+            }
+        }
     val albedoShader =
         remember(bundle) {
             if (!bundle.preview.isRecycled) bundle.preview.setHasMipMap(true)
@@ -448,29 +479,37 @@ private fun AgslPbrCanvas(
         matrix.setScale(scale, scale)
         matrix.postTranslate(dx, dy)
 
-        // Always paint the opaque resting preview base with aligned UVs.
-        drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawBitmap(bundle.preview, matrix, basePaint)
-        }
-
         val effectiveWeight =
             if (inspectChannel != PbrInspectChannel.LIT) {
                 1f
             } else {
                 liveWeightProvider().coerceIn(0f, 1f)
             }
+
+        // Skip drawing the resting preview underneath when the live shader is fully opaque (avoids 2x cover fillrate).
+        if (effectiveWeight < 0.999f) {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawBitmap(bundle.preview, matrix, basePaint)
+            }
+        }
         if (effectiveWeight <= 0.001f) return@Canvas
 
-        albedoShader.setLocalMatrix(matrix)
-        normalShader.setLocalMatrix(matrix)
-        ormShader.setLocalMatrix(matrix)
+        // Bind albedo (color-managed) and raw normal/ORM maps only when the bundle or canvas size changes.
+        if (bindingCache.bundle !== bundle || bindingCache.width != w || bindingCache.height != h) {
+            albedoShader.setLocalMatrix(matrix)
+            normalShader.setLocalMatrix(matrix)
+            ormShader.setLocalMatrix(matrix)
+            shader.setInputShader("uAlbedo", albedoShader)
+            shader.setInputBuffer("uNormal", normalShader)
+            shader.setInputBuffer("uOrm", ormShader)
+            bindingCache.bundle = bundle
+            bindingCache.width = w
+            bindingCache.height = h
+        }
 
         val activeLight = (liveLightConfigProvider?.invoke() ?: lightConfig).sanitized()
+        val runPom = pomEnabled && (inspectChannel != PbrInspectChannel.LIT || effectiveWeight >= ReaderSettings.POM_MIN_WEIGHT)
 
-        // Keep albedo color-managed; bind numerical normal/ORM maps as raw buffers.
-        shader.setInputShader("uAlbedo", albedoShader)
-        shader.setInputBuffer("uNormal", normalShader)
-        shader.setInputBuffer("uOrm", ormShader)
         shader.setFloatUniform("uResolution", w, h)
         shader.setFloatUniform("uRotYRad", (rotationYDegProvider() * PI / 180.0).toFloat())
         shader.setFloatUniform("uTiltXRad", (tiltXDegProvider() * PI / 180.0).toFloat())
@@ -482,6 +521,7 @@ private fun AgslPbrCanvas(
         shader.setFloatUniform("uCoatRough", clearcoatRoughness)
         shader.setFloatUniform("uInspectMode", inspectChannel.modeIndex.toFloat())
         shader.setFloatUniform("uTexelStep", scale.coerceAtLeast(0.5f))
+        shader.setFloatUniform("uPomEnabled", if (runPom) 1f else 0f)
 
         livePaint.shader = shader
         livePaint.alpha = (effectiveWeight * 255f).roundToInt().coerceIn(1, 255)
@@ -506,6 +546,7 @@ private const val COVER_PBR_AGSL = """
     uniform float uCoatRough;
     uniform float uInspectMode;
     uniform float uTexelStep;
+    uniform float uPomEnabled;
 
     float3 rotY(float3 v, float a) {
         float c = cos(a);
@@ -570,7 +611,7 @@ private const val COVER_PBR_AGSL = """
         float3 Vt = normalize(rotY(rotX(V, -uTiltXRad), -uRotYRad));
         float grazingFade = smoothstep(0.22, 0.62, Vt.z);
         float2 pCoord = fragCoord;
-        if (length(Vt.xy) > 0.015 && grazingFade > 0.01) {
+        if (uPomEnabled > 0.5 && length(Vt.xy) > 0.015 && grazingFade > 0.01) {
             float maxParallaxPx = clamp(uResolution.x * 0.009, 1.5, 5.5) * grazingFade;
             float2 stepCoord = -(Vt.xy / max(Vt.z, 0.45)) * (maxParallaxPx * 0.2);
             float layerStep = 0.2;

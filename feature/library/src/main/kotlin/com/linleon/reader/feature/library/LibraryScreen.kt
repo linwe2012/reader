@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.library
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -92,6 +93,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.RectangleShape
@@ -1017,7 +1019,7 @@ private fun LibraryContentBody(
             val gridGap = if (fixedCols >= 3) spacing.xs else spacing.sm
             val gridState = rememberLazyGridState()
             val gridCoverMaxDimPx =
-                if (fixedCols >= 3 && visuals.showTitle) COMPACT_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
+                if (fixedCols >= 3) COMPACT_GRID_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
             PrefetchLibraryCovers(
                 books = presentedBooks,
                 maxDimPx = gridCoverMaxDimPx,
@@ -1567,6 +1569,7 @@ internal fun BookGridCard(
                     cornerRadius = coverRadius,
                     progressBar = if (showProgressBar) progress.toFloat() else null,
                     coverStyle = coverStyle,
+                    maxDimPxOverride = if (compactGrid) COMPACT_GRID_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX,
                     modifier =
                         Modifier
                             .fillMaxSize()
@@ -1838,7 +1841,9 @@ private fun ReadProgressBadge(progress: Double) {
 }
 
 private const val COMPACT_COVER_MAX_DIM_PX = 240
-private const val GRID_COVER_MAX_DIM_PX = 720
+private const val COMPACT_GRID_COVER_MAX_DIM_PX = 720
+private const val GRID_COVER_MAX_DIM_PX = 1080
+internal const val DETAIL_COVER_MAX_DIM_PX = 1080
 private const val COVER_CACHE_MIN_KB = 48 * 1024
 private const val COVER_CACHE_MAX_KB = 128 * 1024
 private const val COVER_PREFETCH_AHEAD = 36
@@ -1912,6 +1917,10 @@ private object CoverBitmapCache {
 
     fun isWarmupFull(): Boolean = cache.size() >= (cacheBudgetKb * COVER_WARMUP_FILL_FRACTION).toInt()
 
+    fun clear() {
+        cache.evictAll()
+    }
+
     fun get(
         path: String,
         maxDimPx: Int,
@@ -1957,24 +1966,29 @@ private object CoverBitmapCache {
         val opts =
             BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
-                inPreferredConfig =
-                    if (path.endsWith(".png", ignoreCase = true)) {
-                        Bitmap.Config.ARGB_8888
-                    } else {
-                        Bitmap.Config.RGB_565
-                    }
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
         val decoded = BitmapFactory.decodeFile(path, opts) ?: return null
         val (targetW, targetH) = computeTargetCoverSize(decoded.width, decoded.height, maxDimPx)
-        if (targetW >= decoded.width && targetH >= decoded.height) {
-            return decoded.asImageBitmap()
-        }
-        val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
-        if (scaled !== decoded) {
-            decoded.recycle()
-        }
-        return scaled.asImageBitmap()
+        val finalBitmap =
+            if (targetW >= decoded.width && targetH >= decoded.height) {
+                decoded
+            } else {
+                Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also { scaled ->
+                    if (scaled !== decoded) {
+                        decoded.recycle()
+                    }
+                }
+            }
+        finalBitmap.setHasMipMap(true)
+        return finalBitmap.asImageBitmap()
     }
+}
+
+/** Clears decoded cover thumbnails, generated cover bitmaps, and PBR cover caches (memory + disk). */
+fun clearLibraryCoverCaches(context: Context) {
+    CoverBitmapCache.clear()
+    GeneratedCoverCache.clearAll(context)
 }
 
 @Composable
@@ -2151,6 +2165,7 @@ fun BookCoverThumbnail(
                         bitmap = loadedBitmap,
                         contentDescription = book.effectiveTitle,
                         contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.Medium,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {

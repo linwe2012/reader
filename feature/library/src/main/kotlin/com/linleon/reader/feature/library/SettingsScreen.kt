@@ -144,6 +144,7 @@ fun SettingsScreen(
     onOpenToolbox: () -> Unit = {},
     onOpenStorageCache: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onOpenDeveloperOptions: () -> Unit = {},
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     cacheSnapshotBytes: Long = 0L,
@@ -304,7 +305,6 @@ fun SettingsScreen(
                 )
                 QuietHairlineDivider(chrome)
                 QuietSettingsNavRow(
-                QuietSettingsNavRow(
                     icon = Lucide.BookOpen,
                     title = stringResource(UiR.string.settings_reader_defaults),
                     subtitle = null,
@@ -313,6 +313,7 @@ fun SettingsScreen(
                     onClick = onOpenReaderDefaults,
                 )
                 QuietHairlineDivider(chrome)
+                QuietSettingsNavRow(
                     icon = Lucide.LayoutGrid,
                     title = stringResource(UiR.string.settings_reader_layout),
                     subtitle = null,
@@ -391,6 +392,16 @@ fun SettingsScreen(
                     chrome = chrome,
                     onOpenAbout = onOpenAbout,
                 )
+                if (settings.developerOptionsEnabled) {
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.SlidersHorizontal,
+                        title = stringResource(UiR.string.about_developer_options),
+                        subtitle = null,
+                        chrome = chrome,
+                        onClick = onOpenDeveloperOptions,
+                    )
+                }
             }
 
             Text(

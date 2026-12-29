@@ -8,6 +8,7 @@ import com.linleon.reader.core.database.repository.RoomBookmarkRepository
 import com.linleon.reader.core.database.repository.RoomCollectionRepository
 import com.linleon.reader.core.database.repository.RoomFolderScanRepository
 import com.linleon.reader.core.database.repository.RoomReadingProgressRepository
+import com.linleon.reader.core.database.repository.RoomTextStructureRepository
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookIdentity
@@ -15,11 +16,15 @@ import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.FolderScanConfig
+import com.linleon.reader.model.HeadingDetectionMode
+import com.linleon.reader.model.HeadingPreset
+import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LibrarySortOrder
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReadingProgress
+import com.linleon.reader.model.TextBookAnalyzer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -61,6 +66,58 @@ class ReaderDatabaseTest {
     fun tearDown() {
         database.close()
     }
+
+    @Test
+    fun headingUndoRestoresFirstMarkdownDefault() =
+        runTest {
+            val uri = "content://books/rules.md"
+            val id = BookIdentity.generateId(BookSourceType.LOCAL_SAF, uri)
+            bookRepository.upsertBookPreservingOverrides(
+                Book(id, BookSourceType.LOCAL_SAF, uri, format = BookFormat.MARKDOWN, title = "Rules"),
+            )
+            val rules = RoomTextStructureRepository(database.bookHeadingConfigDao())
+            val initial =
+                HeadingRuleConfig(
+                    id,
+                    detectChaptersEnabled = false,
+                    preset = HeadingPreset.OFF,
+                    detectionMode = HeadingDetectionMode.OFF,
+                )
+            rules.saveRuleConfig(HeadingRuleConfig(id), initialConfig = initial)
+            assertNotNull(rules.getRuleConfig(id)?.previousConfigJson)
+            val reopened = RoomTextStructureRepository(database.bookHeadingConfigDao())
+            assertEquals(initial, reopened.undoLastRuleConfig(id)?.copy(updatedAtEpochMs = 0L))
+            assertNull(reopened.undoLastRuleConfig(id))
+        }
+
+    @Test
+    fun headingUndoRestoresLiteralWhitespaceAndLegacyPatterns() =
+        runTest {
+            val uri = "content://books/rules.txt"
+            val id = BookIdentity.generateId(BookSourceType.LOCAL_SAF, uri)
+            bookRepository.upsertBookPreservingOverrides(
+                Book(
+                    id = id,
+                    sourceType = BookSourceType.LOCAL_SAF,
+                    sourceUri = uri,
+                    format = BookFormat.TXT,
+                    title = "Rules",
+                    addedAtEpochMs = 100L,
+                ),
+            )
+            val rules = RoomTextStructureRepository(database.bookHeadingConfigDao())
+            val legacy = "true\tfalse\tCUSTOM\t^Sec\\t\\d+$\tfalse\t2\t3"
+            rules.saveRuleConfig(HeadingRuleConfig(id, previousConfigJson = legacy))
+            assertEquals("^Sec\\t\\d+$", rules.undoLastRuleConfig(id)?.customRegex)
+            val original = HeadingRuleConfig(id, preset = HeadingPreset.CUSTOM, customRegex = "^Sec\t\\d+$|^A\nB$")
+            rules.saveRuleConfig(original)
+            rules.saveRuleConfig(HeadingRuleConfig(id), initialConfig = HeadingRuleConfig(id))
+            val restored = requireNotNull(rules.undoLastRuleConfig(id))
+            val preview = TextBookAnalyzer.preview("Sec\t1\nSec 2", BookFormat.TXT, "rules.txt", restored)
+            assertEquals(listOf("Sec\t1"), preview.headings.map { it.text })
+            assertEquals(original.customRegex, rules.getRuleConfig(id)?.customRegex)
+            assertNull(rules.undoLastRuleConfig(id))
+        }
 
     @Test
     fun finishingScanCannotRestoreRemovedOrReenableDisabledFolder() =

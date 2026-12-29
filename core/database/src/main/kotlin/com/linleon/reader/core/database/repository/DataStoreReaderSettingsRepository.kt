@@ -16,6 +16,7 @@ import com.linleon.reader.model.BookAnimationSpeed
 import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookOpenRenderQuality
+import com.linleon.reader.model.BookOpenShaderMode
 import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.BookRenderEngineModeCodec
 import com.linleon.reader.model.BookThemeOverrideCodec
@@ -227,6 +228,18 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_BOOK_OPEN_RENDER_QUALITY]
                     ?.let { runCatching { BookOpenRenderQuality.valueOf(it) }.getOrNull() }
                     ?: defaults.bookOpenRenderQuality,
+            pbrLibraryOpenMode =
+                prefs[KEY_PBR_LIBRARY_OPEN_MODE]
+                    ?.let { runCatching { BookOpenShaderMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.pbrLibraryOpenMode,
+            pbrDetailFullEnabled = prefs[KEY_PBR_DETAIL_FULL_ENABLED] ?: defaults.pbrDetailFullEnabled,
+            pbrPomEnabled = prefs[KEY_PBR_POM_ENABLED] ?: defaults.pbrPomEnabled,
+            pageLightingOverlayEnabled = prefs[KEY_PAGE_LIGHTING_OVERLAY_ENABLED] ?: defaults.pageLightingOverlayEnabled,
+            pbrFullMinDurationMs =
+                (prefs[KEY_PBR_FULL_MIN_DURATION_MS] ?: defaults.pbrFullMinDurationMs)
+                    .coerceIn(ReaderSettings.MIN_PBR_FULL_MIN_DURATION_MS, ReaderSettings.MAX_PBR_FULL_MIN_DURATION_MS),
+            disableAnimationUnderSystemLoad =
+                prefs[KEY_DISABLE_ANIM_UNDER_SYSTEM_LOAD] ?: defaults.disableAnimationUnderSystemLoad,
             fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: defaults.fullScreenMode,
             hideReaderStatusBar = prefs[KEY_HIDE_READER_STATUS_BAR] ?: defaults.hideReaderStatusBar,
             hideReaderNavigationBar = prefs[KEY_HIDE_READER_NAV_BAR] ?: defaults.hideReaderNavigationBar,
@@ -467,6 +480,8 @@ class DataStoreReaderSettingsRepository(
             autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: defaults.autoCheckUpdates,
             includeBetaUpdates = prefs[KEY_INCLUDE_BETA_UPDATES] ?: defaults.includeBetaUpdates,
             developerOptionsEnabled = prefs[KEY_DEVELOPER_OPTIONS_ENABLED] ?: defaults.developerOptionsEnabled,
+            developerPbrVisualsEnabled =
+                prefs[KEY_DEVELOPER_PBR_VISUALS_ENABLED] ?: defaults.developerPbrVisualsEnabled,
             coverLightX = prefs[KEY_COVER_LIGHT_X] ?: defaults.coverLightX,
             coverLightY = prefs[KEY_COVER_LIGHT_Y] ?: defaults.coverLightY,
             coverLightZ = prefs[KEY_COVER_LIGHT_Z] ?: defaults.coverLightZ,
@@ -598,10 +613,16 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_PAGE_TURN_BACK_FACE_TEXT_ENABLED] = settings.pageTurnBackFaceTextEnabled
         prefs[KEY_PAGE_TURN_SPEED_MULTIPLIER] = settings.sanitizedPageTurnSpeedMultiplier
         prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] = settings.animateBookOpenTransition
+        prefs[KEY_DISABLE_ANIM_UNDER_SYSTEM_LOAD] = settings.disableAnimationUnderSystemLoad
         prefs[KEY_BOOK_ANIMATION_SPEED] = BookAnimationSpeed.forMultiplier(settings.sanitizedBookAnimationSpeedMultiplier).name
         prefs[KEY_BOOK_ANIMATION_SPEED_MULTIPLIER] = settings.sanitizedBookAnimationSpeedMultiplier
         prefs[KEY_BOOK_DEPTH_EFFECT_ENABLED] = settings.bookDepthEffectEnabled
         prefs[KEY_BOOK_OPEN_RENDER_QUALITY] = settings.bookOpenRenderQuality.name
+        prefs[KEY_PBR_LIBRARY_OPEN_MODE] = settings.pbrLibraryOpenMode.name
+        prefs[KEY_PBR_DETAIL_FULL_ENABLED] = settings.pbrDetailFullEnabled
+        prefs[KEY_PBR_POM_ENABLED] = settings.pbrPomEnabled
+        prefs[KEY_PAGE_LIGHTING_OVERLAY_ENABLED] = settings.pageLightingOverlayEnabled
+        prefs[KEY_PBR_FULL_MIN_DURATION_MS] = settings.sanitizedPbrFullMinDurationMs
         prefs[KEY_FULL_SCREEN_MODE] = settings.fullScreenMode
         prefs[KEY_HIDE_READER_STATUS_BAR] = settings.hideReaderStatusBar
         prefs[KEY_HIDE_READER_NAV_BAR] = settings.hideReaderNavigationBar
@@ -703,6 +724,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
         prefs[KEY_INCLUDE_BETA_UPDATES] = settings.includeBetaUpdates
         prefs[KEY_DEVELOPER_OPTIONS_ENABLED] = settings.developerOptionsEnabled
+        prefs[KEY_DEVELOPER_PBR_VISUALS_ENABLED] = settings.developerPbrVisualsEnabled
         prefs[KEY_COVER_LIGHT_X] = light.x
         prefs[KEY_COVER_LIGHT_Y] = light.y
         prefs[KEY_COVER_LIGHT_Z] = light.z
@@ -783,10 +805,16 @@ class DataStoreReaderSettingsRepository(
         private val KEY_PAGE_TURN_BACK_FACE_TEXT_ENABLED = booleanPreferencesKey("page_turn_back_face_text_enabled")
         private val KEY_PAGE_TURN_SPEED_MULTIPLIER = floatPreferencesKey("page_turn_speed_multiplier")
         private val KEY_ANIMATE_BOOK_OPEN_TRANSITION = booleanPreferencesKey("animate_book_open_transition")
+        private val KEY_DISABLE_ANIM_UNDER_SYSTEM_LOAD = booleanPreferencesKey("disable_anim_under_system_load")
         private val KEY_BOOK_ANIMATION_SPEED = stringPreferencesKey("book_animation_speed")
         private val KEY_BOOK_ANIMATION_SPEED_MULTIPLIER = floatPreferencesKey("book_animation_speed_multiplier")
         private val KEY_BOOK_DEPTH_EFFECT_ENABLED = booleanPreferencesKey("book_depth_effect_enabled")
         private val KEY_BOOK_OPEN_RENDER_QUALITY = stringPreferencesKey("book_open_render_quality")
+        private val KEY_PBR_LIBRARY_OPEN_MODE = stringPreferencesKey("pbr_library_open_mode")
+        private val KEY_PBR_DETAIL_FULL_ENABLED = booleanPreferencesKey("pbr_detail_full_enabled")
+        private val KEY_PBR_POM_ENABLED = booleanPreferencesKey("pbr_pom_enabled")
+        private val KEY_PAGE_LIGHTING_OVERLAY_ENABLED = booleanPreferencesKey("page_lighting_overlay_enabled")
+        private val KEY_PBR_FULL_MIN_DURATION_MS = intPreferencesKey("pbr_full_min_duration_ms")
         private val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("full_screen_mode")
         private val KEY_HIDE_READER_STATUS_BAR = booleanPreferencesKey("hide_reader_status_bar")
         private val KEY_HIDE_READER_NAV_BAR = booleanPreferencesKey("hide_reader_nav_bar")
@@ -886,6 +914,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         private val KEY_INCLUDE_BETA_UPDATES = booleanPreferencesKey("include_beta_updates")
         private val KEY_DEVELOPER_OPTIONS_ENABLED = booleanPreferencesKey("developer_options_enabled")
+        private val KEY_DEVELOPER_PBR_VISUALS_ENABLED =
+            booleanPreferencesKey("developer_pbr_visuals_enabled")
         private val KEY_COVER_LIGHT_X = floatPreferencesKey("cover_light_x")
         private val KEY_COVER_LIGHT_Y = floatPreferencesKey("cover_light_y")
         private val KEY_COVER_LIGHT_Z = floatPreferencesKey("cover_light_z")

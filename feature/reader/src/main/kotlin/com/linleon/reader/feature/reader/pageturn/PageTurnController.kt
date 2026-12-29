@@ -251,7 +251,7 @@ class PageTurnController(
                             val clamped = clampCurlToSpine(currentPx.x, currentPx.y, w, h, curlAnchorYNorm * h)
                             pointerPx = clamped
                             updateDisplayedPointerForCatchUp()
-                            ((w - displayedPointerPx.x) / (w * 1.45f)).coerceIn(0.001f, 1f)
+                            ((w - displayedPointerPx.x) / (w * 1.45f)).coerceIn(0.001f, 0.995f)
                         }
                         PageTurnInteractionMode.PUSH_SIDE -> {
                             displayedPointerPx = currentPx
@@ -401,7 +401,12 @@ class PageTurnController(
 
         when (animMode) {
             PageTurnAnimMode.FORWARD -> {
-                val easedT = easeOutCubic(rawT)
+                val easedT =
+                    if (style == PageTurnStyle.PHYSICAL_CURL) {
+                        easeOutGentle(rawT)
+                    } else {
+                        easeOutCubic(rawT)
+                    }
                 releaseT = easedT
                 progress = (animStartProgress + (1f - animStartProgress) * easedT).coerceIn(0f, 1f)
                 if (style == PageTurnStyle.RIDGE_PUSH && !ridgeDetentFired && progress >= RIDGE_TIP_DETENT_PROGRESS) {
@@ -514,16 +519,27 @@ class PageTurnController(
         remaining: Float,
         velocityXPxPerSec: Float = 0f,
     ): Float {
+        val safeSpeed = effectiveAutoSpeedMultiplier()
+        val velocityBoost = 1f + (abs(velocityXPxPerSec) / 2600f).coerceIn(0f, 1.2f)
+        if (style == PageTurnStyle.PHYSICAL_CURL) {
+            val w = max(1f, viewportW)
+            val h = max(1f, viewportH)
+            val anchorY = curlAnchorYNorm * h
+            val endX = if (direction == PageTurnDirection.NEXT) -w else w
+            val dist2d = hypot(endX - releaseStartPx.x, anchorY - releaseStartPx.y)
+            val normDist = (dist2d / (2f * w)).coerceIn(0.25f, 1.15f)
+            // Sublinear scaling keeps small flips and big diagonal triangle folds in roughly
+            // the same fall window (~0.20s-0.28s) so larger triangle folds fall faster.
+            return (0.26f * normDist.pow(0.30f) / (safeSpeed * velocityBoost)).coerceIn(0.11f, 0.28f)
+        }
         val base =
             when (style) {
                 PageTurnStyle.BURN_THROUGH -> 1.58f
                 PageTurnStyle.FLUID_INK_WASH -> 0.80f
                 PageTurnStyle.RIDGE_PUSH -> 0.46f
-                PageTurnStyle.PHYSICAL_CURL -> 0.40f
+                PageTurnStyle.PHYSICAL_CURL -> 0.26f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
             }
-        val safeSpeed = effectiveAutoSpeedMultiplier()
-        val velocityBoost = 1f + (abs(velocityXPxPerSec) / 2600f).coerceIn(0f, 1.2f)
         return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.12f, 20.0f)
     }
 
@@ -533,6 +549,15 @@ class PageTurnController(
     ): Float {
         val safeSpeed = effectiveAutoSpeedMultiplier()
         val velocityBoost = 1f + (abs(velocityXPxPerSec) / 3000f).coerceIn(0f, 0.5f)
+        if (style == PageTurnStyle.PHYSICAL_CURL) {
+            val w = max(1f, viewportW)
+            val h = max(1f, viewportH)
+            val anchorY = curlAnchorYNorm * h
+            val returnX = if (direction == PageTurnDirection.NEXT) w else -w
+            val dist2d = hypot(returnX - releaseStartPx.x, anchorY - releaseStartPx.y)
+            val normDist = (dist2d / (1.5f * w)).coerceIn(0.20f, 1.15f)
+            return (0.25f * normDist.pow(0.30f) / (safeSpeed * velocityBoost)).coerceIn(0.18f, 0.26f)
+        }
         return (0.34f * max(0.55f, distance.coerceAtLeast(0f).pow(0.6f)) / (safeSpeed * velocityBoost))
             .coerceIn(0.17f, 0.34f)
     }
@@ -543,7 +568,7 @@ class PageTurnController(
                 PageTurnStyle.BURN_THROUGH -> 1.68f
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
                 PageTurnStyle.RIDGE_PUSH -> 0.58f
-                PageTurnStyle.PHYSICAL_CURL -> 0.52f
+                PageTurnStyle.PHYSICAL_CURL -> 0.42f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
             }
         val safeSpeed = effectiveAutoSpeedMultiplier()
@@ -566,6 +591,11 @@ class PageTurnController(
         private fun easeOutQuad(t: Float): Float {
             val inv = 1f - t.coerceIn(0f, 1f)
             return 1f - inv * inv
+        }
+
+        private fun easeOutGentle(t: Float): Float {
+            val inv = 1f - t.coerceIn(0f, 1f)
+            return 1f - inv.pow(1.45f)
         }
     }
 }

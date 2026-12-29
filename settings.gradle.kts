@@ -23,3 +23,4 @@ dependencyResolutionManagement {
 rootProject.name = "reader"
 include(":app", ":core:model", ":core:database", ":core:ui", ":core:network")
 include(":feature:library", ":feature:reader", ":feature:sources", ":feature:tts")
+include(":baselineprofile")

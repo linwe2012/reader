@@ -458,12 +458,27 @@ object ReaderTextSearch {
 
         var previousLine: Int? = null
         var nextOffset = 0
+        var previousText = ""
+        var unmatchedStart = 0
         for (block in analyzedBook.blocks) {
             if (isCancelled()) return emptyList()
-            val raw = blockPlainText(block)
-            val blockOffset = if (block.lineIndex == previousLine) nextOffset else 0
+            val text = blockPlainText(block)
+            val sameLine = block.lineIndex == previousLine
+            val offset = (block as? TextBlock.Paragraph)?.lineOffset ?: if (sameLine) nextOffset else 0
+            // Only an unmatched suffix shorter than the query can span a display split.
+            val raw =
+                if (sameLine && offset == nextOffset && block is TextBlock.Paragraph && previousText.isNotEmpty()) {
+                    var start = maxOf(unmatchedStart, previousText.length - (needle.length - 1))
+                    if (start < previousText.length && previousText[start].isLowSurrogate()) start++
+                    previousText.substring(start) + text
+                } else {
+                    text
+                }
             previousLine = block.lineIndex
-            nextOffset = blockOffset + raw.length
+            nextOffset = offset + text.length
+            val blockOffset = nextOffset - raw.length
+            previousText = if (block is TextBlock.Paragraph) raw else ""
+            unmatchedStart = 0
             if (raw.isEmpty()) continue
             var searchFrom = 0
             while (matches.size < maxResults) {
@@ -501,6 +516,7 @@ object ReaderTextSearch {
                 searchFrom = idx + needle.length.coerceAtLeast(1)
             }
             if (matches.size >= maxResults) break
+            unmatchedStart = searchFrom
         }
         return matches
     }

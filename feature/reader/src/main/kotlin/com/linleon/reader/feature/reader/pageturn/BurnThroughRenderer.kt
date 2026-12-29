@@ -477,9 +477,36 @@ class BurnThroughRenderer : PageTurnRenderer {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun createAgslShader(): RuntimeShader? = runCatching { RuntimeShader(BURN_THROUGH_AGSL) }.getOrNull()
+    private fun createAgslShader(): RuntimeShader? = acquireShader()
 
     companion object {
+        @Volatile
+        private var shaderWarmed = false
+
+        @Volatile
+        private var prewarmedShader: Any? = null
+
+        fun prewarmShader() {
+            if (shaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+            shaderWarmed = true
+            prewarmedShader = runCatching { RuntimeShader(BURN_THROUGH_AGSL) }.getOrNull()
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun acquireShader(): RuntimeShader? {
+            val warmed = prewarmedShader as? RuntimeShader
+            if (warmed != null) {
+                synchronized(BURN_THROUGH_AGSL) {
+                    val taken = prewarmedShader as? RuntimeShader
+                    if (taken != null) {
+                        prewarmedShader = null
+                        return taken
+                    }
+                }
+            }
+            return runCatching { RuntimeShader(BURN_THROUGH_AGSL) }.getOrNull()
+        }
+
         private const val MAX_PARTICLES = 110
         private const val KIND_CHAR_FLAKE = 0
         private const val KIND_ASH_DUST = 1

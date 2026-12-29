@@ -229,42 +229,52 @@ internal fun computePhysicalCurlGeometry(
             params.pointerPx
         } else if (params.direction == PageTurnDirection.NEXT && params.animMode == PageTurnAnimMode.SPRING_BACK) {
             val t = params.releaseT.coerceIn(0f, 1f)
+            val yT = (1f - (1f - t) * (1f - t)).coerceIn(0f, 1f)
             val startX = params.releaseStartPx.x
             val startY = params.releaseStartPx.y
             Offset(
                 x = startX + (anchorX - startX) * t,
-                y = startY + (anchorY - startY) * t,
+                y = startY + (anchorY - startY) * yT,
             )
         } else if (params.direction == PageTurnDirection.NEXT && params.animMode == PageTurnAnimMode.FORWARD) {
             val t = params.releaseT.coerceIn(0f, 1f)
+            val yT = (1f - (1f - t) * (1f - t)).coerceIn(0f, 1f)
             val startX = params.releaseStartPx.x
             val startY = params.releaseStartPx.y
             val endX = -width
-            val liftY = sin(t * PI).toFloat() * height * 0.055f * (if (cy > height * 0.5f) -1f else 1f)
+            val verticalFoldFrac = (kotlin.math.abs(startY - anchorY) / max(1f, height * 0.45f)).coerceIn(0f, 1f)
+            val liftY =
+                sin(t * PI).toFloat() * height * 0.055f *
+                    (if (cy > height * 0.5f) -1f else 1f) * (1f - verticalFoldFrac)
             Offset(
                 x = startX + (endX - startX) * t,
-                y = (startY + (anchorY - startY) * t + liftY).coerceIn(0f, height),
+                y = (startY + (anchorY - startY) * yT + liftY).coerceIn(0f, height),
             )
         } else if (params.direction == PageTurnDirection.PREVIOUS && params.animMode == PageTurnAnimMode.FORWARD) {
             // Reversible backward turn: fromPage = previous page, toPage = current page.
             // Committing PREVIOUS moves peeled point smoothly from releaseStartPx to (anchorX, anchorY).
             val t = params.releaseT.coerceIn(0f, 1f)
+            val yT = (1f - (1f - t) * (1f - t)).coerceIn(0f, 1f)
             val startX = params.releaseStartPx.x
             val startY = params.releaseStartPx.y
-            val liftY = sin(t * PI).toFloat() * height * 0.055f * (if (cy > height * 0.5f) -1f else 1f)
+            val verticalFoldFrac = (kotlin.math.abs(startY - anchorY) / max(1f, height * 0.45f)).coerceIn(0f, 1f)
+            val liftY =
+                sin(t * PI).toFloat() * height * 0.055f *
+                    (if (cy > height * 0.5f) -1f else 1f) * (1f - verticalFoldFrac)
             Offset(
                 x = startX + (anchorX - startX) * t,
-                y = (startY + (anchorY - startY) * t + liftY).coerceIn(0f, height),
+                y = (startY + (anchorY - startY) * yT + liftY).coerceIn(0f, height),
             )
         } else if (params.direction == PageTurnDirection.PREVIOUS && params.animMode == PageTurnAnimMode.SPRING_BACK) {
             // Cancelling PREVIOUS returns peeled point smoothly from releaseStartPx to (-width, anchorY).
             val t = params.releaseT.coerceIn(0f, 1f)
+            val yT = (1f - (1f - t) * (1f - t)).coerceIn(0f, 1f)
             val startX = params.releaseStartPx.x
             val startY = params.releaseStartPx.y
             val endX = -width
             Offset(
                 x = startX + (endX - startX) * t,
-                y = (startY + (anchorY - startY) * t).coerceIn(0f, height),
+                y = (startY + (anchorY - startY) * yT).coerceIn(0f, height),
             )
         } else {
             // Fallback path: converge to exactly x = -width and y = cy at p = 1.
@@ -445,11 +455,12 @@ class PhysicalCurlRenderer : PageTurnRenderer {
         dstRect.set(0f, 0f, width, height)
 
         val p = params.progress.coerceIn(0f, 1f)
-        if (p <= 0.0001f && params.animMode != PageTurnAnimMode.SPRING_BACK) {
+        val isReleaseAnimating = !params.isDragging && params.animMode != PageTurnAnimMode.IDLE
+        if (p <= 0.0001f && !isReleaseAnimating) {
             canvas.drawBitmap(fromPage, srcRect, dstRect, bitmapPaint)
             return
         }
-        if (p >= 0.9995f) {
+        if (p >= 0.9995f && (!isReleaseAnimating || params.releaseT >= 0.9995f)) {
             canvas.drawBitmap(toPage, srcRect, dstRect, bitmapPaint)
             return
         }
@@ -740,9 +751,36 @@ class PhysicalCurlRenderer : PageTurnRenderer {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun createMatteCurlShader(): RuntimeShader? = runCatching { RuntimeShader(MATTE_CURL_AGSL) }.getOrNull()
+    private fun createMatteCurlShader(): RuntimeShader? = acquireShader()
 
     companion object {
+        @Volatile
+        private var shaderWarmed = false
+
+        @Volatile
+        private var prewarmedShader: Any? = null
+
+        fun prewarmShader() {
+            if (shaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+            shaderWarmed = true
+            prewarmedShader = runCatching { RuntimeShader(MATTE_CURL_AGSL) }.getOrNull()
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun acquireShader(): RuntimeShader? {
+            val warmed = prewarmedShader as? RuntimeShader
+            if (warmed != null) {
+                synchronized(MATTE_CURL_AGSL) {
+                    val taken = prewarmedShader as? RuntimeShader
+                    if (taken != null) {
+                        prewarmedShader = null
+                        return taken
+                    }
+                }
+            }
+            return runCatching { RuntimeShader(MATTE_CURL_AGSL) }.getOrNull()
+        }
+
         private const val MATTE_CURL_AGSL = """
             uniform shader normalMap;
             uniform float2 uFoldOrigin;

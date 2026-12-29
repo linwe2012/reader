@@ -141,6 +141,7 @@ fun BookDetailScreen(
     modifier: Modifier = Modifier,
     onDeleteBookFromDisk: (Book) -> Unit = {},
     developerOptionsEnabled: Boolean = false,
+    showPbrVisuals: Boolean = true,
     isHeroHidden: Boolean = false,
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
     onBeginScrubOpen: (Book) -> Unit = {},
@@ -152,6 +153,7 @@ fun BookDetailScreen(
     spineShowRibbons: Boolean = true,
     lightConfig: CoverLightConfig = LocalCoverLightConfig.current,
     onUpdateLightConfig: (CoverLightConfig) -> Unit = {},
+    pomEnabled: Boolean = true,
 ) {
     val spacing = LocalReaderSpacing.current
     val chrome = rememberMaterialQuietChrome()
@@ -199,11 +201,13 @@ fun BookDetailScreen(
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
+    val pbrInspectorVisible = developerOptionsEnabled && showPbrVisuals
     var inspectChannel by remember(book.id.value) { mutableStateOf(PbrInspectChannel.LIT) }
     var liveLightConfig by remember(lightConfig) { mutableStateOf(lightConfig) }
-    LaunchedEffect(developerOptionsEnabled) {
-        if (!developerOptionsEnabled) {
+    LaunchedEffect(pbrInspectorVisible) {
+        if (!pbrInspectorVisible) {
             inspectChannel = PbrInspectChannel.LIT
+            liveLightConfig = lightConfig
         }
     }
     var targetTiltY by remember(book.id.value) { mutableFloatStateOf(0f) }
@@ -252,9 +256,9 @@ fun BookDetailScreen(
 
     val defaultExpandedStagePx =
         with(localDensity) {
-            (230.dp + if (customCoverEnabled && developerOptionsEnabled) 44.dp else 0.dp).roundToPx()
+            (230.dp + if (customCoverEnabled && pbrInspectorVisible) 44.dp else 0.dp).roundToPx()
         }
-    var expandedStageHeightPx by remember(book.id.value, customCoverEnabled, developerOptionsEnabled) {
+    var expandedStageHeightPx by remember(book.id.value, customCoverEnabled, pbrInspectorVisible) {
         mutableIntStateOf(defaultExpandedStagePx)
     }
     val expandedStageHeightDp = with(localDensity) { expandedStageHeightPx.toDp() }
@@ -423,7 +427,7 @@ fun BookDetailScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = developerOptionsEnabled && customCoverEnabled,
+                    visible = pbrInspectorVisible && customCoverEnabled,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
@@ -1005,6 +1009,7 @@ fun BookDetailScreen(
                                 inspectChannel = inspectChannel,
                                 lightConfig = lightConfig,
                                 liveLightOverride = liveLightConfig,
+                                pomEnabled = pomEnabled,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
@@ -1013,6 +1018,7 @@ fun BookDetailScreen(
                                 compact = false,
                                 cornerRadius = HERO_COVER_CORNER_DP.dp,
                                 coverStyle = coverStyle,
+                                maxDimPxOverride = DETAIL_COVER_MAX_DIM_PX,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1020,7 +1026,7 @@ fun BookDetailScreen(
                 }
                 if (customCoverEnabled) {
                     AnimatedVisibility(
-                        visible = developerOptionsEnabled && !isImeVisible,
+                        visible = pbrInspectorVisible && !isImeVisible,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
                     ) {

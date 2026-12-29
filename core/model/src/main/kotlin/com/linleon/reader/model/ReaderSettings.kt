@@ -73,6 +73,29 @@ enum class BookOpenRenderQuality {
     }
 }
 
+/** Shader Level-of-Detail preset for the 3D book-open transition from Library. */
+enum class BookOpenShaderMode {
+    AUTO,
+    FULL,
+    FAST,
+    OFF,
+}
+
+/** Coarse runtime device load signal used to degrade shaders or skip 3D motion under pressure. */
+enum class DeviceLoadTier {
+    NORMAL,
+    MODERATE,
+    SEVERE,
+}
+
+/** Resolved per-open rendering feature flags derived from surface, animation speed, and developer settings. */
+data class ResolvedBookOpenEffects(
+    val liveCoverPbr: Boolean,
+    val coverPom: Boolean,
+    val pageLightingOverlay: Boolean,
+    val maxCoverRenderHeightPx: Float,
+)
+
 /** Global motion speed preset driving all 3D book-open/close and page-flip durations. */
 enum class BookAnimationSpeed(
     val baseDurationMs: Int,
@@ -322,10 +345,16 @@ data class ReaderSettings(
     val pageTurnBackFaceTextEnabled: Boolean = true,
     val pageTurnSpeedMultiplier: Float = DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
     val animateBookOpenTransition: Boolean = true,
+    val disableAnimationUnderSystemLoad: Boolean = true,
     val bookAnimationSpeed: BookAnimationSpeed = BookAnimationSpeed.STANDARD,
     val bookAnimationSpeedMultiplier: Float = DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER,
     val bookDepthEffectEnabled: Boolean = true,
     val bookOpenRenderQuality: BookOpenRenderQuality = BookOpenRenderQuality.AUTO,
+    val pbrLibraryOpenMode: BookOpenShaderMode = BookOpenShaderMode.AUTO,
+    val pbrDetailFullEnabled: Boolean = true,
+    val pbrPomEnabled: Boolean = true,
+    val pageLightingOverlayEnabled: Boolean = true,
+    val pbrFullMinDurationMs: Int = DEFAULT_PBR_FULL_MIN_DURATION_MS,
     val fullScreenMode: Boolean = true,
     val hideReaderStatusBar: Boolean = false,
     val hideReaderNavigationBar: Boolean = true,
@@ -422,6 +451,7 @@ data class ReaderSettings(
     val autoCheckUpdates: Boolean = false,
     val includeBetaUpdates: Boolean = false,
     val developerOptionsEnabled: Boolean = false,
+    val developerPbrVisualsEnabled: Boolean = true,
     val coverLightX: Float = CoverLightConfig.DEFAULT_X,
     val coverLightY: Float = CoverLightConfig.DEFAULT_Y,
     val coverLightZ: Float = CoverLightConfig.DEFAULT_Z,
@@ -542,6 +572,70 @@ data class ReaderSettings(
 
     val sanitizedOverlayLiquidCornerRadiusDp: Float
         get() = overlayLiquidCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
+
+    val sanitizedPbrFullMinDurationMs: Int
+        get() = pbrFullMinDurationMs.coerceIn(MIN_PBR_FULL_MIN_DURATION_MS, MAX_PBR_FULL_MIN_DURATION_MS)
+
+    /** Resolves which live PBR/POM/AGSL effects run for a given book-open transition. */
+    fun resolveBookOpenEffects(
+        fromDetailPage: Boolean,
+        effectiveDurationMs: Int,
+        loadTier: DeviceLoadTier = DeviceLoadTier.NORMAL,
+    ): ResolvedBookOpenEffects {
+        if (disableAnimationUnderSystemLoad &&
+            (
+                loadTier == DeviceLoadTier.SEVERE ||
+                    (loadTier == DeviceLoadTier.MODERATE && pbrLibraryOpenMode == BookOpenShaderMode.AUTO)
+            )
+        ) {
+            return ResolvedBookOpenEffects(
+                liveCoverPbr = false,
+                coverPom = false,
+                pageLightingOverlay = false,
+                maxCoverRenderHeightPx = FAST_COVER_RENDER_HEIGHT_PX,
+            )
+        }
+        if (fromDetailPage && pbrDetailFullEnabled) {
+            return ResolvedBookOpenEffects(
+                liveCoverPbr = true,
+                coverPom = pbrPomEnabled,
+                pageLightingOverlay = pageLightingOverlayEnabled,
+                maxCoverRenderHeightPx = FULL_COVER_RENDER_HEIGHT_PX,
+            )
+        }
+        val mode =
+            when (pbrLibraryOpenMode) {
+                BookOpenShaderMode.AUTO ->
+                    if (effectiveDurationMs >= sanitizedPbrFullMinDurationMs) BookOpenShaderMode.FULL else BookOpenShaderMode.FAST
+                else -> pbrLibraryOpenMode
+            }
+        return when (mode) {
+            BookOpenShaderMode.FULL ->
+                ResolvedBookOpenEffects(
+                    liveCoverPbr = true,
+                    coverPom = pbrPomEnabled,
+                    pageLightingOverlay = pageLightingOverlayEnabled,
+                    maxCoverRenderHeightPx = FULL_COVER_RENDER_HEIGHT_PX,
+                )
+            BookOpenShaderMode.FAST ->
+                ResolvedBookOpenEffects(
+                    liveCoverPbr = true,
+                    coverPom = false,
+                    pageLightingOverlay = false,
+                    maxCoverRenderHeightPx = FAST_COVER_RENDER_HEIGHT_PX,
+                )
+            BookOpenShaderMode.OFF, BookOpenShaderMode.AUTO ->
+                ResolvedBookOpenEffects(
+                    liveCoverPbr = false,
+                    coverPom = false,
+                    pageLightingOverlay = false,
+                    maxCoverRenderHeightPx = FAST_COVER_RENDER_HEIGHT_PX,
+                )
+        }
+    }
+
+    val showPbrInspectorControls: Boolean
+        get() = developerOptionsEnabled && developerPbrVisualsEnabled
 
     val effectiveReaderOverlayGlassStyle: TtsPlayerGlassStyle
         get() =
@@ -716,6 +810,12 @@ data class ReaderSettings(
         const val MIN_BOOK_ANIMATION_SPEED_MULTIPLIER = 0.4f
         const val MAX_BOOK_ANIMATION_SPEED_MULTIPLIER = 2.5f
         const val DEFAULT_BOOK_ANIMATION_SPEED_MULTIPLIER = 1.0f
+        const val MIN_PBR_FULL_MIN_DURATION_MS = 300
+        const val MAX_PBR_FULL_MIN_DURATION_MS = 1500
+        const val DEFAULT_PBR_FULL_MIN_DURATION_MS = 650
+        const val FULL_COVER_RENDER_HEIGHT_PX = 1920f
+        const val FAST_COVER_RENDER_HEIGHT_PX = 1080f
+        const val POM_MIN_WEIGHT = 0.35f
         val BOOK_ANIMATION_SPEED_STOPS: List<Float> =
             listOf(0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f)
         val BOOK_ANIMATION_SPEED_DEFAULT_INDEX: Int =

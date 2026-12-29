@@ -70,6 +70,8 @@ data class TtsUiState(
     val sentenceIndex: Int = 0,
     val totalSentences: Int = 0,
     val activeSpeakerLabel: String? = null,
+    val downloadingPackId: String? = null,
+    val downloadingPackProgress: Float? = null,
     val errorMessage: String? = null,
 ) {
     companion object {

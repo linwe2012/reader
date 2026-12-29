@@ -252,6 +252,22 @@ class IndexedTextBookTest {
     }
 
     @Test
+    fun indexCacheTracksDetectionModeWithUnchangedPresetAndPattern() {
+        val file = tempFolder.newFile("modes.txt").apply { writeText("Chapter 1\nFirst passage\nMarker A\nSecond passage") }
+        val cache = tempFolder.newFile("modes.idx")
+        val heuristics = HeadingRuleConfig(BookId("modes"), customRegex = "Marker [A-Z]")
+        val pattern = heuristics.copy(detectionMode = HeadingDetectionMode.AI_PATTERN, enableLocalLlmSuggestions = true)
+        FileSeekableTextSource(file).use { source ->
+            fun chapters(config: HeadingRuleConfig) =
+                TextBookIndexer.loadOrBuildIndex(source, cache, file.name, config).headings.map { it.text }
+
+            assertEquals(listOf("Chapter 1"), chapters(heuristics))
+            assertEquals(listOf("Marker A"), chapters(pattern))
+            assertEquals(listOf("Chapter 1"), chapters(heuristics))
+        }
+    }
+
+    @Test
     fun indexCacheRoundTripsAndInvalidatesWhenFileOrRuleChanges() {
         val bookFile = tempFolder.newFile("cache_test.txt")
         bookFile.writeText(
@@ -333,6 +349,34 @@ class IndexedTextBookTest {
                 }
             assertFalse('\uFFFD' in joined)
             assertTrue(joined.contains("这是藏在英文前言后面的中文GB18030正文。"))
+        }
+    }
+
+    @Test
+    fun progressionJumpRecoversExactChunkAtLineBoundary() {
+        val file = tempFolder.newFile("boundary.txt")
+        file.writeText((0..22).joinToString("\n") { "Passage $it".padEnd(600, 'x') })
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId("boundary"), preset = HeadingPreset.OFF)
+            val index = TextBookIndexer.buildIndex(source, file.name, config, targetChunkBytes = 1024)
+            val session = IndexedTextBookSession(source, index, windowRadiusChunks = 0)
+            assertEquals(15, session.openWindowForLine(15).startLineIndex)
+            assertEquals(15, session.openWindowForProgression(index.lineToProgression(15)).startLineIndex)
+            assertEquals(12, session.openWindowForProgression(14.99 / 22).startLineIndex)
+        }
+    }
+
+    @Test
+    fun progressionJumpIncludesMiddleLineDespiteUnevenByteLengths() {
+        val file = tempFolder.newFile("uneven.txt")
+        file.writeText((0..1000).joinToString("\n") { if (it < 100) "x".repeat(512) else "Passage $it" })
+        FileSeekableTextSource(file).use { source ->
+            val config = HeadingRuleConfig(BookId("uneven"), preset = HeadingPreset.OFF)
+            val index = TextBookIndexer.buildIndex(source, file.name, config, targetChunkBytes = 1024)
+            val window = IndexedTextBookSession(source, index).openWindowForProgression(0.5)
+            assertTrue(window.analyzedBook.blocks.any { it.lineIndex == 500 })
+            assertTrue(window.startByteOffset > 0L)
+            assertTrue(window.endByteOffset < index.fileSizeBytes)
         }
     }
 

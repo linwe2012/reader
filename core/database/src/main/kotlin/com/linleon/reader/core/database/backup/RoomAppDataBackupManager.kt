@@ -480,10 +480,17 @@ class RoomAppDataBackupManager(
             .put("pageTurnBackFaceTextEnabled", s.pageTurnBackFaceTextEnabled)
             .put("pageTurnSpeedMultiplier", s.sanitizedPageTurnSpeedMultiplier.toDouble())
             .put("animateBookOpenTransition", s.animateBookOpenTransition)
+            .put("disableAnimationUnderSystemLoad", s.disableAnimationUnderSystemLoad)
             .put("bookAnimationSpeed", s.bookAnimationSpeed.name)
             .put("bookAnimationSpeedMultiplier", s.sanitizedBookAnimationSpeedMultiplier.toDouble())
             .put("bookDepthEffectEnabled", s.bookDepthEffectEnabled)
             .put("bookOpenRenderQuality", s.bookOpenRenderQuality.name)
+            .put("pbrLibraryOpenMode", s.pbrLibraryOpenMode.name)
+            .put("pbrDetailFullEnabled", s.pbrDetailFullEnabled)
+            .put("pbrPomEnabled", s.pbrPomEnabled)
+            .put("pageLightingOverlayEnabled", s.pageLightingOverlayEnabled)
+            .put("pbrFullMinDurationMs", s.sanitizedPbrFullMinDurationMs)
+            .put("developerPbrVisualsEnabled", s.developerPbrVisualsEnabled)
             .put("fullScreenMode", s.fullScreenMode)
             .put("hideReaderStatusBar", s.hideReaderStatusBar)
             .put("hideReaderNavigationBar", s.hideReaderNavigationBar)
@@ -698,6 +705,8 @@ class RoomAppDataBackupManager(
                     .optFloat("pageTurnSpeedMultiplier", base.pageTurnSpeedMultiplier)
                     .coerceIn(ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER, ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER),
             animateBookOpenTransition = o.optBoolean("animateBookOpenTransition", base.animateBookOpenTransition),
+            disableAnimationUnderSystemLoad =
+                o.optBoolean("disableAnimationUnderSystemLoad", base.disableAnimationUnderSystemLoad),
             bookAnimationSpeed = o.optEnum("bookAnimationSpeed", base.bookAnimationSpeed),
             bookAnimationSpeedMultiplier =
                 if (o.has("bookAnimationSpeedMultiplier") && !o.isNull("bookAnimationSpeedMultiplier")) {
@@ -709,6 +718,16 @@ class RoomAppDataBackupManager(
                 },
             bookDepthEffectEnabled = o.optBoolean("bookDepthEffectEnabled", base.bookDepthEffectEnabled),
             bookOpenRenderQuality = o.optEnum("bookOpenRenderQuality", base.bookOpenRenderQuality),
+            pbrLibraryOpenMode = o.optEnum("pbrLibraryOpenMode", base.pbrLibraryOpenMode),
+            pbrDetailFullEnabled = o.optBoolean("pbrDetailFullEnabled", base.pbrDetailFullEnabled),
+            pbrPomEnabled = o.optBoolean("pbrPomEnabled", base.pbrPomEnabled),
+            pageLightingOverlayEnabled = o.optBoolean("pageLightingOverlayEnabled", base.pageLightingOverlayEnabled),
+            pbrFullMinDurationMs =
+                o
+                    .optInt("pbrFullMinDurationMs", base.pbrFullMinDurationMs)
+                    .coerceIn(ReaderSettings.MIN_PBR_FULL_MIN_DURATION_MS, ReaderSettings.MAX_PBR_FULL_MIN_DURATION_MS),
+            developerPbrVisualsEnabled =
+                o.optBoolean("developerPbrVisualsEnabled", base.developerPbrVisualsEnabled),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
             hideReaderStatusBar = o.optBoolean("hideReaderStatusBar", base.hideReaderStatusBar),
             hideReaderNavigationBar = o.optBoolean("hideReaderNavigationBar", base.hideReaderNavigationBar),

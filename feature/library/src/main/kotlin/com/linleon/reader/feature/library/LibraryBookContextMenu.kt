@@ -287,8 +287,11 @@ internal fun LibraryBookContextMenuOverlay(
         }
         isClosing = true
         onOpenDetails(anchor.book, coverBounds)
-        onDismissComplete()
+        // Hold the blur & scrim solid until BookDetailScreen finishes covering Library,
+        // preventing an unblurred flash before the details transition completes.
         scope.launch {
+            delay(DETAILS_HANDOFF_HOLD_MS)
+            onDismissComplete()
             progress.snapTo(0f)
         }
     }
@@ -1417,6 +1420,7 @@ fun BookDetailHeroFlightOverlay(
                 compact = false,
                 cornerRadius = targetCornerRadiusDp.dp,
                 coverStyle = flight.coverStyle,
+                maxDimPxOverride = DETAIL_COVER_MAX_DIM_PX,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1434,6 +1438,7 @@ private const val PREVIEW_COVER_WIDTH_DP = 72
 private const val PREVIEW_COVER_HEIGHT_DP = 104
 private const val DETAIL_HERO_FLIGHT_MS = 340
 private const val DETAIL_HERO_TARGET_TIMEOUT_MS = 280L
+private const val DETAILS_HANDOFF_HOLD_MS = 340L
 private val ContextMenuEase = CubicBezierEasing(0.22f, 0.90f, 0.28f, 1.0f)
 private val ContextMenuTurnEase = CubicBezierEasing(0.26f, 0.85f, 0.24f, 1.0f)
 private val ContextMenuDismissEase = CubicBezierEasing(0.32f, 0.0f, 0.67f, 0.0f)

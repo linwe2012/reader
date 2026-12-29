@@ -35,6 +35,35 @@ object TtsTextSanitizer {
 
     private val MULTI_WHITESPACE = Regex("\\s+")
 
+    // Unambiguous CJK digit-by-digit spoken patterns (e.g. `90后` -> `九零后`, `1998年` -> `一九九八年`).
+    private val CJK_DECADE_COHORT = Regex("(?<![\\d.])(\\d{2})(后|年代)(?!\\d)")
+    private val CJK_FOUR_DIGIT_YEAR = Regex("(?<![\\d.])((?:1\\d|20)\\d{2})(年|年代)(?!\\d)")
+    private val CJK_DIGITS = charArrayOf('零', '一', '二', '三', '四', '五', '六', '七', '八', '九')
+
+    /**
+     * Converts unambiguous Chinese decade/year patterns to digit-by-digit readings so TTS engines
+     * do not pronounce `90后` as `九十后` or `1998年` as `一千九百九十八年`.
+     */
+    fun normalizeChineseSpokenNumbers(text: String): String {
+        if (text.isBlank()) return text
+        if (!text.any { it == '后' || it == '年' }) return text
+        val withYears =
+            CJK_FOUR_DIGIT_YEAR.replace(text) { match ->
+                digitsToCjk(match.groupValues[1]) + match.groupValues[2]
+            }
+        return CJK_DECADE_COHORT.replace(withYears) { match ->
+            digitsToCjk(match.groupValues[1]) + match.groupValues[2]
+        }
+    }
+
+    private fun digitsToCjk(digits: String): String =
+        buildString(digits.length) {
+            for (ch in digits) {
+                val idx = ch - '0'
+                append(if (idx in 0..9) CJK_DIGITS[idx] else ch)
+            }
+        }
+
     /**
      * Always-on baseline normalization that collapses combined/repeated punctuation
      * (`?!`, `!?`, `？！`, `！？`, `??`, `!!`, `⁉`, `⁈`) and strips stray curly braces
@@ -58,7 +87,8 @@ object TtsTextSanitizer {
                     else -> "!"
                 }
             }
-        return MULTI_WHITESPACE.replace(collapsedRuns, " ").trim()
+        val normalizedNumbers = normalizeChineseSpokenNumbers(collapsedRuns)
+        return MULTI_WHITESPACE.replace(normalizedNumbers, " ").trim()
     }
 
     fun sanitizeForSpeech(text: String): String {

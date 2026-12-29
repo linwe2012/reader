@@ -71,7 +71,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -798,6 +798,10 @@ fun BookOpenStage(
     readerIsDark: Boolean = appIsDark,
     coverStyle: BookCoverStyle = BookCoverStyle(),
     useHighResCover: Boolean = true,
+    enableLiveCoverPbr: Boolean = true,
+    enableCoverPom: Boolean = true,
+    enablePageLightingOverlay: Boolean = true,
+    maxCoverRenderHeightPx: Float = MAX_COVER_RENDER_HEIGHT_PX,
     onSeatDownHaptic: () -> Unit = {},
     onCatchClosingBook: (Book) -> Unit = {},
     readerContent: @Composable (Book) -> Unit,
@@ -921,6 +925,10 @@ fun BookOpenStage(
                 boardColor = boardColor,
                 coverStyle = coverStyle,
                 useHighResCover = useHighResCover,
+                enableLiveCoverPbr = enableLiveCoverPbr,
+                enableCoverPom = enableCoverPom,
+                enablePageLightingOverlay = enablePageLightingOverlay,
+                maxCoverRenderHeightPx = maxCoverRenderHeightPx,
                 onCatchClosing = catchClosingCallback,
                 readerContent = movableReaderContent,
             )
@@ -940,6 +948,10 @@ fun BookOpenStage(
                 boardColor = boardColor,
                 coverStyle = coverStyle,
                 useHighResCover = useHighResCover,
+                enableLiveCoverPbr = enableLiveCoverPbr,
+                enableCoverPom = enableCoverPom,
+                enablePageLightingOverlay = enablePageLightingOverlay,
+                maxCoverRenderHeightPx = maxCoverRenderHeightPx,
                 onCatchClosing = catchClosingCallback,
                 readerContent = movableReaderContent,
             )
@@ -969,6 +981,10 @@ private fun GridOrListBook3DOverlay(
     boardColor: Color,
     coverStyle: BookCoverStyle,
     useHighResCover: Boolean,
+    enableLiveCoverPbr: Boolean,
+    enableCoverPom: Boolean,
+    enablePageLightingOverlay: Boolean,
+    maxCoverRenderHeightPx: Float,
     onCatchClosing: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
@@ -982,7 +998,7 @@ private fun GridOrListBook3DOverlay(
     // stage resolution so scaling stays <= 1f with zero blur and zero vertical aspect distortion.
     val coverLayoutW = startRect.width
     val coverLayoutH = startRect.height
-    val coverRender = computeCoverRenderSize(coverLayoutW, coverLayoutH, stageHeightPx)
+    val coverRender = computeCoverRenderSize(coverLayoutW, coverLayoutH, stageHeightPx, maxCoverRenderHeightPx)
     val coverAspect = coverRender.aspectRatio
     val coverRenderW = coverRender.widthPx
     val coverRenderH = coverRender.heightPx
@@ -1125,16 +1141,8 @@ private fun GridOrListBook3DOverlay(
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                if (atRest) return@graphicsLayer
-                                val u = openProgress()
-                                val f = motionFrame.at(u)
-                                val bounds = computeInsetPageBounds(f.leftPx, f.topPx, f.currW, f.currH, u, isSheet = sheet)
-                                val sx = (bounds.widthPx / stageWidthPx).coerceAtLeast(0.01f)
-                                val sy = (bounds.heightPx / stageHeightPx).coerceAtLeast(0.01f)
-                                val uniform = minOf(sx, sy)
-                                transformOrigin = TransformOrigin(0.5f, 0.5f)
-                                scaleX = uniform / sx
-                                scaleY = uniform / sy
+                                compositingStrategy =
+                                    if (atRest) CompositingStrategy.Auto else CompositingStrategy.Offscreen
                             },
                 ) {
                     readerContent(book)
@@ -1147,6 +1155,7 @@ private fun GridOrListBook3DOverlay(
                             lightConfigProvider = openLightProvider,
                             coverAspect = coverAspect,
                             isDarkPaper = readerBackgroundColor.luminance() < 0.42f,
+                            enableAgsl = enablePageLightingOverlay,
                         )
                     }
                     // Catch taps on the shrinking book to reopen mid-close and block stray reader taps.
@@ -1281,6 +1290,8 @@ private fun GridOrListBook3DOverlay(
                             }
                         },
                         liveLightConfigProvider = openLightProvider,
+                        livePbrEnabled = enableLiveCoverPbr,
+                        pomEnabled = enableCoverPom,
                         onPbrShaderActive = { pbrShaderActive = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -1376,6 +1387,10 @@ private fun SpineBook3DOverlay(
     boardColor: Color,
     coverStyle: BookCoverStyle,
     useHighResCover: Boolean,
+    enableLiveCoverPbr: Boolean,
+    enableCoverPom: Boolean,
+    enablePageLightingOverlay: Boolean,
+    maxCoverRenderHeightPx: Float,
     onCatchClosing: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
@@ -1395,7 +1410,7 @@ private fun SpineBook3DOverlay(
     // Match the cover's physical 0.71 aspect ratio at full stage render resolution (zero blur, sx == sy).
     val coverLayoutW = initCoverW
     val coverLayoutH = spineH
-    val coverRender = computeCoverRenderSize(coverLayoutW, coverLayoutH, stageHeightPx)
+    val coverRender = computeCoverRenderSize(coverLayoutW, coverLayoutH, stageHeightPx, maxCoverRenderHeightPx)
     val coverAspect = coverRender.aspectRatio
     val coverRenderW = coverRender.widthPx
     val coverRenderH = coverRender.heightPx
@@ -1627,16 +1642,8 @@ private fun SpineBook3DOverlay(
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                if (atRest) return@graphicsLayer
-                                val u = openProgress()
-                                val f = motionFrame.at(u)
-                                val bounds = computeInsetPageBounds(f.hingeX, f.topY, f.currW, f.currH, u, isSheet = sheet)
-                                val sx = ((bounds.widthPx / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
-                                val sy = ((bounds.heightPx / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
-                                val uniform = minOf(sx, sy)
-                                transformOrigin = TransformOrigin(0.5f, 0.5f)
-                                scaleX = uniform / sx
-                                scaleY = uniform / sy
+                                compositingStrategy =
+                                    if (atRest) CompositingStrategy.Auto else CompositingStrategy.Offscreen
                             },
                 ) {
                     readerContent(book)
@@ -1649,6 +1656,7 @@ private fun SpineBook3DOverlay(
                             lightConfigProvider = openLightProvider,
                             coverAspect = coverAspect,
                             isDarkPaper = readerBackgroundColor.luminance() < 0.42f,
+                            enableAgsl = enablePageLightingOverlay,
                         )
                     }
                     // Catch taps on the shrinking book to reopen mid-close and block stray reader taps.
@@ -1807,6 +1815,8 @@ private fun SpineBook3DOverlay(
                             }
                         },
                         liveLightConfigProvider = openLightProvider,
+                        livePbrEnabled = enableLiveCoverPbr,
+                        pomEnabled = enableCoverPom,
                         onPbrShaderActive = { spinePbrActive = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -2035,10 +2045,6 @@ private fun Modifier.volumeUnderlay(
     lightConfigProvider: () -> CoverLightConfig = { CoverLightConfig.DEFAULT },
 ): Modifier =
     drawWithCache {
-        // Reusable paths per draw cache for the rounded back-board clip, pastedown rim, and stepped leaves.
-        val leafShape = Path()
-        val boardClipPath = Path()
-        val pastePath = Path()
         onDrawBehind {
             val angleAbs = abs(coverAngle()).coerceIn(0f, 180f)
             // Reveal the rigid hardcover back board immediately as the front cover lifts (0° -> 3°)
@@ -2048,7 +2054,6 @@ private fun Modifier.volumeUnderlay(
 
             val rawSlide = ((angleAbs - 4f) / 112f).coerceIn(0f, 1f)
             val slide = smoothUnit(rawSlide)
-            val archWeight = sin((angleAbs / 168f).coerceIn(0f, 1f) * PI).toFloat().coerceAtLeast(0.25f) * boardReveal
 
             val d = this.density
             val remaining = (1f - progress).coerceIn(0f, 1f)
@@ -2068,6 +2073,7 @@ private fun Modifier.volumeUnderlay(
 
             // 1. Hardcover Back Board ("squares") — flush with the left spine hinge (x = 0) with
             // flattened spine corners once the cover lifts and rounded fore-edge corners matching the cover.
+            // Drawn with hardware scissor clipRect + analytic drawRoundRect to avoid per-frame SW Path Masks.
             val boardLeft = 0f
             val boardTop = -vertBoardExtent
             val boardRight = size.width + rightBoardExtent
@@ -2080,11 +2086,7 @@ private fun Modifier.volumeUnderlay(
                     y = maxOf(baseBoardRadius, bookCorner.y),
                 )
             val spineCornerFactor = (1f - angleAbs / SPINE_CORNER_FLATTEN_DEGREES).coerceIn(0f, 1f)
-            val spineBoardRadius =
-                CornerRadius(
-                    x = outerBoardRadius.x * spineCornerFactor,
-                    y = outerBoardRadius.y * spineCornerFactor,
-                )
+            val boardLeftExtend = outerBoardRadius.x * (1f - spineCornerFactor)
 
             val edgeShading = computeStackEdgeShading(lightConfigProvider())
             val warmPaperTint = Color(0xFFFFE6C8)
@@ -2095,75 +2097,67 @@ private fun Modifier.volumeUnderlay(
             val boardTopLit = lerpColor(boardBase, Color.White, (0.06f * edgeShading.topDiffuse).coerceIn(0f, 0.10f))
             val boardBottomShadow = lerpColor(boardEdge, Color.Black, (0.22f * (1f - edgeShading.bottomDiffuse)).coerceIn(0f, 0.28f))
 
-            boardClipPath.reset()
-            boardClipPath.addRoundRect(
-                RoundRect(
-                    left = boardLeft,
-                    top = boardTop,
-                    right = boardRight,
-                    bottom = boardBottom,
-                    topLeftCornerRadius = spineBoardRadius,
-                    topRightCornerRadius = outerBoardRadius,
-                    bottomRightCornerRadius = outerBoardRadius,
-                    bottomLeftCornerRadius = spineBoardRadius,
-                ),
-            )
-            drawPath(
-                path = boardClipPath,
-                brush =
-                    Brush.verticalGradient(
-                        0f to boardTopLit,
-                        0.12f to boardBase,
-                        0.88f to boardEdge,
-                        1f to boardBottomShadow,
-                        startY = boardTop,
-                        endY = boardBottom,
-                    ),
-            )
-
-            // Recessed endpaper / pastedown rim inside the cloth hardcover squares.
-            val pasteInset = 2.6f * d * boardReveal
-            val basePasteRadius = 2.0f * d * boardReveal
-            val outerPasteRadius =
-                CornerRadius(
-                    x = maxOf(basePasteRadius, (outerBoardRadius.x - pasteInset).coerceAtLeast(0f)),
-                    y = maxOf(basePasteRadius, (outerBoardRadius.y - pasteInset).coerceAtLeast(0f)),
+            val bevelStrokeW = (0.85f * d * boardReveal).coerceAtLeast(0.1f)
+            val strokePad = bevelStrokeW
+            clipRect(
+                left = boardLeft,
+                top = boardTop - strokePad,
+                right = boardRight + strokePad,
+                bottom = boardBottom + strokePad,
+            ) {
+                drawRoundRect(
+                    brush =
+                        Brush.verticalGradient(
+                            0f to boardTopLit,
+                            0.12f to boardBase,
+                            0.88f to boardEdge,
+                            1f to boardBottomShadow,
+                            startY = boardTop,
+                            endY = boardBottom,
+                        ),
+                    topLeft = Offset(boardLeft - boardLeftExtend, boardTop),
+                    size = Size((boardRight - boardLeft) + boardLeftExtend, boardBottom - boardTop),
+                    cornerRadius = outerBoardRadius,
                 )
-            val spinePasteRadius =
-                CornerRadius(
-                    x = outerPasteRadius.x * spineCornerFactor,
-                    y = outerPasteRadius.y * spineCornerFactor,
+
+                // Recessed endpaper / pastedown rim inside the cloth hardcover squares.
+                val pasteInset = 2.6f * d * boardReveal
+                val basePasteRadius = 2.0f * d * boardReveal
+                val outerPasteRadius =
+                    CornerRadius(
+                        x = maxOf(basePasteRadius, (outerBoardRadius.x - pasteInset).coerceAtLeast(0f)),
+                        y = maxOf(basePasteRadius, (outerBoardRadius.y - pasteInset).coerceAtLeast(0f)),
+                    )
+                val pasteLeftExtend = outerPasteRadius.x * (1f - spineCornerFactor)
+                val pasteLeft = boardLeft + pasteInset
+                val pasteTop = boardTop + pasteInset
+                val pasteRight = (boardRight - pasteInset).coerceAtLeast(pasteLeft + 1f)
+                val pasteBottom = (boardBottom - pasteInset).coerceAtLeast(pasteTop + 1f)
+                val pasteColor = lerpColor(paper, boardBase, if (isDarkPaper) 0.56f else 0.34f)
+                drawRoundRect(
+                    color = pasteColor.copy(alpha = 0.65f * boardReveal),
+                    topLeft = Offset(pasteLeft - pasteLeftExtend, pasteTop),
+                    size = Size((pasteRight - pasteLeft) + pasteLeftExtend, pasteBottom - pasteTop),
+                    cornerRadius = outerPasteRadius,
                 )
-            pastePath.reset()
-            pastePath.addRoundRect(
-                RoundRect(
-                    left = boardLeft + pasteInset,
-                    top = boardTop + pasteInset,
-                    right = (boardRight - pasteInset).coerceAtLeast(boardLeft + pasteInset + 1f),
-                    bottom = (boardBottom - pasteInset).coerceAtLeast(boardTop + pasteInset + 1f),
-                    topLeftCornerRadius = spinePasteRadius,
-                    topRightCornerRadius = outerPasteRadius,
-                    bottomRightCornerRadius = outerPasteRadius,
-                    bottomLeftCornerRadius = spinePasteRadius,
-                ),
-            )
-            val pasteColor = lerpColor(paper, boardBase, if (isDarkPaper) 0.56f else 0.34f)
-            drawPath(path = pastePath, color = pasteColor.copy(alpha = 0.65f * boardReveal))
-            drawPath(
-                path = pastePath,
-                color = shadowInk.copy(alpha = (if (isDarkPaper) 0.32f else 0.18f) * boardReveal),
-                style = Stroke(width = (0.6f * d * boardReveal).coerceAtLeast(0.1f)),
-            )
+                drawRoundRect(
+                    color = shadowInk.copy(alpha = (if (isDarkPaper) 0.32f else 0.18f) * boardReveal),
+                    topLeft = Offset(pasteLeft - pasteLeftExtend, pasteTop),
+                    size = Size((pasteRight - pasteLeft) + pasteLeftExtend, pasteBottom - pasteTop),
+                    cornerRadius = outerPasteRadius,
+                    style = Stroke(width = (0.6f * d * boardReveal).coerceAtLeast(0.1f)),
+                )
 
-            // Outer hardcover cloth bevel highlight modulated by the reading light.
-            val bevelAlpha = (0.24f + 0.28f * ((edgeShading.topDiffuse + edgeShading.rightDiffuse) * 0.5f)) * boardReveal
-            drawPath(
-                path = boardClipPath,
-                color = lerpColor(board, Color.White, 0.24f).copy(alpha = bevelAlpha.coerceIn(0f, 0.55f)),
-                style = Stroke(width = (0.85f * d * boardReveal).coerceAtLeast(0.1f)),
-            )
+                // Outer hardcover cloth bevel highlight modulated by the reading light.
+                val bevelAlpha = (0.24f + 0.28f * ((edgeShading.topDiffuse + edgeShading.rightDiffuse) * 0.5f)) * boardReveal
+                drawRoundRect(
+                    color = lerpColor(board, Color.White, 0.24f).copy(alpha = bevelAlpha.coerceIn(0f, 0.55f)),
+                    topLeft = Offset(boardLeft - boardLeftExtend, boardTop),
+                    size = Size((boardRight - boardLeft) + boardLeftExtend, boardBottom - boardTop),
+                    cornerRadius = outerBoardRadius,
+                    style = Stroke(width = bevelStrokeW),
+                )
 
-            clipPath(boardClipPath) {
                 // 2. Woven silk headband & tailband tucked at the spine inside the hardcover lip.
                 val bandW = 14f * d * boardReveal
                 val bandH = 2.2f * d * boardReveal
@@ -2277,19 +2271,9 @@ private fun Modifier.volumeUnderlay(
                         )
                     }
 
-                    // B) Leaf silhouette with subtle bound-spine paper arch.
-                    val arch = (1.6f + 1.0f * (1f - shear)) * d * archWeight
+                    // B) GPU-native rounded leaf body (square at the spine hinge via outer clipRect).
                     val corner = 1.8f * d * boardReveal
-                    leafShape.apply {
-                        reset()
-                        moveTo(leafLeft, leafTop + arch)
-                        quadraticTo((leafLeft + leafRight) * 0.5f, leafTop - arch * 0.55f, leafRight - corner, leafTop)
-                        quadraticTo(leafRight, leafTop, leafRight, leafTop + corner)
-                        lineTo(leafRight, leafBottom - corner)
-                        quadraticTo(leafRight, leafBottom, leafRight - corner, leafBottom)
-                        quadraticTo((leafLeft + leafRight) * 0.5f, leafBottom + arch * 0.55f, leafLeft, leafBottom - arch)
-                        close()
-                    }
+                    val leafLeftExtend = corner * (1f - spineCornerFactor)
 
                     // C) Directional 3D normal-shaded paper fill: bottom edge sits darker under top-down light.
                     val depthFactor = i.toFloat() / (leafCount + 1f)
@@ -2305,8 +2289,7 @@ private fun Modifier.volumeUnderlay(
                     val leafRightPaper = lerpColor(warmBasePaper, depthTint, rightDarken.coerceIn(0f, 0.55f))
                     val leafTopShade = lerpColor(warmBasePaper, shadowInk, topDarken.coerceIn(0f, 0.45f))
                     val leafBottomShade = lerpColor(warmBasePaper, shadowInk, bottomDarken.coerceIn(0f, 0.62f))
-                    drawPath(
-                        path = leafShape,
+                    drawRoundRect(
                         brush =
                             Brush.verticalGradient(
                                 0f to leafTopShade,
@@ -2316,6 +2299,9 @@ private fun Modifier.volumeUnderlay(
                                 startY = leafTop,
                                 endY = leafBottom,
                             ),
+                        topLeft = Offset(leafLeft - leafLeftExtend, leafTop),
+                        size = Size((leafRight - leafLeft) + leafLeftExtend, leafBottom - leafTop),
+                        cornerRadius = CornerRadius(corner, corner),
                     )
 
                     // D) Light-modulated fore-edge rim highlight + micro-AO grooves between sheets.
@@ -2335,14 +2321,14 @@ private fun Modifier.volumeUnderlay(
                     )
                     drawLine(
                         color = shadowInk.copy(alpha = topHairlineAlpha),
-                        start = Offset(leafLeft + arch, leafTop + arch * 0.45f),
-                        end = Offset(leafRight - corner, leafTop),
+                        start = Offset(leafLeft, leafTop + hairlineWidth * 0.5f),
+                        end = Offset(leafRight - corner, leafTop + hairlineWidth * 0.5f),
                         strokeWidth = hairlineWidth,
                     )
                     drawLine(
                         color = shadowInk.copy(alpha = bottomHairlineAlpha),
-                        start = Offset(leafLeft + arch, leafBottom - arch * 0.45f),
-                        end = Offset(leafRight - corner, leafBottom),
+                        start = Offset(leafLeft, leafBottom - hairlineWidth * 0.5f),
+                        end = Offset(leafRight - corner, leafBottom - hairlineWidth * 0.5f),
                         strokeWidth = hairlineWidth,
                     )
                 }
@@ -2669,8 +2655,9 @@ private fun PageLightingAndShadowOverlay(
     lightConfigProvider: () -> CoverLightConfig,
     coverAspect: Float,
     isDarkPaper: Boolean,
+    enableAgsl: Boolean = true,
 ) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (enableAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         AgslPageLightingOverlay(
             alphaProvider = alphaProvider,
             coverAngleProvider = coverAngleProvider,
@@ -2701,7 +2688,8 @@ private fun AgslPageLightingOverlay(
     coverAspect: Float,
     isDarkPaper: Boolean,
 ) {
-    val shader = remember { RuntimeShader(PAGE_LIGHTING_SHADOW_AGSL) }
+    val shader = remember { acquirePageLightingShader() }
+    if (shader == null) return
     val paint =
         remember {
             android.graphics.Paint().apply {
@@ -2730,11 +2718,29 @@ private fun AgslPageLightingOverlay(
 @Volatile
 private var pageLightingShaderWarmed = false
 
+@Volatile
+private var prewarmedPageLightingShader: Any? = null
+
 /** Pre-compiles the page-lighting AGSL RuntimeShader once off the UI thread so first open from Library stays smooth. */
 internal fun prewarmPageLightingShader() {
     if (pageLightingShaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     pageLightingShaderWarmed = true
-    runCatching { RuntimeShader(PAGE_LIGHTING_SHADOW_AGSL) }
+    prewarmedPageLightingShader = runCatching { RuntimeShader(PAGE_LIGHTING_SHADOW_AGSL) }.getOrNull()
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun acquirePageLightingShader(): RuntimeShader? {
+    val warmed = prewarmedPageLightingShader as? RuntimeShader
+    if (warmed != null) {
+        synchronized(PAGE_LIGHTING_SHADOW_AGSL) {
+            val taken = prewarmedPageLightingShader as? RuntimeShader
+            if (taken != null) {
+                prewarmedPageLightingShader = null
+                return taken
+            }
+        }
+    }
+    return runCatching { RuntimeShader(PAGE_LIGHTING_SHADOW_AGSL) }.getOrNull()
 }
 
 private const val PAGE_LIGHTING_SHADOW_AGSL = """
@@ -3190,10 +3196,12 @@ internal fun computeCoverRenderSize(
     coverLayoutW: Float,
     coverLayoutH: Float,
     stageHeightPx: Float,
+    maxRenderHeightPx: Float = MAX_COVER_RENDER_HEIGHT_PX,
 ): CoverRenderSize {
     val safeH = coverLayoutH.coerceAtLeast(1f)
     val aspect = (coverLayoutW / safeH).coerceIn(0.45f, 1.15f)
-    val renderH = maxOf(safeH, minOf(stageHeightPx.coerceAtLeast(safeH), MAX_COVER_RENDER_HEIGHT_PX))
+    val capH = maxRenderHeightPx.coerceAtLeast(1f)
+    val renderH = maxOf(safeH, minOf(stageHeightPx.coerceAtLeast(safeH), capH))
     return CoverRenderSize(widthPx = renderH * aspect, heightPx = renderH, aspectRatio = aspect)
 }
 

@@ -328,4 +328,38 @@ class BookStageControllerTest {
         assertTrue(rightLit.bottomDiffuse in 0.12f..1f)
         assertTrue(rightLit.topDiffuse in 0.12f..1f)
     }
+
+    @Test
+    fun resolveBookOpenEffectsHonorsSurfaceAndSpeedThreshold() {
+        val defaults =
+            com.linleon.reader.model
+                .ReaderSettings()
+        val fastLib = defaults.resolveBookOpenEffects(fromDetailPage = false, effectiveDurationMs = 380)
+        assertTrue(fastLib.liveCoverPbr)
+        assertEquals(false, fastLib.coverPom)
+        assertEquals(false, fastLib.pageLightingOverlay)
+        assertEquals(1080f, fastLib.maxCoverRenderHeightPx, 0.01f)
+
+        val slowLib = defaults.resolveBookOpenEffects(fromDetailPage = false, effectiveDurationMs = 900)
+        assertTrue(slowLib.liveCoverPbr)
+        assertTrue(slowLib.coverPom)
+        assertTrue(slowLib.pageLightingOverlay)
+        assertEquals(1920f, slowLib.maxCoverRenderHeightPx, 0.01f)
+
+        val detailFast = defaults.resolveBookOpenEffects(fromDetailPage = true, effectiveDurationMs = 300)
+        assertTrue(detailFast.liveCoverPbr)
+        assertTrue(detailFast.coverPom)
+        assertTrue(detailFast.pageLightingOverlay)
+        assertEquals(1920f, detailFast.maxCoverRenderHeightPx, 0.01f)
+
+        val offLib =
+            defaults
+                .copy(
+                    pbrLibraryOpenMode =
+                        com.linleon.reader.model.BookOpenShaderMode.OFF,
+                ).resolveBookOpenEffects(fromDetailPage = false, effectiveDurationMs = 1200)
+        assertEquals(false, offLib.liveCoverPbr)
+        assertEquals(false, offLib.coverPom)
+        assertEquals(false, offLib.pageLightingOverlay)
+    }
 }

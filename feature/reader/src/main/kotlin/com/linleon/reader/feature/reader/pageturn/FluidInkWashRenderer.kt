@@ -188,9 +188,36 @@ class FluidInkWashRenderer : PageTurnRenderer {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun createAgslShader(): RuntimeShader? = runCatching { RuntimeShader(FLUID_INK_WASH_AGSL) }.getOrNull()
+    private fun createAgslShader(): RuntimeShader? = acquireShader()
 
     companion object {
+        @Volatile
+        private var shaderWarmed = false
+
+        @Volatile
+        private var prewarmedShader: Any? = null
+
+        fun prewarmShader() {
+            if (shaderWarmed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+            shaderWarmed = true
+            prewarmedShader = runCatching { RuntimeShader(FLUID_INK_WASH_AGSL) }.getOrNull()
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun acquireShader(): RuntimeShader? {
+            val warmed = prewarmedShader as? RuntimeShader
+            if (warmed != null) {
+                synchronized(FLUID_INK_WASH_AGSL) {
+                    val taken = prewarmedShader as? RuntimeShader
+                    if (taken != null) {
+                        prewarmedShader = null
+                        return taken
+                    }
+                }
+            }
+            return runCatching { RuntimeShader(FLUID_INK_WASH_AGSL) }.getOrNull()
+        }
+
         private const val FLUID_INK_WASH_AGSL = """
             uniform shader fromPage;
             uniform shader toPage;

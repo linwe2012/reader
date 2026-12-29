@@ -1,7 +1,10 @@
 package com.linleon.reader.feature.reader
 
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
+import com.linleon.reader.feature.reader.text.resolveTextBlockIndexForAnchor
+import com.linleon.reader.feature.reader.text.textBlockCharacterOffsets
 import com.linleon.reader.model.AnalyzedTextBook
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.FileSeekableTextSource
@@ -11,6 +14,7 @@ import com.linleon.reader.model.HeadingSource
 import com.linleon.reader.model.IndexedTextBookSession
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.model.TextBookAnalyzer
 import com.linleon.reader.model.TextBookIndexer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +27,33 @@ import org.junit.rules.TemporaryFolder
 class ReaderSearchTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @Test
+    fun markdownSearchSpansDisplaySplitsOnlyWithinOneParagraph() {
+        val prefix = "文".repeat(1197)
+        val book =
+            TextBookAnalyzer.analyze(
+                "# Intro\n\n${prefix}Marker endMar\n\nker",
+                BookFormat.MARKDOWN,
+                "split.md",
+                HeadingRuleConfig(BookId("split")),
+            )
+        assertEquals(2, book.blocks.count { it.lineIndex == 2 })
+        val hit = ReaderTextSearch.search(book, "marker").single()
+        assertEquals(2, hit.lineIndex)
+        assertEquals(prefix.length, hit.charOffsetInLine)
+        assertEquals("Marker", hit.snippet.substring(hit.matchStart, hit.matchEnd))
+
+        val offsets = textBlockCharacterOffsets(book.blocks)
+        val destinations = mutableListOf<Pair<Int, Int>>()
+        val navigator = TextReaderNavigatorController()
+        navigator.jumpToLine = { line, offset, _ ->
+            destinations += resolveTextBlockIndexForAnchor(book.blocks, line, offset, offsets) to offset
+        }
+        navigator.goToSearchMatch(hit)
+        navigator.goToSearchMatch(ReaderTextSearch.search(book, "ker end").single())
+        assertEquals(listOf(1 to 1197, 2 to 1200), destinations)
+    }
 
     @Test
     fun fallbackSearchStopsWhenQueryIsCancelled() {

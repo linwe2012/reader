@@ -462,9 +462,9 @@ class ReadiumMetadataExtractor(
     companion object {
         private const val COVERS_DIR_NAME = "covers"
         private const val MOBI_TEMP_DIR_NAME = "mobi_meta"
-        private const val COVER_JPEG_QUALITY = 82
-        private const val COVER_MAX_DIM_PX = 480
-        private const val PDF_THUMB_MAX_DIM_PX = 720
+        private const val COVER_JPEG_QUALITY = 90
+        private const val COVER_MAX_DIM_PX = 1080
+        private const val PDF_THUMB_MAX_DIM_PX = 1280
         private const val CBZ_TEMP_PREFIX = "cbz_cover_"
         private const val CBZ_TEMP_SUFFIX = ".cbz"
         private const val TEXT_SAMPLE_BYTES = 8 * 1024
