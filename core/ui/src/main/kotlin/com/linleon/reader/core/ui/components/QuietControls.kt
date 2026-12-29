@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -735,6 +736,7 @@ fun QuietSegmentedControl(
     val segmentGap = 2.dp
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
+    var trackHeightPx by remember { mutableIntStateOf(0) }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val useTopLens = useLiquidGlass && glassPolicy.allowLiveRefraction
@@ -911,6 +913,7 @@ fun QuietSegmentedControl(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { trackHeightPx = it.height }
                     .background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
@@ -966,9 +969,9 @@ fun QuietSegmentedControl(
         }
         // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
         // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
-        if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
+        if (useTopLens && rowHeightPx > 0 && trackHeightPx > 0 && lensExpand > 0.01f) {
             val trackWidth = maxWidth
-            val trackHeight = baseHeight + 6.dp
+            val trackHeight = with(density) { trackHeightPx.toDp() }
             Box(
                 modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.Center,
@@ -985,7 +988,7 @@ fun QuietSegmentedControl(
                     Box(
                         modifier =
                             Modifier
-                                .size(width = trackWidth, height = trackHeight)
+                                .width(trackWidth)
                                 .background(trackFill, trackShape)
                                 .padding(3.dp),
                     ) {
@@ -1024,25 +1027,27 @@ fun QuietSegmentedControl(
         if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
             val lensWidth = (segmentWidth * lensScaleX).coerceAtLeast(1.dp)
             val lensHeight = (baseHeight * lensScaleY).coerceAtLeast(1.dp)
-            Box(
-                modifier =
-                    Modifier
-                        .padding(3.dp)
-                        .offset { IntOffset(kotlin.math.round(animatedIndex * slotStridePx).toInt(), 0) }
-                        .width(segmentWidth)
-                        .height(baseHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                QuietGlassLensPill(
-                    isBackdropDark = chrome.isDark,
-                    expandProgress = lensExpand,
-                    lensBackdrop = lensBackdrop,
-                    glassEnabled = useLiquidGlass,
-                    liquidGlass = useLiquidGlass,
-                    maxRefractionHeightDp = 9f,
-                    maxRefractionAmountDp = 16f,
-                    modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
-                )
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .padding(3.dp)
+                            .offset { IntOffset(kotlin.math.round(animatedIndex * slotStridePx).toInt(), 0) }
+                            .width(segmentWidth)
+                            .height(baseHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    QuietGlassLensPill(
+                        isBackdropDark = chrome.isDark,
+                        expandProgress = lensExpand,
+                        lensBackdrop = lensBackdrop,
+                        glassEnabled = useLiquidGlass,
+                        liquidGlass = useLiquidGlass,
+                        maxRefractionHeightDp = 9f,
+                        maxRefractionAmountDp = 16f,
+                        modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
+                    )
+                }
             }
         }
     }
@@ -1093,6 +1098,8 @@ private fun CompactQuietSegmentedControl(
     val segmentGap = 2.dp
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    var trackHeightPx by remember { mutableIntStateOf(0) }
     val segmentWidthsPx =
         remember(count) {
             mutableStateListOf<Int>().apply { repeat(count) { add(0) } }
@@ -1229,7 +1236,7 @@ private fun CompactQuietSegmentedControl(
     val baseHeight = with(density) { rowHeightPx.toDp() }
     val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
 
-    Box(
+    BoxWithConstraints(
         modifier =
             modifier
                 .graphicsLayer { clip = false }
@@ -1312,7 +1319,10 @@ private fun CompactQuietSegmentedControl(
         Box(
             modifier =
                 Modifier
-                    .background(trackFill, trackShape)
+                    .onSizeChanged {
+                        trackWidthPx = it.width
+                        trackHeightPx = it.height
+                    }.background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
             if (rowHeightPx > 0 && pillWidthDp > 0.dp && restPillAlpha > 0.02f) {
@@ -1371,9 +1381,10 @@ private fun CompactQuietSegmentedControl(
         }
         // Invisible on screen (alpha = 0.001f), but records 100% opaque track + text into
         // lensBackdrop so the floating glass lens refracts text cleanly without black or flashing boxes.
-        if (useTopLens && rowHeightPx > 0 && lensExpand > 0.01f) {
-            val trackWidth = with(density) { (segmentWidthsPx.sum().toFloat() + gapPx * (count - 1)).toDp() } + 6.dp
-            val trackHeight = baseHeight + 6.dp
+        if (useTopLens && rowHeightPx > 0 && trackWidthPx > 0 && trackHeightPx > 0 && lensExpand > 0.01f) {
+            val availableMaxWidth = maxWidth
+            val backdropWidth = with(density) { trackWidthPx.toDp() } + 36.dp
+            val backdropHeight = with(density) { trackHeightPx.toDp() } + 36.dp
             Box(
                 modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.Center,
@@ -1381,7 +1392,7 @@ private fun CompactQuietSegmentedControl(
                 Box(
                     modifier =
                         Modifier
-                            .requiredSize(width = trackWidth + 36.dp, height = trackHeight + 36.dp)
+                            .requiredSize(width = backdropWidth, height = backdropHeight)
                             .graphicsLayer { alpha = 0.001f }
                             .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
                             .background(opaqueBaseBg),
@@ -1390,7 +1401,7 @@ private fun CompactQuietSegmentedControl(
                     Box(
                         modifier =
                             Modifier
-                                .size(width = trackWidth, height = trackHeight)
+                                .widthIn(max = availableMaxWidth)
                                 .background(trackFill, trackShape)
                                 .padding(3.dp),
                     ) {
@@ -1428,25 +1439,27 @@ private fun CompactQuietSegmentedControl(
         if (useTopLens && rowHeightPx > 0 && pillWidthDp > 0.dp && lensExpand > 0.01f) {
             val lensWidth = (pillWidthDp * lensScaleX).coerceAtLeast(1.dp)
             val lensHeight = (baseHeight * lensScaleY).coerceAtLeast(1.dp)
-            Box(
-                modifier =
-                    Modifier
-                        .padding(3.dp)
-                        .offset { IntOffset(kotlin.math.round(pillOffsetPx).toInt(), 0) }
-                        .width(pillWidthDp)
-                        .height(baseHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                QuietGlassLensPill(
-                    isBackdropDark = chrome.isDark,
-                    expandProgress = lensExpand,
-                    lensBackdrop = lensBackdrop,
-                    glassEnabled = useLiquidGlass,
-                    liquidGlass = useLiquidGlass,
-                    maxRefractionHeightDp = 9f,
-                    maxRefractionAmountDp = 16f,
-                    modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
-                )
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .padding(3.dp)
+                            .offset { IntOffset(kotlin.math.round(pillOffsetPx).toInt(), 0) }
+                            .width(pillWidthDp)
+                            .height(baseHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    QuietGlassLensPill(
+                        isBackdropDark = chrome.isDark,
+                        expandProgress = lensExpand,
+                        lensBackdrop = lensBackdrop,
+                        glassEnabled = useLiquidGlass,
+                        liquidGlass = useLiquidGlass,
+                        maxRefractionHeightDp = 9f,
+                        maxRefractionAmountDp = 16f,
+                        modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
+                    )
+                }
             }
         }
     }
