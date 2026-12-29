@@ -3673,8 +3673,6 @@ class MainActivity : AppCompatActivity() {
                         onLoadIrImage = readerViewModel::loadIrImage,
                         onRenderIrSvg = readerViewModel::renderIrSvg,
                         onRenderIrMath = readerViewModel::renderIrMath,
-                        onResolveIrInternalLink = readerViewModel::resolveIrInternalLink,
-                        onResolveIrFootnotePreview = readerViewModel::resolveIrFootnotePreview,
                     ),
             )
 
