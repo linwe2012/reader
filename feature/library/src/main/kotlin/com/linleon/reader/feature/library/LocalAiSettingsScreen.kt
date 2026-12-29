@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -101,6 +104,29 @@ fun LocalAiSettingsScreen(
         selectedBackend == LocalAiBackend.AICORE &&
             !availability.isChecking &&
             !availability.isSystemAiSupported
+    val showNoModelWarning =
+        !availability.isChecking &&
+            !availability.isAvailable &&
+            availability.installedModelCount == 0 &&
+            !showSystemAiError &&
+            selectedBackend != LocalAiBackend.OFF
+    val localizedAicoreStatus = localizeAicoreStatus(availability.aicoreStatus)
+    val selectedInstalledName =
+        remember(selectedModelId, modelStates, importedModels) {
+            val allSpecs = LocalAiCatalog.models + importedModels
+            val preferred =
+                allSpecs.firstOrNull { spec ->
+                    spec.id == selectedModelId && modelStates[spec.id]?.isInstalled == true
+                }
+            (preferred ?: allSpecs.firstOrNull { modelStates[it.id]?.isInstalled == true })?.displayName
+        }
+    val (statusTitle, statusDetail) =
+        localizeAiStatus(
+            selectedBackend = selectedBackend,
+            availability = availability,
+            localizedAicoreStatus = localizedAicoreStatus,
+            selectedInstalledName = selectedInstalledName,
+        )
     var showEngineInfo by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -171,7 +197,7 @@ fun LocalAiSettingsScreen(
                                 if (showSystemAiError) {
                                     stringResource(UiR.string.ai_system_not_supported_title)
                                 } else {
-                                    availability.activeLabel
+                                    statusTitle
                                 },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
@@ -182,9 +208,9 @@ fun LocalAiSettingsScreen(
                         Text(
                             text =
                                 if (showSystemAiError) {
-                                    stringResource(UiR.string.ai_system_unavailable_warn, availability.aicoreStatus)
+                                    stringResource(UiR.string.ai_system_unavailable_warn, localizedAicoreStatus)
                                 } else {
-                                    availability.detail
+                                    statusDetail
                                 },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (showSystemAiError) MaterialTheme.colorScheme.error.copy(alpha = 0.85f) else chrome.inkMuted,
@@ -209,6 +235,10 @@ fun LocalAiSettingsScreen(
                     onToggle = { showEngineInfo = !showEngineInfo },
                     chrome = chrome,
                 )
+            }
+
+            if (showNoModelWarning) {
+                NoModelWarningBanner()
             }
 
             SectionHeader(stringResource(UiR.string.ai_downloadable_models), chrome)
@@ -554,6 +584,119 @@ private fun SectionHeader(
         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
     )
 }
+
+@Composable
+private fun NoModelWarningBanner() {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val warningColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(warningColor.copy(alpha = 0.14f))
+                .border(1.dp, warningColor.copy(alpha = 0.38f), shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Lucide.CircleAlert,
+            contentDescription = null,
+            tint = warningColor,
+            modifier = Modifier.padding(top = 1.dp).size(18.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(UiR.string.ai_no_model_warning_title),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = warningColor,
+            )
+            Text(
+                text = stringResource(UiR.string.ai_no_model_warning_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = warningColor.copy(alpha = 0.9f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun localizeAicoreStatus(rawStatus: String): String =
+    when (rawStatus) {
+        "Available" -> stringResource(UiR.string.ai_core_status_available)
+        "Downloadable via system" -> stringResource(UiR.string.ai_core_status_downloadable)
+        "Downloading via system" -> stringResource(UiR.string.ai_core_status_downloading)
+        "Unavailable on this device" -> stringResource(UiR.string.ai_core_status_unavailable_device)
+        "Blocked by system" -> stringResource(UiR.string.ai_core_status_blocked)
+        "Not included in this build" -> stringResource(UiR.string.ai_core_status_not_included)
+        "Unavailable" -> stringResource(UiR.string.ai_core_status_unavailable)
+        else -> rawStatus
+    }
+
+@Composable
+private fun localizeAiStatus(
+    selectedBackend: LocalAiBackend,
+    availability: LocalAiAvailability,
+    localizedAicoreStatus: String,
+    selectedInstalledName: String?,
+): Pair<String, String> =
+    when (selectedBackend) {
+        LocalAiBackend.OFF -> {
+            stringResource(UiR.string.ai_status_turned_off) to
+                stringResource(UiR.string.ai_status_turned_off_detail)
+        }
+        LocalAiBackend.AICORE -> {
+            when {
+                availability.isSystemAiSupported -> {
+                    stringResource(UiR.string.ai_system_ai) to
+                        stringResource(UiR.string.ai_status_system_available_detail)
+                }
+                availability.aicoreStatus == "Not included in this build" -> {
+                    stringResource(UiR.string.ai_status_system_not_included) to
+                        stringResource(UiR.string.ai_status_system_not_included_detail)
+                }
+                availability.activeLabel == "System AI unavailable" -> {
+                    stringResource(UiR.string.ai_system_unavailable) to
+                        stringResource(UiR.string.ai_status_system_restricted_detail, localizedAicoreStatus)
+                }
+                else -> {
+                    localizedAicoreStatus to
+                        stringResource(UiR.string.ai_status_system_switch_detail)
+                }
+            }
+        }
+        LocalAiBackend.LITERT_LM -> {
+            if (selectedInstalledName != null) {
+                selectedInstalledName to
+                    stringResource(UiR.string.ai_status_litert_active_detail)
+            } else {
+                stringResource(UiR.string.ai_status_no_model_installed) to
+                    stringResource(UiR.string.ai_status_no_model_installed_detail)
+            }
+        }
+        LocalAiBackend.AUTO -> {
+            when {
+                availability.isSystemAiSupported -> {
+                    stringResource(UiR.string.ai_status_auto_system) to
+                        stringResource(UiR.string.ai_status_system_available_detail)
+                }
+                selectedInstalledName != null -> {
+                    stringResource(UiR.string.ai_status_auto_litert_model, selectedInstalledName) to
+                        stringResource(UiR.string.ai_status_litert_active_detail)
+                }
+                else -> {
+                    stringResource(UiR.string.ai_status_auto_heuristics) to
+                        stringResource(UiR.string.ai_status_auto_heuristics_detail)
+                }
+            }
+        }
+    }
 
 private fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 MB"
