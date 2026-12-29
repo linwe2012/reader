@@ -144,7 +144,10 @@ import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietSearchBox
@@ -152,7 +155,9 @@ import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
+import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
@@ -1018,91 +1023,112 @@ private fun LibraryContentBody(
                 }
             val gridGap = if (fixedCols >= 3) spacing.xs else spacing.sm
             val gridState = rememberLazyGridState()
+            val compactGrid = fixedCols >= 3
             val gridCoverMaxDimPx =
-                if (fixedCols >= 3) COMPACT_GRID_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
-            PrefetchLibraryCovers(
-                books = presentedBooks,
-                maxDimPx = gridCoverMaxDimPx,
-                enabled = isActivePage,
-                firstVisibleIndexProvider = { gridState.firstVisibleItemIndex },
-                lastVisibleIndexProvider = {
-                    gridState.layoutInfo.visibleItemsInfo
-                        .lastOrNull()
-                        ?.index ?: gridState.firstVisibleItemIndex
-                },
-            )
-            LaunchedEffect(liftingBookId) {
-                if (liftingBookId != null && gridState.firstVisibleItemIndex == 0) {
-                    gridState.requestScrollToItem(0, gridState.firstVisibleItemScrollOffset)
+                if (compactGrid) COMPACT_GRID_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
+            val cardInnerPadDp =
+                when {
+                    visuals.frameless -> 0.dp
+                    compactGrid -> 6.dp
+                    else -> spacing.xs
                 }
-            }
-            val floatingBarClearance = LocalFloatingBottomBarClearance.current
-            LazyVerticalGrid(
-                state = gridState,
-                columns = gridCells,
-                contentPadding =
-                    PaddingValues(
-                        start = spacing.md,
-                        top = spacing.md,
-                        end = spacing.md,
-                        bottom = spacing.md + floatingBarClearance,
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(gridGap),
-                verticalArrangement = Arrangement.spacedBy(gridGap),
-            ) {
-                items(presentedBooks, key = { it.id.value }, contentType = { it.format }) { book ->
-                    val isTargetBook = transitionHooks.activeBookId == book.id.value
-                    BookGridCard(
-                        book = book,
-                        visuals = visuals,
-                        progress = if (visuals.showProgress) state.bookProgressMap[book.id.value] else null,
-                        compactGrid = fixedCols >= 3,
-                        modifier =
-                            Modifier.animateItem(
-                                fadeInSpec = null,
-                                fadeOutSpec = null,
-                                placementSpec =
-                                    if (state.readerSettings.animateBookOpenTransition &&
-                                        state.query.sortOrder == LibrarySortOrder.LAST_OPENED
-                                    ) {
-                                        tween(420)
-                                    } else {
-                                        null
-                                    },
-                            ),
-                        hideCoverProvider = {
-                            (isTargetBook && transitionHooks.hideTappedItemProvider()) ||
-                                contextHiddenBookId == book.id.value
-                        },
-                        selectionMode = selectionMode,
-                        selected = book.id.value in selectedIds,
-                        trackCoverBounds = isTargetBook,
-                        onCoverBoundsChanged = { coords ->
-                            onRegisterLaunchAnchor(
-                                BookLaunchAnchor(
-                                    bookId = book.id.value,
-                                    mode = LibraryViewMode.GRID,
-                                    boundsInRoot = coords.boundsInRoot(),
-                                    slot = WeakReference(coords),
-                                    cornerRadiusDp = book.faceRadius(visuals.coverRadiusDp.toFloat()),
-                                    compact = fixedCols >= 3 && visuals.showTitle,
-                                    progressOnCover = visuals.showProgress && visuals.progressStyle != LibraryProgressStyle.BADGE,
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val density = LocalDensity.current
+                val availPx = with(density) { (maxWidth - spacing.md * 2).roundToPx().coerceAtLeast(1) }
+                val gapPx = with(density) { gridGap.roundToPx() }
+                val minColPx = with(density) { 148.dp.roundToPx() }
+                val colCount = if (fixedCols > 0) fixedCols else maxOf(1, (availPx + gapPx) / (minColPx + gapPx))
+                val innerPadPx = with(density) { cardInnerPadDp.roundToPx() }
+                val prefetchCoverWidthPx =
+                    (((availPx - gapPx * (colCount - 1)) / colCount) - innerPadPx * 2).coerceAtLeast(1)
+                val prefetchCoverHeightPx =
+                    (prefetchCoverWidthPx / visuals.coverAspectRatio).roundToInt().coerceAtLeast(1)
+                PrefetchLibraryCovers(
+                    books = presentedBooks,
+                    maxDimPx = gridCoverMaxDimPx,
+                    targetWidthPx = prefetchCoverWidthPx,
+                    targetHeightPx = prefetchCoverHeightPx,
+                    enabled = isActivePage,
+                    firstVisibleIndexProvider = { gridState.firstVisibleItemIndex },
+                    lastVisibleIndexProvider = {
+                        gridState.layoutInfo.visibleItemsInfo
+                            .lastOrNull()
+                            ?.index ?: gridState.firstVisibleItemIndex
+                    },
+                )
+                LaunchedEffect(liftingBookId) {
+                    if (liftingBookId != null && gridState.firstVisibleItemIndex == 0) {
+                        gridState.requestScrollToItem(0, gridState.firstVisibleItemScrollOffset)
+                    }
+                }
+                val floatingBarClearance = LocalFloatingBottomBarClearance.current
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = gridCells,
+                    contentPadding =
+                        PaddingValues(
+                            start = spacing.md,
+                            top = spacing.md,
+                            end = spacing.md,
+                            bottom = spacing.md + floatingBarClearance,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(gridGap),
+                    verticalArrangement = Arrangement.spacedBy(gridGap),
+                ) {
+                    items(presentedBooks, key = { it.id.value }, contentType = { it.format }) { book ->
+                        val isTargetBook = transitionHooks.activeBookId == book.id.value
+                        BookGridCard(
+                            book = book,
+                            visuals = visuals,
+                            progress = if (visuals.showProgress) state.bookProgressMap[book.id.value] else null,
+                            compactGrid = compactGrid,
+                            modifier =
+                                Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec =
+                                        if (state.readerSettings.animateBookOpenTransition &&
+                                            state.query.sortOrder == LibrarySortOrder.LAST_OPENED
+                                        ) {
+                                            tween(420)
+                                        } else {
+                                            null
+                                        },
                                 ),
-                            )
-                        },
-                        coverStyle = state.readerSettings.coverStyleFor(book.id.value),
-                        onClick = { onBookClick(book) },
-                        onLongClick = {},
-                        onLongClickWithBounds = { coverBounds ->
-                            onBookLongPressWithBounds(
-                                book,
-                                LibraryViewMode.GRID,
-                                coverBounds,
-                                null,
-                                book.faceRadius(visuals.coverRadiusDp.toFloat()),
-                            )
-                        },
-                    )
+                            hideCoverProvider = {
+                                (isTargetBook && transitionHooks.hideTappedItemProvider()) ||
+                                    contextHiddenBookId == book.id.value
+                            },
+                            selectionMode = selectionMode,
+                            selected = book.id.value in selectedIds,
+                            trackCoverBounds = isTargetBook,
+                            onCoverBoundsChanged = { coords ->
+                                onRegisterLaunchAnchor(
+                                    BookLaunchAnchor(
+                                        bookId = book.id.value,
+                                        mode = LibraryViewMode.GRID,
+                                        boundsInRoot = coords.boundsInRoot(),
+                                        slot = WeakReference(coords),
+                                        cornerRadiusDp = book.faceRadius(visuals.coverRadiusDp.toFloat()),
+                                        compact = compactGrid && visuals.showTitle,
+                                        progressOnCover = visuals.showProgress && visuals.progressStyle != LibraryProgressStyle.BADGE,
+                                    ),
+                                )
+                            },
+                            coverStyle = state.readerSettings.coverStyleFor(book.id.value),
+                            onClick = { onBookClick(book) },
+                            onLongClick = {},
+                            onLongClickWithBounds = { coverBounds ->
+                                onBookLongPressWithBounds(
+                                    book,
+                                    LibraryViewMode.GRID,
+                                    coverBounds,
+                                    null,
+                                    book.faceRadius(visuals.coverRadiusDp.toFloat()),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1136,9 +1162,13 @@ private fun LibraryContentBody(
             val visuals = resolveLibraryCardVisuals(state.readerSettings, isList = true)
             val thumbRadiusDp = (visuals.coverRadiusDp * 0.6f).toInt().coerceIn(2, 12).toFloat()
             val listState = rememberLazyListState()
+            val listThumbHeightPx = with(LocalDensity.current) { 74.dp.roundToPx() }
+            val listThumbWidthPx = with(LocalDensity.current) { (74f * visuals.coverAspectRatio).coerceIn(44f, 64f).dp.roundToPx() }
             PrefetchLibraryCovers(
                 books = presentedBooks,
                 maxDimPx = COMPACT_COVER_MAX_DIM_PX,
+                targetWidthPx = listThumbWidthPx,
+                targetHeightPx = listThumbHeightPx,
                 enabled = isActivePage,
                 firstVisibleIndexProvider = { listState.firstVisibleItemIndex },
                 lastVisibleIndexProvider = {
@@ -1557,7 +1587,7 @@ internal fun BookGridCard(
                 else -> spacing.xs
             }
         Column(modifier = Modifier.padding(contentPadding)) {
-            Box(
+            BoxWithConstraints(
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -1570,6 +1600,8 @@ internal fun BookGridCard(
                     progressBar = if (showProgressBar) progress.toFloat() else null,
                     coverStyle = coverStyle,
                     maxDimPxOverride = if (compactGrid) COMPACT_GRID_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX,
+                    targetWidthPx = constraints.maxWidth,
+                    targetHeightPx = constraints.maxHeight,
                     modifier =
                         Modifier
                             .fillMaxSize()
@@ -1748,12 +1780,17 @@ internal fun BookListRow(
                     .padding(if (visuals.frameless) 2.dp else spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val thumbDensity = LocalDensity.current
+            val thumbWidthPx = with(thumbDensity) { thumbWidth.roundToPx() }
+            val thumbHeightPx = with(thumbDensity) { thumbHeight.roundToPx() }
             BookCoverThumbnail(
                 book = book,
                 compact = true,
                 cornerRadius = thumbRadius,
                 progressBar = if (showProgressBar) progress.toFloat() else null,
                 coverStyle = coverStyle,
+                targetWidthPx = thumbWidthPx,
+                targetHeightPx = thumbHeightPx,
                 modifier =
                     Modifier
                         .size(width = thumbWidth, height = thumbHeight)
@@ -1860,6 +1897,29 @@ internal fun computeCoverCacheBudgetKb(maxHeapBytes: Long): Int {
     return (heapKb / 5L).toInt().coerceIn(COVER_CACHE_MIN_KB, COVER_CACHE_MAX_KB)
 }
 
+internal fun computeFitTargetCoverSize(
+    srcWidth: Int,
+    srcHeight: Int,
+    targetWidthPx: Int,
+    targetHeightPx: Int,
+): Pair<Int, Int> {
+    if (srcWidth <= 0 || srcHeight <= 0 || targetWidthPx <= 0 || targetHeightPx <= 0) {
+        return srcWidth to srcHeight
+    }
+    val scale =
+        minOf(
+            targetWidthPx.toFloat() / srcWidth.toFloat(),
+            targetHeightPx.toFloat() / srcHeight.toFloat(),
+            1f,
+        )
+    if (scale >= 1f) return srcWidth to srcHeight
+    val targetW = (srcWidth * scale).roundToInt().coerceAtLeast(1)
+    val targetH = (srcHeight * scale).roundToInt().coerceAtLeast(1)
+    return targetW to targetH
+}
+
+internal fun snapCoverTargetPx(px: Int): Int = ((px.coerceAtLeast(1) + 2) and 3.inv()).coerceAtLeast(4)
+
 internal fun computeTargetCoverSize(
     srcWidth: Int,
     srcHeight: Int,
@@ -1926,12 +1986,27 @@ private object CoverBitmapCache {
         maxDimPx: Int,
     ): ImageBitmap? = cache.get("$path@$maxDimPx")
 
+    fun getForTarget(
+        path: String,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+    ): ImageBitmap? = cache.get("$path@${snapCoverTargetPx(targetWidthPx)}x${snapCoverTargetPx(targetHeightPx)}")
+
     fun put(
         path: String,
         maxDimPx: Int,
         bitmap: ImageBitmap,
     ) {
         cache.put("$path@$maxDimPx", bitmap)
+    }
+
+    fun putForTarget(
+        path: String,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+        bitmap: ImageBitmap,
+    ) {
+        cache.put("$path@${snapCoverTargetPx(targetWidthPx)}x${snapCoverTargetPx(targetHeightPx)}", bitmap)
     }
 
     suspend fun getOrDecode(
@@ -1950,6 +2025,61 @@ private object CoverBitmapCache {
             }
             decoded
         }
+    }
+
+    suspend fun getOrDecodeForTarget(
+        path: String,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+    ): ImageBitmap? {
+        val snapW = snapCoverTargetPx(targetWidthPx)
+        val snapH = snapCoverTargetPx(targetHeightPx)
+        getForTarget(path, snapW, snapH)?.let { return it }
+        return decodeSemaphore.withPermit {
+            getForTarget(path, snapW, snapH)?.let { return@withPermit it }
+            val decoded =
+                withContext(Dispatchers.IO) {
+                    runCatching { decodeSampledForTarget(path, snapW, snapH) }.getOrNull()
+                }
+            if (decoded != null) {
+                putForTarget(path, snapW, snapH, decoded)
+            }
+            decoded
+        }
+    }
+
+    fun decodeSampledForTarget(
+        path: String,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+    ): ImageBitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val (fitW, fitH) = computeFitTargetCoverSize(bounds.outWidth, bounds.outHeight, targetWidthPx, targetHeightPx)
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= fitW && bounds.outHeight / (sampleSize * 2) >= fitH) {
+            sampleSize *= 2
+        }
+        val opts =
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        val decoded = BitmapFactory.decodeFile(path, opts) ?: return null
+        val finalBitmap =
+            if (fitW >= decoded.width && fitH >= decoded.height) {
+                decoded
+            } else {
+                Bitmap.createScaledBitmap(decoded, fitW, fitH, true).also { scaled ->
+                    if (scaled !== decoded) {
+                        decoded.recycle()
+                    }
+                }
+            }
+        // Pixel-matched thumbnails skip mipmaps to prevent mip-level softening of fine text.
+        finalBitmap.setHasMipMap(false)
+        return finalBitmap.asImageBitmap()
     }
 
     fun decodeSampled(
@@ -1998,8 +2128,27 @@ private fun PrefetchLibraryCovers(
     enabled: Boolean,
     firstVisibleIndexProvider: () -> Int,
     lastVisibleIndexProvider: () -> Int,
+    targetWidthPx: Int? = null,
+    targetHeightPx: Int? = null,
 ) {
-    LaunchedEffect(books, maxDimPx, enabled) {
+    val useExactTarget = targetWidthPx != null && targetHeightPx != null && targetWidthPx > 0 && targetHeightPx > 0
+    val snapW =
+        if (targetWidthPx != null && targetWidthPx > 0 && targetHeightPx != null &&
+            targetHeightPx > 0
+        ) {
+            snapCoverTargetPx(targetWidthPx)
+        } else {
+            0
+        }
+    val snapH =
+        if (targetWidthPx != null && targetWidthPx > 0 && targetHeightPx != null &&
+            targetHeightPx > 0
+        ) {
+            snapCoverTargetPx(targetHeightPx)
+        } else {
+            0
+        }
+    LaunchedEffect(books, maxDimPx, snapW, snapH, enabled) {
         if (!enabled || books.isEmpty()) return@LaunchedEffect
         var previousFirst = firstVisibleIndexProvider()
         var warmedInitial = false
@@ -2024,7 +2173,13 @@ private fun PrefetchLibraryCovers(
                 val missingPaths =
                     candidateIndices.mapNotNull { idx ->
                         val path = books.getOrNull(idx)?.effectiveCoverPath ?: return@mapNotNull null
-                        if (CoverBitmapCache.get(path, maxDimPx) != null) null else path
+                        val hit =
+                            if (useExactTarget) {
+                                CoverBitmapCache.getForTarget(path, snapW, snapH)
+                            } else {
+                                CoverBitmapCache.get(path, maxDimPx)
+                            }
+                        if (hit != null) null else path
                     }
                 if (missingPaths.isEmpty()) return@collectLatest
                 val nextIndex = AtomicInteger(0)
@@ -2035,14 +2190,18 @@ private fun PrefetchLibraryCovers(
                             while (true) {
                                 val idx = nextIndex.getAndIncrement()
                                 if (idx >= missingPaths.size) break
-                                CoverBitmapCache.getOrDecode(missingPaths[idx], maxDimPx)
+                                if (useExactTarget) {
+                                    CoverBitmapCache.getOrDecodeForTarget(missingPaths[idx], snapW, snapH)
+                                } else {
+                                    CoverBitmapCache.getOrDecode(missingPaths[idx], maxDimPx)
+                                }
                             }
                         }
                     }
                 }
             }
     }
-    LaunchedEffect(books, maxDimPx, enabled) {
+    LaunchedEffect(books, maxDimPx, snapW, snapH, enabled) {
         if (!enabled || books.isEmpty()) return@LaunchedEffect
         delay(COVER_WARMUP_DELAY_MS)
         val warmupPaths =
@@ -2062,7 +2221,11 @@ private fun PrefetchLibraryCovers(
                         val idx = nextIndex.getAndIncrement()
                         if (idx >= warmupPaths.size) break
                         val path = warmupPaths[idx]
-                        if (CoverBitmapCache.get(path, maxDimPx) == null) {
+                        if (useExactTarget) {
+                            if (CoverBitmapCache.getForTarget(path, snapW, snapH) == null) {
+                                CoverBitmapCache.getOrDecodeForTarget(path, snapW, snapH)
+                            }
+                        } else if (CoverBitmapCache.get(path, maxDimPx) == null) {
                             CoverBitmapCache.getOrDecode(path, maxDimPx)
                         }
                     }
@@ -2083,31 +2246,67 @@ fun BookCoverThumbnail(
     progressBar: Float? = null,
     coverStyle: BookCoverStyle = BookCoverStyle(),
     maxDimPxOverride: Int? = null,
+    targetWidthPx: Int? = null,
+    targetHeightPx: Int? = null,
 ) {
     val coverPath = book.effectiveCoverPath
+    val useExactTarget = targetWidthPx != null && targetHeightPx != null && targetWidthPx > 0 && targetHeightPx > 0
+    val snapW =
+        if (targetWidthPx != null && targetWidthPx > 0 && targetHeightPx != null &&
+            targetHeightPx > 0
+        ) {
+            snapCoverTargetPx(targetWidthPx)
+        } else {
+            0
+        }
+    val snapH =
+        if (targetWidthPx != null && targetWidthPx > 0 && targetHeightPx != null &&
+            targetHeightPx > 0
+        ) {
+            snapCoverTargetPx(targetHeightPx)
+        } else {
+            0
+        }
     val maxDimPx = maxDimPxOverride ?: if (compact) COMPACT_COVER_MAX_DIM_PX else GRID_COVER_MAX_DIM_PX
     // Fast in-memory LRU hit avoids main-thread BitmapFactory stalls when returning to Library.
-    // When decoding a higher-res stage cover, seed frame 0 with any cached thumbnail to avoid flashes.
-    var bitmap by remember(coverPath, maxDimPx) {
+    // When decoding an exact-pixel or higher-res stage cover, seed frame 0 with any cached thumbnail to avoid flashes.
+    var bitmap by remember(coverPath, maxDimPx, snapW, snapH) {
         mutableStateOf(
             coverPath?.let { path ->
-                CoverBitmapCache.get(path, maxDimPx)
-                    ?: if (maxDimPxOverride != null) {
-                        CoverBitmapCache.get(path, GRID_COVER_MAX_DIM_PX)
-                            ?: CoverBitmapCache.get(path, COMPACT_COVER_MAX_DIM_PX)
+                val exact =
+                    if (useExactTarget) {
+                        CoverBitmapCache.getForTarget(path, snapW, snapH)
                     } else {
-                        null
+                        CoverBitmapCache.get(path, maxDimPx)
                     }
+                exact
+                    ?: CoverBitmapCache.get(path, maxDimPx)
+                    ?: CoverBitmapCache.get(path, GRID_COVER_MAX_DIM_PX)
+                    ?: CoverBitmapCache.get(path, COMPACT_COVER_MAX_DIM_PX)
             },
         )
     }
-    var hasExactBitmap by remember(coverPath, maxDimPx) {
-        mutableStateOf(coverPath != null && CoverBitmapCache.get(coverPath, maxDimPx) != null)
+    var hasExactBitmap by remember(coverPath, maxDimPx, snapW, snapH) {
+        mutableStateOf(
+            coverPath != null &&
+                (
+                    if (useExactTarget) {
+                        CoverBitmapCache.getForTarget(coverPath, snapW, snapH) != null
+                    } else {
+                        CoverBitmapCache.get(coverPath, maxDimPx) != null
+                    }
+                ),
+        )
     }
-    var decodeFailed by remember(coverPath, maxDimPx) { mutableStateOf(false) }
-    LaunchedEffect(coverPath, maxDimPx) {
+    var decodeFailed by remember(coverPath, maxDimPx, snapW, snapH) { mutableStateOf(false) }
+    LaunchedEffect(coverPath, maxDimPx, snapW, snapH) {
         if (coverPath != null && !hasExactBitmap) {
-            val decoded = CoverBitmapCache.getOrDecode(coverPath, maxDimPx)
+            val decoded =
+                if (useExactTarget) {
+                    CoverBitmapCache.getOrDecodeForTarget(coverPath, snapW, snapH)
+                } else {
+                    CoverBitmapCache.getOrDecode(coverPath, maxDimPx)
+                }
             if (decoded != null) {
                 bitmap = decoded
                 hasExactBitmap = true
@@ -2209,6 +2408,8 @@ fun BookCoverThumbnail(
                 compact = compact,
                 material = coverStyle.material,
                 coverStyle = coverStyle,
+                targetWidthPx = if (useExactTarget) snapW else null,
+                targetHeightPx = if (useExactTarget) snapH else null,
             )
         }
         if (progressBar != null) {
@@ -2372,113 +2573,156 @@ fun LibraryBottomBar(
                     }
                 val lensScaleY = if (glassPolicy.reduceMotion) 1f else 1f + 0.22f * lensExpand
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
+                val glassEnabled = LocalQuietGlassEnabled.current
+                val liquidGlass = LocalQuietGlassLiquid.current
+                val hasParentBackdrop = LocalQuietGlassBackdrop.current != null
+                val useLiveLiquidLens =
+                    glassEnabled && liquidGlass && hasParentBackdrop && glassPolicy.allowLiveRefraction
+                val barLensBackdrop = rememberQuietGlassLensBackdrop()
+                val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
+                val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
+                val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.74f) ?: MaterialTheme.colorScheme.onSurfaceVariant
 
                 Box(
                     modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
                 ) {
-                    // Base floating glass bar pill
-                    QuietGlassSurface(
-                        chrome = chrome,
-                        shape = CircleShape,
-                        color = chrome.surface,
-                        contentColor = chrome.ink,
-                        border = BorderStroke(0.5.dp, chrome.borderSubtle),
-                        shadowElevation = 14.dp,
-                        modifier = Modifier.matchParentSize(),
-                    ) {
-                        val currentInk = LocalQuietGlassContentColor.current
-                        LaunchedEffect(currentInk) {
-                            resolvedAdaptiveInk = currentInk
-                        }
-                    }
-
-                    val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
-                    val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
-                    val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.74f) ?: MaterialTheme.colorScheme.onSurfaceVariant
-
-                    // Unclipped interactive layer so the moving Liquid Glass droplet can swell larger than the bar
-                    BoxWithConstraints(
+                    // Capture both the base floating glass bar and the tab icons/labels so the top-layer
+                    // Liquid Glass droplet can optically refract and magnify them as it slides.
+                    Box(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                                .pointerInput(tabs.size, tabs.map { it.key }) {
-                                    val count = tabs.size.coerceAtLeast(1)
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { offset ->
-                                            if (size.width > 0) {
-                                                val slotW = size.width.toFloat() / count
-                                                dragIndex = ((offset.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
-                                            }
-                                        },
-                                        onHorizontalDrag = { change, _ ->
-                                            change.consume()
-                                            if (size.width > 0) {
-                                                val slotW = size.width.toFloat() / count
-                                                dragIndex =
-                                                    ((change.position.x / slotW) - 0.5f)
-                                                        .coerceIn(0f, (count - 1).toFloat())
-                                            }
-                                        },
-                                        onDragCancel = { dragIndex = null },
-                                        onDragEnd = {
-                                            val finalIdx =
-                                                dragIndex
-                                                    ?.let { kotlin.math.round(it).toInt() }
-                                                    ?.coerceIn(0, tabs.lastIndex)
-                                            dragIndex = null
-                                            if (finalIdx != null && finalIdx != selectedIndex) {
-                                                tabs[finalIdx].onClick()
-                                            }
-                                        },
-                                    )
-                                },
+                                .captureQuietGlassLensBackdrop(barLensBackdrop, enabled = useLiveLiquidLens),
                     ) {
-                        val tabCount = tabs.size.coerceAtLeast(1)
-                        val slotWidth = maxWidth / tabCount
-                        val slotWidthPx = with(density) { slotWidth.toPx() }
-                        // Spring-animated, expanding Liquid Glass lens droplet behind the active tab
-                        QuietGlassLensPill(
-                            isBackdropDark = isBackdropDark,
-                            expandProgress = lensExpand,
+                        // Base floating glass bar pill
+                        QuietGlassSurface(
+                            chrome = chrome,
+                            shape = CircleShape,
+                            color = chrome.surface,
+                            contentColor = chrome.ink,
+                            border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                            shadowElevation = 14.dp,
+                            modifier = Modifier.matchParentSize(),
+                        ) {
+                            val currentInk = LocalQuietGlassContentColor.current
+                            LaunchedEffect(currentInk) {
+                                resolvedAdaptiveInk = currentInk
+                            }
+                        }
+
+                        BoxWithConstraints(
                             modifier =
                                 Modifier
-                                    .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
-                                    .width(slotWidth)
-                                    .height(48.dp)
-                                    .graphicsLayer {
-                                        scaleX = lensScaleX
-                                        scaleY = lensScaleY
-                                        clip = false
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .pointerInput(tabs.size, tabs.map { it.key }) {
+                                        val count = tabs.size.coerceAtLeast(1)
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { offset ->
+                                                if (size.width > 0) {
+                                                    val slotW = size.width.toFloat() / count
+                                                    dragIndex = ((offset.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                                }
+                                            },
+                                            onHorizontalDrag = { change, _ ->
+                                                change.consume()
+                                                if (size.width > 0) {
+                                                    val slotW = size.width.toFloat() / count
+                                                    dragIndex =
+                                                        ((change.position.x / slotW) - 0.5f)
+                                                            .coerceIn(0f, (count - 1).toFloat())
+                                                }
+                                            },
+                                            onDragCancel = { dragIndex = null },
+                                            onDragEnd = {
+                                                val finalIdx =
+                                                    dragIndex
+                                                        ?.let { kotlin.math.round(it).toInt() }
+                                                        ?.coerceIn(0, tabs.lastIndex)
+                                                dragIndex = null
+                                                if (finalIdx != null && finalIdx != selectedIndex) {
+                                                    tabs[finalIdx].onClick()
+                                                }
+                                            },
+                                        )
                                     },
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            tabs.forEachIndexed { idx, tab ->
-                                val isActive = if (isDragging) kotlin.math.round(targetIndex).toInt() == idx else idx == selectedIndex
-                                val itemLiftScale = if (!glassPolicy.reduceMotion && isActive) 1f + 0.06f * lensExpand else 1f
-                                LibraryBarItem(
-                                    icon = tab.icon,
-                                    label = tab.label,
-                                    selected = isActive,
-                                    selectedColor = selectedColor,
-                                    unselectedColor = unselectedColor,
-                                    floatingPill = true,
-                                    reduceMotion = glassPolicy.reduceMotion,
-                                    onClick = tab.onClick,
+                            if (!useLiveLiquidLens) {
+                                val tabCount = tabs.size.coerceAtLeast(1)
+                                val slotWidth = maxWidth / tabCount
+                                val slotWidthPx = with(density) { slotWidth.toPx() }
+                                QuietGlassLensPill(
+                                    isBackdropDark = isBackdropDark,
+                                    expandProgress = lensExpand,
                                     modifier =
                                         Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
+                                            .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
+                                            .width(slotWidth)
+                                            .height(48.dp)
                                             .graphicsLayer {
-                                                scaleX = itemLiftScale
-                                                scaleY = itemLiftScale
+                                                scaleX = lensScaleX
+                                                scaleY = lensScaleY
+                                                clip = false
                                             },
                                 )
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                tabs.forEachIndexed { idx, tab ->
+                                    val isActive = if (isDragging) kotlin.math.round(targetIndex).toInt() == idx else idx == selectedIndex
+                                    val itemLiftScale = if (!glassPolicy.reduceMotion && isActive) 1f + 0.06f * lensExpand else 1f
+                                    LibraryBarItem(
+                                        icon = tab.icon,
+                                        label = tab.label,
+                                        selected = isActive,
+                                        selectedColor = selectedColor,
+                                        unselectedColor = unselectedColor,
+                                        floatingPill = true,
+                                        reduceMotion = glassPolicy.reduceMotion,
+                                        onClick = tab.onClick,
+                                        modifier =
+                                            Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .graphicsLayer {
+                                                    scaleX = itemLiftScale
+                                                    scaleY = itemLiftScale
+                                                },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (useLiveLiquidLens) {
+                        // Unclipped top-layer Liquid Glass droplet refracting the bar + tab items beneath it
+                        BoxWithConstraints(
+                            modifier =
+                                Modifier
+                                    .matchParentSize()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                        ) {
+                            val tabCount = tabs.size.coerceAtLeast(1)
+                            val slotWidth = maxWidth / tabCount
+                            val slotWidthPx = with(density) { slotWidth.toPx() }
+                            QuietGlassLensPill(
+                                isBackdropDark = isBackdropDark,
+                                expandProgress = lensExpand,
+                                lensBackdrop = barLensBackdrop,
+                                modifier =
+                                    Modifier
+                                        .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
+                                        .width(slotWidth)
+                                        .height(48.dp)
+                                        .graphicsLayer {
+                                            scaleX = lensScaleX
+                                            scaleY = lensScaleY
+                                            clip = false
+                                        },
+                            )
                         }
                     }
                 }

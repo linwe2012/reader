@@ -300,6 +300,25 @@ fun rememberQuietGlassBackdropState(): QuietGlassBackdropState {
     return remember(layer, vitroBackdrop) { QuietGlassBackdropState(layer, vitroBackdrop) }
 }
 
+/** Holds a dedicated Vitro [GlassBackdrop] for a floating optical Liquid Glass lens overlay (e.g. tab bar droplet). */
+@Stable
+class QuietGlassLensBackdropState internal constructor(
+    internal val vitroBackdrop: GlassBackdrop,
+)
+
+/** Creates and remembers a [QuietGlassLensBackdropState] for capturing a bar and its icons beneath a Liquid Glass lens. */
+@Composable
+fun rememberQuietGlassLensBackdrop(): QuietGlassLensBackdropState {
+    val vitroBackdrop = rememberGlassBackdrop()
+    return remember(vitroBackdrop) { QuietGlassLensBackdropState(vitroBackdrop) }
+}
+
+/** Records the composable subtree into [state] so a top-layer [QuietGlassLensPill] can refract it live. */
+fun Modifier.captureQuietGlassLensBackdrop(
+    state: QuietGlassLensBackdropState,
+    enabled: Boolean,
+): Modifier = if (enabled) this.glassBackdrop(state.vitroBackdrop) else this
+
 /**
  * Records the reader content layer into [state] when [enabled] is true so sibling overlays can
  * composite a live frosted Gaussian blur and/or real Vitro Liquid Glass backdrop behind their surfaces.
@@ -821,66 +840,85 @@ fun QuietGlassLensPill(
     isBackdropDark: Boolean,
     expandProgress: Float,
     modifier: Modifier = Modifier,
+    lensBackdrop: QuietGlassLensBackdropState? = null,
     glassEnabled: Boolean = LocalQuietGlassEnabled.current,
     liquidGlass: Boolean = LocalQuietGlassLiquid.current,
 ) {
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val expand = if (policy.reduceMotion) 0f else expandProgress.coerceIn(0f, 1f)
     val backdrop = LocalQuietGlassBackdrop.current
+    val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: backdrop?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
-    val rimBrush =
-        remember(isBackdropDark, expand) {
-            if (isBackdropDark) {
-                diagonalGlassRimBrush(
-                    topAlpha = 0.38f + expand * 0.22f,
-                    midAlpha = 0.08f + expand * 0.06f,
-                    bottomAlpha = 0.22f + expand * 0.18f,
-                )
-            } else {
-                diagonalGlassRimBrush(
-                    topAlpha = 0.82f + expand * 0.14f,
-                    midAlpha = 0.22f + expand * 0.10f,
-                    bottomAlpha = 0.54f + expand * 0.18f,
-                )
-            }
-        }
-    if (glassEnabled && liquidGlass && backdrop != null && policy.allowLiveRefraction) {
+    if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction) {
         val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
         val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
         val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
+        val isTopLayerLens = lensBackdrop != null
         val lensTint =
             if (isBackdropDark) {
-                Color.White.copy(alpha = 0.15f + expand * 0.08f)
+                Color.White.copy(alpha = 0.07f + expand * 0.03f)
             } else {
-                Color.White.copy(alpha = 0.36f + expand * 0.18f)
+                Color.White.copy(alpha = 0.10f + expand * 0.05f)
             }
         val glassConfig =
-            remember(refractionNorm, dispersionNorm, highlightBase, expand, lensTint) {
+            remember(refractionNorm, dispersionNorm, highlightBase, expand, lensTint, isTopLayerLens) {
                 Glass.Regular.copy(
-                    blurRadius = (2.5f * (1f - expand * 0.65f)).coerceAtLeast(0.5f).dp,
-                    refractionHeight = (6f + refractionNorm * 6f + expand * 6f).coerceIn(6f, 18f).dp,
-                    refractionAmount = (8f + refractionNorm * 10f + expand * 6f).coerceIn(8f, 24f).dp,
-                    dispersion = (dispersionNorm * 0.6f).coerceIn(0f, 0.6f),
+                    blurRadius = if (isTopLayerLens) 0.dp else (1.0f * (1f - expand * 0.8f)).coerceAtLeast(0f).dp,
+                    refractionHeight = (11f + refractionNorm * 7f + expand * 6f).coerceIn(11f, 24f).dp,
+                    refractionAmount = (18f + refractionNorm * 14f + expand * 14f).coerceIn(18f, 44f).dp,
+                    dispersion = (0.24f + dispersionNorm * 0.28f + expand * 0.20f).coerceIn(0.24f, 0.60f),
                     dimming = 0f,
                     tint = lensTint,
-                    highlightIntensity = (highlightBase + 0.15f + expand * 0.45f).coerceIn(0f, 1.5f),
-                    shadowRadius = (3f + expand * 10f).dp,
-                    shadowOpacity = (0.12f + expand * 0.16f).coerceIn(0f, 0.35f),
+                    highlightIntensity = (highlightBase + 0.32f + expand * 0.35f).coerceIn(0.95f, 1.5f),
+                    shadowRadius = (4f + expand * 10f).dp,
+                    shadowOpacity = (0.14f + expand * 0.16f).coerceIn(0f, 0.32f),
                     appearance = GlassAppearance.Automatic,
                 )
+            }
+        val subtleRim =
+            remember(isBackdropDark, expand) {
+                if (isBackdropDark) {
+                    diagonalGlassRimBrush(
+                        topAlpha = 0.20f + expand * 0.10f,
+                        midAlpha = 0.04f,
+                        bottomAlpha = 0.12f + expand * 0.08f,
+                    )
+                } else {
+                    diagonalGlassRimBrush(
+                        topAlpha = 0.36f + expand * 0.12f,
+                        midAlpha = 0.08f,
+                        bottomAlpha = 0.20f + expand * 0.10f,
+                    )
+                }
             }
         CompositionLocalProvider(LocalGlassDarkTheme provides isBackdropDark) {
             Box(
                 modifier =
                     modifier
                         .glassEffect(
-                            backdrop = backdrop.vitroBackdrop,
+                            backdrop = effectiveVitroBackdrop,
                             glass = glassConfig,
                             shape = CircleShape,
-                        ).border(0.65.dp, rimBrush, CircleShape),
+                        ).border(0.5.dp, subtleRim, CircleShape),
             )
         }
     } else {
+        val rimBrush =
+            remember(isBackdropDark, expand) {
+                if (isBackdropDark) {
+                    diagonalGlassRimBrush(
+                        topAlpha = 0.38f + expand * 0.22f,
+                        midAlpha = 0.08f + expand * 0.06f,
+                        bottomAlpha = 0.22f + expand * 0.18f,
+                    )
+                } else {
+                    diagonalGlassRimBrush(
+                        topAlpha = 0.82f + expand * 0.14f,
+                        midAlpha = 0.22f + expand * 0.10f,
+                        bottomAlpha = 0.54f + expand * 0.18f,
+                    )
+                }
+            }
         val lensFill =
             if (isBackdropDark) {
                 Color.White.copy(alpha = 0.18f + expand * 0.08f)
