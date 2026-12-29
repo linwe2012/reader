@@ -311,7 +311,7 @@ private fun CondensedReaderSchematic(
 
     val shellShape = RoundedCornerShape(18.dp)
     val screenShape = RoundedCornerShape(13.dp)
-    val statusAlpha by animateFloatAsState(if (showStatus) 1f else 0.25f, label = "status alpha")
+    val statusAlpha by animateFloatAsState(if (showStatus) 1f else 0.10f, label = "status alpha")
     val brightnessAlpha by animateFloatAsState(if (showBrightness) 1f else 0.16f, label = "brightness alpha")
     val footerAlpha by animateFloatAsState(if (showFooter) 1f else 0.2f, label = "footer alpha")
     val bottomAlpha by animateFloatAsState(if (showBottomBar) 1f else 0.2f, label = "bottom alpha")
@@ -348,7 +348,7 @@ private fun CondensedReaderSchematic(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(18.dp)
+                        .height(12.dp)
                         .alpha(statusAlpha)
                         .background(if (showStatus) barColor else Color.Transparent)
                         .padding(horizontal = 7.dp)
@@ -362,8 +362,8 @@ private fun CondensedReaderSchematic(
                     text = "9:41", // i18n-ignore
                     style =
                         TextStyle(
-                            fontSize = 6.sp,
-                            lineHeight = 6.sp,
+                            fontSize = 5.5.sp,
+                            lineHeight = 5.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             platformStyle = miniPlatformStyle,
                             lineHeightStyle = miniTextLineHeightStyle,
@@ -373,11 +373,11 @@ private fun CondensedReaderSchematic(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    MiniSignalBars(color = chrome.ink.copy(alpha = 0.8f), height = 5.2.dp)
-                    MiniWifiIcon(color = chrome.ink.copy(alpha = 0.8f), height = 5.2.dp)
-                    MiniBatteryIcon(color = chrome.ink.copy(alpha = 0.8f), fillFraction = 0.82f, height = 5.2.dp)
+                    MiniSignalBars(color = chrome.ink.copy(alpha = 0.8f), height = 4.6.dp)
+                    MiniWifiIcon(color = chrome.ink.copy(alpha = 0.8f), height = 4.6.dp)
+                    MiniBatteryIcon(color = chrome.ink.copy(alpha = 0.8f), fillFraction = 0.82f, height = 4.6.dp)
                 }
             }
 

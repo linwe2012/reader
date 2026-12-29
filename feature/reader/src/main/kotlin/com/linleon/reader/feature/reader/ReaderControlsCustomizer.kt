@@ -219,18 +219,12 @@ internal fun ReaderControlIcon(
         ReaderControlItem.CHAPTERS ->
             Icon(Lucide.List, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.STYLE ->
-            Box(
+            Icon(
+                imageVector = AppearanceAaIcon,
+                contentDescription = label,
+                tint = tint,
                 modifier = Modifier.size(iconSize),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Aa", // i18n-ignore
-                    fontSize = (iconSize.value * 0.72f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tint,
-                    maxLines = 1,
-                )
-            }
+            )
         ReaderControlItem.LIGHTING ->
             Icon(Lucide.Sun, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.VOICE ->
@@ -253,6 +247,40 @@ internal fun ReaderControlIcon(
         ReaderControlItem.HEADINGS ->
             Icon(Lucide.Heading, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
     }
+}
+
+/** Lucide-style vector `Aa` icon matching the stroke weight and vertical centering of neighboring toolbar icons. */
+private val AppearanceAaIcon: ImageVector by lazy {
+    ImageVector
+        .Builder(
+            name = "AppearanceAa",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            // Capital A (left)
+            moveTo(3f, 17f)
+            lineTo(7.5f, 7f)
+            lineTo(12f, 17f)
+            moveTo(4.7f, 13.6f)
+            lineTo(10.3f, 13.6f)
+            // Lowercase a (right)
+            moveTo(20.5f, 17f)
+            lineTo(20.5f, 12.2f)
+            curveTo(20.5f, 10.6f, 19.3f, 9.7f, 17.6f, 9.7f)
+            curveTo(16.6f, 9.7f, 15.8f, 10.0f, 15.3f, 10.5f)
+            moveTo(20.5f, 13.2f)
+            lineTo(17.2f, 13.2f)
+            curveTo(15.6f, 13.2f, 14.7f, 14.0f, 14.7f, 15.1f)
+            curveTo(14.7f, 16.3f, 15.6f, 17.1f, 17.1f, 17.1f)
+            curveTo(18.6f, 17.1f, 19.9f, 16.3f, 20.5f, 15.0f)
+        }.build()
 }
 
 /** Custom solid filled bookmark with a clean checkmark cutout (Lucide only provides outline icons). */
