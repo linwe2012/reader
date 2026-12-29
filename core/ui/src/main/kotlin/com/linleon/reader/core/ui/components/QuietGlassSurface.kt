@@ -1154,7 +1154,19 @@ fun Modifier.quietLiquidGlassActiveLens(
     shape: CornerBasedShape,
     chrome: QuietChromeTokens,
     lensBackdrop: QuietGlassLensBackdropState? = null,
-): Modifier = quietLiquidGlassActiveLens(active = active, shape = shape, isDark = chrome.isDark, lensBackdrop = lensBackdrop)
+    maxRefractionHeightDp: Float = 20f,
+    maxRefractionAmountDp: Float = 36f,
+    expandProgress: Float = 1f,
+): Modifier =
+    quietLiquidGlassActiveLens(
+        active = active,
+        shape = shape,
+        isDark = chrome.isDark,
+        lensBackdrop = lensBackdrop,
+        maxRefractionHeightDp = maxRefractionHeightDp,
+        maxRefractionAmountDp = maxRefractionAmountDp,
+        expandProgress = expandProgress,
+    )
 
 @Composable
 fun Modifier.quietLiquidGlassActiveLens(
@@ -1162,39 +1174,41 @@ fun Modifier.quietLiquidGlassActiveLens(
     shape: CornerBasedShape,
     isDark: Boolean,
     lensBackdrop: QuietGlassLensBackdropState? = null,
+    maxRefractionHeightDp: Float = 20f,
+    maxRefractionAmountDp: Float = 36f,
+    expandProgress: Float = 1f,
 ): Modifier {
-    if (!active) return this
+    val expand = expandProgress.coerceIn(0f, 1f)
+    if (!active || expand <= 0.01f) return this
     val outerBackdrop = LocalQuietGlassBackdrop.current
     val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: outerBackdrop?.vitroBackdrop
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val styleConfig = LocalQuietGlassConfig.current
     val rimBrush =
         diagonalGlassRimBrush(
-            topAlpha = if (isDark) 0.42f else 0.88f,
-            midAlpha = if (isDark) 0.14f else 0.32f,
-            bottomAlpha = if (isDark) 0.30f else 0.64f,
+            topAlpha = (if (isDark) 0.42f else 0.90f) * expand,
+            midAlpha = (if (isDark) 0.14f else 0.34f) * expand,
+            bottomAlpha = (if (isDark) 0.30f else 0.66f) * expand,
         )
     if (effectiveVitroBackdrop != null && policy.allowLiveRefraction) {
         val glassState = rememberGlassEffectState()
         val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
+        val effHeightDp = (styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp) * expand)
+        val effAmountDp = ((styleConfig.liquidLensRefraction * 40f).coerceIn(0f, maxRefractionAmountDp) * expand)
+        val effDispersion = (styleConfig.liquidLensDispersion * 0.65f * expand).coerceIn(0f, 0.65f)
+        val effHighlight = (styleConfig.liquidLensHighlight * 0.75f * expand).coerceIn(0f, 1.15f)
         val lensGlass =
-            remember(
-                styleConfig.liquidLensRefractionHeightDp,
-                styleConfig.liquidLensRefraction,
-                styleConfig.liquidLensDispersion,
-                styleConfig.liquidLensHighlight,
-                glassAppearance,
-            ) {
+            remember(effHeightDp, effAmountDp, effDispersion, effHighlight, glassAppearance) {
                 Glass.Clear.copy(
                     blurRadius = 0.dp,
-                    refractionHeight = styleConfig.liquidLensRefractionHeightDp.coerceIn(12f, 32f).dp,
-                    refractionAmount = (styleConfig.liquidLensRefraction * 44f).coerceIn(10f, 44f).dp,
-                    dispersion = (styleConfig.liquidLensDispersion * 0.7f).coerceIn(0f, 0.7f),
+                    refractionHeight = effHeightDp.dp,
+                    refractionAmount = effAmountDp.dp,
+                    dispersion = effDispersion,
                     dimming = 0f,
                     tint = Color.Unspecified,
-                    highlightIntensity = (styleConfig.liquidLensHighlight * 0.85f).coerceIn(0.25f, 1.25f),
-                    shadowRadius = 8.dp,
-                    shadowOpacity = 0.20f,
+                    highlightIntensity = effHighlight,
+                    shadowRadius = 0.dp,
+                    shadowOpacity = 0f,
                     appearance = glassAppearance,
                 )
             }
@@ -1206,8 +1220,8 @@ fun Modifier.quietLiquidGlassActiveLens(
                 state = glassState,
             ).border(BorderStroke(1.dp, rimBrush), shape)
     }
-    val topAlpha = if (isDark) 0.22f else 0.38f
-    val bottomAlpha = if (isDark) 0.06f else 0.10f
+    val topAlpha = (if (isDark) 0.22f else 0.38f) * expand
+    val bottomAlpha = (if (isDark) 0.06f else 0.10f) * expand
     return this
         .clip(shape)
         .background(
@@ -1221,6 +1235,47 @@ fun Modifier.quietLiquidGlassActiveLens(
                 ),
             shape = shape,
         ).border(BorderStroke(1.dp, rimBrush), shape)
+}
+
+/**
+ * Applies a real Vitro [Glass.Regular] Liquid Glass surface directly against a local
+ * [QuietGlassLensBackdropState] (used by in-window floating toolbars like the Reader
+ * text-selection toolbar so feature modules don't need a direct Vitro dependency).
+ */
+@Composable
+fun Modifier.quietLiquidGlassLensBackdropPanel(
+    backdrop: QuietGlassLensBackdropState,
+    shape: CornerBasedShape,
+    surfaceColor: Color,
+    isDark: Boolean,
+    shadowRadius: Dp = 12.dp,
+): Modifier {
+    val styleConfig = LocalQuietGlassConfig.current
+    val glassState = rememberGlassEffectState()
+    val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
+    val tintSource = styleConfig.tintColor ?: surfaceColor
+    val tintAlpha = ((1f - styleConfig.liquidTransparency) * 0.66f).coerceIn(0.18f, 0.72f)
+    val panelGlass =
+        remember(styleConfig, tintSource, tintAlpha, glassAppearance, shadowRadius) {
+            Glass.Regular.copy(
+                blurRadius = styleConfig.liquidBlurRadiusDp.coerceIn(0f, 36f).dp,
+                refractionHeight = styleConfig.liquidRefractionHeightDp.coerceIn(0f, 20f).dp,
+                refractionAmount = (styleConfig.liquidRefraction * 28f).coerceIn(0f, 28f).dp,
+                dispersion = (styleConfig.liquidDispersion * 0.5f).coerceIn(0f, 0.5f),
+                dimming = styleConfig.liquidDimLevel.coerceIn(0f, 0.6f),
+                tint = tintSource.copy(alpha = tintAlpha),
+                highlightIntensity = styleConfig.liquidHighlight.coerceIn(0f, 1.4f),
+                shadowRadius = shadowRadius,
+                shadowOpacity = 0.22f,
+                appearance = glassAppearance,
+            )
+        }
+    return this.glassEffect(
+        backdrop = backdrop.vitroBackdrop,
+        glass = panelGlass,
+        shape = shape,
+        state = glassState,
+    )
 }
 
 private val DEFAULT_GLASS_BLUR_RADIUS = 22.dp

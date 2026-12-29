@@ -147,6 +147,19 @@ fun QuietSoftSwitch(
         label = "quiet switch track",
     )
     val glassActive = enabled && (isActive || isTransitioning) && useLiquidGlass
+    val glassExpand by animateFloatAsState(
+        targetValue = if (glassActive) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet switch glass expand",
+    )
+    val opaqueBackdropBg =
+        if (chrome.card.alpha >= 0.99f) {
+            chrome.card
+        } else if (chrome.isDark) {
+            Color(0xFF232220)
+        } else {
+            Color(0xFFF6F4F0)
+        }
     val thumbWidth by animateDpAsState(
         targetValue = if (glassActive) 34.dp else 18.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
@@ -212,25 +225,36 @@ fun QuietSoftSwitch(
         Box(
             modifier =
                 Modifier
-                    .matchParentSize()
+                    .requiredSize(width = 50.dp, height = 34.dp)
                     .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
-                    .clip(CircleShape)
-                    .background(trackColor),
-        )
+                    .background(opaqueBackdropBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(width = 38.dp, height = 22.dp)
+                        .clip(CircleShape)
+                        .background(trackColor),
+            )
+        }
         Box(
             modifier =
                 Modifier
                     .offset(x = thumbOffset)
                     .requiredSize(width = thumbWidth, height = thumbHeight)
                     .then(
-                        if (glassActive) {
+                        if (glassExpand > 0.02f) {
                             Modifier
-                                .shadow(6.dp, CircleShape)
+                                .shadow(4.dp, CircleShape)
                                 .quietLiquidGlassActiveLens(
                                     active = true,
                                     shape = CircleShape,
                                     chrome = chrome,
                                     lensBackdrop = lensBackdrop,
+                                    maxRefractionHeightDp = 9f,
+                                    maxRefractionAmountDp = 18f,
+                                    expandProgress = glassExpand,
                                 )
                         } else {
                             Modifier
@@ -346,8 +370,8 @@ fun QuietThinSlider(
                             val touchSlop = viewConfiguration.touchSlop
                             var dragged = false
                             try {
-                                if (downNearDefault && defaultValue != null) {
-                                    currentOnChange(defaultValue)
+                                if (downNearDefault) {
+                                    defaultValue?.let { currentOnChange(it) }
                                 } else {
                                     val initialFrac = xToFraction(down.position.x)
                                     currentOnChange(valueRange.start + initialFrac * span)
@@ -377,6 +401,17 @@ fun QuietThinSlider(
                         }
                     },
         ) {
+            if (useVitroLens) {
+                val opaqueBg =
+                    if (chrome.card.alpha >= 0.99f) {
+                        chrome.card
+                    } else if (chrome.isDark) {
+                        Color(0xFF232220)
+                    } else {
+                        Color(0xFFF6F4F0)
+                    }
+                drawRect(color = opaqueBg)
+            }
             val trackHeight = 4.dp.toPx()
             val thumbRadius = 7.5.dp.toPx()
             val ringStroke = 2.dp.toPx()
@@ -470,12 +505,15 @@ fun QuietThinSlider(
                         .offset(x = thumbCenterXDp - glassThumbWidth / 2f)
                         .requiredSize(width = glassThumbWidth, height = glassThumbHeight)
                         .graphicsLayer { alpha = glassThumbAlpha }
-                        .shadow(6.dp, CircleShape)
+                        .shadow(4.dp, CircleShape)
                         .quietLiquidGlassActiveLens(
                             active = true,
                             shape = CircleShape,
                             chrome = chrome,
                             lensBackdrop = lensBackdrop,
+                            maxRefractionHeightDp = 9f,
+                            maxRefractionAmountDp = 20f,
+                            expandProgress = glassThumbAlpha,
                         ),
             )
         }
@@ -650,14 +688,27 @@ fun QuietSegmentedControl(
         }
     }
     val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
+    val lensExpand by animateFloatAsState(
+        targetValue = if (glassPillActive) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet segmented lens expand",
+    )
+    val opaqueBackdropBg =
+        if (chrome.card.alpha >= 0.99f) {
+            chrome.card
+        } else if (chrome.isDark) {
+            Color(0xFF232220)
+        } else {
+            Color(0xFFF6F4F0)
+        }
     val pillScaleX by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.10f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
+        targetValue = if (glassPillActive) 1.06f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
         label = "quiet segmented pill scaleX",
     )
     val pillScaleY by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.28f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
+        targetValue = if (glassPillActive) 1.18f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
         label = "quiet segmented pill scaleY",
     )
 
@@ -710,11 +761,12 @@ fun QuietSegmentedControl(
                 Modifier
                     .fillMaxWidth()
                     .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
-                    .clip(trackShape)
+                    .then(if (useVitroLens) Modifier.background(opaqueBackdropBg) else Modifier)
                     .background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
-            if (rowHeightPx > 0 && !glassPillActive) {
+            val restPillAlpha = (1f - lensExpand).coerceIn(0f, 1f)
+            if (rowHeightPx > 0 && restPillAlpha > 0.02f) {
                 Surface(
                     shape = pillShape,
                     color = pillFill,
@@ -725,7 +777,8 @@ fun QuietSegmentedControl(
                         Modifier
                             .offset(x = pillOffset)
                             .width(segmentWidth)
-                            .height(with(density) { rowHeightPx.toDp() }),
+                            .height(with(density) { rowHeightPx.toDp() })
+                            .graphicsLayer { alpha = restPillAlpha },
                 ) {}
             }
             Row(
@@ -758,7 +811,7 @@ fun QuietSegmentedControl(
                 }
             }
         }
-        if (rowHeightPx > 0 && glassPillActive) {
+        if (rowHeightPx > 0 && lensExpand > 0.02f) {
             Box(
                 modifier =
                     Modifier
@@ -769,12 +822,15 @@ fun QuietSegmentedControl(
                         .graphicsLayer {
                             scaleX = pillScaleX
                             scaleY = pillScaleY
-                        }.shadow(6.dp, pillShape)
+                        }.shadow(4.dp, pillShape)
                         .quietLiquidGlassActiveLens(
                             active = true,
                             shape = pillShape,
                             chrome = chrome,
                             lensBackdrop = lensBackdrop,
+                            maxRefractionHeightDp = 6f,
+                            maxRefractionAmountDp = 10f,
+                            expandProgress = lensExpand,
                         ),
             )
         }
@@ -853,14 +909,27 @@ private fun CompactQuietSegmentedControl(
         }
     }
     val glassPillActive = (isInteracting || isTransitioning) && useLiquidGlass
+    val lensExpand by animateFloatAsState(
+        targetValue = if (glassPillActive) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        label = "quiet compact segmented lens expand",
+    )
+    val opaqueBackdropBg =
+        if (chrome.card.alpha >= 0.99f) {
+            chrome.card
+        } else if (chrome.isDark) {
+            Color(0xFF232220)
+        } else {
+            Color(0xFFF6F4F0)
+        }
     val pillScaleX by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.10f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
+        targetValue = if (glassPillActive) 1.06f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
         label = "quiet compact segmented pill scaleX",
     )
     val pillScaleY by animateFloatAsState(
-        targetValue = if (glassPillActive) 1.28f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
+        targetValue = if (glassPillActive) 1.18f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
         label = "quiet compact segmented pill scaleY",
     )
     val targetOffsetDp =
@@ -931,11 +1000,12 @@ private fun CompactQuietSegmentedControl(
             modifier =
                 Modifier
                     .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useVitroLens)
-                    .clip(trackShape)
+                    .then(if (useVitroLens) Modifier.background(opaqueBackdropBg) else Modifier)
                     .background(trackFill, trackShape)
                     .padding(3.dp),
         ) {
-            if (rowHeightPx > 0 && pillWidth > 0.dp && !glassPillActive) {
+            val restPillAlpha = (1f - lensExpand).coerceIn(0f, 1f)
+            if (rowHeightPx > 0 && pillWidth > 0.dp && restPillAlpha > 0.02f) {
                 Surface(
                     shape = pillShape,
                     color = pillFill,
@@ -946,7 +1016,8 @@ private fun CompactQuietSegmentedControl(
                         Modifier
                             .offset(x = pillOffset)
                             .width(pillWidth)
-                            .height(with(density) { rowHeightPx.toDp() }),
+                            .height(with(density) { rowHeightPx.toDp() })
+                            .graphicsLayer { alpha = restPillAlpha },
                 ) {}
             }
             Row(
@@ -983,7 +1054,7 @@ private fun CompactQuietSegmentedControl(
                 }
             }
         }
-        if (rowHeightPx > 0 && pillWidth > 0.dp && glassPillActive) {
+        if (rowHeightPx > 0 && pillWidth > 0.dp && lensExpand > 0.02f) {
             Box(
                 modifier =
                     Modifier
@@ -994,12 +1065,15 @@ private fun CompactQuietSegmentedControl(
                         .graphicsLayer {
                             scaleX = pillScaleX
                             scaleY = pillScaleY
-                        }.shadow(6.dp, pillShape)
+                        }.shadow(4.dp, pillShape)
                         .quietLiquidGlassActiveLens(
                             active = true,
                             shape = pillShape,
                             chrome = chrome,
                             lensBackdrop = lensBackdrop,
+                            maxRefractionHeightDp = 6f,
+                            maxRefractionAmountDp = 10f,
+                            expandProgress = lensExpand,
                         ),
             )
         }

@@ -1,16 +1,22 @@
 package com.linleon.reader.core.ui.components
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -18,29 +24,145 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import kotlin.math.roundToInt
 
 /** Standard icon size shared by every item inside [QuietPopupMenu]. */
 val QUIET_POPUP_MENU_ICON_SIZE: Dp = 20.dp
 
 private val QUIET_POPUP_MENU_ICON_SLOT_SIZE: Dp = 22.dp
 private val QUIET_POPUP_MENU_MIN_WIDTH: Dp = 236.dp
+private val QUIET_POPUP_MENU_MAX_WIDTH: Dp = 292.dp
 private val QUIET_POPUP_MENU_ITEM_MIN_HEIGHT: Dp = 48.dp
 
+/** Active in-window Liquid Glass popup menu registered with [QuietPopupOverlayHost]. */
+internal data class ActiveQuietPopup(
+    val id: Any,
+    val anchorBoundsInRoot: Rect,
+    val chrome: QuietChromeTokens,
+    val backdrop: QuietGlassBackdropState,
+    val styleConfig: QuietGlassStyleConfig,
+    val onDismissRequest: () -> Unit,
+    val content: @Composable ColumnScope.() -> Unit,
+)
+
+/** Host state allowing [QuietPopupMenu] to render in-window with real Vitro Liquid Glass. */
+@Stable
+class QuietPopupOverlayState {
+    internal var activePopup by mutableStateOf<ActiveQuietPopup?>(null)
+}
+
+/** Provides an in-window overlay host so [QuietPopupMenu] can refract live screen backdrops. */
+val LocalQuietPopupOverlay = compositionLocalOf<QuietPopupOverlayState?> { null }
+
 /**
- * Centralized pop-up menu container styled with Quiet Reader chrome tokens so every menu
- * across the reader shares the same width, corner radius, border, and elevation.
+ * Full-screen in-window overlay host mounted at the top of the Activity window. Renders any
+ * active Liquid Glass [QuietPopupMenu] inside a real [QuietGlassSurface] (Large Area config)
+ * without creating a separate Android PopupWindow or blurring the rest of the screen.
+ */
+@Composable
+fun QuietPopupOverlayHost(
+    state: QuietPopupOverlayState,
+    modifier: Modifier = Modifier,
+) {
+    val popup = state.activePopup ?: return
+    val density = LocalDensity.current
+    var menuSize by remember(popup.id) { mutableStateOf(IntSize.Zero) }
+    val marginPx = with(density) { 12.dp.toPx() }
+    val gapPx = with(density) { 6.dp.toPx() }
+
+    BoxWithConstraints(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .pointerInput(popup.id) {
+                    detectTapGestures { popup.onDismissRequest() }
+                },
+    ) {
+        val hostWidthPx = with(density) { maxWidth.toPx() }
+        val hostHeightPx = with(density) { maxHeight.toPx() }
+        val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { QUIET_POPUP_MENU_MIN_WIDTH.toPx() })
+        val menuH = menuSize.height.toFloat()
+
+        val preferredX =
+            (popup.anchorBoundsInRoot.right - menuW).coerceIn(
+                marginPx,
+                (hostWidthPx - menuW - marginPx).coerceAtLeast(marginPx),
+            )
+        val preferredY =
+            if (popup.anchorBoundsInRoot.bottom + gapPx + menuH <= hostHeightPx - marginPx || menuH <= 1f) {
+                (popup.anchorBoundsInRoot.bottom + gapPx).coerceAtLeast(marginPx)
+            } else {
+                (popup.anchorBoundsInRoot.top - menuH - gapPx).coerceIn(marginPx, (hostHeightPx - menuH - marginPx).coerceAtLeast(marginPx))
+            }
+
+        CompositionLocalProvider(
+            LocalQuietGlassBackdrop provides popup.backdrop,
+            LocalQuietGlassConfig provides popup.styleConfig,
+            LocalQuietGlassEnabled provides true,
+            LocalQuietGlassLiquid provides true,
+        ) {
+            val menuShape = RoundedCornerShape(22.dp)
+            QuietGlassSurface(
+                chrome = popup.chrome,
+                shape = menuShape,
+                color = popup.chrome.surface,
+                contentColor = popup.chrome.ink,
+                isTextOverlay = true,
+                shadowElevation = 18.dp,
+                modifier =
+                    Modifier
+                        .offset { IntOffset(preferredX.roundToInt(), preferredY.roundToInt()) }
+                        .widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH, max = QUIET_POPUP_MENU_MAX_WIDTH)
+                        .heightIn(max = (maxHeight - 96.dp).coerceAtLeast(240.dp))
+                        .onSizeChanged { menuSize = it }
+                        .pointerInput(popup.id) {
+                            detectTapGestures { /* absorb taps inside menu card */ }
+                        },
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp),
+                    content = popup.content,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Centralized pop-up menu container styled with Quiet Reader chrome tokens. When Liquid Glass
+ * is active over a live [LocalQuietGlassBackdrop] and [LocalQuietPopupOverlay] is available,
+ * renders in-window using a real Vitro [QuietGlassSurface] (Large Area) so the menu genuinely
+ * refracts and blurs only its own area over the reading page.
  */
 @Composable
 fun QuietPopupMenu(
@@ -52,6 +174,50 @@ fun QuietPopupMenu(
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
     val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
+    val backdrop = LocalQuietGlassBackdrop.current
+    val overlayState = LocalQuietPopupOverlay.current
+    val styleConfig = LocalQuietGlassConfig.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+
+    val popupId = remember { Any() }
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
+
+    Box(
+        modifier =
+            Modifier
+                .size(0.dp)
+                .onGloballyPositioned { coords ->
+                    anchorBounds = coords.boundsInRoot()
+                },
+    )
+
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+        LaunchedEffect(expanded, anchorBounds, chrome, backdrop, styleConfig, content) {
+            if (expanded) {
+                overlayState.activePopup =
+                    ActiveQuietPopup(
+                        id = popupId,
+                        anchorBoundsInRoot = anchorBounds,
+                        chrome = chrome,
+                        backdrop = backdrop,
+                        styleConfig = styleConfig,
+                        onDismissRequest = onDismissRequest,
+                        content = content,
+                    )
+            } else if (overlayState.activePopup?.id == popupId) {
+                overlayState.activePopup = null
+            }
+        }
+        DisposableEffect(popupId) {
+            onDispose {
+                if (overlayState.activePopup?.id == popupId) {
+                    overlayState.activePopup = null
+                }
+            }
+        }
+        return
+    }
+
     val menuShape = RoundedCornerShape(if (isLiquid) 20.dp else 16.dp)
     DropdownMenu(
         expanded = expanded,
@@ -71,10 +237,7 @@ fun QuietPopupMenu(
             modifier
                 .widthIn(min = QUIET_POPUP_MENU_MIN_WIDTH)
                 .quietLiquidPopupSheen(isDark = chrome.isDark, shape = menuShape, enabled = glassEnabled),
-        content = {
-            ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
-            content()
-        },
+        content = content,
     )
 }
 

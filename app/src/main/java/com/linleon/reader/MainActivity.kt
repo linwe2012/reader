@@ -436,11 +436,17 @@ class MainActivity : AppCompatActivity() {
                             tintColor = parseGlassTintHex(appSettings.overlayGlassTintHex),
                         )
                     }
+                val quietPopupOverlayState =
+                    remember {
+                        com.linleon.reader.core.ui.components
+                            .QuietPopupOverlayState()
+                    }
                 CompositionLocalProvider(
                     LocalCoverLightConfig provides appSettings.coverLightConfig,
                     LocalQuietGlassConfig provides appGlassConfig,
                     LocalQuietGlassLiquid provides
                         (appSettings.effectiveReaderOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS),
+                    com.linleon.reader.core.ui.components.LocalQuietPopupOverlay provides quietPopupOverlayState,
                 ) {
                     val navController = rememberNavController()
                     val scope = rememberCoroutineScope()
@@ -3187,6 +3193,10 @@ class MainActivity : AppCompatActivity() {
                                         .zIndex(10f),
                             )
                         }
+                        com.linleon.reader.core.ui.components.QuietPopupOverlayHost(
+                            state = quietPopupOverlayState,
+                            modifier = Modifier.fillMaxSize().zIndex(20f),
+                        )
                     }
                 }
             }
