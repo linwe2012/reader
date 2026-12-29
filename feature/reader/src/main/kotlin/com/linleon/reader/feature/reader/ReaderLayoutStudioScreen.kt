@@ -703,9 +703,10 @@ private fun CalloutLeaderLinesOverlay(
 private fun MiniSignalBars(
     color: Color,
     height: Dp = 5.5.dp,
+    strokeWidth: Dp = 0.8.dp,
 ) {
     Canvas(modifier = Modifier.size(width = height * 1.28f, height = height)) {
-        val barWidth = size.width / 5.5f
+        val barWidth = strokeWidth.toPx().coerceAtMost(size.width / 4.5f)
         val gap = (size.width - barWidth * 4f) / 3f
         val heights = floatArrayOf(0.35f, 0.56f, 0.78f, 1.0f)
         heights.forEachIndexed { i, frac ->
@@ -714,7 +715,7 @@ private fun MiniSignalBars(
                 color = color,
                 topLeft = Offset(i * (barWidth + gap), size.height - h),
                 size = Size(barWidth, h),
-                cornerRadius = CornerRadius(barWidth * 0.45f, barWidth * 0.45f),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
             )
         }
     }
@@ -724,17 +725,18 @@ private fun MiniSignalBars(
 private fun MiniWifiIcon(
     color: Color,
     height: Dp = 5.5.dp,
+    strokeWidth: Dp = 0.8.dp,
 ) {
     Canvas(modifier = Modifier.size(width = height * 1.28f, height = height)) {
-        val stroke = 0.7.dp.toPx()
+        val stroke = strokeWidth.toPx()
         val cx = size.width / 2f
-        val bottomY = size.height - stroke * 0.4f
+        val bottomY = size.height - stroke * 0.45f
         drawCircle(
             color = color,
-            radius = stroke * 0.7f,
-            center = Offset(cx, bottomY - stroke * 0.35f),
+            radius = stroke * 0.6f,
+            center = Offset(cx, bottomY - stroke * 0.15f),
         )
-        listOf(size.height * 0.48f, size.height * 0.86f).forEach { radius ->
+        listOf(size.height * 0.46f, size.height * 0.86f).forEach { radius ->
             drawArc(
                 color = color,
                 startAngle = -140f,
@@ -753,10 +755,11 @@ private fun MiniBatteryIcon(
     color: Color,
     fillFraction: Float,
     height: Dp = 5.5.dp,
+    strokeWidth: Dp = 0.8.dp,
 ) {
     Canvas(modifier = Modifier.size(width = height * 1.9f, height = height)) {
-        val stroke = 0.65.dp.toPx()
-        val nubWidth = 0.9.dp.toPx()
+        val stroke = strokeWidth.toPx()
+        val nubWidth = stroke
         val nubGap = 0.45.dp.toPx()
         val bodyWidth = size.width - nubWidth - nubGap
         drawRoundRect(
@@ -766,21 +769,21 @@ private fun MiniBatteryIcon(
             cornerRadius = CornerRadius(1.0.dp.toPx(), 1.0.dp.toPx()),
             style = Stroke(width = stroke),
         )
-        val innerPad = stroke * 1.5f
+        val innerPad = stroke * 1.35f
         val innerW = (bodyWidth - innerPad * 2f).coerceAtLeast(1f) * fillFraction.coerceIn(0f, 1f)
         val innerH = (size.height - innerPad * 2f).coerceAtLeast(1f)
         drawRoundRect(
             color = color,
             topLeft = Offset(innerPad, innerPad),
             size = Size(innerW, innerH),
-            cornerRadius = CornerRadius(0.5.dp.toPx(), 0.5.dp.toPx()),
+            cornerRadius = CornerRadius(0.45.dp.toPx(), 0.45.dp.toPx()),
         )
         val nubH = size.height * 0.42f
         drawRoundRect(
             color = color,
             topLeft = Offset(bodyWidth + nubGap, (size.height - nubH) / 2f),
             size = Size(nubWidth, nubH),
-            cornerRadius = CornerRadius(0.45.dp.toPx(), 0.45.dp.toPx()),
+            cornerRadius = CornerRadius(0.4.dp.toPx(), 0.4.dp.toPx()),
         )
     }
 }
