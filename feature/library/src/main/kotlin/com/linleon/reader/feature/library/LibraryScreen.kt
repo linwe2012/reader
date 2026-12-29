@@ -2594,20 +2594,22 @@ fun LibraryBottomBar(
                         },
                     label = "floating_pill_velocity_stretch",
                 )
-                val motionStretchX = (velocityStretch * (0.28f + 0.24f * wiggle)).coerceIn(0f, 0.48f)
-                val motionCompressY = (velocityStretch * (0.14f + 0.12f * wiggle)).coerceIn(0f, 0.24f)
+                val motionStretchX = (velocityStretch * (0.30f + 0.24f * wiggle)).coerceIn(0f, 0.50f)
                 val settlePulse = if (glassPolicy.reduceMotion) 0f else settleWiggle.value
+                // Incompressible water-drop area conservation: scaleX * scaleY == targetArea.
+                // Stationary active droplet is narrower & taller (rounder); fast drag elongates scaleX and flattens scaleY.
+                val targetArea = 1f + 0.16f * lensExpand
                 val lensScaleX =
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        (1f - 0.08f * lensExpand + motionStretchX + settlePulse).coerceIn(0.84f, 1.40f)
+                        (1f - 0.10f * lensExpand + motionStretchX + settlePulse).coerceIn(0.86f, 1.42f)
                     }
                 val lensScaleY =
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        (1f + 0.26f * lensExpand - motionCompressY - settlePulse * 0.85f).coerceIn(0.92f, 1.34f)
+                        (targetArea / lensScaleX).coerceIn(0.80f, 1.36f)
                     }
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
@@ -2719,8 +2721,9 @@ fun LibraryBottomBar(
                                         .width(slotWidth)
                                         .height(48.dp)
                                         .graphicsLayer {
-                                            scaleX = 1f + settlePulse
-                                            scaleY = 1f - settlePulse * 0.85f
+                                            val restScaleX = (1f + settlePulse).coerceIn(0.90f, 1.12f)
+                                            scaleX = restScaleX
+                                            scaleY = 1f / restScaleX
                                             alpha = restPillAlpha
                                         },
                             )
