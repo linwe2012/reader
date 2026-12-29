@@ -1200,7 +1200,7 @@ fun Modifier.quietLiquidGlassActiveLens(
         val glassState = rememberGlassEffectState()
         val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
         val effHeightDp = (styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp) * expand)
-        val effAmountDp = ((styleConfig.liquidLensRefraction * 40f).coerceIn(0f, maxRefractionAmountDp) * expand)
+        val effAmountDp = ((styleConfig.liquidLensRefraction * 60f).coerceIn(0f, maxRefractionAmountDp) * expand)
         val effDispersion = (styleConfig.liquidLensDispersion * 0.65f * expand).coerceIn(0f, 0.65f)
         val effHighlight = (styleConfig.liquidLensHighlight * 0.75f * expand).coerceIn(0f, 1.15f)
         val lensGlass =
