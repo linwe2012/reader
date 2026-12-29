@@ -821,7 +821,12 @@ class ReaderViewModelTest {
         val moved = File(context.cacheDir, "original.txt")
         for (file in listOf(old, moved)) {
             file.bufferedWriter().use { writer ->
-                repeat(if (markdown) 2 else 20000) { line -> writer.appendLine("${file.name} passage $line") }
+                if (markdown) {
+                    writer.appendLine("# ${file.name} passage 0")
+                    writer.appendLine("${file.name} passage 1")
+                } else {
+                    repeat(20000) { line -> writer.appendLine("${file.name} passage $line") }
+                }
             }
         }
         val started = CompletableDeferred<Unit>()
