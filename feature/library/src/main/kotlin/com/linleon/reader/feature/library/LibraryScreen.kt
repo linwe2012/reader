@@ -144,10 +144,8 @@ import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
-import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
-import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
-import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietSearchBox
@@ -155,9 +153,7 @@ import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SourceStateBadge
-import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
-import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
@@ -2490,7 +2486,7 @@ fun LibraryBottomBar(
 
     if (floatingPill) {
         val chrome = rememberMaterialQuietChrome()
-        val glassPolicy = rememberQuietGlassRuntimePolicy()
+        val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
         val density = LocalDensity.current
         val edgeFadeColor =
             MaterialTheme.colorScheme.background.copy(
@@ -2573,12 +2569,6 @@ fun LibraryBottomBar(
                     }
                 val lensScaleY = if (glassPolicy.reduceMotion) 1f else 1f + 0.22f * lensExpand
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
-                val glassEnabled = LocalQuietGlassEnabled.current
-                val liquidGlass = LocalQuietGlassLiquid.current
-                val hasParentBackdrop = LocalQuietGlassBackdrop.current != null
-                val useLiveLiquidLens =
-                    glassEnabled && liquidGlass && hasParentBackdrop && glassPolicy.allowLiveRefraction
-                val barLensBackdrop = rememberQuietGlassLensBackdrop()
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
                 val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
                 val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.74f) ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -2586,14 +2576,7 @@ fun LibraryBottomBar(
                 Box(
                     modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
                 ) {
-                    // Capture both the base floating glass bar and the tab icons/labels so the top-layer
-                    // Liquid Glass droplet can optically refract and magnify them as it slides.
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .captureQuietGlassLensBackdrop(barLensBackdrop, enabled = useLiveLiquidLens),
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         // Base floating glass bar pill
                         QuietGlassSurface(
                             chrome = chrome,
@@ -2647,25 +2630,24 @@ fun LibraryBottomBar(
                                         )
                                     },
                         ) {
-                            if (!useLiveLiquidLens) {
-                                val tabCount = tabs.size.coerceAtLeast(1)
-                                val slotWidth = maxWidth / tabCount
-                                val slotWidthPx = with(density) { slotWidth.toPx() }
-                                QuietGlassLensPill(
-                                    isBackdropDark = isBackdropDark,
-                                    expandProgress = lensExpand,
-                                    modifier =
-                                        Modifier
-                                            .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
-                                            .width(slotWidth)
-                                            .height(48.dp)
-                                            .graphicsLayer {
-                                                scaleX = lensScaleX
-                                                scaleY = lensScaleY
-                                                clip = false
-                                            },
-                                )
-                            }
+                            val tabCount = tabs.size.coerceAtLeast(1)
+                            val slotWidth = maxWidth / tabCount
+                            val slotWidthPx = with(density) { slotWidth.toPx() }
+                            // Spring-animated Liquid Glass droplet behind the active tab so icons/labels stay razor sharp
+                            QuietGlassLensPill(
+                                isBackdropDark = isBackdropDark,
+                                expandProgress = lensExpand,
+                                modifier =
+                                    Modifier
+                                        .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
+                                        .width(slotWidth)
+                                        .height(48.dp)
+                                        .graphicsLayer {
+                                            scaleX = lensScaleX
+                                            scaleY = lensScaleY
+                                            clip = false
+                                        },
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -2694,35 +2676,6 @@ fun LibraryBottomBar(
                                     )
                                 }
                             }
-                        }
-                    }
-
-                    if (useLiveLiquidLens) {
-                        // Unclipped top-layer Liquid Glass droplet refracting the bar + tab items beneath it
-                        BoxWithConstraints(
-                            modifier =
-                                Modifier
-                                    .matchParentSize()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                        ) {
-                            val tabCount = tabs.size.coerceAtLeast(1)
-                            val slotWidth = maxWidth / tabCount
-                            val slotWidthPx = with(density) { slotWidth.toPx() }
-                            QuietGlassLensPill(
-                                isBackdropDark = isBackdropDark,
-                                expandProgress = lensExpand,
-                                lensBackdrop = barLensBackdrop,
-                                modifier =
-                                    Modifier
-                                        .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
-                                        .width(slotWidth)
-                                        .height(48.dp)
-                                        .graphicsLayer {
-                                            scaleX = lensScaleX
-                                            scaleY = lensScaleY
-                                            clip = false
-                                        },
-                            )
                         }
                     }
                 }

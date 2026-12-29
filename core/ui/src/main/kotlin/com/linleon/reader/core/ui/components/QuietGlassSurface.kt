@@ -853,23 +853,22 @@ fun QuietGlassLensPill(
         val refractionNorm = styleConfig.liquidRefraction.coerceIn(0f, 1f)
         val dispersionNorm = styleConfig.liquidDispersion.coerceIn(0f, 1f)
         val highlightBase = styleConfig.liquidHighlight.coerceIn(0f, 1.5f)
-        val isTopLayerLens = lensBackdrop != null
         val lensTint =
             if (isBackdropDark) {
-                Color.White.copy(alpha = 0.07f + expand * 0.03f)
+                Color.White.copy(alpha = 0.12f + expand * 0.06f)
             } else {
-                Color.White.copy(alpha = 0.10f + expand * 0.05f)
+                Color.White.copy(alpha = 0.26f + expand * 0.12f)
             }
         val glassConfig =
-            remember(refractionNorm, dispersionNorm, highlightBase, expand, lensTint, isTopLayerLens) {
+            remember(refractionNorm, dispersionNorm, highlightBase, expand, lensTint) {
                 Glass.Regular.copy(
-                    blurRadius = if (isTopLayerLens) 0.dp else (1.0f * (1f - expand * 0.8f)).coerceAtLeast(0f).dp,
-                    refractionHeight = (11f + refractionNorm * 7f + expand * 6f).coerceIn(11f, 24f).dp,
-                    refractionAmount = (18f + refractionNorm * 14f + expand * 14f).coerceIn(18f, 44f).dp,
-                    dispersion = (0.24f + dispersionNorm * 0.28f + expand * 0.20f).coerceIn(0.24f, 0.60f),
+                    blurRadius = (1.2f * (1f - expand * 0.5f)).coerceAtLeast(0.4f).dp,
+                    refractionHeight = (6f + refractionNorm * 4f + expand * 3f).coerceIn(6f, 13f).dp,
+                    refractionAmount = (8f + refractionNorm * 8f + expand * 6f).coerceIn(8f, 22f).dp,
+                    dispersion = (dispersionNorm * 0.35f).coerceIn(0f, 0.35f),
                     dimming = 0f,
                     tint = lensTint,
-                    highlightIntensity = (highlightBase + 0.32f + expand * 0.35f).coerceIn(0.95f, 1.5f),
+                    highlightIntensity = (highlightBase + 0.25f + expand * 0.35f).coerceIn(0.8f, 1.5f),
                     shadowRadius = (4f + expand * 10f).dp,
                     shadowOpacity = (0.14f + expand * 0.16f).coerceIn(0f, 0.32f),
                     appearance = GlassAppearance.Automatic,
@@ -879,15 +878,15 @@ fun QuietGlassLensPill(
             remember(isBackdropDark, expand) {
                 if (isBackdropDark) {
                     diagonalGlassRimBrush(
-                        topAlpha = 0.20f + expand * 0.10f,
-                        midAlpha = 0.04f,
-                        bottomAlpha = 0.12f + expand * 0.08f,
+                        topAlpha = 0.34f + expand * 0.16f,
+                        midAlpha = 0.06f + expand * 0.04f,
+                        bottomAlpha = 0.20f + expand * 0.12f,
                     )
                 } else {
                     diagonalGlassRimBrush(
-                        topAlpha = 0.36f + expand * 0.12f,
-                        midAlpha = 0.08f,
-                        bottomAlpha = 0.20f + expand * 0.10f,
+                        topAlpha = 0.72f + expand * 0.14f,
+                        midAlpha = 0.16f + expand * 0.08f,
+                        bottomAlpha = 0.44f + expand * 0.14f,
                     )
                 }
             }
@@ -899,7 +898,7 @@ fun QuietGlassLensPill(
                             backdrop = effectiveVitroBackdrop,
                             glass = glassConfig,
                             shape = CircleShape,
-                        ).border(0.5.dp, subtleRim, CircleShape),
+                        ).border(0.6.dp, subtleRim, CircleShape),
             )
         }
     } else {
