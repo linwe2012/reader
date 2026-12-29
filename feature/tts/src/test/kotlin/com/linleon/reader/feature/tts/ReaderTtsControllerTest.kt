@@ -340,6 +340,7 @@ class ReaderTtsControllerTest {
                         pack: TtsVoicePack,
                         text: String,
                         speed: Float,
+                        speakerId: Int,
                     ): SynthesizedAudio {
                         synthesizedText = text
                         return SynthesizedAudio(floatArrayOf(0.1f, -0.1f, 0.2f), sampleRate = 22_050)
@@ -411,6 +412,7 @@ class ReaderTtsControllerTest {
                         pack: TtsVoicePack,
                         text: String,
                         speed: Float,
+                        speakerId: Int,
                     ): SynthesizedAudio = error("should not be called")
 
                     override fun release() = Unit
@@ -435,10 +437,77 @@ class ReaderTtsControllerTest {
         }
 
     @Test
-    fun sherpaOnnxRuntimeIsNotBundledInBaseBuild() {
+    fun sherpaOnnxEngineExposesKokoroMultiSpeakersAndPassesSpeakerId() =
+        runTest {
+            val kokoroPack =
+                TtsVoicePack(
+                    id = "kokoro-82m-v1",
+                    name = "Kokoro-82M Multi-Lang v1.1 (ZH/EN, int8)",
+                    modelFamily = "Kokoro-82M",
+                    locale = "zh-CN",
+                    downloadUrl = "http://localhost/kokoro.tar.bz2",
+                    sizeBytes = 147_100_000L,
+                    sha256 = "",
+                    isInstalled = true,
+                    localDirPath = "/tmp/kokoro",
+                )
+            val packManager =
+                object : OfflineVoicePackManager(context = null) {
+                    override fun catalog(): List<TtsVoicePack> = listOf(kokoroPack)
+                }
+            var capturedSid: Int? = null
+            val fakeRuntime =
+                object : SherpaOnnxRuntime {
+                    override fun isAvailable(): Boolean = true
+
+                    override fun synthesize(
+                        pack: TtsVoicePack,
+                        text: String,
+                        speed: Float,
+                        speakerId: Int,
+                    ): SynthesizedAudio {
+                        capturedSid = speakerId
+                        return SynthesizedAudio(floatArrayOf(0.1f), sampleRate = 24_000)
+                    }
+
+                    override fun release() = Unit
+                }
+            val fakePlayer =
+                object : PcmAudioPlayer {
+                    override fun play(
+                        audio: SynthesizedAudio,
+                        isCancelled: () -> Boolean,
+                    ) = Unit
+
+                    override fun stop() = Unit
+                }
+            val engine = SherpaOnnxOfflineEngine(packManager, fakeRuntime, fakePlayer, scope = this)
+            val voices = engine.availableVoices()
+            assertEquals(103, voices.size)
+            assertEquals("kokoro-82m-v1#0", voices.first().id)
+            assertEquals("en-US", voices.first().locale)
+            assertEquals("kokoro-82m-v1#58", voices[58].id)
+            assertEquals("zh-CN", voices[58].locale)
+
+            var finished = false
+            engine.speak(
+                sentence = TtsSentence(0, "你好世界", LocatorData(href = "/ch1.xhtml")),
+                voiceId = "kokoro-82m-v1#58",
+                rate = 1.0f,
+                pitch = 1.0f,
+                onFinished = { finished = true },
+                onError = { error("Unexpected error: $it") },
+            )
+            runCurrent()
+            assertEquals(58, capturedSid)
+            assertTrue(finished)
+        }
+
+    @Test
+    fun sherpaOnnxNativeLibraryUnavailableInJvmUnitTest() {
         val runtime = NativeSherpaOnnxRuntime()
         assertFalse(
-            "Expected bundled Sherpa-ONNX runtime to be omitted in favor of system Android TTS",
+            "Expected JNI libsherpa-onnx-jni.so not to load in pure JVM unit tests",
             runtime.isAvailable(),
         )
     }

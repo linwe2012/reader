@@ -66,6 +66,7 @@ import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
+import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
@@ -96,6 +97,14 @@ import com.linleon.reader.model.TtsVoiceSlot
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
+
+private fun voicePackProsCons(packId: String): Pair<Int, Int>? =
+    when (packId) {
+        "piper-en-us-lessac-medium" -> UiR.string.tts_pack_piper_pros to UiR.string.tts_pack_piper_cons
+        "kokoro-82m-v1" -> UiR.string.tts_pack_kokoro_pros to UiR.string.tts_pack_kokoro_cons
+        "matcha-zh-en" -> UiR.string.tts_pack_matcha_pros to UiR.string.tts_pack_matcha_cons
+        else -> null
+    }
 
 /**
  * Dedicated Text-to-Speech settings screen styled with Quiet Reader components
@@ -142,6 +151,9 @@ fun TtsSettingsScreen(
     ttsPlayerShadow: Float = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
     onSetTtsPlayerShadow: (Float) -> Unit = {},
     onSetAndroidEngine: (String?) -> Unit = {},
+    onSetEngine: (com.linleon.reader.model.TtsEngineType) -> Unit = {},
+    onInstallVoicePack: (String) -> Unit = {},
+    onRemoveVoicePack: (String) -> Unit = {},
     dialogueConfig: TtsDialogueConfig = TtsDialogueConfig(),
     installedAiModels: List<LocalAiModelSpec> = emptyList(),
     onUpdateDialogueConfig: (TtsDialogueConfig) -> Unit = {},
@@ -565,59 +577,212 @@ fun TtsSettingsScreen(
             // 4. Speech Engine
             TtsSectionLabel(stringResource(UiR.string.tts_speech_engine), chrome)
             QuietGroupCard(chrome = chrome) {
-                if (state.availableAndroidEngines.isNotEmpty()) {
-                    EngineOptionRow(
-                        title = stringResource(UiR.string.tts_system_default),
-                        subtitle = stringResource(UiR.string.tts_system_engine_sub),
-                        selected = state.selectedAndroidEnginePackage == null,
-                        chrome = chrome,
-                        onClick = { onSetAndroidEngine(null) },
+                val engineTypes =
+                    listOf(
+                        com.linleon.reader.model.TtsEngineType.ANDROID_TTS,
+                        com.linleon.reader.model.TtsEngineType.SHERPA_ONNX,
                     )
-                    for (engine in state.availableAndroidEngines) {
+                QuietSegmentedControl(
+                    items =
+                        listOf(
+                            stringResource(UiR.string.tts_engine_system),
+                            stringResource(UiR.string.tts_engine_offline_neural),
+                        ),
+                    selectedIndex = engineTypes.indexOf(state.engineType).coerceAtLeast(0),
+                    onSelect = { idx -> onSetEngine(engineTypes[idx]) },
+                    chrome = chrome,
+                )
+                QuietHairlineDivider(chrome)
+                if (state.engineType == com.linleon.reader.model.TtsEngineType.SHERPA_ONNX) {
+                    Text(
+                        text = stringResource(UiR.string.tts_offline_packs_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
+                    for (pack in state.voicePacks) {
+                        val isDownloading = state.downloadingPackId == pack.id
+                        val isSelected =
+                            pack.isInstalled &&
+                                (state.selectedVoiceId == pack.id || state.selectedVoiceId?.startsWith("${pack.id}#") == true)
+                        val hasMultiSpeakers =
+                            com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
+                                .speakersForPack(pack.id)
+                                .size > 1
+                        val sizeMb = pack.sizeBytes / (1024L * 1024L)
+                        QuietHairlineDivider(chrome)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = pack.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = chrome.ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pack.locale} · $sizeMb MB", // i18n-ignore
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = chrome.inkMuted,
+                                    )
+                                }
+                                when {
+                                    isDownloading -> {
+                                        val prog = state.downloadingPackProgress ?: 0f
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = chrome.accent,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text =
+                                                    if (prog >= 0.99f) {
+                                                        stringResource(UiR.string.tts_pack_extracting)
+                                                    } else {
+                                                        "${(prog * 100f).toInt()}%" // i18n-ignore
+                                                    },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = chrome.accent,
+                                            )
+                                        }
+                                    }
+                                    pack.isInstalled -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (hasMultiSpeakers) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
+                                                        if (!isSelected) {
+                                                            onSetVoice("${pack.id}#0")
+                                                        }
+                                                        showVoicePicker = true
+                                                    },
+                                                ) {
+                                                    Text(stringResource(UiR.string.tts_voice_label))
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
+                                                    if (!isSelected) {
+                                                        onSetVoice(if (hasMultiSpeakers) "${pack.id}#0" else pack.id)
+                                                    }
+                                                },
+                                            ) {
+                                                Text(
+                                                    text =
+                                                        stringResource(
+                                                            if (isSelected) UiR.string.tts_pack_active else UiR.string.tts_pack_use,
+                                                        ),
+                                                )
+                                            }
+                                            IconButton(onClick = { onRemoveVoicePack(pack.id) }) {
+                                                Icon(
+                                                    Lucide.Trash2,
+                                                    contentDescription = stringResource(UiR.string.ai_delete_model),
+                                                    tint = chrome.inkMuted,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        OutlinedButton(
+                                            onClick = { onInstallVoicePack(pack.id) },
+                                            enabled = state.downloadingPackId == null,
+                                        ) {
+                                            Text(stringResource(UiR.string.tts_pack_download))
+                                        }
+                                    }
+                                }
+                            }
+                            val prosCons = voicePackProsCons(pack.id)
+                            if (prosCons != null) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = stringResource(prosCons.first),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = chrome.accent,
+                                    )
+                                    Text(
+                                        text = stringResource(prosCons.second),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = chrome.inkMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (state.availableAndroidEngines.isNotEmpty()) {
                         EngineOptionRow(
-                            title = engine.label,
-                            subtitle = engine.packageName,
-                            selected = state.selectedAndroidEnginePackage == engine.packageName,
+                            title = stringResource(UiR.string.tts_system_default),
+                            subtitle = stringResource(UiR.string.tts_system_engine_sub),
+                            selected = state.selectedAndroidEnginePackage == null,
                             chrome = chrome,
-                            onClick = { onSetAndroidEngine(engine.packageName) },
+                            onClick = { onSetAndroidEngine(null) },
                         )
-                    }
-                    QuietHairlineDivider(chrome)
-                }
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .quietPressHighlight(
+                        for (engine in state.availableAndroidEngines) {
+                            EngineOptionRow(
+                                title = engine.label,
+                                subtitle = engine.packageName,
+                                selected = state.selectedAndroidEnginePackage == engine.packageName,
                                 chrome = chrome,
-                                onClick = onOpenSystemTtsSettings,
-                                cornerRadius = 12.dp,
-                                bleedHorizontal = 6.dp,
-                                bleedVertical = 4.dp,
-                            ).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TtsQuietIconBadge(Lucide.Settings, chrome)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(UiR.string.tts_system_tts_settings),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = chrome.ink,
-                        )
-                        Text(
-                            text = stringResource(UiR.string.tts_installed_voices_sub, state.availableVoices.size),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
+                                onClick = { onSetAndroidEngine(engine.packageName) },
+                            )
+                        }
+                        QuietHairlineDivider(chrome)
+                    }
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .quietPressHighlight(
+                                    chrome = chrome,
+                                    onClick = onOpenSystemTtsSettings,
+                                    cornerRadius = 12.dp,
+                                    bleedHorizontal = 6.dp,
+                                    bleedVertical = 4.dp,
+                                ).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TtsQuietIconBadge(Lucide.Settings, chrome)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(UiR.string.tts_system_tts_settings),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.ink,
+                            )
+                            Text(
+                                text = stringResource(UiR.string.tts_installed_voices_sub, state.availableVoices.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                        }
+                        Icon(
+                            Lucide.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = chrome.inkMuted,
                         )
                     }
-                    Icon(
-                        Lucide.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = chrome.inkMuted,
-                    )
                 }
             }
             Spacer(Modifier.height(spacing.lg))

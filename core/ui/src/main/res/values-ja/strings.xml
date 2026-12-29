@@ -1004,6 +1004,8 @@
     <string name="library_settings_quality_auto">自動</string>
     <string name="library_settings_quality_standard">標準</string>
     <string name="library_settings_quality_high">高画質</string>
+    <string name="library_settings_disable_anim_under_load">システム高負荷時にアニメーションを無効化</string>
+    <string name="library_settings_disable_anim_under_load_sub">メモリ不足や高温時は3Dアニメーションを省略し、省電力モードや中程度の負荷時はシェーダー効果を抑えます</string>
     <string name="reader_float_lighting_title">左端に明るさバーをフロート表示</string>
     <string name="reader_float_lighting_sub">読書UIと一緒に縦型の自動 / 明るさ / 極暗 / ナイトモードコントロールを表示します</string>
     <string name="reader_hide_notification_bar">通知バーを隠す</string>
@@ -1418,4 +1420,10 @@
     <string name="tts_pack_extracting">展開中…</string>
     <string name="tts_pack_use">使用</string>
     <string name="tts_pack_active">使用中</string>
+    <string name="tts_pack_piper_pros">+ 最小サイズ（約 21 MB）・最速合成・明瞭なアメリカ英語</string>
+    <string name="tts_pack_piper_cons">− 英語のみ・単一音声・Kokoro より表現力は控えめ</string>
+    <string name="tts_pack_kokoro_pros">+ 最も自然で表現力豊か・中国語と英語に対応</string>
+    <string name="tts_pack_kokoro_cons">− 最大サイズ（約 147 MB）・CPU とバッテリー消費が多め</string>
+    <string name="tts_pack_matcha_pros">+ 容量（約 79 MB）と速度のバランスが良好・中英対応</string>
+    <string name="tts_pack_matcha_cons">− 単一音声・長文朗読の表現力は Kokoro にやや劣る</string>
 </resources>

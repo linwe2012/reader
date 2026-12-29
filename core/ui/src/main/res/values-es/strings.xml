@@ -996,6 +996,8 @@
     <string name="library_settings_quality_auto">Auto</string>
     <string name="library_settings_quality_standard">Estándar</string>
     <string name="library_settings_quality_high">Alta</string>
+    <string name="library_settings_disable_anim_under_load">Desactivar animación con alta carga del sistema</string>
+    <string name="library_settings_disable_anim_under_load_sub">Omitir la animación 3D con poca memoria o calor intenso, y reducir los shaders en ahorro de batería o calor moderado</string>
     <string name="reader_float_lighting_title">Iluminación flotante en el borde izquierdo</string>
     <string name="reader_float_lighting_sub">Muestra un control vertical (Auto, brillo, atenuación extra, modo noche) con la interfaz de lectura</string>
     <string name="reader_hide_notification_bar">Ocultar barra de notificaciones</string>
@@ -1424,4 +1426,10 @@
     <string name="tts_pack_extracting">Extrayendo…</string>
     <string name="tts_pack_use">Usar</string>
     <string name="tts_pack_active">Activo</string>
+    <string name="tts_pack_piper_pros">+ Descarga mínima (~21 MB), síntesis más rápida, inglés de EE. UU. nítido</string>
+    <string name="tts_pack_piper_cons">− Solo inglés; una sola voz; menos expresiva que Kokoro</string>
+    <string name="tts_pack_kokoro_pros">+ Más natural y expresiva; bilingüe chino e inglés</string>
+    <string name="tts_pack_kokoro_cons">− Descarga más grande (~147 MB); mayor uso de CPU y batería</string>
+    <string name="tts_pack_matcha_pros">+ Equilibrio entre tamaño (~79 MB) y velocidad; fluida en chino e inglés</string>
+    <string name="tts_pack_matcha_cons">− Una sola voz; menos expresiva que Kokoro en narraciones largas</string>
 </resources>

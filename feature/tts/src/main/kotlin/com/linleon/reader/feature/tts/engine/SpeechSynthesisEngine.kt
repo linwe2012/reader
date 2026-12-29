@@ -10,6 +10,12 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.linleon.reader.model.TtsAndroidEngineInfo
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsSentence
@@ -21,6 +27,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import java.io.BufferedInputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -95,6 +104,7 @@ interface SherpaOnnxRuntime {
         pack: TtsVoicePack,
         text: String,
         speed: Float,
+        speakerId: Int = 0,
     ): SynthesizedAudio
 
     fun release()
@@ -182,19 +192,160 @@ class AndroidAudioTrackPcmPlayer : PcmAudioPlayer {
 }
 
 /**
- * Stub adapter for optional offline neural TTS when the native Sherpa-ONNX runtime is not bundled.
- * Base builds use system Android TextToSpeech to keep APK size small.
+ * Real Sherpa-ONNX JNI runtime supporting Kokoro-82M, Matcha-TTS, and Piper/VITS offline voice packs.
+ * Returns `isAvailable() == false` in pure JVM unit tests where `libsherpa-onnx-jni.so` cannot load.
  */
 class NativeSherpaOnnxRuntime : SherpaOnnxRuntime {
-    override fun isAvailable(): Boolean = false
+    @Volatile
+    private var activePackId: String? = null
+    private var activeTts: OfflineTts? = null
 
+    override fun isAvailable(): Boolean =
+        runCatching {
+            System.loadLibrary("sherpa-onnx-jni")
+            true
+        }.getOrDefault(false)
+
+    @Synchronized
     override fun synthesize(
         pack: TtsVoicePack,
         text: String,
         speed: Float,
-    ): SynthesizedAudio = error("Sherpa-ONNX native runtime is not bundled in this build; use system Android TTS.")
+        speakerId: Int,
+    ): SynthesizedAudio {
+        check(isAvailable()) { "Sherpa-ONNX native runtime failed to load." }
+        val packDir = File(pack.localDirPath ?: error("Voice pack directory missing for ${pack.id}"))
+        val tts =
+            if (activePackId == pack.id && activeTts != null) {
+                activeTts!!
+            } else {
+                runCatching { activeTts?.release() }
+                activeTts = null
+                activePackId = null
+                val config = buildOfflineTtsConfig(pack, packDir)
+                OfflineTts(assetManager = null, config = config).also {
+                    activeTts = it
+                    activePackId = pack.id
+                }
+            }
+        val safeSpeed = speed.coerceIn(0.5f, 3.0f)
+        val safeSid = speakerId.coerceAtLeast(0)
+        val audio = tts.generate(text = text, sid = safeSid, speed = safeSpeed)
+        return SynthesizedAudio(samples = audio.samples, sampleRate = audio.sampleRate)
+    }
 
-    override fun release() = Unit
+    @Synchronized
+    override fun release() {
+        runCatching { activeTts?.release() }
+        activeTts = null
+        activePackId = null
+    }
+
+    private fun buildOfflineTtsConfig(
+        pack: TtsVoicePack,
+        packDir: File,
+    ): OfflineTtsConfig {
+        val tokens = findTopFile(packDir) { it.name == "tokens.txt" }?.absolutePath.orEmpty()
+        val dataDir = File(packDir, "espeak-ng-data").takeIf { it.isDirectory }?.absolutePath.orEmpty()
+        val dictDir = File(packDir, "dict").takeIf { it.isDirectory }?.absolutePath.orEmpty()
+        val lexicons =
+            packDir
+                .listFiles()
+                ?.filter { it.isFile && it.name.startsWith("lexicon") && it.name.endsWith(".txt") }
+                ?.sortedBy { it.name }
+                ?.joinToString(",") { it.absolutePath }
+                .orEmpty()
+        val ruleFsts =
+            packDir
+                .listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".fst") }
+                ?.sortedBy { it.name }
+                ?.joinToString(",") { it.absolutePath }
+                .orEmpty()
+        val onnxFiles =
+            packDir
+                .listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".onnx") }
+                ?.sortedBy { it.name }
+                .orEmpty()
+
+        val family = pack.modelFamily.lowercase(Locale.US)
+        val modelConfig =
+            when {
+                "kokoro" in family -> {
+                    val model =
+                        onnxFiles.firstOrNull { "int8" in it.name }?.absolutePath
+                            ?: onnxFiles.firstOrNull()?.absolutePath
+                            ?: error("Kokoro model .onnx missing in ${packDir.name}")
+                    val voices = findTopFile(packDir) { it.name == "voices.bin" }?.absolutePath.orEmpty()
+                    OfflineTtsModelConfig(
+                        kokoro =
+                            OfflineTtsKokoroModelConfig(
+                                model = model,
+                                voices = voices,
+                                tokens = tokens,
+                                dataDir = dataDir,
+                                lexicon = lexicons,
+                                dictDir = dictDir,
+                            ),
+                        numThreads = 2,
+                        debug = false,
+                        provider = "cpu",
+                    )
+                }
+                "matcha" in family -> {
+                    val vocoder =
+                        onnxFiles.firstOrNull { "vocos" in it.name.lowercase(Locale.US) }?.absolutePath
+                            ?: error("Matcha vocoder .onnx missing in ${packDir.name}")
+                    val acoustic =
+                        onnxFiles.firstOrNull { "vocos" !in it.name.lowercase(Locale.US) }?.absolutePath
+                            ?: error("Matcha acoustic .onnx missing in ${packDir.name}")
+                    OfflineTtsModelConfig(
+                        matcha =
+                            OfflineTtsMatchaModelConfig(
+                                acousticModel = acoustic,
+                                vocoder = vocoder,
+                                lexicon = lexicons,
+                                tokens = tokens,
+                                dataDir = dataDir,
+                                dictDir = dictDir,
+                            ),
+                        numThreads = 2,
+                        debug = false,
+                        provider = "cpu",
+                    )
+                }
+                else -> {
+                    val model =
+                        onnxFiles.firstOrNull { "int8" in it.name }?.absolutePath
+                            ?: onnxFiles.firstOrNull()?.absolutePath
+                            ?: error("Piper/VITS model .onnx missing in ${packDir.name}")
+                    OfflineTtsModelConfig(
+                        vits =
+                            OfflineTtsVitsModelConfig(
+                                model = model,
+                                lexicon = lexicons,
+                                tokens = tokens,
+                                dataDir = dataDir,
+                                dictDir = dictDir,
+                            ),
+                        numThreads = 2,
+                        debug = false,
+                        provider = "cpu",
+                    )
+                }
+            }
+        return OfflineTtsConfig(
+            model = modelConfig,
+            ruleFsts = ruleFsts,
+            maxNumSentences = 1,
+        )
+    }
+
+    private fun findTopFile(
+        dir: File,
+        predicate: (File) -> Boolean,
+    ): File? = dir.listFiles()?.firstOrNull { it.isFile && predicate(it) }
 }
 
 /** System Android TextToSpeech backend with automatic engine fallback and lazy init queue. */
@@ -817,7 +968,9 @@ open class OfflineVoicePackManager(
         if (context == null) return DEFAULT_CATALOG
         return DEFAULT_CATALOG.map { pack ->
             val dir = File(packsRoot, pack.id)
-            val installed = dir.isDirectory && File(dir, MODEL_MARKER_FILE).exists()
+            val installed =
+                dir.isDirectory &&
+                    (File(dir, READY_MARKER_FILE).exists() || File(dir, MODEL_MARKER_FILE).exists())
             pack.copy(
                 isInstalled = installed,
                 localDirPath = if (installed) dir.absolutePath else null,
@@ -825,45 +978,133 @@ open class OfflineVoicePackManager(
         }
     }
 
-    open suspend fun installPack(packId: String): Result<TtsVoicePack> =
+    open suspend fun installPack(packId: String): Result<TtsVoicePack> = installPackWithProgress(packId) {}
+
+    open suspend fun installPackWithProgress(
+        packId: String,
+        onProgress: (Float) -> Unit,
+    ): Result<TtsVoicePack> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val pack =
                     DEFAULT_CATALOG.firstOrNull { it.id == packId }
                         ?: error("Unknown voice pack: $packId")
-                val targetDir = File(packsRoot, pack.id).apply { mkdirs() }
-                val modelFile = File(targetDir, MODEL_MARKER_FILE)
-                val partFile = File(targetDir, "$MODEL_MARKER_FILE.part")
-
-                val connection = URL(pack.downloadUrl).openConnection() as HttpURLConnection
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = READ_TIMEOUT_MS
-                try {
-                    if (connection.responseCode !in HTTP_OK_RANGE) {
-                        error("Failed to download voice pack (HTTP ${connection.responseCode})")
+                val targetDir =
+                    File(packsRoot, pack.id).apply {
+                        deleteRecursively()
+                        mkdirs()
                     }
-                    connection.inputStream.use { input ->
-                        partFile.outputStream().use { output ->
-                            input.copyTo(output)
+                val archiveFile = File(targetDir, "archive.tar.bz2.part")
+                val readyMarker = File(targetDir, READY_MARKER_FILE)
+
+                try {
+                    downloadWithRedirects(pack.downloadUrl, archiveFile, pack.sizeBytes, onProgress)
+                    if (pack.sha256.isNotBlank()) {
+                        val actual = sha256(archiveFile)
+                        if (!actual.equals(pack.sha256, ignoreCase = true)) {
+                            error("Voice pack checksum verification failed")
                         }
                     }
-                } finally {
-                    connection.disconnect()
-                }
-
-                if (pack.sha256.isNotBlank()) {
-                    val actual = sha256(partFile)
-                    if (!actual.equals(pack.sha256, ignoreCase = true)) {
-                        partFile.delete()
-                        error("Voice pack checksum verification failed")
+                    if (pack.downloadUrl.endsWith(".tar.bz2", ignoreCase = true)) {
+                        onProgress(EXTRACTING_PROGRESS)
+                        extractTarBz2StrippingRoot(archiveFile, targetDir)
+                        archiveFile.delete()
+                    } else {
+                        archiveFile.renameTo(File(targetDir, MODEL_MARKER_FILE))
                     }
+                    readyMarker.writeText(pack.id)
+                    onProgress(1f)
+                } catch (ex: Exception) {
+                    targetDir.deleteRecursively()
+                    throw ex
                 }
-                if (modelFile.exists()) modelFile.delete()
-                partFile.renameTo(modelFile)
 
                 pack.copy(isInstalled = true, localDirPath = targetDir.absolutePath)
             }
         }
+
+    private fun downloadWithRedirects(
+        startUrl: String,
+        dest: File,
+        expectedBytes: Long,
+        onProgress: (Float) -> Unit,
+    ) {
+        var currentUrl = startUrl
+        var redirects = 0
+        while (redirects < MAX_REDIRECTS) {
+            val connection = URL(currentUrl).openConnection() as HttpURLConnection
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.instanceFollowRedirects = false
+            try {
+                val code = connection.responseCode
+                if (code in REDIRECT_CODES) {
+                    val location = connection.getHeaderField("Location") ?: error("Redirect missing Location")
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    redirects++
+                    continue
+                }
+                if (code !in HTTP_OK_RANGE) {
+                    error("Failed to download voice pack (HTTP $code)")
+                }
+                val total = connection.contentLengthLong.takeIf { it > 0L } ?: expectedBytes.coerceAtLeast(1L)
+                var readTotal = 0L
+                var lastPct = -1
+                val buffer = ByteArray(BUFFER_SIZE)
+                connection.inputStream.use { input ->
+                    dest.outputStream().use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            readTotal += read
+                            val frac = (readTotal.toFloat() / total.toFloat()).coerceIn(0f, 0.98f)
+                            val pct = (frac * 100f).toInt()
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(frac)
+                            }
+                        }
+                    }
+                }
+                return
+            } finally {
+                connection.disconnect()
+            }
+        }
+        error("Too many redirects while downloading voice pack")
+    }
+
+    private fun extractTarBz2StrippingRoot(
+        archive: File,
+        destDir: File,
+    ) {
+        val canonicalDest = destDir.canonicalPath + File.separator
+        BufferedInputStream(archive.inputStream()).use { bufIn ->
+            BZip2CompressorInputStream(bufIn).use { bzIn ->
+                TarArchiveInputStream(bzIn).use { tarIn ->
+                    var entry = tarIn.nextEntry
+                    while (entry != null) {
+                        val rawName = entry.name.replace('\\', '/').trimStart('/')
+                        val stripped = rawName.substringAfter('/', missingDelimiterValue = "").trimStart('/')
+                        if (stripped.isNotBlank() && !stripped.contains("..")) {
+                            val outFile = File(destDir, stripped)
+                            if (!outFile.canonicalPath.startsWith(canonicalDest)) {
+                                error("Blocked unsafe archive entry: $rawName")
+                            }
+                            if (entry.isDirectory) {
+                                outFile.mkdirs()
+                            } else {
+                                outFile.parentFile?.mkdirs()
+                                outFile.outputStream().use { out -> tarIn.copyTo(out) }
+                            }
+                        }
+                        entry = tarIn.nextEntry
+                    }
+                }
+            }
+        }
+    }
 
     open suspend fun removePack(packId: String) =
         withContext(Dispatchers.IO) {
@@ -886,38 +1127,112 @@ open class OfflineVoicePackManager(
     companion object {
         private const val PACKS_DIR = "tts_packs"
         const val MODEL_MARKER_FILE = "model.onnx"
+        const val READY_MARKER_FILE = "pack.ready"
         const val TOKENS_FILE = "tokens.txt"
         const val ESPEAK_DATA_DIR = "espeak-ng-data"
         private const val CONNECT_TIMEOUT_MS = 15_000
-        private const val READ_TIMEOUT_MS = 30_000
+        private const val READ_TIMEOUT_MS = 60_000
         private const val BUFFER_SIZE = 32 * 1024
+        private const val MAX_REDIRECTS = 6
+        private const val EXTRACTING_PROGRESS = 0.99f
         private val HTTP_OK_RANGE = 200..299
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
         val DEFAULT_CATALOG =
             listOf(
                 TtsVoicePack(
                     id = "piper-en-us-lessac-medium",
-                    name = "Piper Lessac (US English)",
+                    name = "Piper Lessac (US English, int8)",
                     modelFamily = "Piper",
                     locale = "en-US",
                     downloadUrl =
-                        "https://huggingface.co/rhasspy/piper-voices/resolve/main/" +
-                            "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
-                    sizeBytes = 63_201_294L,
+                        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" +
+                            "vits-piper-en_US-lessac-medium-int8.tar.bz2",
+                    sizeBytes = 21_000_000L,
                     sha256 = "",
                 ),
                 TtsVoicePack(
                     id = "kokoro-82m-v1",
-                    name = "Kokoro-82M Multi-Voice",
+                    name = "Kokoro-82M Multi-Lang v1.1 (ZH/EN, int8)",
                     modelFamily = "Kokoro-82M",
-                    locale = "en-US",
-                    downloadUrl = "https://huggingface.co/hexgrad/Kokoro-82M/resolve/main/kokoro-v1_0.pth",
-                    sizeBytes = 82_000_000L,
+                    locale = "zh-CN",
+                    downloadUrl =
+                        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" +
+                            "kokoro-int8-multi-lang-v1_1.tar.bz2",
+                    sizeBytes = 147_100_000L,
+                    sha256 = "",
+                ),
+                TtsVoicePack(
+                    id = "matcha-zh-en",
+                    name = "Matcha-TTS Icefall (ZH/EN)",
+                    modelFamily = "Matcha-TTS",
+                    locale = "zh-CN",
+                    downloadUrl =
+                        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" +
+                            "matcha-icefall-zh-en.tar.bz2",
+                    sizeBytes = 79_000_000L,
                     sha256 = "",
                 ),
             )
+
+        private val KOKORO_V1_1_SPEAKER_CODES = buildKokoroV11SpeakerCodes()
+
+        val KOKORO_V1_1_SPEAKERS: List<OfflineVoiceSpeaker> =
+            KOKORO_V1_1_SPEAKER_CODES.mapIndexed { sid, code ->
+                val (label, locale) =
+                    when {
+                        code == "af_maple" -> "Kokoro · Maple (US Female)" to "en-US"
+                        code == "af_sol" -> "Kokoro · Sol (US Female)" to "en-US"
+                        code == "bf_vale" -> "Kokoro · Vale (UK Female)" to "en-GB"
+                        code.startsWith("zf_") -> "Kokoro · Chinese Female ${code.removePrefix("zf_")} ($code)" to "zh-CN"
+                        code.startsWith("zm_") -> "Kokoro · Chinese Male ${code.removePrefix("zm_")} ($code)" to "zh-CN"
+                        else -> "Kokoro · $code" to "zh-CN"
+                    }
+                OfflineVoiceSpeaker(sid = sid, code = code, displayName = label, locale = locale)
+            }
+
+        fun speakersForPack(packId: String): List<OfflineVoiceSpeaker> =
+            when (packId) {
+                "kokoro-82m-v1" -> KOKORO_V1_1_SPEAKERS
+                else -> emptyList()
+            }
+
+        fun encodeVoiceId(
+            packId: String,
+            speakerId: Int,
+        ): String = "$packId#$speakerId"
+
+        fun parseVoiceId(voiceId: String?): Pair<String?, Int> {
+            if (voiceId.isNullOrBlank()) return null to 0
+            val idx = voiceId.indexOf('#')
+            if (idx < 0) return voiceId to 0
+            val packId = voiceId.substring(0, idx).takeIf { it.isNotBlank() }
+            val sid = voiceId.substring(idx + 1).toIntOrNull()?.coerceAtLeast(0) ?: 0
+            return packId to sid
+        }
+
+        private fun buildKokoroV11SpeakerCodes(): List<String> {
+            val female =
+                "001,002,003,004,005,006,007,008,017,018,019,021,022,023,024,026,027,028,032,036,038,039,040," +
+                    "042,043,044,046,047,048,049,051,059,060,067,070,071,072,073,074,075,076,077,078,079,083,084," +
+                    "085,086,087,088,090,092,093,094,099"
+            val male =
+                "009,010,011,012,013,014,015,016,020,025,029,030,031,033,034,035,037,041,045,050,052,053,054," +
+                    "055,056,057,058,061,062,063,064,065,066,068,069,080,081,082,089,091,095,096,097,098,100"
+            return listOf("af_maple", "af_sol", "bf_vale") +
+                female.split(',').map { "zf_$it" } +
+                male.split(',').map { "zm_$it" }
+        }
     }
 }
+
+/** Individual speaker entry within a multi-speaker Sherpa-ONNX voice pack (e.g. Kokoro-82M v1.1). */
+data class OfflineVoiceSpeaker(
+    val sid: Int,
+    val code: String,
+    val displayName: String,
+    val locale: String,
+)
 
 /**
  * Offline Sherpa-ONNX synthesis engine adapter.
@@ -942,13 +1257,27 @@ class SherpaOnnxOfflineEngine(
         packManager
             .catalog()
             .filter { it.isInstalled }
-            .map { pack ->
-                TtsVoice(
-                    id = pack.id,
-                    name = "${pack.name} (${pack.modelFamily})",
-                    locale = pack.locale,
-                    engine = TtsEngineType.SHERPA_ONNX,
-                )
+            .flatMap { pack ->
+                val speakers = OfflineVoicePackManager.speakersForPack(pack.id)
+                if (speakers.isEmpty()) {
+                    listOf(
+                        TtsVoice(
+                            id = pack.id,
+                            name = "${pack.name} (${pack.modelFamily})",
+                            locale = pack.locale,
+                            engine = TtsEngineType.SHERPA_ONNX,
+                        ),
+                    )
+                } else {
+                    speakers.map { speaker ->
+                        TtsVoice(
+                            id = OfflineVoicePackManager.encodeVoiceId(pack.id, speaker.sid),
+                            name = speaker.displayName,
+                            locale = speaker.locale,
+                            engine = TtsEngineType.SHERPA_ONNX,
+                        )
+                    }
+                }
             }
 
     override fun speak(
@@ -961,9 +1290,10 @@ class SherpaOnnxOfflineEngine(
     ) {
         stop()
         cancelled = false
+        val (requestedPackId, speakerId) = OfflineVoicePackManager.parseVoiceId(voiceId)
         val installed =
             packManager.catalog().firstOrNull {
-                it.isInstalled && (voiceId == null || it.id == voiceId)
+                it.isInstalled && (requestedPackId == null || it.id == requestedPackId)
             }
         if (installed == null) {
             onError("Install a Piper or Kokoro-82M voice pack first")
@@ -976,7 +1306,7 @@ class SherpaOnnxOfflineEngine(
         activeJob =
             scope.launch {
                 try {
-                    val audio = runtime.synthesize(installed, sentence.text, rate)
+                    val audio = runtime.synthesize(installed, sentence.text, rate, speakerId)
                     if (cancelled) return@launch
                     pcmPlayer.play(audio) { cancelled }
                     if (!cancelled) {

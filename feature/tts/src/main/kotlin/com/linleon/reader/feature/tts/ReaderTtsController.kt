@@ -487,11 +487,20 @@ class ReaderTtsController(
 
     override suspend fun installVoicePack(packId: String): Result<TtsVoicePack> {
         val manager = packManager ?: return Result.failure(IllegalStateException("Voice pack manager unavailable"))
-        val result = manager.installPack(packId)
+        _state.update { it.copy(downloadingPackId = packId, downloadingPackProgress = 0f, errorMessage = null) }
+        val result =
+            manager.installPackWithProgress(packId) { progress ->
+                _state.update {
+                    if (it.downloadingPackId == packId) it.copy(downloadingPackProgress = progress) else it
+                }
+            }
         _state.update {
             it.copy(
+                downloadingPackId = null,
+                downloadingPackProgress = null,
                 voicePacks = manager.catalog(),
                 availableVoices = activeEngine().availableVoices(),
+                errorMessage = result.exceptionOrNull()?.message ?: it.errorMessage,
             )
         }
         return result
@@ -501,9 +510,12 @@ class ReaderTtsController(
         val manager = packManager ?: return
         manager.removePack(packId)
         _state.update {
+            val clearSelection =
+                it.selectedVoiceId == packId || it.selectedVoiceId?.startsWith("$packId#") == true
             it.copy(
                 voicePacks = manager.catalog(),
                 availableVoices = activeEngine().availableVoices(),
+                selectedVoiceId = if (clearSelection) null else it.selectedVoiceId,
             )
         }
     }

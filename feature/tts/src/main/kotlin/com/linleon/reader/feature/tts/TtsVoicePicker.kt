@@ -56,6 +56,7 @@ import com.linleon.reader.core.ui.components.quietGlassBorderColor
 import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.TtsVoice
@@ -175,8 +176,16 @@ internal fun formatTtsVoices(
         val groupTag = normalizeLanguageGroupTag(voice.locale)
         val groupLabel = displayLanguageName(groupTag, displayLocale)
         val localeLabel = displayLocaleLabel(voice.locale, displayLocale)
-        val kind = detectVoiceKind(voice.name)
-        val variantCode = extractVariantCode(voice.name)
+        val isSherpa = voice.engine == TtsEngineType.SHERPA_ONNX
+        val kind = if (isSherpa) TtsVoiceKind.OFFLINE else detectVoiceKind(voice.name)
+        val variantCode =
+            if (isSherpa) {
+                voice.id.substringAfter('#', missingDelimiterValue = "").let { sid ->
+                    if (sid.isNotEmpty()) "#$sid" else ""
+                }
+            } else {
+                extractVariantCode(voice.name)
+            }
         val key = localeLabel to kind
         val index = (counters[key] ?: 0) + 1
         counters[key] = index
@@ -186,7 +195,7 @@ internal fun formatTtsVoices(
             } else {
                 numberedLabel(index)
             }
-        val title = "$localeLabel · $suffix"
+        val title = if (isSherpa) voice.name else "$localeLabel · $suffix"
         val searchKey =
             buildString {
                 append(title).append(' ')

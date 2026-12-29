@@ -1020,6 +1020,8 @@
     <string name="library_settings_quality_auto">Auto</string>
     <string name="library_settings_quality_standard">Standard</string>
     <string name="library_settings_quality_high">High</string>
+    <string name="library_settings_disable_anim_under_load">Disable animation under system load</string>
+    <string name="library_settings_disable_anim_under_load_sub">Skip 3D open animation on low memory or severe heat, and lower shader effects in battery saver or moderate heat</string>
     <string name="reader_float_lighting_title">Float lighting on left edge</string>
     <string name="reader_float_lighting_sub">Show a vertical Auto / brightness / extra dim / night mode control with the reader UI</string>
     <string name="reader_hide_notification_bar">Hide notification bar</string>
@@ -1424,4 +1426,10 @@
     <string name="tts_pack_extracting">Extracting…</string>
     <string name="tts_pack_use">Use</string>
     <string name="tts_pack_active">Active</string>
+    <string name="tts_pack_piper_pros">+ Tiny download (~21 MB), fastest synthesis, crisp US English</string>
+    <string name="tts_pack_piper_cons">− English only; single voice; less expressive than Kokoro</string>
+    <string name="tts_pack_kokoro_pros">+ Most natural and expressive; bilingual Chinese and English</string>
+    <string name="tts_pack_kokoro_cons">− Largest download (~147 MB); higher CPU and battery use</string>
+    <string name="tts_pack_matcha_pros">+ Balanced size (~79 MB) and speed; smooth Chinese and English</string>
+    <string name="tts_pack_matcha_cons">− Single voice; less expressive than Kokoro on long narration</string>
 </resources>
