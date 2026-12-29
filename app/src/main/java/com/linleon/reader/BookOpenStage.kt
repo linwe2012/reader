@@ -1131,8 +1131,8 @@ private fun GridOrListBook3DOverlay(
                                 val bounds = computeInsetPageBounds(f.leftPx, f.topPx, f.currW, f.currH, u, isSheet = sheet)
                                 val sx = (bounds.widthPx / stageWidthPx).coerceAtLeast(0.01f)
                                 val sy = (bounds.heightPx / stageHeightPx).coerceAtLeast(0.01f)
-                                val uniform = maxOf(sx, sy)
-                                transformOrigin = TransformOrigin(0f, 0f)
+                                val uniform = minOf(sx, sy)
+                                transformOrigin = TransformOrigin(0.5f, 0.5f)
                                 scaleX = uniform / sx
                                 scaleY = uniform / sy
                             },
@@ -1633,8 +1633,8 @@ private fun SpineBook3DOverlay(
                                 val bounds = computeInsetPageBounds(f.hingeX, f.topY, f.currW, f.currH, u, isSheet = sheet)
                                 val sx = ((bounds.widthPx / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
                                 val sy = ((bounds.heightPx / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
-                                val uniform = maxOf(sx, sy)
-                                transformOrigin = TransformOrigin(0f, 0f)
+                                val uniform = minOf(sx, sy)
+                                transformOrigin = TransformOrigin(0.5f, 0.5f)
                                 scaleX = uniform / sx
                                 scaleY = uniform / sy
                             },
@@ -2046,16 +2046,16 @@ private fun Modifier.volumeUnderlay(
             val boardReveal = smoothUnit(angleAbs / 3f)
             if (boardReveal <= 0.001f) return@onDrawBehind
 
-            val rawSlide = ((angleAbs - 6f) / 144f).coerceIn(0f, 1f)
-            val slide = lerp(rawSlide * rawSlide, smoothUnit(rawSlide), 0.65f)
+            val rawSlide = ((angleAbs - 4f) / 112f).coerceIn(0f, 1f)
+            val slide = smoothUnit(rawSlide)
             val archWeight = sin((angleAbs / 168f).coerceIn(0f, 1f) * PI).toFloat().coerceAtLeast(0.25f) * boardReveal
 
             val d = this.density
             val remaining = (1f - progress).coerceIn(0f, 1f)
             val overhang = boardOverhangPx()
-            val boardLip = 6.5f * d * boardReveal
-            val maxStackRight = (13f + 11f * remaining) * d
-            val maxStackVert = (3.5f + 3.5f * remaining) * d
+            val boardLip = 7.5f * d * boardReveal
+            val maxStackRight = (24f + 18f * remaining) * d
+            val maxStackVert = (6.5f + 5.5f * remaining) * d
             val stackRight = maxStackRight * slide
             val stackVert = maxStackVert * slide
 
@@ -2185,7 +2185,7 @@ private fun Modifier.volumeUnderlay(
                 // 3. 3–4 Distinct Stepped Leaves with directional 3D normal shading & micro-AO grooves.
                 val leafCount = if (progress > 0.78f) 3 else 4
 
-                fun leafShear(index: Int): Float = (index.toFloat() / leafCount.toFloat()).pow(0.84f)
+                fun leafShear(index: Int): Float = (index.toFloat() / leafCount.toFloat()).pow(0.92f)
 
                 val shadowStrength = (0.35f + 0.65f * slide) * boardReveal
                 val rightRimBoost = (0.45f + 0.75f * edgeShading.rightDiffuse).coerceIn(0.25f, 1.2f)
@@ -2278,7 +2278,7 @@ private fun Modifier.volumeUnderlay(
                     }
 
                     // B) Leaf silhouette with subtle bound-spine paper arch.
-                    val arch = (1.3f + 0.8f * (1f - shear)) * d * archWeight
+                    val arch = (1.6f + 1.0f * (1f - shear)) * d * archWeight
                     val corner = 1.8f * d * boardReveal
                     leafShape.apply {
                         reset()
