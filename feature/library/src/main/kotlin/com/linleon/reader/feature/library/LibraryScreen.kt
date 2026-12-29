@@ -2541,9 +2541,9 @@ fun LibraryBottomBar(
                     if (glassPolicy.reduceMotion) {
                         1f
                     } else {
-                        1f + 0.14f * lensExpand + (travelDistance * 0.10f).coerceAtMost(0.14f)
+                        1f + 0.16f * lensExpand + (travelDistance * 0.10f).coerceAtMost(0.14f)
                     }
-                val lensScaleY = if (glassPolicy.reduceMotion) 1f else 1f + 0.22f * lensExpand
+                val lensScaleY = if (glassPolicy.reduceMotion) 1f else 1f + 0.28f * lensExpand
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
                 val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
@@ -2560,7 +2560,7 @@ fun LibraryBottomBar(
                             .widthIn(max = 460.dp),
                 ) {
                     val tabCount = tabs.size.coerceAtLeast(1)
-                    val innerMaxWidth = (maxWidth - 12.dp).coerceAtLeast(0.dp)
+                    val innerMaxWidth = (maxWidth - 8.dp).coerceAtLeast(0.dp)
                     val slotWidth = innerMaxWidth / tabCount
                     val slotWidthPx = with(density) { slotWidth.toPx() }
                     val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
@@ -2591,7 +2591,7 @@ fun LibraryBottomBar(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .padding(4.dp)
                                     .pointerInput(Unit) {
                                         awaitPointerEventScope {
                                             while (true) {
@@ -2683,7 +2683,7 @@ fun LibraryBottomBar(
                             lensBackdrop = barLensBackdrop,
                             modifier =
                                 Modifier
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .padding(4.dp)
                                     .offset { IntOffset(kotlin.math.round(animatedIndex * slotWidthPx).toInt(), 0) }
                                     .width(slotWidth)
                                     .height(48.dp)
