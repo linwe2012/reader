@@ -833,7 +833,7 @@
     <string name="settings_section_appearance_library">Apparence et bibliothèque</string>
     <string name="settings_section_data_tools">Données et outils</string>
     <string name="settings_section_general_about">Général et à propos</string>
-    <string name="settings_library_and_nav">Bibliothèque et navigation</string>
+    <string name="settings_library_and_nav">Bibliothèque</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · Barre inférieure (%4$d)</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · Barre inférieure masquée</string>
     <string name="settings_backup_restore">Sauvegarde et restauration</string>
@@ -1324,7 +1324,7 @@
     <string name="overlay_glass_style_sub">Choisissez uni, verre dépoli ou verre liquide pour les barres et panneaux</string>
     <string name="settings_floating_bottom_bar">Barre de navigation flottante</string>
     <string name="settings_floating_bottom_bar_sub">Afficher la barre inférieure comme une pilule flottante au-dessus du contenu</string>
-    <string name="glass_studio_title">Style de verre et panneaux</string>
+    <string name="glass_studio_title">Navigation et verre</string>
     <string name="glass_studio_sub">Personnalisez le flou dépoli, la réfraction liquide, la teinte et la barre flottante</string>
     <string name="glass_studio_customize_row">Personnaliser le verre et la barre</string>
     <string name="glass_studio_solid_hint">Le mode uni utilise des surfaces opaques pour une lisibilité et une autonomie maximales.</string>
@@ -1343,7 +1343,7 @@
     <string name="nav_scan">Scanner</string>
     <string name="settings_section_tools_ai">Outils et IA</string>
     <string name="settings_section_data_general">Données et général</string>
-    <string name="settings_glass_overlays">Verre et superpositions</string>
+    <string name="settings_glass_overlays">Navigation et verre</string>
     <string name="settings_storage_cache">Stockage et cache</string>
     <string name="settings_keep_screen_on">Garder l\'écran allumé</string>
     <string name="settings_keep_screen_on_off">Désactivé</string>

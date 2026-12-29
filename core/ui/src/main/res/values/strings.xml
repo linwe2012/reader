@@ -843,7 +843,7 @@
     <string name="settings_section_appearance_library">Appearance &amp; library</string>
     <string name="settings_section_data_tools">Data &amp; tools</string>
     <string name="settings_section_general_about">General &amp; about</string>
-    <string name="settings_library_and_nav">Library &amp; navigation</string>
+    <string name="settings_library_and_nav">Library</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · Bottom bar %4$d items</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · Bottom bar hidden</string>
     <string name="settings_backup_restore">Backup &amp; restore</string>
@@ -1324,7 +1324,7 @@
     <string name="overlay_glass_style_sub">Choose solid, frosted blur, or liquid glass for bars, drawers, and overlays</string>
     <string name="settings_floating_bottom_bar">Floating pill navigation bar</string>
     <string name="settings_floating_bottom_bar_sub">Float the bottom navigation bar as a rounded glass pill over content</string>
-    <string name="glass_studio_title">Glass &amp; overlay style</string>
+    <string name="glass_studio_title">Navigation &amp; glass</string>
     <string name="glass_studio_sub">Customize frosted blur, liquid glass refraction, tint, and floating bar</string>
     <string name="glass_studio_customize_row">Customize glass &amp; navigation</string>
     <string name="glass_studio_solid_hint">Solid mode uses opaque theme surfaces for maximum battery life and clarity.</string>
@@ -1343,7 +1343,7 @@
     <string name="nav_scan">Scan</string>
     <string name="settings_section_tools_ai">Tools &amp; AI</string>
     <string name="settings_section_data_general">Data &amp; general</string>
-    <string name="settings_glass_overlays">Glass &amp; overlays</string>
+    <string name="settings_glass_overlays">Navigation &amp; glass</string>
     <string name="settings_storage_cache">Storage &amp; cache</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
     <string name="settings_keep_screen_on_off">Off</string>

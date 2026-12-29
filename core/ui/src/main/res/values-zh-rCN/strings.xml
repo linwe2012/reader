@@ -833,7 +833,7 @@
     <string name="settings_section_appearance_library">外观与书库</string>
     <string name="settings_section_data_tools">数据与工具</string>
     <string name="settings_section_general_about">通用与关于</string>
-    <string name="settings_library_and_nav">书库与导航</string>
+    <string name="settings_library_and_nav">书库</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · 底栏 %4$d 项</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · 底栏已隐藏</string>
     <string name="settings_backup_restore">备份与恢复</string>
@@ -1324,7 +1324,7 @@
     <string name="overlay_glass_style_sub">为导航栏、抽屉和浮层选择纯色、磨砂模糊或液态玻璃效果</string>
     <string name="settings_floating_bottom_bar">悬浮胶囊导航栏</string>
     <string name="settings_floating_bottom_bar_sub">将底部导航栏以悬浮圆角胶囊样式显示在内容上方</string>
-    <string name="glass_studio_title">玻璃与浮层样式</string>
+    <string name="glass_studio_title">导航与玻璃</string>
     <string name="glass_studio_sub">自定义磨砂模糊、液态玻璃折射、色调和悬浮胶囊栏</string>
     <string name="glass_studio_customize_row">自定义玻璃与导航栏</string>
     <string name="glass_studio_solid_hint">纯色模式使用不透明主题表面，兼顾清晰度与续航。</string>
@@ -1343,7 +1343,7 @@
     <string name="nav_scan">扫描</string>
     <string name="settings_section_tools_ai">工具与 AI</string>
     <string name="settings_section_data_general">数据与通用</string>
-    <string name="settings_glass_overlays">玻璃与浮层</string>
+    <string name="settings_glass_overlays">导航与玻璃</string>
     <string name="settings_storage_cache">存储与缓存</string>
     <string name="settings_keep_screen_on">保持屏幕常亮</string>
     <string name="settings_keep_screen_on_off">关闭</string>

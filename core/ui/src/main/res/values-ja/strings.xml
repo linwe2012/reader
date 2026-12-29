@@ -827,7 +827,7 @@
     <string name="settings_section_appearance_library">外観とライブラリ</string>
     <string name="settings_section_data_tools">データとツール</string>
     <string name="settings_section_general_about">一般とこのアプリについて</string>
-    <string name="settings_library_and_nav">ライブラリとナビゲーション</string>
+    <string name="settings_library_and_nav">ライブラリ</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · 下部バー %4$d項目</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · 下部バー非表示</string>
     <string name="settings_backup_restore">バックアップと復元</string>
@@ -1318,7 +1318,7 @@
     <string name="overlay_glass_style_sub">バー・ドロワー・オーバーレイをソリッド、すりガラス、リキッドガラスから選択</string>
     <string name="settings_floating_bottom_bar">フローティングピルナビバー</string>
     <string name="settings_floating_bottom_bar_sub">下部ナビゲーションバーをコンテンツ上に浮かぶ丸いピルとして表示</string>
-    <string name="glass_studio_title">ガラス・オーバーレイ設定</string>
+    <string name="glass_studio_title">ナビゲーションとガラス</string>
     <string name="glass_studio_sub">すりガラスのぼかし、リキッドガラスの屈折、色味、フローティングバーを調整</string>
     <string name="glass_studio_customize_row">ガラスとナビバーをカスタマイズ</string>
     <string name="glass_studio_solid_hint">ソリッドモードは不透明なテーマサーフェスを使用し、視認性と省電力を優先します。</string>
@@ -1337,7 +1337,7 @@
     <string name="nav_scan">スキャン</string>
     <string name="settings_section_tools_ai">ツールとAI</string>
     <string name="settings_section_data_general">データと一般</string>
-    <string name="settings_glass_overlays">ガラスとオーバーレイ</string>
+    <string name="settings_glass_overlays">ナビゲーションとガラス</string>
     <string name="settings_storage_cache">ストレージとキャッシュ</string>
     <string name="settings_keep_screen_on">画面を常時点灯</string>
     <string name="settings_keep_screen_on_off">オフ</string>

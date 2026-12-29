@@ -833,7 +833,7 @@
     <string name="settings_section_appearance_library">Apariencia y biblioteca</string>
     <string name="settings_section_data_tools">Datos y herramientas</string>
     <string name="settings_section_general_about">General y acerca de</string>
-    <string name="settings_library_and_nav">Biblioteca y navegación</string>
+    <string name="settings_library_and_nav">Biblioteca</string>
     <string name="settings_library_and_nav_sub">%1$s · %2$s · %3$s · Barra inferior (%4$d)</string>
     <string name="settings_library_and_nav_sub_hidden">%1$s · %2$s · %3$s · Barra inferior oculta</string>
     <string name="settings_backup_restore">Copia de seguridad y restauración</string>
@@ -1324,7 +1324,7 @@
     <string name="overlay_glass_style_sub">Elige sólido, cristal esmerilado o cristal líquido para barras y paneles</string>
     <string name="settings_floating_bottom_bar">Barra flotante en píldora</string>
     <string name="settings_floating_bottom_bar_sub">Mostrar la barra de navegación inferior como una píldora flotante sobre el contenido</string>
-    <string name="glass_studio_title">Estilo de cristal y paneles</string>
+    <string name="glass_studio_title">Navegación y cristal</string>
     <string name="glass_studio_sub">Personaliza desenfoque esmerilado, refracción líquida, tinte y barra flotante</string>
     <string name="glass_studio_customize_row">Personalizar cristal y barra</string>
     <string name="glass_studio_solid_hint">El modo sólido usa superficies opacas del tema para máxima claridad y batería.</string>
@@ -1343,7 +1343,7 @@
     <string name="nav_scan">Escanear</string>
     <string name="settings_section_tools_ai">Herramientas e IA</string>
     <string name="settings_section_data_general">Datos y general</string>
-    <string name="settings_glass_overlays">Cristal y superposiciones</string>
+    <string name="settings_glass_overlays">Navegación y cristal</string>
     <string name="settings_storage_cache">Almacenamiento y caché</string>
     <string name="settings_keep_screen_on">Mantener pantalla encendida</string>
     <string name="settings_keep_screen_on_off">Desactivado</string>

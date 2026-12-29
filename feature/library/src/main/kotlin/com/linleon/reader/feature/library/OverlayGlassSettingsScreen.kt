@@ -204,6 +204,18 @@ fun OverlayGlassSettingsScreen(
                         chrome = chrome,
                     )
                 }
+            }
+
+            // Home navigation bar visibility, floating pill style, and visible tabs
+            SettingsSectionLabel(stringResource(UiR.string.library_settings_home_nav_section), chrome)
+            QuietGroupCard(chrome = chrome) {
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.settings_front_bottom_bar),
+                    subtitle = stringResource(UiR.string.settings_front_bottom_bar_sub),
+                    checked = settings.showLibraryBottomBar,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(showLibraryBottomBar = enabled) } },
+                    chrome = chrome,
+                )
                 if (settings.showLibraryBottomBar) {
                     QuietHairlineDivider(chrome)
                     QuietSwitchRow(
@@ -214,6 +226,45 @@ fun OverlayGlassSettingsScreen(
                             onUpdateSettings { it.copy(floatingLibraryBottomBar = enabled) }
                         },
                         chrome = chrome,
+                    )
+                    QuietHairlineDivider(chrome)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val barOptions =
+                            listOf(
+                                "collections" to stringResource(UiR.string.nav_collections),
+                                "sources" to stringResource(UiR.string.nav_sources),
+                                "scan" to stringResource(UiR.string.nav_scan),
+                                "toolbox" to stringResource(UiR.string.nav_toolbox),
+                                "stats" to stringResource(UiR.string.nav_stats),
+                                "settings" to stringResource(UiR.string.nav_settings),
+                            )
+                        for ((key, label) in barOptions) {
+                            val active = key in settings.libraryBarItems
+                            QuietSettingsPill(
+                                label = label,
+                                selected = active,
+                                chrome = chrome,
+                                onClick = {
+                                    onUpdateSettings { current ->
+                                        val next =
+                                            if (key in current.libraryBarItems) {
+                                                current.libraryBarItems - key
+                                            } else {
+                                                current.libraryBarItems + key
+                                            }
+                                        current.copy(libraryBarItems = next)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(UiR.string.library_settings_bottom_bar_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
                     )
                 }
             }
