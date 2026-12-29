@@ -96,6 +96,7 @@ import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.parseGlassTintHex
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
+import com.linleon.reader.core.ui.theme.CustomTextureStore
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.core.ui.theme.ReaderTheme
@@ -121,6 +122,7 @@ import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.StorageCacheSettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
+import com.linleon.reader.feature.library.prewarmAppIconVariant
 import com.linleon.reader.feature.library.prewarmPbrCover
 import com.linleon.reader.feature.library.prewarmPbrCoverShader
 import com.linleon.reader.feature.reader.ColdLaunchPerf
@@ -168,7 +170,10 @@ import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.FolderScanRepository
 import com.linleon.reader.model.LocalAiAvailability
+import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiModelManager
+import com.linleon.reader.model.LocalAiModelSpec
+import com.linleon.reader.model.LocalAiModelState
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.ReaderSettingsRepository
@@ -479,6 +484,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     var cacheSnapshotBytes by remember { mutableStateOf(0L) }
                     var cacheConvertedEpubBytes by remember { mutableStateOf(0L) }
+                    var preloadedAiModelStates by remember { mutableStateOf<Map<String, LocalAiModelState>>(emptyMap()) }
+                    var preloadedAiImportedModels by remember { mutableStateOf<List<LocalAiModelSpec>>(emptyList()) }
+                    var preloadedLocalAiAvailability by remember { mutableStateOf<LocalAiAvailability?>(null) }
+                    var preloadedLocalAiKey by remember { mutableStateOf<Pair<LocalAiBackend, String?>?>(null) }
                     val refreshCacheStats: () -> Unit = {
                         scope.launch(Dispatchers.IO) {
                             val snap = pageSnapshotCache.diskUsageBytes()
@@ -545,12 +554,44 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     LaunchedEffect(currentRoute, activeTab) {
-                        if (
+                        if (currentRoute == ROUTE_STORAGE_CACHE) {
+                            refreshCacheStats()
+                        } else if (
                             currentRoute == ROUTE_SETTINGS ||
-                            currentRoute == ROUTE_STORAGE_CACHE ||
                             (currentRoute == ROUTE_LIBRARY && activeTab == "settings")
                         ) {
+                            delay(80L)
                             refreshCacheStats()
+                            launch(Dispatchers.IO) { CustomDictionaryStore.preload(applicationContext) }
+                            launch(Dispatchers.IO) { ExternalDictionaryStore.preload(applicationContext) }
+                            launch(Dispatchers.IO) { prewarmAppIconVariant(applicationContext) }
+                            launch(Dispatchers.IO) { ttsController.refreshVoices() }
+                            launch(Dispatchers.IO) {
+                                val backend = appSettings.localAiBackend
+                                val modelId = appSettings.selectedLocalAiModelId
+                                val states = localAiModelManager.modelStates.first()
+                                val imported = localAiModelManager.importedModels.first()
+                                val avail =
+                                    localAiModelManager.availability(
+                                        preferredBackend = backend,
+                                        selectedModelId = modelId,
+                                    )
+                                withContext(Dispatchers.Main) {
+                                    preloadedAiModelStates = states
+                                    preloadedAiImportedModels = imported
+                                    preloadedLocalAiAvailability = avail
+                                    preloadedLocalAiKey = backend to modelId
+                                }
+                            }
+                            val textures = appSettings.customBackgroundTextures
+                            if (textures.isNotEmpty()) {
+                                launch(Dispatchers.IO) {
+                                    textures.forEach { tex ->
+                                        CustomTextureStore.loadThumbnail(tex.lightFilePath)
+                                        CustomTextureStore.loadThumbnail(tex.darkFilePath)
+                                    }
+                                }
+                            }
                         }
                     }
                     var prefetchedSettings by remember { mutableStateOf<com.linleon.reader.model.ReaderSettings?>(null) }
@@ -2123,14 +2164,8 @@ class MainActivity : AppCompatActivity() {
                                 }
 
                                 composable(ROUTE_READER_DEFAULTS) {
-                                    val settings by settingsRepository.settings.collectAsStateWithLifecycle(
-                                        initialValue =
-                                            com.linleon.reader.model
-                                                .ReaderSettings(),
-                                    )
-                                    val scope = rememberCoroutineScope()
                                     ReaderDefaultsStudioScreen(
-                                        settings = settings,
+                                        settings = appSettings,
                                         onBack = { navController.popBackStack() },
                                         onUpdateSettings = { transform ->
                                             scope.launch { settingsRepository.update(transform) }
@@ -2148,14 +2183,8 @@ class MainActivity : AppCompatActivity() {
                                 }
 
                                 composable(ROUTE_READER_LAYOUT_STUDIO) {
-                                    val settings by settingsRepository.settings.collectAsStateWithLifecycle(
-                                        initialValue =
-                                            com.linleon.reader.model
-                                                .ReaderSettings(),
-                                    )
-                                    val scope = rememberCoroutineScope()
                                     ReaderLayoutStudioScreen(
-                                        settings = settings,
+                                        settings = appSettings,
                                         onBack = { navController.popBackStack() },
                                         onUpdateSettings = { transform ->
                                             scope.launch { settingsRepository.update(transform) }
@@ -2167,14 +2196,8 @@ class MainActivity : AppCompatActivity() {
                                 }
 
                                 composable(ROUTE_GESTURE_STUDIO) {
-                                    val settings by settingsRepository.settings.collectAsStateWithLifecycle(
-                                        initialValue =
-                                            com.linleon.reader.model
-                                                .ReaderSettings(),
-                                    )
-                                    val scope = rememberCoroutineScope()
                                     GestureStudioScreen(
-                                        settings = settings,
+                                        settings = appSettings,
                                         onBack = { navController.popBackStack() },
                                         onUpdateSettings = { transform ->
                                             scope.launch { settingsRepository.update(transform) }
@@ -2276,33 +2299,41 @@ class MainActivity : AppCompatActivity() {
                                 }
 
                                 composable(ROUTE_LOCAL_AI_SETTINGS) {
-                                    val settings by settingsRepository.settings.collectAsStateWithLifecycle(
-                                        initialValue =
-                                            com.linleon.reader.model
-                                                .ReaderSettings(),
-                                    )
                                     val modelStates by localAiModelManager.modelStates.collectAsStateWithLifecycle(
-                                        initialValue = emptyMap(),
+                                        initialValue = preloadedAiModelStates,
                                     )
                                     val importedModels by localAiModelManager.importedModels.collectAsStateWithLifecycle(
-                                        initialValue = emptyList(),
+                                        initialValue = preloadedAiImportedModels,
                                     )
                                     val checkingLabel = stringResource(UiR.string.about_checking)
+                                    val currentAiKey = appSettings.localAiBackend to appSettings.selectedLocalAiModelId
                                     var availability by remember {
                                         mutableStateOf(
-                                            LocalAiAvailability(
-                                                isAvailable = false,
-                                                activeLabel = checkingLabel,
-                                                isChecking = true,
-                                            ),
+                                            if (preloadedLocalAiKey == currentAiKey && preloadedLocalAiAvailability != null) {
+                                                preloadedLocalAiAvailability!!
+                                            } else {
+                                                LocalAiAvailability(
+                                                    isAvailable = false,
+                                                    activeLabel = checkingLabel,
+                                                    isChecking = true,
+                                                )
+                                            },
                                         )
                                     }
-                                    LaunchedEffect(settings.localAiBackend, settings.selectedLocalAiModelId, modelStates, importedModels) {
-                                        availability =
+                                    LaunchedEffect(
+                                        appSettings.localAiBackend,
+                                        appSettings.selectedLocalAiModelId,
+                                        modelStates,
+                                        importedModels,
+                                    ) {
+                                        val resolved =
                                             localAiModelManager.availability(
-                                                preferredBackend = settings.localAiBackend,
-                                                selectedModelId = settings.selectedLocalAiModelId,
+                                                preferredBackend = appSettings.localAiBackend,
+                                                selectedModelId = appSettings.selectedLocalAiModelId,
                                             )
+                                        availability = resolved
+                                        preloadedLocalAiAvailability = resolved
+                                        preloadedLocalAiKey = appSettings.localAiBackend to appSettings.selectedLocalAiModelId
                                     }
                                     val modelPicker =
                                         rememberLauncherForActivityResult(
@@ -2320,8 +2351,8 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         }
                                     LocalAiSettingsScreen(
-                                        selectedBackend = settings.localAiBackend,
-                                        selectedModelId = settings.selectedLocalAiModelId,
+                                        selectedBackend = appSettings.localAiBackend,
+                                        selectedModelId = appSettings.selectedLocalAiModelId,
                                         availability = availability,
                                         modelStates = modelStates,
                                         importedModels = importedModels,
@@ -2351,7 +2382,7 @@ class MainActivity : AppCompatActivity() {
                                         onDeleteModel = { modelId ->
                                             scope.launch {
                                                 localAiModelManager.deleteModel(modelId)
-                                                if (settings.selectedLocalAiModelId == modelId) {
+                                                if (appSettings.selectedLocalAiModelId == modelId) {
                                                     settingsRepository.update { cur ->
                                                         cur.copy(selectedLocalAiModelId = null)
                                                     }
@@ -2367,10 +2398,10 @@ class MainActivity : AppCompatActivity() {
                                 composable(ROUTE_TTS_SETTINGS) {
                                     val ttsState by ttsController.state.collectAsStateWithLifecycle(initialValue = TtsUiState())
                                     val modelStates by localAiModelManager.modelStates.collectAsStateWithLifecycle(
-                                        initialValue = emptyMap(),
+                                        initialValue = preloadedAiModelStates,
                                     )
                                     val importedModels by localAiModelManager.importedModels.collectAsStateWithLifecycle(
-                                        initialValue = emptyList(),
+                                        initialValue = preloadedAiImportedModels,
                                     )
                                     val installedAiModels =
                                         remember(modelStates, importedModels) {
@@ -2380,13 +2411,17 @@ class MainActivity : AppCompatActivity() {
                                         }
                                     val lifecycleOwner = LocalLifecycleOwner.current
                                     LaunchedEffect(Unit) {
-                                        ttsController.refreshVoices()
+                                        withContext(Dispatchers.IO) {
+                                            ttsController.refreshVoices()
+                                        }
                                     }
                                     DisposableEffect(lifecycleOwner) {
                                         val observer =
                                             LifecycleEventObserver { _, event ->
                                                 if (event == Lifecycle.Event.ON_RESUME) {
-                                                    ttsController.refreshVoices()
+                                                    scope.launch(Dispatchers.IO) {
+                                                        ttsController.refreshVoices()
+                                                    }
                                                 }
                                             }
                                         lifecycleOwner.lifecycle.addObserver(observer)
@@ -2506,7 +2541,7 @@ class MainActivity : AppCompatActivity() {
                                         onSetSleepTimer = ttsController::setSleepTimerMinutes,
                                         onPreviewVoice = ttsController::previewVoice,
                                         onStopPreview = ttsController::stop,
-                                        onRefreshVoices = ttsController::refreshVoices,
+                                        onRefreshVoices = { scope.launch(Dispatchers.IO) { ttsController.refreshVoices() } },
                                         onSetAndroidEngine = { pkg ->
                                             ttsController.setAndroidEngine(pkg)
                                             scope.launch {

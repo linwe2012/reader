@@ -9,6 +9,7 @@ import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomTextureProcessor
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -20,6 +21,7 @@ object CustomTextureStore {
     private const val TEXTURES_DIR_NAME = "custom_textures"
     private const val MAX_IMAGE_EDGE_PX = 1024
     private const val JPEG_QUALITY = 88
+    private val thumbnailCache = ConcurrentHashMap<String, Bitmap>()
 
     /** Imports [uri], generating both light and dark JPEGs under private storage. */
     fun importFromUri(
@@ -71,24 +73,44 @@ object CustomTextureStore {
 
     /** Deletes both generated image files for [texture] if present. */
     fun deleteFiles(texture: CustomBackgroundTexture) {
+        evictPath(texture.lightFilePath)
+        evictPath(texture.darkFilePath)
         runCatching { File(texture.lightFilePath).delete() }
         runCatching { File(texture.darkFilePath).delete() }
     }
 
-    /** Decodes a small thumbnail bitmap from [path] for preview swatches. */
+    /** Returns an already-decoded thumbnail from RAM, or `null` if not yet warmed. */
+    fun cachedThumbnail(
+        path: String,
+        maxSizePx: Int = 128,
+    ): Bitmap? = thumbnailCache["$path@$maxSizePx"]?.takeIf { !it.isRecycled }
+
+    /** Decodes and caches a small thumbnail bitmap from [path] for preview swatches. */
     fun loadThumbnail(
         path: String,
         maxSizePx: Int = 128,
     ): Bitmap? {
+        val key = "$path@$maxSizePx"
+        thumbnailCache[key]?.takeIf { !it.isRecycled }?.let { return it }
         val file = File(path)
         if (!file.exists()) return null
-        return runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
-            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxSizePx)
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeFile(path, opts)
-        }.getOrNull()
+        val decoded =
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxSizePx)
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeFile(path, opts)
+            }.getOrNull()
+        if (decoded != null) {
+            thumbnailCache[key] = decoded
+        }
+        return decoded
+    }
+
+    private fun evictPath(path: String) {
+        val prefix = "$path@"
+        thumbnailCache.keys.removeIf { it.startsWith(prefix) }
     }
 
     private fun decodeSampledBitmap(

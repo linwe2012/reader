@@ -295,21 +295,36 @@ private enum class AppIconVariant(
     ),
 }
 
+@Volatile
+private var cachedAppIconVariant: AppIconVariant? = null
+
+suspend fun prewarmAppIconVariant(context: Context) {
+    if (cachedAppIconVariant != null) return
+    withContext(Dispatchers.IO) {
+        currentAppIconVariant(context)
+    }
+}
+
 internal fun currentAppIconAlias(context: Context): String = currentAppIconVariant(context).aliasSuffix
 
 private fun currentAppIconVariant(context: Context): AppIconVariant {
+    cachedAppIconVariant?.let { return it }
     val pm = context.packageManager
     val pkg = context.packageName
-    return AppIconVariant.entries.firstOrNull { variant ->
-        val state = pm.getComponentEnabledSetting(ComponentName(pkg, "$pkg${variant.aliasSuffix}"))
-        state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    } ?: AppIconVariant.AUTO
+    val resolved =
+        AppIconVariant.entries.firstOrNull { variant ->
+            val state = pm.getComponentEnabledSetting(ComponentName(pkg, "$pkg${variant.aliasSuffix}"))
+            state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } ?: AppIconVariant.AUTO
+    cachedAppIconVariant = resolved
+    return resolved
 }
 
 private fun applyAppIconVariant(
     context: Context,
     selected: AppIconVariant,
 ) {
+    cachedAppIconVariant = selected
     val pm = context.packageManager
     val pkg = context.packageName
     AppIconVariant.entries.forEach { variant ->
@@ -2137,19 +2152,31 @@ private fun StudioCustomTextureChip(
     onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val initialLightBmp =
+        remember(texture.lightFilePath) {
+            CustomTextureStore.cachedThumbnail(texture.lightFilePath)?.asImageBitmap()
+        }
     val lightBmp =
-        produceState<ImageBitmap?>(null, texture.lightFilePath) {
-            value =
-                withContext(Dispatchers.IO) {
-                    CustomTextureStore.loadThumbnail(texture.lightFilePath)?.asImageBitmap()
-                }
+        produceState<ImageBitmap?>(initialLightBmp, texture.lightFilePath) {
+            if (value == null) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        CustomTextureStore.loadThumbnail(texture.lightFilePath)?.asImageBitmap()
+                    }
+            }
         }.value
+    val initialDarkBmp =
+        remember(texture.darkFilePath) {
+            CustomTextureStore.cachedThumbnail(texture.darkFilePath)?.asImageBitmap()
+        }
     val darkBmp =
-        produceState<ImageBitmap?>(null, texture.darkFilePath) {
-            value =
-                withContext(Dispatchers.IO) {
-                    CustomTextureStore.loadThumbnail(texture.darkFilePath)?.asImageBitmap()
-                }
+        produceState<ImageBitmap?>(initialDarkBmp, texture.darkFilePath) {
+            if (value == null) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        CustomTextureStore.loadThumbnail(texture.darkFilePath)?.asImageBitmap()
+                    }
+            }
         }.value
     Box(modifier = Modifier.width(70.dp)) {
         Surface(
