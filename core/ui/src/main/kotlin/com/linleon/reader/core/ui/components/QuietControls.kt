@@ -268,8 +268,8 @@ fun QuietSoftSwitch(
                                     shape = CircleShape,
                                     chrome = chrome,
                                     lensBackdrop = lensBackdrop,
-                                    maxRefractionHeightDp = 7f,
-                                    maxRefractionAmountDp = 14f,
+                                    maxRefractionHeightDp = 4.5f,
+                                    maxRefractionAmountDp = 7f,
                                     expandProgress = glassExpand,
                                 )
                         } else {
@@ -581,8 +581,8 @@ fun QuietThinSlider(
                             shape = CircleShape,
                             chrome = chrome,
                             lensBackdrop = lensBackdrop,
-                            maxRefractionHeightDp = 12f,
-                            maxRefractionAmountDp = 24f,
+                            maxRefractionHeightDp = 5f,
+                            maxRefractionAmountDp = 8f,
                             expandProgress = glassThumbAlpha,
                         ),
             )
@@ -1043,8 +1043,8 @@ fun QuietSegmentedControl(
                         lensBackdrop = lensBackdrop,
                         glassEnabled = useLiquidGlass,
                         liquidGlass = useLiquidGlass,
-                        maxRefractionHeightDp = 10f,
-                        maxRefractionAmountDp = 18f,
+                        maxRefractionHeightDp = 4.5f,
+                        maxRefractionAmountDp = 7f,
                         modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                     )
                 }
@@ -1455,8 +1455,8 @@ private fun CompactQuietSegmentedControl(
                         lensBackdrop = lensBackdrop,
                         glassEnabled = useLiquidGlass,
                         liquidGlass = useLiquidGlass,
-                        maxRefractionHeightDp = 10f,
-                        maxRefractionAmountDp = 18f,
+                        maxRefractionHeightDp = 4.5f,
+                        maxRefractionAmountDp = 7f,
                         modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
                     )
                 }
