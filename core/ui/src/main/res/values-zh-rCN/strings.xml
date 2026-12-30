@@ -608,6 +608,9 @@
     <string name="reader_search_return_origin">回到搜索前位置</string>
     <string name="reader_search_return_origin_pct">搜索前 · %1$d%%</string>
     <string name="reader_search_dismiss_return">关闭返回提示</string>
+    <string name="reader_jump_back_pct">返回 · %1$d%%</string>
+    <string name="reader_jump_back_page">返回 · 第%1$d页</string>
+    <string name="reader_jump_back_dismiss">关闭返回按钮</string>
     <string name="reader_lookup_dictionary">在词典中查询</string>
     <string name="reader_more_options">更多选项</string>
     <string name="reader_switch_day_paper">切换到日间纸张</string>
@@ -744,6 +747,8 @@
     <string name="reader_turn_slide">平移</string>
     <string name="reader_turn_none">无动画</string>
     <string name="reader_volume_turns">音量键翻页</string>
+    <string name="reader_remember_jump_position">记住跳转前位置</string>
+    <string name="reader_remember_jump_position_sub">跳转到链接、章节、书签或拖动进度条后显示返回按钮</string>
     <string name="reader_bottom_tab_bar_short">底部标签栏</string>
     <string name="reader_bottom_tab_bar_minimal">关闭后抽屉更精简，工具收纳至 ⋯ 菜单</string>
     <string name="reader_customize_bars">自定义顶部与底部栏</string>
@@ -1206,6 +1211,7 @@
     <string name="reader_script_short">字形</string>
     <string name="reader_cols_short">分栏</string>
     <string name="reader_hyphen_short">断字</string>
+    <string name="reader_wrap_code_blocks">代码自动换行</string>
     <string name="sources_your_sources">我的书源</string>
     <string name="sources_public_catalogs">免费公共书库</string>
     <string name="sources_public_catalogs_sub">已验证可访问的开放 OPDS 书库，轻点即可添加浏览</string>

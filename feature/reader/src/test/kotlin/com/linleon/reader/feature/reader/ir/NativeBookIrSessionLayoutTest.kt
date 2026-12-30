@@ -337,4 +337,18 @@ class NativeBookIrSessionLayoutTest {
         assertEquals(TextAlign.Center, styled.textAlign)
         assertEquals(TextIndent(firstLine = 48.sp), styled.textIndent)
     }
+
+    @Test
+    fun `applyTypographyToTextStyle respects user left alignment over publisher justify`() {
+        val leftBase = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Start)
+        val justifyBase = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Justify)
+        val publisherJustify =
+            IrTypographyRecord(
+                blockIndex = 0,
+                presentFlags = IrTypographyFlags.TEXT_ALIGN,
+                textAlign = IrTextAlign.JUSTIFY,
+            )
+        assertEquals(TextAlign.Start, applyTypographyToTextStyle(leftBase, publisherJustify, baseFontSizeSp = 16f).textAlign)
+        assertEquals(TextAlign.Justify, applyTypographyToTextStyle(justifyBase, publisherJustify, baseFontSizeSp = 16f).textAlign)
+    }
 }

@@ -1673,6 +1673,33 @@ private fun LayoutTabContent(
                 )
             }
         }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        onUpdateSettings { it.copy(wrapCodeBlocks = !it.wrapCodeBlocks) }
+                    }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(UiR.string.reader_wrap_code_blocks),
+                style = compactLabelStyle,
+                color = chrome.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            QuietSoftSwitch(
+                checked = settings.wrapCodeBlocks,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(wrapCodeBlocks = enabled) }
+                },
+                chrome = chrome,
+            )
+        }
     }
 }
 
@@ -1856,6 +1883,16 @@ private fun NavigationTabContent(
                         gestureConfig = current.gestureConfig.copy(volumeKeyAction = nextAction),
                     )
                 }
+            },
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.reader_remember_jump_position),
+            subtitle = stringResource(UiR.string.reader_remember_jump_position_sub),
+            checked = settings.rememberJumpPosition,
+            onCheckedChange = { enabled ->
+                onUpdateSettings { it.copy(rememberJumpPosition = enabled) }
             },
             chrome = chrome,
         )

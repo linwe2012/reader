@@ -906,8 +906,7 @@ fn resolve_link(
 
     // Same-chapter fragment link `#anchor`
     if let Some(anchor) = raw_href.strip_prefix('#') {
-        let anchor_lower = anchor.to_ascii_lowercase();
-        if anchor_lower.starts_with("fn") || anchor_lower.starts_with("note") {
+        if looks_like_footnote_target(chapter_href, anchor) {
             is_footnote = true;
         }
         return Some(ActiveLink::Internal {
@@ -925,8 +924,7 @@ fn resolve_link(
         };
         let resolved = resolve_relative_path(chapter_href, file_part);
         if let Some(&target_ch) = href_map.get(&resolved) {
-            let anchor_lower = anchor_id.to_ascii_lowercase();
-            if anchor_lower.starts_with("fn") || anchor_lower.starts_with("note") {
+            if looks_like_footnote_target(&resolved, &anchor_id) {
                 is_footnote = true;
             }
             return Some(ActiveLink::Internal {
@@ -938,6 +936,36 @@ fn resolve_link(
     }
 
     Some(ActiveLink::External(raw_href.to_string()))
+}
+
+fn looks_like_footnote_target(resolved_href: &str, anchor: &str) -> bool {
+    if anchor.trim().is_empty() {
+        return false;
+    }
+    let a = anchor.to_ascii_lowercase();
+    if a.starts_with("fn")
+        || a.starts_with("note")
+        || a.starts_with("endnote")
+        || a.starts_with("footnote")
+        || a.starts_with("nts")
+        || a.contains("-nts")
+        || a.contains("_nts")
+        || a.contains("-fn")
+        || a.contains("_fn")
+        || a.contains("-note")
+        || a.contains("_note")
+        || a.contains("-fig")
+        || a.contains("_fig")
+    {
+        return true;
+    }
+    let h = resolved_href.to_ascii_lowercase();
+    h.contains("_nts")
+        || h.contains("_ils")
+        || h.contains("notes.")
+        || h.contains("endnotes.")
+        || h.contains("footnotes.")
+        || h.contains("credits.")
 }
 
 fn resolve_filepos_chapter(ranges: &[(usize, i32)], filepos: usize) -> i32 {

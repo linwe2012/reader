@@ -162,26 +162,31 @@ fun QuietSoftSwitch(
     val glassActive = enabled && (isActive || isTransitioning) && useLiquidGlass
     val glassExpand by animateFloatAsState(
         targetValue = if (glassActive) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.76f)
+            },
         label = "quiet switch glass expand",
     )
     val trackWidth = 38.dp
     val trackHeight = 22.dp
-    val thumbSize by animateDpAsState(
-        targetValue = if (glassActive) 34.dp else 18.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
-        label = "quiet switch thumb size",
-    )
-    val thumbOffset by animateDpAsState(
-        targetValue =
-            if (effectiveChecked) {
-                if (glassActive) trackWidth - thumbSize + 6.dp else (trackWidth - thumbSize - 2.dp).coerceAtLeast(2.dp)
+    val restThumbSize = 18.dp
+    val expandedThumbSize = 34.dp
+    val clampedExpand = glassExpand.coerceIn(0f, 1f)
+    val thumbSize = restThumbSize + (expandedThumbSize - restThumbSize) * glassExpand.coerceIn(0f, 1.08f)
+    val thumbCenterX by animateDpAsState(
+        targetValue = if (effectiveChecked) trackWidth - 11.dp else 11.dp,
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
             } else {
-                if (glassActive) (-6).dp else 2.dp
+                spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.74f)
             },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
-        label = "quiet switch thumb",
+        label = "quiet switch thumb center",
     )
+    val thumbOffset = thumbCenterX - thumbSize / 2f
     val gestureModifier =
         if (enabled) {
             Modifier.pointerInput(Unit) {
@@ -231,7 +236,7 @@ fun QuietSoftSwitch(
                     .clip(CircleShape)
                     .background(trackColor),
         )
-        if (useVitroLens && glassExpand > 0.01f) {
+        if (useVitroLens && clampedExpand > 0.005f) {
             // Invisible on screen (alpha = 0.001f -> 0/255), but records 100% opaque pixels into
             // lensBackdrop with generous surrounding surface margin so the round glass lens clearly
             // shows both the colored track and the background spacing around its edges.
@@ -254,32 +259,38 @@ fun QuietSoftSwitch(
                 )
             }
         }
-        Box(
-            modifier =
-                Modifier
-                    .offset(x = thumbOffset)
-                    .requiredSize(thumbSize)
-                    .then(
-                        if (glassExpand > 0.02f) {
-                            Modifier
-                                .shadow(4.dp, CircleShape)
-                                .quietLiquidGlassActiveLens(
-                                    active = true,
-                                    shape = CircleShape,
-                                    chrome = chrome,
-                                    lensBackdrop = lensBackdrop,
-                                    maxRefractionHeightDp = 4.5f,
-                                    maxRefractionAmountDp = 7f,
-                                    expandProgress = glassExpand,
-                                )
-                        } else {
-                            Modifier
-                                .shadow(if (enabled) 2.dp else 0.dp, CircleShape)
-                                .clip(CircleShape)
-                                .background(if (enabled) Color.White else Color.White.copy(alpha = 0.65f))
-                        },
-                    ),
-        )
+        val solidThumbAlpha = (1f - clampedExpand).coerceIn(0f, 1f)
+        if (solidThumbAlpha > 0.005f) {
+            Box(
+                modifier =
+                    Modifier
+                        .offset(x = thumbOffset)
+                        .requiredSize(thumbSize)
+                        .graphicsLayer { alpha = solidThumbAlpha }
+                        .shadow(if (enabled) 2.dp else 0.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(if (enabled) Color.White else Color.White.copy(alpha = 0.65f)),
+            )
+        }
+        if (clampedExpand > 0.005f) {
+            Box(
+                modifier =
+                    Modifier
+                        .offset(x = thumbOffset)
+                        .requiredSize(thumbSize)
+                        .graphicsLayer { alpha = clampedExpand }
+                        .shadow(4.dp, CircleShape)
+                        .quietLiquidGlassActiveLens(
+                            active = true,
+                            shape = CircleShape,
+                            chrome = chrome,
+                            lensBackdrop = lensBackdrop,
+                            maxRefractionHeightDp = 4.5f,
+                            maxRefractionAmountDp = 7f,
+                            expandProgress = clampedExpand,
+                        ),
+            )
+        }
     }
 }
 

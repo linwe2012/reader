@@ -602,6 +602,9 @@
     <string name="reader_search_return_origin">検索前の位置に戻る</string>
     <string name="reader_search_return_origin_pct">検索前 · %1$d%%</string>
     <string name="reader_search_dismiss_return">戻るショートカットを閉じる</string>
+    <string name="reader_jump_back_pct">戻る · %1$d%%</string>
+    <string name="reader_jump_back_page">戻る · %1$d頁</string>
+    <string name="reader_jump_back_dismiss">戻るボタンを閉じる</string>
     <string name="reader_lookup_dictionary">辞書で調べる</string>
     <string name="reader_more_options">その他のオプション</string>
     <string name="reader_switch_day_paper">デイペーパーに切替</string>
@@ -738,6 +741,8 @@
     <string name="reader_turn_slide">スライド</string>
     <string name="reader_turn_none">なし</string>
     <string name="reader_volume_turns">音量ボタンでページめくり</string>
+    <string name="reader_remember_jump_position">ジャンプ前の位置を記憶</string>
+    <string name="reader_remember_jump_position_sub">リンク・章・ブックマーク・シークバー移動後に戻るボタンを表示</string>
     <string name="reader_bottom_tab_bar_short">下部タブバー</string>
     <string name="reader_bottom_tab_bar_minimal">オフ時はドロワーが簡素化され、ツールは ⋯ に格納されます</string>
     <string name="reader_customize_bars">上下バーをカスタマイズ</string>
@@ -1200,6 +1205,7 @@
     <string name="reader_script_short">字体</string>
     <string name="reader_cols_short">段組</string>
     <string name="reader_hyphen_short">ハイフン</string>
+    <string name="reader_wrap_code_blocks">コードを折り返す</string>
     <string name="sources_your_sources">マイソース</string>
     <string name="sources_public_catalogs">無料パブリック書庫</string>
     <string name="sources_public_catalogs_sub">検証済みのオープン OPDS 書庫 — タップして追加・閲覧</string>

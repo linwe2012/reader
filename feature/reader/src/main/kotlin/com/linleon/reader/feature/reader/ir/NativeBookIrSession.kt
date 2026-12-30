@@ -331,19 +331,21 @@ class NativeBookIrSession private constructor(
         val chapterSpan = (endLineExclusive - startLine).coerceAtLeast(1)
         var slot = if (needsChapterHeading(manifest, chapter)) 1 else 0
         var targetSlot: Int? = null
-        var matchedBlock: IrBlock? = null
-        for (block in chapter.blocks) {
+        var matchedBlockIdx = -1
+        chapter.blocks.forEachIndexed { idx, block ->
             val blockId = blockAnchorId(block)
             if (targetSlot == null && blockId == anchorId) {
                 targetSlot = slot
-                matchedBlock = block
+                matchedBlockIdx = idx
             }
             if (searchSlot(block, countOnly = true) { false } != null) {
                 slot++
             }
         }
-        val foundSlot = targetSlot ?: return null
-        val foundBlock = matchedBlock ?: return null
+        val exactMatch = matchedBlockIdx >= 0
+        val foundIdx = if (exactMatch) matchedBlockIdx else 0
+        val foundBlock = chapter.blocks.getOrNull(foundIdx) ?: return null
+        val foundSlot = targetSlot ?: 0
         val totalLocal = slot.coerceAtLeast(1)
         val targetLineIndex =
             (startLine + ((foundSlot.toLong() * chapterSpan) / totalLocal).toInt())
@@ -351,146 +353,30 @@ class NativeBookIrSession private constructor(
         val label =
             when (foundBlock) {
                 is IrBlock.Footnote -> foundBlock.label.ifBlank { anchorId.removePrefix("fn-") }
-                else -> anchorId.removePrefix("fn-")
+                else -> {
+                    val lower = anchorId.lowercase()
+                    when {
+                        lower.contains("fig") || lower.contains("ils") -> "Image credit"
+                        exactMatch -> anchorId.removePrefix("fn-")
+                        else -> chapter.title.ifBlank { anchorId.removePrefix("fn-") }
+                    }
+                }
             }.ifBlank { "Note" }
+        val includeNeighbors = !exactMatch || foundBlock is IrBlock.Heading || foundBlock is IrBlock.Image
+        val maxBlocks = if (includeNeighbors) 3 else 1
+        val maxChars = 420
         val previewBlocks = mutableListOf<TextBlock>()
-        when (foundBlock) {
-            is IrBlock.Footnote -> {
-                val (text, spans) = flattenIrInlines(foundBlock.inlines)
-                if (text.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.Paragraph(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            text = text,
-                            spans = spans,
-                        )
-                }
+        var totalChars = 0
+        var nextIdx = foundIdx
+        while (nextIdx < chapter.blocks.size && previewBlocks.size < maxBlocks) {
+            val converted = convertIrBlockToPreview(chapter.blocks[nextIdx], previewBlocks.size, targetLineIndex)
+            if (converted != null) {
+                val len = previewCharCount(converted)
+                if (previewBlocks.isNotEmpty() && totalChars + len > maxChars) break
+                previewBlocks += converted
+                totalChars += len
             }
-            is IrBlock.Paragraph -> {
-                val (text, spans) = flattenIrInlines(foundBlock.inlines)
-                if (text.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.Paragraph(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            text = text,
-                            spans = spans,
-                        )
-                }
-            }
-            is IrBlock.BlockQuote -> {
-                val (text, spans) = flattenIrInlines(foundBlock.inlines)
-                if (text.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.BlockQuote(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            text = text,
-                            spans = spans,
-                        )
-                }
-            }
-            is IrBlock.ListItem -> {
-                val (text, spans) = flattenIrInlines(foundBlock.inlines)
-                if (text.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.ListItem(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            marker = foundBlock.marker.ifBlank { "•" },
-                            text = text,
-                            spans = spans,
-                        )
-                }
-            }
-            is IrBlock.Heading -> {
-                val (text, spans) = flattenIrInlines(foundBlock.inlines)
-                if (text.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.Heading(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            level = foundBlock.level.coerceIn(1, 6),
-                            text = text,
-                            source = HeadingSource.EXPLICIT_MARKDOWN,
-                            spans = spans,
-                        )
-                }
-            }
-            is IrBlock.Math -> {
-                if (foundBlock.source.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.Math(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            format = foundBlock.format,
-                            display = foundBlock.display,
-                            source = foundBlock.source,
-                        )
-                }
-            }
-            is IrBlock.CodeBlock -> {
-                if (foundBlock.code.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.CodeBlock(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            language = foundBlock.language,
-                            code = foundBlock.code,
-                        )
-                }
-            }
-            is IrBlock.Table -> {
-                if (foundBlock.rows.isNotEmpty()) {
-                    previewBlocks +=
-                        TextBlock.Table(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            rows = foundBlock.plainRows,
-                            richRows = foundBlock.toRichTextTableRows(null),
-                            hasExplicitHeader = foundBlock.rows.any { it.isHeader },
-                        )
-                }
-            }
-            is IrBlock.Image -> {
-                if (foundBlock.resourcePath.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.Image(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            resourcePath = foundBlock.resourcePath,
-                            alt = foundBlock.alt,
-                            caption = foundBlock.caption,
-                            widthPx = foundBlock.widthPx,
-                            heightPx = foundBlock.heightPx,
-                        )
-                }
-            }
-            is IrBlock.Svg -> {
-                if (foundBlock.svgXml.isNotBlank()) {
-                    previewBlocks +=
-                        TextBlock.Svg(
-                            index = 0,
-                            lineIndex = targetLineIndex,
-                            progression = 0.0,
-                            svgXml = foundBlock.svgXml,
-                            widthPx = foundBlock.widthPx,
-                            heightPx = foundBlock.heightPx,
-                            alt = foundBlock.alt,
-                        )
-                }
-            }
-            IrBlock.ThematicBreak, IrBlock.PageBreak -> Unit
+            nextIdx++
         }
         if (previewBlocks.isEmpty()) return null
         return IrFootnotePreview(
@@ -499,6 +385,126 @@ class NativeBookIrSession private constructor(
             targetLineIndex = targetLineIndex,
         )
     }
+
+    private fun previewCharCount(block: TextBlock): Int =
+        when (block) {
+            is TextBlock.Paragraph -> block.text.length
+            is TextBlock.Heading -> block.text.length
+            is TextBlock.BlockQuote -> block.text.length
+            is TextBlock.ListItem -> block.text.length
+            is TextBlock.CodeBlock -> block.code.length
+            else -> 0
+        }
+
+    private fun convertIrBlockToPreview(
+        block: IrBlock,
+        index: Int,
+        targetLineIndex: Int,
+    ): TextBlock? =
+        when (block) {
+            is IrBlock.Footnote -> {
+                val (text, spans) = flattenIrInlines(block.inlines)
+                text.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.Paragraph(index = index, lineIndex = targetLineIndex, progression = 0.0, text = it, spans = spans)
+                }
+            }
+            is IrBlock.Paragraph -> {
+                val (text, spans) = flattenIrInlines(block.inlines)
+                text.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.Paragraph(index = index, lineIndex = targetLineIndex, progression = 0.0, text = it, spans = spans)
+                }
+            }
+            is IrBlock.BlockQuote -> {
+                val (text, spans) = flattenIrInlines(block.inlines)
+                text.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.BlockQuote(index = index, lineIndex = targetLineIndex, progression = 0.0, text = it, spans = spans)
+                }
+            }
+            is IrBlock.ListItem -> {
+                val (text, spans) = flattenIrInlines(block.inlines)
+                text.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.ListItem(
+                        index = index,
+                        lineIndex = targetLineIndex,
+                        progression = 0.0,
+                        marker = block.marker.ifBlank { "•" },
+                        text = it,
+                        spans = spans,
+                    )
+                }
+            }
+            is IrBlock.Heading -> {
+                val (text, spans) = flattenIrInlines(block.inlines)
+                text.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.Heading(
+                        index = index,
+                        lineIndex = targetLineIndex,
+                        progression = 0.0,
+                        level = block.level.coerceIn(1, 6),
+                        text = it,
+                        source = HeadingSource.EXPLICIT_MARKDOWN,
+                        spans = spans,
+                    )
+                }
+            }
+            is IrBlock.Math -> {
+                block.source.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.Math(
+                        index = index,
+                        lineIndex = targetLineIndex,
+                        progression = 0.0,
+                        format = block.format,
+                        display = block.display,
+                        source = it,
+                    )
+                }
+            }
+            is IrBlock.CodeBlock -> {
+                block.code.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.CodeBlock(index = index, lineIndex = targetLineIndex, progression = 0.0, language = block.language, code = it)
+                }
+            }
+            is IrBlock.Table -> {
+                block.rows.takeIf { it.isNotEmpty() }?.let { rows ->
+                    TextBlock.Table(
+                        index = index,
+                        lineIndex = targetLineIndex,
+                        progression = 0.0,
+                        rows = block.plainRows,
+                        richRows = block.toRichTextTableRows(null),
+                        hasExplicitHeader = rows.any { it.isHeader },
+                    )
+                }
+            }
+            is IrBlock.Image -> {
+                block.resourcePath.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.Image(
+                        index = index,
+                        lineIndex = targetLineIndex,
+                        progression = 0.0,
+                        resourcePath = it,
+                        alt = block.alt,
+                        caption = block.caption,
+                        widthPx = block.widthPx,
+                        heightPx = block.heightPx,
+                    )
+                }
+            }
+            is IrBlock.Svg -> {
+                block.svgXml.takeIf { it.isNotBlank() }?.let {
+                    TextBlock.Svg(
+                        index = index,
+                        lineIndex = targetLineIndex,
+                        progression = 0.0,
+                        svgXml = it,
+                        widthPx = block.widthPx,
+                        heightPx = block.heightPx,
+                        alt = block.alt,
+                    )
+                }
+            }
+            IrBlock.ThematicBreak, IrBlock.PageBreak -> null
+        }
 
     /** Searches across all chapters (using disk/memory cache) with bounded memory. */
     fun searchAll(
@@ -608,6 +614,35 @@ class NativeBookIrSession private constructor(
         }
     }
 
+    /**
+     * Loads and decodes an embedded book image at original full resolution (up to 4096px GPU
+     * texture limit; SVGs re-rasterized at up to 4096px) for interactive zoom inspection.
+     * Intentionally bypasses the inline LRU cache so high-res bitmaps do not evict page assets.
+     */
+    suspend fun loadOriginalBitmap(
+        resourcePath: String,
+        inkColorArgb: Int = DEFAULT_INK_ARGB,
+    ): Bitmap? {
+        if (closed || resourcePath.isBlank()) return null
+        val isSvgExt = resourcePath.endsWith(".svg", ignoreCase = true)
+        return withContext(Dispatchers.IO) {
+            if (closed) return@withContext null
+            val bytes =
+                synchronized(this@NativeBookIrSession) {
+                    if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
+                } ?: return@withContext null
+            val effectiveBytes =
+                if (isSvgExt || looksLikeSvg(bytes)) {
+                    val svgXml = String(bytes, StandardCharsets.UTF_8)
+                    NativeBookIrBridge.nativeRenderSvg(svgXml, FULL_RES_IMAGE_MAX_DIM_PX, inkColorArgb)
+                        ?: return@withContext null
+                } else {
+                    bytes
+                }
+            decodeNativeRgbaOrSampledBitmap(effectiveBytes, maxDimPx = FULL_RES_IMAGE_MAX_DIM_PX)
+        }
+    }
+
     /** Rasterizes an inline `<svg>` XML block to a themed Bitmap via Rust `resvg`. */
     suspend fun renderSvgBitmap(
         svgXml: String,
@@ -701,6 +736,7 @@ class NativeBookIrSession private constructor(
         private const val IMAGE_CACHE_BYTES = 24 * 1024 * 1024 // 24 MB LRU
         private const val CHAPTER_MEMORY_CACHE_COUNT = 16
         private const val MAX_IMAGE_DIM_PX = 1600
+        private const val FULL_RES_IMAGE_MAX_DIM_PX = 4096
         private const val MAX_PARAGRAPH_CHARS = 1200
         private const val DEFAULT_INK_ARGB = 0xFF1A1A1A.toInt()
         private const val DEFAULT_MAX_TABLE_COLUMNS = 5
@@ -816,7 +852,17 @@ class NativeBookIrSession private constructor(
         private fun needsChapterHeading(
             manifest: BookIrManifest,
             chapter: BookIrChapter,
-        ): Boolean = manifest.chapters.size > 1 && chapter.title.isNotBlank() && chapter.blocks.firstOrNull() !is IrBlock.Heading
+        ): Boolean {
+            if (manifest.chapters.size <= 1 || chapter.title.isBlank() || chapter.blocks.firstOrNull() is IrBlock.Heading) {
+                return false
+            }
+            val prevTitle =
+                manifest.chapters
+                    .getOrNull(chapter.chapterIndex - 1)
+                    ?.title
+                    ?.trim()
+            return prevTitle == null || prevTitle != chapter.title.trim()
+        }
 
         private fun blockAnchorId(block: IrBlock): String =
             when (block) {
@@ -1595,8 +1641,7 @@ class NativeBookIrSession private constructor(
             for (chapter in chapters) {
                 chapterStartLine[chapter.chapterIndex] = lineIndex
                 val chapterTitle = chapter.title.trim()
-                val firstBlockIsHeading = chapter.blocks.firstOrNull() is IrBlock.Heading
-                if (chapterTitle.isNotEmpty() && !firstBlockIsHeading && chapters.size > 1) {
+                if (needsChapterHeading(manifest, chapter)) {
                     headings +=
                         DetectedHeading(
                             lineIndex = lineIndex,

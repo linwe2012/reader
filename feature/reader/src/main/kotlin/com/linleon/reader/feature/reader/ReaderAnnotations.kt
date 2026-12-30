@@ -440,6 +440,72 @@ data class SearchReturnState(
     fun clear(): SearchReturnState = SearchReturnState()
 }
 
+/** A reading position saved before a non-linear jump (footnote, link, TOC, bookmark, search, or scrub). */
+data class JumpHistoryEntry(
+    val locator: LocatorData,
+    val chapterTitle: String,
+    val progression: Double,
+    val pageNumber: Int? = null,
+)
+
+/**
+ * Bounded stack of pre-jump reading positions so the user can step back to where they were
+ * before following footnotes, internal links, TOC chapters, bookmarks, search matches, or scrubbing.
+ */
+data class JumpHistoryState(
+    val entries: List<JumpHistoryEntry> = emptyList(),
+) {
+    val canGoBack: Boolean
+        get() = entries.isNotEmpty()
+
+    val latest: JumpHistoryEntry?
+        get() = entries.lastOrNull()
+
+    val depth: Int
+        get() = entries.size
+
+    fun push(
+        locator: LocatorData?,
+        chapterTitle: String,
+        progression: Double,
+        pageNumber: Int? = null,
+        maxEntries: Int = MAX_ENTRIES,
+    ): JumpHistoryState {
+        if (locator == null) return this
+        val clampedProgression = progression.coerceIn(0.0, 1.0)
+        val top = entries.lastOrNull()
+        if (
+            top != null &&
+            top.locator.href == locator.href &&
+            top.locator.position == locator.position &&
+            kotlin.math.abs(top.progression - clampedProgression) < DEDUP_PROGRESSION_EPSILON
+        ) {
+            return this
+        }
+        val next =
+            entries +
+                JumpHistoryEntry(
+                    locator = locator,
+                    chapterTitle = chapterTitle,
+                    progression = clampedProgression,
+                    pageNumber = pageNumber,
+                )
+        return copy(entries = next.takeLast(maxEntries))
+    }
+
+    fun pop(): Pair<JumpHistoryEntry?, JumpHistoryState> {
+        val last = entries.lastOrNull() ?: return null to this
+        return last to copy(entries = entries.dropLast(1))
+    }
+
+    fun clear(): JumpHistoryState = JumpHistoryState()
+
+    companion object {
+        const val MAX_ENTRIES = 10
+        private const val DEDUP_PROGRESSION_EPSILON = 0.002
+    }
+}
+
 object ReaderTextSearch {
     const val DEFAULT_MAX_RESULTS = 200
     private const val SNIPPET_RADIUS = 36

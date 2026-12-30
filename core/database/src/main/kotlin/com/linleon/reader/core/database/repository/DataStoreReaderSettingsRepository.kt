@@ -167,6 +167,7 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() }
                     ?: defaults.textAlignment,
             hyphenation = prefs[KEY_HYPHENATION] ?: defaults.hyphenation,
+            wrapCodeBlocks = prefs[KEY_WRAP_CODE_BLOCKS] ?: defaults.wrapCodeBlocks,
             chineseScriptMode =
                 prefs[KEY_CHINESE_SCRIPT_MODE]
                     ?.let { runCatching { ChineseScriptMode.valueOf(it) }.getOrNull() }
@@ -186,6 +187,7 @@ class DataStoreReaderSettingsRepository(
             comicReadingDirectionRtl =
                 prefs[KEY_COMIC_READING_DIRECTION_RTL] ?: defaults.comicReadingDirectionRtl,
             volumeKeyNavigation = prefs[KEY_VOLUME_KEYS] ?: defaults.volumeKeyNavigation,
+            rememberJumpPosition = prefs[KEY_REMEMBER_JUMP_POSITION] ?: defaults.rememberJumpPosition,
             gestureConfig =
                 prefs[KEY_GESTURE_CONFIG]
                     ?.let(ReaderGestureCodec::decode)
@@ -657,12 +659,14 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_VERTICAL_MARGIN] = settings.sanitizedVerticalMarginDp
         prefs[KEY_TEXT_ALIGNMENT] = settings.textAlignment.name
         prefs[KEY_HYPHENATION] = settings.hyphenation
+        prefs[KEY_WRAP_CODE_BLOCKS] = settings.wrapCodeBlocks
         prefs[KEY_CHINESE_SCRIPT_MODE] = settings.chineseScriptMode.name
         prefs[KEY_COLUMN_MODE] = settings.columnMode.name
         prefs[KEY_READING_MODE] = settings.readingMode.name
         prefs[KEY_COMIC_READING_MODE] = settings.comicReadingMode.name
         prefs[KEY_COMIC_READING_DIRECTION_RTL] = settings.comicReadingDirectionRtl
         prefs[KEY_VOLUME_KEYS] = settings.gestureConfig.volumeKeyAction != VolumeKeyAction.SYSTEM_VOLUME
+        prefs[KEY_REMEMBER_JUMP_POSITION] = settings.rememberJumpPosition
         prefs[KEY_GESTURE_CONFIG] = ReaderGestureCodec.encode(settings.gestureConfig)
         prefs[KEY_VERTICAL_GESTURE_CONFIG] =
             settings.verticalGestureConfig?.let(ReaderGestureCodec::encode).orEmpty()
@@ -866,12 +870,14 @@ class DataStoreReaderSettingsRepository(
         private val KEY_VERTICAL_MARGIN = intPreferencesKey("vertical_margin")
         private val KEY_TEXT_ALIGNMENT = stringPreferencesKey("text_alignment")
         private val KEY_HYPHENATION = booleanPreferencesKey("hyphenation")
+        private val KEY_WRAP_CODE_BLOCKS = booleanPreferencesKey("wrap_code_blocks")
         private val KEY_CHINESE_SCRIPT_MODE = stringPreferencesKey("chinese_script_mode")
         private val KEY_COLUMN_MODE = stringPreferencesKey("column_mode")
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_COMIC_READING_MODE = stringPreferencesKey("comic_reading_mode")
         private val KEY_COMIC_READING_DIRECTION_RTL = booleanPreferencesKey("comic_reading_direction_rtl")
         private val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys")
+        private val KEY_REMEMBER_JUMP_POSITION = booleanPreferencesKey("remember_jump_position")
         private val KEY_GESTURE_CONFIG = stringPreferencesKey("gesture_config")
         private val KEY_VERTICAL_GESTURE_CONFIG = stringPreferencesKey("vertical_gesture_config")
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")

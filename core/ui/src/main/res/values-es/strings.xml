@@ -608,6 +608,9 @@
     <string name="reader_search_return_origin">Volver antes de buscar</string>
     <string name="reader_search_return_origin_pct">Antes de buscar · %1$d%%</string>
     <string name="reader_search_dismiss_return">Descartar atajo de regreso</string>
+    <string name="reader_jump_back_pct">Volver · %1$d%%</string>
+    <string name="reader_jump_back_page">Volver · p. %1$d</string>
+    <string name="reader_jump_back_dismiss">Descartar botón de regreso</string>
     <string name="reader_lookup_dictionary">Buscar en el diccionario</string>
     <string name="reader_more_options">Más opciones</string>
     <string name="reader_switch_day_paper">Cambiar a papel de día</string>
@@ -744,6 +747,8 @@
     <string name="reader_turn_slide">Deslizar</string>
     <string name="reader_turn_none">Sin animación</string>
     <string name="reader_volume_turns">Pasar página con botones de volumen</string>
+    <string name="reader_remember_jump_position">Recordar posición antes de saltar</string>
+    <string name="reader_remember_jump_position_sub">Mostrar un botón de regreso al saltar a enlaces, capítulos, marcadores o barra de progreso</string>
     <string name="reader_bottom_tab_bar_short">Barra de pestañas inferior</string>
     <string name="reader_bottom_tab_bar_minimal">Al desactivar, el panel es mínimo y las herramientas pasan a ⋯</string>
     <string name="reader_customize_bars">Personalizar barras superior e inferior</string>
@@ -1206,6 +1211,7 @@
     <string name="reader_script_short">Escritura</string>
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Guiones</string>
+    <string name="reader_wrap_code_blocks">Ajustar líneas de código</string>
     <string name="sources_your_sources">Tus fuentes</string>
     <string name="sources_public_catalogs">Catálogos públicos</string>
     <string name="sources_public_catalogs_sub">Catálogos OPDS de acceso abierto verificados — toca para añadir y explorar</string>

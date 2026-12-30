@@ -146,6 +146,16 @@ impl EpubBook {
                 }
             }
         }
+        // Carry forward the preceding TOC chapter title onto untitled spine splits
+        // (common in Calibre-converted EPUBs where subsection splits share the book's <head><title>).
+        let mut last_toc_title = String::new();
+        for ch in &mut chapters {
+            if !ch.title.is_empty() {
+                last_toc_title = ch.title.clone();
+            } else if !last_toc_title.is_empty() {
+                ch.title = last_toc_title.clone();
+            }
+        }
 
         // Resolve cover resource path
         let cover_resource = parsed_opf

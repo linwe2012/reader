@@ -2524,6 +2524,8 @@ class ReaderViewModel(
 
     suspend fun loadIrImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadBitmap(resourcePath)
 
+    suspend fun loadIrOriginalImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadOriginalBitmap(resourcePath)
+
     suspend fun renderIrSvg(
         svgXml: String,
         maxWidthPx: Int,

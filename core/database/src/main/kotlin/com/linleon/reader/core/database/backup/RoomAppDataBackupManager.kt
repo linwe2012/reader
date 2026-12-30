@@ -466,12 +466,14 @@ class RoomAppDataBackupManager(
             .put("verticalMarginDp", s.verticalMarginDp)
             .put("textAlignment", s.textAlignment.name)
             .put("hyphenation", s.hyphenation)
+            .put("wrapCodeBlocks", s.wrapCodeBlocks)
             .put("chineseScriptMode", s.chineseScriptMode.name)
             .put("columnMode", s.columnMode.name)
             .put("readingMode", s.readingMode.name)
             .put("comicReadingMode", s.comicReadingMode.name)
             .put("comicReadingDirectionRtl", s.comicReadingDirectionRtl)
             .put("volumeKeyNavigation", s.volumeKeyNavigation)
+            .put("rememberJumpPosition", s.rememberJumpPosition)
             .put("gestureConfig", ReaderGestureCodec.encode(s.gestureConfig))
             .put(
                 "verticalGestureConfig",
@@ -704,12 +706,14 @@ class RoomAppDataBackupManager(
             verticalMarginDp = o.optInt("verticalMarginDp", base.verticalMarginDp),
             textAlignment = o.optEnum("textAlignment", base.textAlignment),
             hyphenation = o.optBoolean("hyphenation", base.hyphenation),
+            wrapCodeBlocks = o.optBoolean("wrapCodeBlocks", base.wrapCodeBlocks),
             chineseScriptMode = o.optEnum("chineseScriptMode", base.chineseScriptMode),
             columnMode = o.optEnum("columnMode", base.columnMode),
             readingMode = o.optEnum("readingMode", base.readingMode),
             comicReadingMode = o.optEnum("comicReadingMode", base.comicReadingMode),
             comicReadingDirectionRtl = o.optBoolean("comicReadingDirectionRtl", base.comicReadingDirectionRtl),
             volumeKeyNavigation = o.optBoolean("volumeKeyNavigation", base.volumeKeyNavigation),
+            rememberJumpPosition = o.optBoolean("rememberJumpPosition", base.rememberJumpPosition),
             gestureConfig =
                 o.optStringOrNull("gestureConfig")?.let(ReaderGestureCodec::decode) ?: base.gestureConfig,
             verticalGestureConfig =

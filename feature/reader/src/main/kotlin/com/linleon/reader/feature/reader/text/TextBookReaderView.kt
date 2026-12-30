@@ -13,6 +13,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -34,10 +37,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -55,6 +60,8 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -98,6 +105,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -105,6 +113,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
@@ -134,10 +143,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
@@ -159,6 +172,7 @@ import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
 import com.linleon.reader.model.IrBorderStyleKind
@@ -184,6 +198,7 @@ import com.linleon.reader.model.TextBlockGroupInfo
 import com.linleon.reader.model.TextBookAnalyzer.isSpeechBoundary
 import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TextTableCell
+import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsSentence
 import com.linleon.reader.model.textLineForProgression
 import kotlinx.coroutines.Dispatchers
@@ -594,10 +609,12 @@ fun TextBookReaderView(
     isLayoutDragging: Boolean = false,
     isUsingNativeIrEngine: Boolean = false,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
+    irOriginalImageLoader: (suspend (String) -> Bitmap?)? = null,
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
     onResolveInternalLink: (suspend (Int, String) -> Int?)? = null,
     onResolveFootnotePreview: (suspend (Int, String) -> IrFootnotePreview?)? = null,
+    onBeforeInternalJump: (() -> Unit)? = null,
     onLiveGuideGeometryChanged: ((ReaderLiveGuideGeometry) -> Unit)? = null,
     onFirstVisualPaint: (() -> Unit)? = null,
 ) {
@@ -668,8 +685,11 @@ fun TextBookReaderView(
     val latestUriHandler by rememberUpdatedState(uriHandler)
     val latestOnResolveInternalLink by rememberUpdatedState(onResolveInternalLink)
     val latestOnResolveFootnotePreview by rememberUpdatedState(onResolveFootnotePreview)
+    val latestOnBeforeInternalJump by rememberUpdatedState(onBeforeInternalJump)
     var activeFootnotePreview by remember { mutableStateOf<ActiveFootnotePreview?>(null) }
     val latestHasActiveFootnotePreview by rememberUpdatedState(activeFootnotePreview != null)
+    var activeZoomedImage by remember { mutableStateOf<ActiveZoomedImage?>(null) }
+    val latestHasActiveZoomedImage by rememberUpdatedState(activeZoomedImage != null)
     val latestAnalyzedBook by rememberUpdatedState(analyzedBook)
     val latestOnToggleOverlay by rememberUpdatedState(onToggleOverlay)
     val latestOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
@@ -861,7 +881,7 @@ fun TextBookReaderView(
                         var pendingSentenceTapJob: Job? = null
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            if (isSelectionToolbarVisible || latestHasActiveFootnotePreview) {
+                            if (isSelectionToolbarVisible || latestHasActiveFootnotePreview || latestHasActiveZoomedImage) {
                                 return@awaitEachGesture
                             }
                             val topGuardPx = with(latestDensity) { latestGestureConfig.topEdgeGuardDp.dp.toPx() }
@@ -1026,6 +1046,7 @@ fun TextBookReaderView(
                                                     } else {
                                                         val resolvedLine = latestOnResolveInternalLink?.invoke(chIdx, anchorId)
                                                         if (resolvedLine != null) {
+                                                            latestOnBeforeInternalJump?.invoke()
                                                             latestController.goToLine(resolvedLine)
                                                         }
                                                     }
@@ -1047,6 +1068,7 @@ fun TextBookReaderView(
                                                                     ?.lineIndex
                                                             }
                                                     if (resolvedLine != null) {
+                                                        latestOnBeforeInternalJump?.invoke()
                                                         latestController.goToLine(resolvedLine)
                                                     }
                                                 }
@@ -1562,6 +1584,7 @@ fun TextBookReaderView(
                                             codeBg = codeBg,
                                             baseFontSizeSp = baseFontSizeSp,
                                             headingBold = settings.headingBold,
+                                            wrapCodeBlocks = settings.wrapCodeBlocks,
                                             headingSizeScale = settings.sanitizedHeadingSizeScale,
                                             chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
                                             chapterTitleBottomMarginLines =
@@ -1585,6 +1608,7 @@ fun TextBookReaderView(
                                             irImageLoader = irImageLoader,
                                             irSvgRenderer = irSvgRenderer,
                                             irMathRenderer = irMathRenderer,
+                                            onRequestImageZoom = { activeZoomedImage = it },
                                         )
                                     }
                                 }
@@ -1829,12 +1853,13 @@ fun TextBookReaderView(
                     if (pageLayoutReady && pages.isNotEmpty() && settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
                         val activePageIdx = pagerState.currentPage.coerceIn(0, pages.lastIndex)
                         val activePage = pages[activePageIdx]
+                        val tocLineEntries =
+                            remember(analyzedBook.tocItems) {
+                                parseTocLineEntries(analyzedBook.tocItems)
+                            }
                         val chapterTitle =
-                            remember(activePage.firstLineIndex, analyzedBook.headings) {
-                                analyzedBook.headings
-                                    .lastOrNull { it.lineIndex <= activePage.firstLineIndex }
-                                    ?.text
-                                    .orEmpty()
+                            remember(activePage.firstLineIndex, tocLineEntries, analyzedBook.headings) {
+                                resolveFooterChapterTitle(activePage.firstLineIndex, tocLineEntries, analyzedBook.headings)
                             }
                         val pageProgression =
                             if (textWindow != null && textWindow.totalLines > 1) {
@@ -1895,6 +1920,10 @@ fun TextBookReaderView(
                     } else {
                         // A saved virtual index belongs to the old window origin only.
                         remember(controller) { LazyListState(start + initialIndex) }
+                    }
+                val continuousTocLineEntries =
+                    remember(analyzedBook.tocItems) {
+                        parseTocLineEntries(analyzedBook.tocItems)
                     }
                 val startBoundary = remember(listState, start, minRowPx) { ContinuousStartBoundary(listState, start, minRowPx) }
                 val locatorGate = remember(listState) { ContinuousLocatorGate() }
@@ -2124,10 +2153,11 @@ fun TextBookReaderView(
                                 }
                             val totalProg = continuousWindowProgression(localProg, textWindow, reachedDocumentEnd)
                             val headingTitle =
-                                analyzedBook.headings
-                                    .lastOrNull { it.lineIndex <= block.lineIndex }
-                                    ?.text
-                                    .orEmpty()
+                                resolveFooterChapterTitle(
+                                    lineIndex = block.lineIndex,
+                                    tocLineEntries = continuousTocLineEntries,
+                                    headings = analyzedBook.headings,
+                                )
                             if (footerState.chapter != headingTitle) {
                                 footerState.chapter = headingTitle
                             }
@@ -2237,6 +2267,7 @@ fun TextBookReaderView(
                                         codeBg = codeBg,
                                         baseFontSizeSp = baseFontSizeSp,
                                         headingBold = settings.headingBold,
+                                        wrapCodeBlocks = settings.wrapCodeBlocks,
                                         headingSizeScale = settings.sanitizedHeadingSizeScale,
                                         chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
                                         chapterTitleBottomMarginLines = settings.sanitizedChapterTitleBottomMarginLines,
@@ -2255,6 +2286,7 @@ fun TextBookReaderView(
                                         irImageLoader = irImageLoader,
                                         irSvgRenderer = irSvgRenderer,
                                         irMathRenderer = irMathRenderer,
+                                        onRequestImageZoom = { activeZoomedImage = it },
                                     )
                                 }
                             }
@@ -2360,6 +2392,7 @@ fun TextBookReaderView(
                 chromeAccent = toolbarChrome.accent,
                 baseFontSizeSp = baseFontSizeSp,
                 headingBold = settings.headingBold,
+                wrapCodeBlocks = settings.wrapCodeBlocks,
                 headingSizeScale = settings.sanitizedHeadingSizeScale,
                 chineseScriptMode = settings.chineseScriptMode,
                 isUsingNativeIrEngine = isUsingNativeIrEngine,
@@ -2370,8 +2403,16 @@ fun TextBookReaderView(
                 onGoTo = {
                     val targetLine = active.preview.targetLineIndex
                     activeFootnotePreview = null
+                    latestOnBeforeInternalJump?.invoke()
                     controller.goToLine(targetLine)
                 },
+            )
+        }
+        activeZoomedImage?.let { zoomed ->
+            IrImageZoomDialog(
+                active = zoomed,
+                irOriginalImageLoader = irOriginalImageLoader,
+                onDismiss = { activeZoomedImage = null },
             )
         }
     }
@@ -2381,6 +2422,121 @@ private data class ActiveFootnotePreview(
     val preview: IrFootnotePreview,
     val anchorRectInRoot: Rect,
 )
+
+private data class ActiveZoomedImage(
+    val resourcePath: String,
+    val caption: String,
+    val previewBitmap: Bitmap?,
+)
+
+@Composable
+private fun IrImageZoomDialog(
+    active: ActiveZoomedImage,
+    irOriginalImageLoader: (suspend (String) -> Bitmap?)?,
+    onDismiss: () -> Unit,
+) {
+    var fullResBitmap by remember(active.resourcePath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(active.resourcePath, irOriginalImageLoader) {
+        fullResBitmap = irOriginalImageLoader?.invoke(active.resourcePath)
+    }
+    val displayBitmap = fullResBitmap ?: active.previewBitmap
+    var scale by remember(active.resourcePath) { mutableFloatStateOf(1f) }
+    var offset by remember(active.resourcePath) { mutableStateOf(Offset.Zero) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .onSizeChanged { containerSize = it }
+                    .pointerInput(active.resourcePath) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.05f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
+                                }
+                            },
+                        )
+                    }.pointerInput(active.resourcePath) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            if (scale <= 1.02f && zoom < 0.86f) {
+                                onDismiss()
+                                return@detectTransformGestures
+                            }
+                            val nextScale = (scale * zoom).coerceIn(1f, 6f)
+                            scale = nextScale
+                            if (nextScale <= 1.01f) {
+                                offset = Offset.Zero
+                            } else {
+                                val maxX = (containerSize.width * (nextScale - 1f)) * 0.5f
+                                val maxY = (containerSize.height * (nextScale - 1f)) * 0.5f
+                                offset =
+                                    Offset(
+                                        x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                        y = (offset.y + pan.y).coerceIn(-maxY, maxY),
+                                    )
+                            }
+                        }
+                    },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (displayBitmap != null) {
+                Image(
+                    bitmap = displayBitmap.asImageBitmap(),
+                    contentDescription =
+                        active.caption.ifBlank {
+                            stringResource(com.linleon.reader.core.ui.R.string.reader_zoomed_image_cd)
+                        },
+                    contentScale = ContentScale.Fit,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y,
+                            ),
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(12.dp),
+            ) {
+                Icon(
+                    imageVector = Lucide.X,
+                    contentDescription = stringResource(com.linleon.reader.core.ui.R.string.reader_close_zoom_cd),
+                    tint = Color.White,
+                )
+            }
+            if (active.caption.isNotBlank() && scale <= 1.05f) {
+                Text(
+                    text = active.caption,
+                    color = Color.White.copy(alpha = 0.88f),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                )
+            }
+        }
+    }
+}
 
 private class FootnotePopupPositionProvider(
     private val anchorRectInWindow: Rect,
@@ -2424,6 +2580,7 @@ private fun FootnotePreviewPopup(
     chromeAccent: Color,
     baseFontSizeSp: Float,
     headingBold: Boolean,
+    wrapCodeBlocks: Boolean = false,
     headingSizeScale: Float,
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode,
     isUsingNativeIrEngine: Boolean,
@@ -2493,6 +2650,7 @@ private fun FootnotePreviewPopup(
                             codeBg = codeBg,
                             baseFontSizeSp = previewFontSizeSp,
                             headingBold = headingBold,
+                            wrapCodeBlocks = wrapCodeBlocks,
                             headingSizeScale = headingSizeScale,
                             chineseScriptMode = chineseScriptMode,
                             isUsingNativeIrEngine = isUsingNativeIrEngine,
@@ -2705,6 +2863,7 @@ private fun SingleBlockView(
     codeBg: Color,
     baseFontSizeSp: Float,
     headingBold: Boolean,
+    wrapCodeBlocks: Boolean = false,
     headingSizeScale: Float,
     chapterTitleTopMarginLines: Float = ReaderSettings.DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES,
     chapterTitleBottomMarginLines: Float = ReaderSettings.DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
@@ -2723,6 +2882,7 @@ private fun SingleBlockView(
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
+    onRequestImageZoom: ((ActiveZoomedImage) -> Unit)? = null,
 ) {
     val trackHitTarget = hitTargetKey.isNotEmpty() && blockHitTargets != null
     val hasLinks =
@@ -2743,11 +2903,10 @@ private fun SingleBlockView(
     ) {
         val style =
             when (block.align) {
-                IrTextAlign.INHERIT -> bodyStyle
+                IrTextAlign.INHERIT, IrTextAlign.JUSTIFY -> bodyStyle
                 IrTextAlign.CENTER -> bodyStyle.copy(textAlign = TextAlign.Center)
                 IrTextAlign.END -> bodyStyle.copy(textAlign = TextAlign.End)
                 IrTextAlign.START -> bodyStyle.copy(textAlign = TextAlign.Start)
-                IrTextAlign.JUSTIFY -> bodyStyle.copy(textAlign = TextAlign.Justify)
             }
         Text(
             text = block.text,
@@ -2890,13 +3049,29 @@ private fun SingleBlockView(
                 )
             }
             is TextBlock.Paragraph -> {
+                if (
+                    annotations.isEmpty() &&
+                    activeTtsSentence == null &&
+                    isStandaloneCodeParagraph(block)
+                ) {
+                    val codeText = block.text.trim('\n', '\r')
+                    CodeBlockSurface(
+                        code = codeText,
+                        codeBg = codeBg,
+                        textColor = textColor,
+                        bodyStyle = bodyStyle,
+                        baseFontSizeSp = baseFontSizeSp,
+                        wrapCodeBlocks = wrapCodeBlocks,
+                        modifier = Modifier.fillMaxWidth().then(typographyMarginModifier(block.typography, baseFontSizeSp)),
+                    )
+                    return@LayoutGroupContainer
+                }
                 val paragraphAlign =
                     when (block.align) {
                         IrTextAlign.CENTER -> TextAlign.Center
                         IrTextAlign.END -> TextAlign.End
                         IrTextAlign.START -> TextAlign.Start
-                        IrTextAlign.JUSTIFY -> TextAlign.Justify
-                        IrTextAlign.INHERIT -> bodyStyle.textAlign
+                        IrTextAlign.INHERIT, IrTextAlign.JUSTIFY -> bodyStyle.textAlign
                     }
                 val isCaption = block.layoutGroup?.isCaption == true
                 val captionAwareBase =
@@ -2981,24 +3156,15 @@ private fun SingleBlockView(
                 }
             }
             is TextBlock.CodeBlock -> {
-                Surface(
-                    color = codeBg,
-                    shape = RoundedCornerShape(6.dp),
+                CodeBlockSurface(
+                    code = block.code,
+                    codeBg = codeBg,
+                    textColor = textColor,
+                    bodyStyle = bodyStyle,
+                    baseFontSizeSp = baseFontSizeSp,
+                    wrapCodeBlocks = wrapCodeBlocks,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = block.code,
-                        color = textColor,
-                        style =
-                            bodyStyle.copy(
-                                color = textColor,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = (baseFontSizeSp * 0.86f).sp,
-                                textAlign = TextAlign.Start,
-                            ),
-                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
-                    )
-                }
+                )
             }
             is TextBlock.BlockQuote -> {
                 val resolvedQuoteStyle =
@@ -3050,7 +3216,43 @@ private fun SingleBlockView(
                 LaunchedEffect(block.resourcePath, irImageLoader) {
                     bitmap = irImageLoader?.invoke(block.resourcePath)
                 }
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val latestBitmap by rememberUpdatedState(bitmap)
+                val latestOnRequestImageZoom by rememberUpdatedState(onRequestImageZoom)
+                val pinchModifier =
+                    if (onRequestImageZoom != null) {
+                        Modifier.pointerInput(block.resourcePath) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var cumulativeZoom = 1f
+                                var triggered = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressedCount = event.changes.count { it.pressed }
+                                    if (pressedCount == 0) break
+                                    if (pressedCount >= 2) {
+                                        val zoomChange = event.calculateZoom()
+                                        if (zoomChange > 0f && zoomChange.isFinite()) {
+                                            cumulativeZoom *= zoomChange
+                                        }
+                                        event.changes.forEach { it.consume() }
+                                        if (!triggered && cumulativeZoom >= 1.10f) {
+                                            triggered = true
+                                            latestOnRequestImageZoom?.invoke(
+                                                ActiveZoomedImage(
+                                                    resourcePath = block.resourcePath,
+                                                    caption = block.caption.ifBlank { block.alt },
+                                                    previewBitmap = latestBitmap,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth().then(pinchModifier)) {
                     val availableWidthDp = maxWidth
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -3622,6 +3824,102 @@ private fun resolveLineForSelection(
         }
     }
     return candidates.firstOrNull()?.lineIndex ?: 0
+}
+
+@Composable
+private fun CodeBlockSurface(
+    code: String,
+    codeBg: Color,
+    textColor: Color,
+    bodyStyle: TextStyle,
+    baseFontSizeSp: Float,
+    wrapCodeBlocks: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = codeBg,
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier,
+    ) {
+        val textModifier =
+            if (wrapCodeBlocks) {
+                Modifier.fillMaxWidth().padding(10.dp)
+            } else {
+                Modifier.horizontalScroll(rememberScrollState()).padding(10.dp)
+            }
+        Text(
+            text = code,
+            color = textColor,
+            softWrap = wrapCodeBlocks,
+            style =
+                bodyStyle.copy(
+                    color = textColor,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = (baseFontSizeSp * 0.86f).sp,
+                    textAlign = TextAlign.Start,
+                ),
+            modifier = textModifier,
+        )
+    }
+}
+
+private fun isStandaloneCodeParagraph(block: TextBlock.Paragraph): Boolean {
+    if (!block.text.contains('\n') || block.spans.isEmpty()) return false
+    val len = block.text.length
+    val codeRanges =
+        block.spans
+            .asSequence()
+            .filter { it.style.isCode && it.end > it.start }
+            .map { it.start.coerceIn(0, len) to it.end.coerceIn(0, len) }
+            .filter { (s, e) -> e > s }
+            .sortedBy { it.first }
+            .toList()
+    if (codeRanges.isEmpty()) return false
+    var hasNonWhitespace = false
+    var rIdx = 0
+    for (i in 0 until len) {
+        if (block.text[i].isWhitespace()) continue
+        hasNonWhitespace = true
+        while (rIdx < codeRanges.size && codeRanges[rIdx].second <= i) {
+            rIdx++
+        }
+        if (rIdx >= codeRanges.size || codeRanges[rIdx].first > i) {
+            return false
+        }
+    }
+    return hasNonWhitespace
+}
+
+private val BARE_CHAPTER_NUMBER_REGEX = Regex("^\\d+[.:]?$")
+
+internal fun parseTocLineEntries(tocItems: List<TocItem>): List<Pair<Int, String>> =
+    tocItems
+        .mapNotNull { item ->
+            if (!item.href.startsWith("line:")) return@mapNotNull null
+            val line = item.href.removePrefix("line:").toIntOrNull() ?: return@mapNotNull null
+            val title = item.title.trim()
+            if (title.isEmpty()) null else line to title
+        }.sortedBy { it.first }
+
+internal fun resolveFooterChapterTitle(
+    lineIndex: Int,
+    tocLineEntries: List<Pair<Int, String>>,
+    headings: List<DetectedHeading>,
+): String {
+    val tocTitle = tocLineEntries.lastOrNull { (line, _) -> line <= lineIndex }?.second
+    if (!tocTitle.isNullOrBlank()) return tocTitle
+
+    val headingIdx = headings.indexOfLast { it.lineIndex <= lineIndex }
+    if (headingIdx < 0) return ""
+    val current = headings[headingIdx]
+    val text = current.text.trim()
+    if (BARE_CHAPTER_NUMBER_REGEX.matches(text) && headingIdx + 1 < headings.size) {
+        val next = headings[headingIdx + 1]
+        if (next.lineIndex - current.lineIndex <= 2 && next.text.isNotBlank()) {
+            return "$text: ${next.text.trim()}"
+        }
+    }
+    return text
 }
 
 private fun extractExcerptFull(block: TextBlock): String =
@@ -4687,8 +4985,7 @@ internal fun applyTypographyToTextStyle(
                 IrTextAlign.START -> TextAlign.Start
                 IrTextAlign.CENTER -> TextAlign.Center
                 IrTextAlign.END -> TextAlign.End
-                IrTextAlign.JUSTIFY -> TextAlign.Justify
-                IrTextAlign.INHERIT -> base.textAlign
+                IrTextAlign.INHERIT, IrTextAlign.JUSTIFY -> base.textAlign
             }
         } else {
             base.textAlign

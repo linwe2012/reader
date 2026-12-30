@@ -312,6 +312,7 @@ data class ReaderScreenCallbacks(
     val onSwitchRenderEngineMode: (BookRenderEngineMode) -> Unit = {},
     val onToggleIrNativeMath: () -> Unit = {},
     val onLoadIrImage: (suspend (String) -> android.graphics.Bitmap?)? = null,
+    val onLoadIrOriginalImage: (suspend (String) -> android.graphics.Bitmap?)? = null,
     val onRenderIrSvg: (suspend (String, Int, Int) -> android.graphics.Bitmap?)? = null,
     val onRenderIrMath: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> android.graphics.Bitmap?)? = null,
     val onResolveIrInternalLink: (suspend (Int, String) -> Int?)? = null,
@@ -469,6 +470,12 @@ fun ReaderScreen(
     var bottomDrawerHeightPx by remember { mutableFloatStateOf(0f) }
     var miniPlayerHeightPx by remember { mutableFloatStateOf(0f) }
     var searchReturnState by remember(state.book?.id) { mutableStateOf(SearchReturnState()) }
+    var jumpHistory by remember(state.book?.id) { mutableStateOf(JumpHistoryState()) }
+    LaunchedEffect(state.settings.rememberJumpPosition) {
+        if (!state.settings.rememberJumpPosition) {
+            jumpHistory = jumpHistory.clear()
+        }
+    }
     val book = state.book
     val analyzedTextBook = state.analyzedTextBook
     val headingRuleConfig = state.headingRuleConfig
@@ -681,7 +688,67 @@ fun ReaderScreen(
             )
         }
 
+    fun recordJumpOrigin() {
+        if (!state.settings.rememberJumpPosition) return
+        val pageNum =
+            if (isComicBook) {
+                state.currentLocator
+                    ?.href
+                    ?.removePrefix("page:")
+                    ?.toIntOrNull()
+                    ?.plus(1)
+            } else {
+                null
+            }
+        jumpHistory =
+            jumpHistory.push(
+                locator = state.currentLocator,
+                chapterTitle = currentChapterTitle,
+                progression = state.currentProgression,
+                pageNumber = pageNum,
+            )
+    }
+
+    fun returnToPreviousJumpPosition() {
+        val (entry, nextHistory) = jumpHistory.pop()
+        if (entry == null) return
+        jumpHistory = nextHistory
+        if (searchReturnState.anchor?.locator == entry.locator) {
+            searchReturnState = searchReturnState.clear()
+        }
+        pauseTtsAutoFollow()
+        when {
+            isComicBook -> {
+                val page =
+                    entry.locator.href
+                        .removePrefix("page:")
+                        .toIntOrNull()
+                if (page != null) {
+                    comicNavigatorController.goToPage(page)
+                } else {
+                    comicNavigatorController.goToProgression(entry.progression)
+                }
+            }
+            isNativeTextRender -> {
+                val line =
+                    entry.locator.href
+                        .takeIf { it.startsWith("line:") }
+                        ?.removePrefix("line:")
+                        ?.toIntOrNull()
+                if (line != null) {
+                    textNavigatorController.goToAnchor(line, entry.locator.position ?: 0)
+                } else {
+                    textNavigatorController.goToProgression(entry.progression)
+                }
+            }
+            else -> {
+                navigatorController.goToLocatorJson(entry.locator.toJson(), state.settings.animatePageTurns)
+            }
+        }
+    }
+
     fun selectTocItem(item: TocItem) {
+        recordJumpOrigin()
         pauseTtsAutoFollow()
         when {
             isComicBook -> {
@@ -703,12 +770,24 @@ fun ReaderScreen(
     fun jumpToSearchMatch(match: TextSearchMatch) {
         pauseTtsAutoFollow()
         // Record the pre-search location once before the first jump; subsequent jumps keep it intact.
+        val isFirstSearchJump = !searchReturnState.hasJumpedFromSearch
         searchReturnState =
             searchReturnState.onSearchJump(
                 currentLocator = state.currentLocator,
                 currentChapterTitle = currentChapterTitle,
                 currentProgression = state.currentProgression,
             )
+        if (isFirstSearchJump) {
+            val origin = searchReturnState.anchor
+            if (origin != null && state.settings.rememberJumpPosition) {
+                jumpHistory =
+                    jumpHistory.push(
+                        locator = origin.locator,
+                        chapterTitle = origin.chapterTitle,
+                        progression = origin.progression,
+                    )
+            }
+        }
         when {
             match.lineIndex >= 0 -> textNavigatorController.goToSearchMatch(match)
             match.locatorJson != null ->
@@ -726,6 +805,9 @@ fun ReaderScreen(
         } else {
             navigatorController.goToLocatorJson(anchor.locator.toJson(), state.settings.animatePageTurns)
         }
+        if (jumpHistory.latest?.locator == anchor.locator) {
+            jumpHistory = jumpHistory.pop().second
+        }
         searchReturnState = searchReturnState.clear()
         if (searchExpanded) {
             searchExpanded = false
@@ -735,6 +817,7 @@ fun ReaderScreen(
     }
 
     fun selectBookmarkItem(bookmark: Bookmark) {
+        recordJumpOrigin()
         pauseTtsAutoFollow()
         when {
             isComicBook -> {
@@ -1049,7 +1132,7 @@ fun ReaderScreen(
         val isReaderGlassOverlayVisible =
             state.showOverlay ||
                 activePopover != null ||
-                searchReturnState.canReturn
+                (jumpHistory.canGoBack && state.settings.rememberJumpPosition)
         val isTtsGlassSurfaceVisible =
             isTtsPlayerActive ||
                 (state.showOverlay && activeDrawerTab == ReaderDrawerTab.VOICE) ||
@@ -1207,10 +1290,12 @@ fun ReaderScreen(
                                     },
                                     isUsingNativeIrEngine = state.isUsingNativeIrEngine,
                                     irImageLoader = callbacks.onLoadIrImage,
+                                    irOriginalImageLoader = callbacks.onLoadIrOriginalImage,
                                     irSvgRenderer = callbacks.onRenderIrSvg,
                                     irMathRenderer = callbacks.onRenderIrMath,
                                     onResolveInternalLink = callbacks.onResolveIrInternalLink,
                                     onResolveFootnotePreview = callbacks.onResolveIrFootnotePreview,
+                                    onBeforeInternalJump = ::recordJumpOrigin,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -1386,21 +1471,42 @@ fun ReaderScreen(
                 }
             }
 
-            // Borderless floating pill to jump back to pre-search reading location while reading
+            // Borderless floating pill to jump back to previous reading position after any jump
+            val jumpPillBottomPad =
+                if (isTtsPlayerActive) {
+                    with(LocalDensity.current) {
+                        val miniDp = if (miniPlayerHeightPx > 0f) miniPlayerHeightPx.toDp() else 72.dp
+                        miniDp + 16.dp
+                    }
+                } else {
+                    24.dp
+                }
             AnimatedVisibility(
                 visible =
-                    searchReturnState.canReturn &&
+                    jumpHistory.canGoBack &&
+                        state.settings.rememberJumpPosition &&
                         hasReadableContent &&
                         !state.showOverlay &&
-                        !state.focusModeEnabled &&
-                        !isTtsPlayerActive,
+                        !state.focusModeEnabled,
                 enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
                 exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                val anchor = searchReturnState.anchor
-                if (anchor != null) {
-                    val originPct = (anchor.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                val entry = jumpHistory.latest
+                if (entry != null) {
+                    val originPct = (entry.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                    val baseLabel =
+                        if (entry.pageNumber != null) {
+                            stringResource(UiR.string.reader_jump_back_page, entry.pageNumber)
+                        } else {
+                            stringResource(UiR.string.reader_jump_back_pct, originPct)
+                        }
+                    val label =
+                        if (jumpHistory.depth > 1) {
+                            "$baseLabel (${jumpHistory.depth})"
+                        } else {
+                            baseLabel
+                        }
                     QuietGlassSurface(
                         chrome = chrome,
                         shape = CircleShape,
@@ -1411,7 +1517,7 @@ fun ReaderScreen(
                         modifier =
                             Modifier
                                 .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                                .padding(bottom = 24.dp),
+                                .padding(bottom = jumpPillBottomPad),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1421,17 +1527,19 @@ fun ReaderScreen(
                                 modifier =
                                     Modifier
                                         .clip(CircleShape)
-                                        .clickable { returnToPreSearchLocation() }
+                                        .clickable { returnToPreviousJumpPosition() }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                CrosshairTargetIcon(
+                                Icon(
+                                    imageVector = Lucide.ArrowLeft,
+                                    contentDescription = null,
                                     tint = chrome.accent,
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
-                                    text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
+                                    text = label,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = chrome.accent,
@@ -1443,12 +1551,15 @@ fun ReaderScreen(
                                     Modifier
                                         .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                                         .clip(CircleShape)
-                                        .clickable { searchReturnState = searchReturnState.clear() },
+                                        .clickable {
+                                            jumpHistory = jumpHistory.clear()
+                                            searchReturnState = searchReturnState.clear()
+                                        },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Lucide.X,
-                                    contentDescription = stringResource(UiR.string.reader_search_dismiss_return),
+                                    contentDescription = stringResource(UiR.string.reader_jump_back_dismiss),
                                     tint = chrome.inkMuted,
                                     modifier = Modifier.size(14.dp),
                                 )
@@ -1673,6 +1784,7 @@ fun ReaderScreen(
                                 activeDrawerTab = ReaderDrawerTab.CHAPTERS
                             }
                         },
+                        onSeekStart = ::recordJumpOrigin,
                         onSeekProgression = { fraction ->
                             pauseTtsAutoFollow()
                             when {
@@ -2777,6 +2889,7 @@ private fun QuietReaderBottomDrawer(
     isBookmarked: Boolean,
     onTriggerBottomControl: (ReaderControlItem) -> Unit,
     onDetentChange: (DrawerDetent) -> Unit,
+    onSeekStart: () -> Unit = {},
     onSeekProgression: (Float) -> Unit,
     onSelectToc: (TocItem) -> Unit,
     canDetectChapters: Boolean = false,
@@ -3091,9 +3204,17 @@ private fun QuietReaderBottomDrawer(
                                                 color = chrome.inkMuted,
                                             )
                                         }
+                                        var isScrubSessionActive by remember { mutableStateOf(false) }
                                         QuietThinSlider(
                                             value = state.currentProgression.toFloat().coerceIn(0f, 1f),
-                                            onValueChange = onSeekProgression,
+                                            onValueChange = { fraction ->
+                                                if (!isScrubSessionActive) {
+                                                    isScrubSessionActive = true
+                                                    onSeekStart()
+                                                }
+                                                onSeekProgression(fraction)
+                                            },
+                                            onValueChangeFinished = { isScrubSessionActive = false },
                                             chrome = chrome,
                                             modifier = Modifier.fillMaxWidth(),
                                         )

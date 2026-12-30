@@ -618,6 +618,9 @@
     <string name="reader_search_return_origin">Return to before search</string>
     <string name="reader_search_return_origin_pct">Before search · %1$d%%</string>
     <string name="reader_search_dismiss_return">Dismiss return shortcut</string>
+    <string name="reader_jump_back_pct">Back · %1$d%%</string>
+    <string name="reader_jump_back_page">Back · p. %1$d</string>
+    <string name="reader_jump_back_dismiss">Dismiss return pill</string>
     <string name="reader_lookup_dictionary">Look up in Dictionary</string>
     <string name="reader_more_options">More options</string>
     <string name="reader_switch_day_paper">Switch to day paper</string>
@@ -754,6 +757,8 @@
     <string name="reader_turn_slide">Slide</string>
     <string name="reader_turn_none">None</string>
     <string name="reader_volume_turns">Volume key page turns</string>
+    <string name="reader_remember_jump_position">Remember jump position</string>
+    <string name="reader_remember_jump_position_sub">Show a return pill after jumping to links, chapters, bookmarks, or scrubbing</string>
     <string name="reader_bottom_tab_bar_short">Bottom tab bar</string>
     <string name="reader_bottom_tab_bar_minimal">When off, drawer is minimal and tools fold into ⋯</string>
     <string name="reader_customize_bars">Customize top &amp; bottom bars</string>
@@ -1206,6 +1211,7 @@
     <string name="reader_script_short">Script</string>
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Hyphen</string>
+    <string name="reader_wrap_code_blocks">Wrap code blocks</string>
     <string name="sources_your_sources">Your sources</string>
     <string name="sources_public_catalogs">Public catalogs</string>
     <string name="sources_public_catalogs_sub">Verified open-access OPDS feeds — tap to add and browse</string>

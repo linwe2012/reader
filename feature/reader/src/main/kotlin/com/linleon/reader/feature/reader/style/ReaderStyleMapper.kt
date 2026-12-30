@@ -172,6 +172,11 @@ object ReaderStyleMapper {
             if (!settings.publisherStyles) {
                 appendLine("p { margin-bottom: ${settings.sanitizedParagraphSpacingEm}em !important; }")
             }
+            if (settings.wrapCodeBlocks) {
+                appendLine("pre, pre code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }")
+            } else {
+                appendLine("pre, pre code { white-space: pre !important; overflow-x: auto !important; }")
+            }
             val topMarginEm = settings.sanitizedChapterTitleTopMarginLines * settings.sanitizedLineHeight
             val bottomMarginEm = settings.sanitizedChapterTitleBottomMarginLines * settings.sanitizedLineHeight
             appendLine(
@@ -188,9 +193,10 @@ object ReaderStyleMapper {
         val quotedCss = JSONObject.quote(css)
         return "(function(){" +
             "var id='$STYLE_ELEMENT_ID';" +
+            "var next=$quotedCss;" +
             "var el=document.getElementById(id);" +
             "if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}" +
-            "el.textContent=$quotedCss;" +
+            "if(el.textContent!==next){el.textContent=next;}" +
             "})();"
     }
 

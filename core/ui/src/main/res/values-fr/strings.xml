@@ -608,6 +608,9 @@
     <string name="reader_search_return_origin">Revenir avant la recherche</string>
     <string name="reader_search_return_origin_pct">Avant recherche · %1$d%%</string>
     <string name="reader_search_dismiss_return">Masquer le raccourci de retour</string>
+    <string name="reader_jump_back_pct">Retour · %1$d%%</string>
+    <string name="reader_jump_back_page">Retour · p. %1$d</string>
+    <string name="reader_jump_back_dismiss">Masquer la pastille de retour</string>
     <string name="reader_lookup_dictionary">Chercher dans le dictionnaire</string>
     <string name="reader_more_options">Plus d\'options</string>
     <string name="reader_switch_day_paper">Passer au papier de jour</string>
@@ -744,6 +747,8 @@
     <string name="reader_turn_slide">Glisser</string>
     <string name="reader_turn_none">Aucun</string>
     <string name="reader_volume_turns">Tourner les pages avec le volume</string>
+    <string name="reader_remember_jump_position">Mémoriser la position avant saut</string>
+    <string name="reader_remember_jump_position_sub">Afficher une pastille de retour après un saut vers un lien, chapitre, marque-page ou curseur</string>
     <string name="reader_bottom_tab_bar_short">Barre d\'onglets inférieure</string>
     <string name="reader_bottom_tab_bar_minimal">Désactivée, le tiroir est minimal et les outils passent dans ⋯</string>
     <string name="reader_customize_bars">Personnaliser les barres</string>
@@ -1206,6 +1211,7 @@
     <string name="reader_script_short">Écriture</string>
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Césure</string>
+    <string name="reader_wrap_code_blocks">Renvoyer le code à la ligne</string>
     <string name="sources_your_sources">Vos sources</string>
     <string name="sources_public_catalogs">Catalogues publics</string>
     <string name="sources_public_catalogs_sub">Flux OPDS en libre accès vérifiés — touchez pour ajouter et parcourir</string>
