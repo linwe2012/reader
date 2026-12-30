@@ -3710,6 +3710,13 @@ class MainActivity : AppCompatActivity() {
                                 it.copy(ttsEnginePackage = pkg?.ifBlank { null }, ttsVoiceId = null)
                             }
                         },
+                        aiDialogueEnabled = state.settings.ttsAiDialogueEnabled,
+                        onSetAiDialogueEnabled = { enabled ->
+                            readerViewModel.updateSettings { it.copy(ttsAiDialogueEnabled = enabled) }
+                        },
+                        onOpenTtsSettings = {
+                            navController.navigate(ROUTE_TTS_SETTINGS)
+                        },
                         onPreviewVoice = ttsController::previewVoice,
                         onStopPreview = ttsController::stop,
                     )
@@ -3956,6 +3963,14 @@ class MainActivity : AppCompatActivity() {
                         },
                         onDismiss = { showTtsSheet = false },
                         chapterTitle = state.currentLocator?.title.orEmpty(),
+                        aiDialogueEnabled = state.settings.ttsAiDialogueEnabled,
+                        onSetAiDialogueEnabled = { enabled ->
+                            readerViewModel.updateSettings { it.copy(ttsAiDialogueEnabled = enabled) }
+                        },
+                        onOpenTtsSettings = {
+                            showTtsSheet = false
+                            navController.navigate(ROUTE_TTS_SETTINGS)
+                        },
                         onPreviewVoice = ttsController::previewVoice,
                         onStopPreview = ttsController::stop,
                         modifier = Modifier.align(Alignment.BottomCenter),

@@ -154,6 +154,9 @@ fun TtsDrawerContent(
     onSetTtsLiquidGlassDimLevel: ((Float) -> Unit)? = null,
     ttsLiquidGlassCornerRadiusDp: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
     onSetTtsLiquidGlassCornerRadiusDp: ((Float) -> Unit)? = null,
+    aiDialogueEnabled: Boolean = false,
+    onSetAiDialogueEnabled: ((Boolean) -> Unit)? = null,
+    onOpenTtsSettings: (() -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
@@ -481,6 +484,17 @@ fun TtsDrawerContent(
             chrome = chrome,
             fullBleedInCard = false,
         )
+        if (onSetAiDialogueEnabled != null) {
+            QuietHairlineDivider(chrome)
+            QuietSwitchRow(
+                title = stringResource(UiR.string.tts_ai_dialogue_enable),
+                subtitle = stringResource(UiR.string.tts_ai_dialogue_enable_sub),
+                checked = aiDialogueEnabled,
+                onCheckedChange = onSetAiDialogueEnabled,
+                chrome = chrome,
+                fullBleedInCard = false,
+            )
+        }
         if (
             onSetTtsPlayerGlassStyle != null ||
             onSetTtsOverlayBlurEnabled != null ||
@@ -527,11 +541,15 @@ fun TtsDrawerContent(
                     .quietPressHighlight(
                         chrome = chrome,
                         onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent("com.android.settings.TTS_SETTINGS")
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
+                            if (onOpenTtsSettings != null) {
+                                onOpenTtsSettings()
+                            } else {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent("com.android.settings.TTS_SETTINGS")
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
                             }
                         },
                         cornerRadius = 10.dp,
@@ -547,7 +565,14 @@ fun TtsDrawerContent(
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                text = stringResource(UiR.string.tts_system_tts_settings),
+                text =
+                    stringResource(
+                        if (onOpenTtsSettings != null) {
+                            UiR.string.settings_tts
+                        } else {
+                            UiR.string.tts_system_tts_settings
+                        },
+                    ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = chrome.ink,
                 modifier = Modifier.weight(1f),
@@ -1227,6 +1252,9 @@ fun TtsControlsSheet(
     onSetTtsLiquidGlassDimLevel: ((Float) -> Unit)? = null,
     ttsLiquidGlassCornerRadiusDp: Float = ReaderSettings.DEFAULT_TTS_LIQUID_GLASS_CORNER_RADIUS_DP,
     onSetTtsLiquidGlassCornerRadiusDp: ((Float) -> Unit)? = null,
+    aiDialogueEnabled: Boolean = false,
+    onSetAiDialogueEnabled: ((Boolean) -> Unit)? = null,
+    onOpenTtsSettings: (() -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
     onStopPreview: (() -> Unit)? = null,
@@ -1362,6 +1390,9 @@ fun TtsControlsSheet(
                 onSetTtsLiquidGlassDimLevel = onSetTtsLiquidGlassDimLevel,
                 ttsLiquidGlassCornerRadiusDp = ttsLiquidGlassCornerRadiusDp,
                 onSetTtsLiquidGlassCornerRadiusDp = onSetTtsLiquidGlassCornerRadiusDp,
+                aiDialogueEnabled = aiDialogueEnabled,
+                onSetAiDialogueEnabled = onSetAiDialogueEnabled,
+                onOpenTtsSettings = onOpenTtsSettings,
                 onSetAndroidEngine = onSetAndroidEngine,
                 onPreviewVoice = onPreviewVoice,
                 onStopPreview = onStopPreview,
