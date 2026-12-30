@@ -1213,6 +1213,13 @@
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Césure</string>
     <string name="reader_wrap_code_blocks">Renvoyer le code à la ligne</string>
+    <string name="reader_publisher_style_overrides_title">Remplacer par type de livre</string>
+    <string name="reader_publisher_style_overrides_sub">Styles de l\'éditeur par défaut selon le format</string>
+    <string name="reader_publisher_style_format_epub">EPUB</string>
+    <string name="reader_publisher_style_format_azw3">AZW3</string>
+    <string name="reader_publisher_style_using_format_default">Paramètre %1$s par défaut</string>
+    <string name="reader_publisher_style_using_default">Paramètre par défaut</string>
+    <string name="reader_publisher_style_custom_book">Personnalisé pour ce livre</string>
     <string name="sources_your_sources">Vos sources</string>
     <string name="sources_public_catalogs">Catalogues publics</string>
     <string name="sources_public_catalogs_sub">Flux OPDS en libre accès vérifiés — touchez pour ajouter et parcourir</string>

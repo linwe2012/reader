@@ -1213,6 +1213,13 @@
     <string name="reader_cols_short">分栏</string>
     <string name="reader_hyphen_short">断字</string>
     <string name="reader_wrap_code_blocks">代码自动换行</string>
+    <string name="reader_publisher_style_overrides_title">按书籍类型覆盖</string>
+    <string name="reader_publisher_style_overrides_sub">各格式默认的出版商样式开关</string>
+    <string name="reader_publisher_style_format_epub">EPUB</string>
+    <string name="reader_publisher_style_format_azw3">AZW3</string>
+    <string name="reader_publisher_style_using_format_default">使用 %1$s 默认设置</string>
+    <string name="reader_publisher_style_using_default">使用默认设置</string>
+    <string name="reader_publisher_style_custom_book">仅对本书自定义</string>
     <string name="sources_your_sources">我的书源</string>
     <string name="sources_public_catalogs">免费公共书库</string>
     <string name="sources_public_catalogs_sub">已验证可访问的开放 OPDS 书库，轻点即可添加浏览</string>

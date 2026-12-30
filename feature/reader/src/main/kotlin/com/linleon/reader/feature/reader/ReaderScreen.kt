@@ -348,8 +348,8 @@ fun ReaderScreen(
             ?.value
             .orEmpty()
     val effectiveSettings =
-        remember(state.settings, effectiveBookId) {
-            state.settings.effectiveThemeForBook(effectiveBookId)
+        remember(state.settings, effectiveBookId, state.book?.format) {
+            state.settings.effectiveSettingsForBook(effectiveBookId, state.book?.format)
         }
     val hasBookThemeOverride = state.settings.hasBookThemeOverride(effectiveBookId)
     val isSystemDark = LocalReaderIsDark.current
@@ -2097,6 +2097,7 @@ fun ReaderScreen(
                                     onUpdateSettings = callbacks.onUpdateSettings,
                                     onPickCustomFont = callbacks.onPickCustomFont,
                                     bookId = effectiveBookId.takeIf { it.isNotBlank() },
+                                    bookFormat = state.book?.format,
                                     hasBookThemeOverride = hasBookThemeOverride,
                                     onOpenThemeStudio = { targetBookId ->
                                         activePopover = null
@@ -3286,6 +3287,7 @@ private fun QuietReaderBottomDrawer(
                                 settings = effectiveSettings,
                                 chrome = chrome,
                                 bookId = bookId,
+                                bookFormat = state.book?.format,
                                 hasBookThemeOverride = hasBookThemeOverride,
                                 isFixedLayout =
                                     state.isFixedLayout ||

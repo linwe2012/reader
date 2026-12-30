@@ -132,6 +132,7 @@ import com.linleon.reader.feature.reader.pageturn.interactionMode
 import com.linleon.reader.feature.reader.style.AvailableFontFamily
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.FooterTimeFormat
 import com.linleon.reader.model.PageTurnStyle
@@ -164,6 +165,7 @@ fun ReaderStyleDrawerContent(
     includeMangaTab: Boolean = false,
     onActiveTabChanged: ((Int) -> Unit)? = null,
     bookId: String? = null,
+    bookFormat: BookFormat? = null,
     hasBookThemeOverride: Boolean = false,
     onOpenThemeStudio: (bookId: String?) -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
@@ -231,6 +233,8 @@ fun ReaderStyleDrawerContent(
                         FontTabContent(
                             settings = settings,
                             chrome = chrome,
+                            bookId = bookId,
+                            bookFormat = bookFormat,
                             isFixedLayout = isFixedLayout,
                             sampleText = sampleText,
                             previewRevealFraction = previewRevealFraction,
@@ -241,6 +245,8 @@ fun ReaderStyleDrawerContent(
                         LayoutTabContent(
                             settings = settings,
                             chrome = chrome,
+                            bookId = bookId,
+                            bookFormat = bookFormat,
                             isFixedLayout = isFixedLayout,
                             onUpdateSettings = onUpdateSettings,
                             onLayoutDragChange = onLayoutDragChange,
@@ -409,6 +415,8 @@ fun ReaderSettingsSheet(
 private fun FontTabContent(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
+    bookId: String? = null,
+    bookFormat: BookFormat? = null,
     isFixedLayout: Boolean,
     sampleText: String,
     previewRevealFraction: Float = 0f,
@@ -655,17 +663,17 @@ private fun FontTabContent(
                                     .clickable {
                                         onUpdateSettings {
                                             if (font.isCustom && font.available) {
-                                                it.copy(
-                                                    fontFamily = font.displayName,
-                                                    customFontId = font.customFontId,
-                                                    publisherStyles = false,
-                                                )
+                                                it
+                                                    .copy(
+                                                        fontFamily = font.displayName,
+                                                        customFontId = font.customFontId,
+                                                    ).withPublisherStylesForBook(bookId, bookFormat, false)
                                             } else {
-                                                it.copy(
-                                                    fontFamily = if (font.available) font.displayName else "System Serif",
-                                                    customFontId = null,
-                                                    publisherStyles = false,
-                                                )
+                                                it
+                                                    .copy(
+                                                        fontFamily = if (font.available) font.displayName else "System Serif",
+                                                        customFontId = null,
+                                                    ).withPublisherStylesForBook(bookId, bookFormat, false)
                                             }
                                         }
                                     },
@@ -774,11 +782,11 @@ private fun FontTabContent(
             onSelectFont = { font ->
                 onUpdateSettings { current ->
                     if (font.isCustom && font.available) {
-                        current.copy(
-                            fontFamily = font.displayName,
-                            customFontId = font.customFontId,
-                            publisherStyles = false,
-                        )
+                        current
+                            .copy(
+                                fontFamily = font.displayName,
+                                customFontId = font.customFontId,
+                            ).withPublisherStylesForBook(bookId, bookFormat, false)
                     } else {
                         val updatedCurated =
                             if (current.curatedFontFamilies.any { it.equals(font.displayName, ignoreCase = true) }) {
@@ -786,12 +794,12 @@ private fun FontTabContent(
                             } else {
                                 current.curatedFontFamilies + font.displayName
                             }
-                        current.copy(
-                            fontFamily = if (font.available) font.displayName else "System Serif",
-                            customFontId = null,
-                            curatedFontFamilies = updatedCurated,
-                            publisherStyles = false,
-                        )
+                        current
+                            .copy(
+                                fontFamily = if (font.available) font.displayName else "System Serif",
+                                customFontId = null,
+                                curatedFontFamilies = updatedCurated,
+                            ).withPublisherStylesForBook(bookId, bookFormat, false)
                     }
                 }
             },
@@ -846,23 +854,48 @@ private fun FontTabContent(
         onValueChange = { draftFontWeight = it },
         onValueChangeFinished = {
             val committed = ((draftFontWeight / WEIGHT_STEP).roundToInt() * WEIGHT_STEP)
-            onUpdateSettings { it.copy(fontWeight = committed, publisherStyles = false) }
+            onUpdateSettings { it.copy(fontWeight = committed).withPublisherStylesForBook(bookId, bookFormat, false) }
         },
         onStepCommit = { next ->
             val snapped =
                 ((next / WEIGHT_STEP).roundToInt() * WEIGHT_STEP)
                     .coerceIn(ReaderSettings.MIN_FONT_WEIGHT, ReaderSettings.MAX_FONT_WEIGHT)
             draftFontWeight = snapped.toFloat()
-            onUpdateSettings { it.copy(fontWeight = snapped, publisherStyles = false) }
+            onUpdateSettings { it.copy(fontWeight = snapped).withPublisherStylesForBook(bookId, bookFormat, false) }
         },
         chrome = chrome,
         labelWidth = sizeCardLabelWidth,
         valueWidth = sizeCardValueWidth,
     )
+    val publisherStylesSubtitle =
+        if (!bookId.isNullOrBlank()) {
+            if (settings.hasBookPublisherStyleOverride(bookId)) {
+                stringResource(UiR.string.reader_publisher_style_custom_book)
+            } else {
+                when (bookFormat) {
+                    BookFormat.EPUB ->
+                        stringResource(
+                            UiR.string.reader_publisher_style_using_format_default,
+                            stringResource(UiR.string.reader_publisher_style_format_epub),
+                        )
+                    BookFormat.AZW3 ->
+                        stringResource(
+                            UiR.string.reader_publisher_style_using_format_default,
+                            stringResource(UiR.string.reader_publisher_style_format_azw3),
+                        )
+                    else -> stringResource(UiR.string.reader_publisher_style_using_default)
+                }
+            }
+        } else {
+            null
+        }
     QuietSwitchRow(
         title = stringResource(UiR.string.reader_respect_publisher),
-        checked = settings.publisherStyles,
-        onCheckedChange = { enabled -> onUpdateSettings { it.copy(publisherStyles = enabled) } },
+        subtitle = publisherStylesSubtitle,
+        checked = settings.publisherStylesFor(bookId, bookFormat),
+        onCheckedChange = { enabled ->
+            onUpdateSettings { it.withPublisherStylesForBook(bookId, bookFormat, enabled) }
+        },
         chrome = chrome,
         fullBleedInCard = false,
     )
@@ -1191,6 +1224,8 @@ private fun formatMarginLines(lines: Float): String {
 private fun LayoutTabContent(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
+    bookId: String? = null,
+    bookFormat: BookFormat? = null,
     isFixedLayout: Boolean,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
@@ -1349,7 +1384,7 @@ private fun LayoutTabContent(
             step = LAYOUT_LINE_HEIGHT_STEP,
             onValueChange = { next ->
                 draftLineHeight = next
-                onUpdateSettings { it.copy(lineHeight = next, publisherStyles = false) }
+                onUpdateSettings { it.copy(lineHeight = next).withPublisherStylesForBook(bookId, bookFormat, false) }
                 if (draggingMetric == LayoutDragMetric.LINE_HEIGHT) {
                     onLayoutDragChange(buildDragState(LayoutDragMetric.LINE_HEIGHT, next))
                 }
@@ -1360,11 +1395,11 @@ private fun LayoutTabContent(
             },
             onValueChangeFinished = {
                 val committed = draftLineHeight
-                onUpdateSettings { it.copy(lineHeight = committed, publisherStyles = false) }
+                onUpdateSettings { it.copy(lineHeight = committed).withPublisherStylesForBook(bookId, bookFormat, false) }
             },
             onStepCommit = { next ->
                 draftLineHeight = next
-                onUpdateSettings { it.copy(lineHeight = next, publisherStyles = false) }
+                onUpdateSettings { it.copy(lineHeight = next).withPublisherStylesForBook(bookId, bookFormat, false) }
             },
             chrome = chrome,
             labelWidth = sliderLabelWidth,
@@ -1385,7 +1420,7 @@ private fun LayoutTabContent(
             step = LAYOUT_PARAGRAPH_STEP,
             onValueChange = { next ->
                 draftParagraphSpacing = next
-                onUpdateSettings { it.copy(paragraphSpacingEm = next, publisherStyles = false) }
+                onUpdateSettings { it.copy(paragraphSpacingEm = next).withPublisherStylesForBook(bookId, bookFormat, false) }
                 if (draggingMetric == LayoutDragMetric.PARAGRAPH_SPACING) {
                     onLayoutDragChange(buildDragState(LayoutDragMetric.PARAGRAPH_SPACING, next))
                 }
@@ -1396,11 +1431,11 @@ private fun LayoutTabContent(
             },
             onValueChangeFinished = {
                 val committed = draftParagraphSpacing
-                onUpdateSettings { it.copy(paragraphSpacingEm = committed, publisherStyles = false) }
+                onUpdateSettings { it.copy(paragraphSpacingEm = committed).withPublisherStylesForBook(bookId, bookFormat, false) }
             },
             onStepCommit = { next ->
                 draftParagraphSpacing = next
-                onUpdateSettings { it.copy(paragraphSpacingEm = next, publisherStyles = false) }
+                onUpdateSettings { it.copy(paragraphSpacingEm = next).withPublisherStylesForBook(bookId, bookFormat, false) }
             },
             chrome = chrome,
             labelWidth = sliderLabelWidth,
@@ -1422,7 +1457,7 @@ private fun LayoutTabContent(
             bipolarOrigin = 0f,
             onValueChange = { next ->
                 draftLetterSpacing = next
-                onUpdateSettings { it.copy(letterSpacingEm = next, publisherStyles = false) }
+                onUpdateSettings { it.copy(letterSpacingEm = next).withPublisherStylesForBook(bookId, bookFormat, false) }
                 if (draggingMetric == LayoutDragMetric.LETTER_SPACING) {
                     onLayoutDragChange(buildDragState(LayoutDragMetric.LETTER_SPACING, next))
                 }
@@ -1433,11 +1468,11 @@ private fun LayoutTabContent(
             },
             onValueChangeFinished = {
                 val committed = draftLetterSpacing
-                onUpdateSettings { it.copy(letterSpacingEm = committed, publisherStyles = false) }
+                onUpdateSettings { it.copy(letterSpacingEm = committed).withPublisherStylesForBook(bookId, bookFormat, false) }
             },
             onStepCommit = { next ->
                 draftLetterSpacing = next
-                onUpdateSettings { it.copy(letterSpacingEm = next, publisherStyles = false) }
+                onUpdateSettings { it.copy(letterSpacingEm = next).withPublisherStylesForBook(bookId, bookFormat, false) }
             },
             chrome = chrome,
             labelWidth = sliderLabelWidth,
@@ -1581,7 +1616,7 @@ private fun LayoutTabContent(
                 items = alignLabels,
                 selectedIndex = alignments.indexOf(settings.textAlignment).coerceAtLeast(0),
                 onSelect = { idx ->
-                    onUpdateSettings { it.copy(textAlignment = alignments[idx], publisherStyles = false) }
+                    onUpdateSettings { it.copy(textAlignment = alignments[idx]).withPublisherStylesForBook(bookId, bookFormat, false) }
                 },
                 chrome = chrome,
                 fillWidth = true,
@@ -1655,7 +1690,9 @@ private fun LayoutTabContent(
                     Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
-                            onUpdateSettings { it.copy(hyphenation = !it.hyphenation, publisherStyles = false) }
+                            onUpdateSettings {
+                                it.copy(hyphenation = !it.hyphenation).withPublisherStylesForBook(bookId, bookFormat, false)
+                            }
                         }.padding(vertical = 2.dp),
             ) {
                 Text(
@@ -1667,7 +1704,9 @@ private fun LayoutTabContent(
                 QuietSoftSwitch(
                     checked = settings.hyphenation,
                     onCheckedChange = { enabled ->
-                        onUpdateSettings { it.copy(hyphenation = enabled, publisherStyles = false) }
+                        onUpdateSettings {
+                            it.copy(hyphenation = enabled).withPublisherStylesForBook(bookId, bookFormat, false)
+                        }
                     },
                     chrome = chrome,
                 )
@@ -1699,6 +1738,85 @@ private fun LayoutTabContent(
                 },
                 chrome = chrome,
             )
+        }
+    }
+    if (bookId.isNullOrBlank()) {
+        QuietGroupCard(
+            chrome = chrome,
+            modifier = Modifier.graphicsLayer { alpha = hudGhostAlpha },
+            border = cardBorder,
+            horizontalPadding = 12.dp,
+            verticalPadding = 8.dp,
+            itemSpacing = 8.dp,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(UiR.string.reader_publisher_style_overrides_title),
+                    style = compactLabelStyle,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(UiR.string.reader_publisher_style_overrides_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onUpdateSettings { it.copy(epubPublisherStyles = !it.epubPublisherStyles) }
+                        }.padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.reader_publisher_style_format_epub),
+                    style = compactLabelStyle,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                QuietSoftSwitch(
+                    checked = settings.epubPublisherStyles,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(epubPublisherStyles = enabled) }
+                    },
+                    chrome = chrome,
+                )
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onUpdateSettings { it.copy(azw3PublisherStyles = !it.azw3PublisherStyles) }
+                        }.padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.reader_publisher_style_format_azw3),
+                    style = compactLabelStyle,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                QuietSoftSwitch(
+                    checked = settings.azw3PublisherStyles,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(azw3PublisherStyles = enabled) }
+                    },
+                    chrome = chrome,
+                )
+            }
         }
     }
 }

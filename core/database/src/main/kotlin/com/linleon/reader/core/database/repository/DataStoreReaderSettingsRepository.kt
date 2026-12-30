@@ -17,6 +17,7 @@ import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookOpenRenderQuality
 import com.linleon.reader.model.BookOpenShaderMode
+import com.linleon.reader.model.BookPublisherStyleOverrideCodec
 import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.BookRenderEngineModeCodec
 import com.linleon.reader.model.BookThemeOverrideCodec
@@ -139,6 +140,8 @@ class DataStoreReaderSettingsRepository(
             nightWarmthEnabled = prefs[KEY_NIGHT_WARMTH_ENABLED] ?: defaults.nightWarmthEnabled,
             nightWarmthLevel = prefs[KEY_NIGHT_WARMTH_LEVEL] ?: defaults.nightWarmthLevel,
             publisherStyles = prefs[KEY_PUBLISHER_STYLES] ?: defaults.publisherStyles,
+            epubPublisherStyles = prefs[KEY_EPUB_PUBLISHER_STYLES] ?: defaults.epubPublisherStyles,
+            azw3PublisherStyles = prefs[KEY_AZW3_PUBLISHER_STYLES] ?: defaults.azw3PublisherStyles,
             fontFamily = prefs[KEY_FONT_FAMILY] ?: defaults.fontFamily,
             customFontId = prefs[KEY_CUSTOM_FONT_ID]?.takeIf { it.isNotBlank() },
             curatedFontFamilies =
@@ -528,6 +531,7 @@ class DataStoreReaderSettingsRepository(
                     ?: defaults.epubRenderEngineMode,
             bookRenderEngineModes = BookRenderEngineModeCodec.decodeMap(prefs[KEY_BOOK_RENDER_ENGINE_MODES]),
             bookThemeOverrides = BookThemeOverrideCodec.decodeMap(prefs[KEY_BOOK_THEME_OVERRIDES]),
+            bookPublisherStyleOverrides = BookPublisherStyleOverrideCodec.decodeMap(prefs[KEY_BOOK_PUBLISHER_STYLE_OVERRIDES]),
             irNativeMathEnabled = prefs[KEY_IR_NATIVE_MATH_ENABLED] ?: defaults.irNativeMathEnabled,
             customFonts = decodeCustomFonts(prefs[KEY_CUSTOM_FONTS].orEmpty()),
             appLanguageTag = prefs[KEY_APP_LANGUAGE] ?: defaults.appLanguageTag,
@@ -637,6 +641,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_NIGHT_WARMTH_ENABLED] = settings.nightWarmthEnabled
         prefs[KEY_NIGHT_WARMTH_LEVEL] = settings.sanitizedNightWarmthLevel
         prefs[KEY_PUBLISHER_STYLES] = settings.publisherStyles
+        prefs[KEY_EPUB_PUBLISHER_STYLES] = settings.epubPublisherStyles
+        prefs[KEY_AZW3_PUBLISHER_STYLES] = settings.azw3PublisherStyles
         prefs[KEY_FONT_FAMILY] = settings.fontFamily
         prefs[KEY_CUSTOM_FONT_ID] = settings.customFontId.orEmpty()
         prefs[KEY_CURATED_FONT_FAMILIES] =
@@ -788,6 +794,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
         prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
         prefs[KEY_BOOK_THEME_OVERRIDES] = BookThemeOverrideCodec.encodeMap(settings.bookThemeOverrides)
+        prefs[KEY_BOOK_PUBLISHER_STYLE_OVERRIDES] = BookPublisherStyleOverrideCodec.encodeMap(settings.bookPublisherStyleOverrides)
         prefs[KEY_IR_NATIVE_MATH_ENABLED] = settings.irNativeMathEnabled
         prefs[KEY_CUSTOM_FONTS] = encodeCustomFonts(settings.customFonts)
         prefs[KEY_APP_LANGUAGE] = settings.appLanguageTag
@@ -854,6 +861,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_NIGHT_WARMTH_ENABLED = booleanPreferencesKey("night_warmth_enabled")
         private val KEY_NIGHT_WARMTH_LEVEL = floatPreferencesKey("night_warmth_level")
         private val KEY_PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
+        private val KEY_EPUB_PUBLISHER_STYLES = booleanPreferencesKey("epub_publisher_styles")
+        private val KEY_AZW3_PUBLISHER_STYLES = booleanPreferencesKey("azw3_publisher_styles")
         private val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
         private val KEY_CUSTOM_FONT_ID = stringPreferencesKey("custom_font_id")
         private val KEY_CURATED_FONT_FAMILIES = stringPreferencesKey("curated_font_families")
@@ -1002,6 +1011,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
         private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")
         private val KEY_BOOK_THEME_OVERRIDES = stringPreferencesKey("book_theme_overrides")
+        private val KEY_BOOK_PUBLISHER_STYLE_OVERRIDES = stringPreferencesKey("book_publisher_style_overrides")
         private val KEY_IR_NATIVE_MATH_ENABLED = booleanPreferencesKey("ir_native_math_enabled")
         private val KEY_CUSTOM_FONTS = stringPreferencesKey("custom_fonts")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")

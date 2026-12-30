@@ -1213,6 +1213,13 @@
     <string name="reader_cols_short">Cols</string>
     <string name="reader_hyphen_short">Hyphen</string>
     <string name="reader_wrap_code_blocks">Wrap code blocks</string>
+    <string name="reader_publisher_style_overrides_title">Override by book type</string>
+    <string name="reader_publisher_style_overrides_sub">Default publisher styles per format</string>
+    <string name="reader_publisher_style_format_epub">EPUB</string>
+    <string name="reader_publisher_style_format_azw3">AZW3</string>
+    <string name="reader_publisher_style_using_format_default">Using %1$s default</string>
+    <string name="reader_publisher_style_using_default">Using default</string>
+    <string name="reader_publisher_style_custom_book">Custom for this book</string>
     <string name="sources_your_sources">Your sources</string>
     <string name="sources_public_catalogs">Public catalogs</string>
     <string name="sources_public_catalogs_sub">Verified open-access OPDS feeds — tap to add and browse</string>

@@ -1207,6 +1207,13 @@
     <string name="reader_cols_short">段組</string>
     <string name="reader_hyphen_short">ハイフン</string>
     <string name="reader_wrap_code_blocks">コードを折り返す</string>
+    <string name="reader_publisher_style_overrides_title">書籍タイプ別の優先設定</string>
+    <string name="reader_publisher_style_overrides_sub">形式ごとの出版社スタイルの既定値</string>
+    <string name="reader_publisher_style_format_epub">EPUB</string>
+    <string name="reader_publisher_style_format_azw3">AZW3</string>
+    <string name="reader_publisher_style_using_format_default">%1$s の既定値を使用</string>
+    <string name="reader_publisher_style_using_default">既定値を使用</string>
+    <string name="reader_publisher_style_custom_book">この本のみカスタム設定</string>
     <string name="sources_your_sources">マイソース</string>
     <string name="sources_public_catalogs">無料パブリック書庫</string>
     <string name="sources_public_catalogs_sub">検証済みのオープン OPDS 書庫 — タップして追加・閲覧</string>

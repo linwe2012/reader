@@ -294,7 +294,7 @@ class MainActivity : AppCompatActivity() {
                 com.linleon.reader.model.AppThemeMode.LIGHT -> false
                 com.linleon.reader.model.AppThemeMode.DARK -> true
             }
-        val effectiveSettings = ui.settings.effectiveThemeForBook(book.id.value)
+        val effectiveSettings = ui.settings.effectiveSettingsForBook(book.id.value, book.format)
         val palette = ReaderThemeResolver.resolve(effectiveSettings, systemIsDark = isAppDark)
         val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val sig =
@@ -339,7 +339,7 @@ class MainActivity : AppCompatActivity() {
                             com.linleon.reader.model.AppThemeMode.LIGHT -> false
                             com.linleon.reader.model.AppThemeMode.DARK -> true
                         }
-                    val effectiveSettings = initialSettings.effectiveThemeForBook(lastBook.id.value)
+                    val effectiveSettings = initialSettings.effectiveSettingsForBook(lastBook.id.value, lastBook.format)
                     val palette = ReaderThemeResolver.resolve(effectiveSettings, systemIsDark = isAppDarkNow)
                     val isLandscapeNow =
                         resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE

@@ -318,6 +318,8 @@ data class ReaderSettings(
     val nightWarmthEnabled: Boolean = false,
     val nightWarmthLevel: Float = DEFAULT_NIGHT_WARMTH_LEVEL,
     val publisherStyles: Boolean = true,
+    val epubPublisherStyles: Boolean = true,
+    val azw3PublisherStyles: Boolean = true,
     val fontFamily: String = "System Serif",
     val customFontId: String? = null,
     val curatedFontFamilies: List<String> = DEFAULT_CURATED_FONTS,
@@ -462,6 +464,7 @@ data class ReaderSettings(
     val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),
     val bookThemeOverrides: Map<String, BookThemeOverride> = emptyMap(),
+    val bookPublisherStyleOverrides: Map<String, Boolean> = emptyMap(),
     val irNativeMathEnabled: Boolean = true,
     val customFonts: List<CustomFont> = emptyList(),
     val appLanguageTag: String = "",
@@ -843,6 +846,70 @@ data class ReaderSettings(
             copy(bookThemeOverrides = bookThemeOverrides - bookId)
         }
 
+    /**
+     * Returns the default "Respect publisher styles" setting for [format],
+     * applying per-format overrides for EPUB and AZW3 and falling back to
+     * the global [publisherStyles] setting for other formats.
+     */
+    fun defaultPublisherStylesForFormat(format: BookFormat?): Boolean =
+        when (format) {
+            BookFormat.EPUB -> epubPublisherStyles
+            BookFormat.AZW3 -> azw3PublisherStyles
+            else -> publisherStyles
+        }
+
+    fun hasBookPublisherStyleOverride(bookId: String?): Boolean = !bookId.isNullOrBlank() && bookPublisherStyleOverrides.containsKey(bookId)
+
+    /**
+     * Resolves the effective "Respect publisher styles" setting for [bookId] and [format]:
+     * per-book override if present, otherwise [defaultPublisherStylesForFormat].
+     */
+    fun publisherStylesFor(
+        bookId: String?,
+        format: BookFormat?,
+    ): Boolean {
+        val override = bookId?.takeIf { it.isNotBlank() }?.let { bookPublisherStyleOverrides[it] }
+        return override ?: defaultPublisherStylesForFormat(format)
+    }
+
+    /**
+     * Updates "Respect publisher styles" for a specific book (or globally when [bookId] is null/blank).
+     *
+     * When [enabled] matches [defaultPublisherStylesForFormat] for [format], any per-book override
+     * is removed (stored as absent/`null`) so the book returns to inheriting the default.
+     */
+    fun withPublisherStylesForBook(
+        bookId: String?,
+        format: BookFormat?,
+        enabled: Boolean,
+    ): ReaderSettings {
+        val cleanId = bookId?.takeIf { it.isNotBlank() }
+        if (cleanId == null) {
+            return copy(publisherStyles = enabled)
+        }
+        val defaultForFormat = defaultPublisherStylesForFormat(format)
+        return if (enabled == defaultForFormat) {
+            if (bookPublisherStyleOverrides.containsKey(cleanId)) {
+                copy(bookPublisherStyleOverrides = bookPublisherStyleOverrides - cleanId)
+            } else {
+                this
+            }
+        } else {
+            copy(bookPublisherStyleOverrides = bookPublisherStyleOverrides + (cleanId to enabled))
+        }
+    }
+
+    /**
+     * Resolves all effective per-book settings (theme overrides + publisher style override/format default).
+     */
+    fun effectiveSettingsForBook(
+        bookId: String?,
+        format: BookFormat?,
+    ): ReaderSettings =
+        effectiveThemeForBook(bookId).copy(
+            publisherStyles = publisherStylesFor(bookId, format),
+        )
+
     val coverLightConfig: CoverLightConfig
         get() =
             CoverLightConfig(
@@ -992,7 +1059,7 @@ data class ReaderSettings(
         const val MAX_OVERLAY_LIQUID_HIGHLIGHT = 1.5f
         const val DEFAULT_OVERLAY_LIQUID_HIGHLIGHT = 0.75f
         const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION_HEIGHT_DP = 20f
-        const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION = 0.30f
+        const val DEFAULT_OVERLAY_LIQUID_LENS_REFRACTION = 0.15f
         const val DEFAULT_OVERLAY_LIQUID_LENS_DISPERSION = 0.02f
         const val DEFAULT_OVERLAY_LIQUID_LENS_HIGHLIGHT = 0.85f
         const val MIN_OVERLAY_LIQUID_WIGGLE = 0.0f

@@ -15,6 +15,7 @@ import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.BackupImportSummary
 import com.linleon.reader.model.BookCoverStyleCodec
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.BookPublisherStyleOverrideCodec
 import com.linleon.reader.model.BookRenderEngineModeCodec
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.BookThemeOverrideCodec
@@ -450,6 +451,8 @@ class RoomAppDataBackupManager(
             .put("nightWarmthEnabled", s.nightWarmthEnabled)
             .put("nightWarmthLevel", s.nightWarmthLevel.toDouble())
             .put("publisherStyles", s.publisherStyles)
+            .put("epubPublisherStyles", s.epubPublisherStyles)
+            .put("azw3PublisherStyles", s.azw3PublisherStyles)
             .put("fontFamily", s.fontFamily)
             .put("customFontId", s.customFontId ?: JSONObject.NULL)
             .put("curatedFontFamilies", JSONArray(s.curatedFontFamilies))
@@ -588,6 +591,7 @@ class RoomAppDataBackupManager(
             .put("epubRenderEngineMode", s.epubRenderEngineMode.name)
             .put("bookRenderEngineModes", BookRenderEngineModeCodec.encodeMap(s.bookRenderEngineModes))
             .put("bookThemeOverrides", BookThemeOverrideCodec.encodeMap(s.bookThemeOverrides))
+            .put("bookPublisherStyleOverrides", BookPublisherStyleOverrideCodec.encodeMap(s.bookPublisherStyleOverrides))
             .put("irNativeMathEnabled", s.irNativeMathEnabled)
             .put("customFonts", encodeCustomFonts(s.customFonts))
             .put("appLanguageTag", s.appLanguageTag)
@@ -682,6 +686,8 @@ class RoomAppDataBackupManager(
             nightWarmthEnabled = o.optBoolean("nightWarmthEnabled", base.nightWarmthEnabled),
             nightWarmthLevel = o.optFloat("nightWarmthLevel", base.nightWarmthLevel),
             publisherStyles = o.optBoolean("publisherStyles", base.publisherStyles),
+            epubPublisherStyles = o.optBoolean("epubPublisherStyles", base.epubPublisherStyles),
+            azw3PublisherStyles = o.optBoolean("azw3PublisherStyles", base.azw3PublisherStyles),
             fontFamily = o.optString("fontFamily", base.fontFamily),
             customFontId = o.optStringOrNull("customFontId"),
             curatedFontFamilies =
@@ -976,6 +982,9 @@ class RoomAppDataBackupManager(
             bookThemeOverrides =
                 o.optStringOrNull("bookThemeOverrides")?.let(BookThemeOverrideCodec::decodeMap)
                     ?: base.bookThemeOverrides,
+            bookPublisherStyleOverrides =
+                o.optStringOrNull("bookPublisherStyleOverrides")?.let(BookPublisherStyleOverrideCodec::decodeMap)
+                    ?: base.bookPublisherStyleOverrides,
             irNativeMathEnabled = o.optBoolean("irNativeMathEnabled", base.irNativeMathEnabled),
             customFonts = decodeCustomFonts(o.optJSONArray("customFonts")) ?: base.customFonts,
             appLanguageTag = o.optString("appLanguageTag", base.appLanguageTag),
