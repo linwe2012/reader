@@ -626,6 +626,8 @@
     <string name="reader_jump_back_pct">返回 · %1$d%%</string>
     <string name="reader_jump_back_page">返回 · 第%1$d页</string>
     <string name="reader_jump_back_dismiss">关闭返回按钮</string>
+    <string name="reader_jump_back_expand">展开返回栈</string>
+    <string name="reader_jump_back_collapse">收起返回栈</string>
     <string name="reader_lookup_dictionary">在词典中查询</string>
     <string name="reader_more_options">更多选项</string>
     <string name="reader_switch_day_paper">切换到日间纸张</string>

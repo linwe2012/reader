@@ -447,12 +447,19 @@ data class SearchReturnState(
     fun clear(): SearchReturnState = SearchReturnState()
 }
 
+/** Distinguishes the source of a saved jump-back reading position. */
+enum class JumpOriginKind {
+    GENERAL,
+    SEARCH,
+}
+
 /** A reading position saved before a non-linear jump (footnote, link, TOC, bookmark, search, or scrub). */
 data class JumpHistoryEntry(
     val locator: LocatorData,
     val chapterTitle: String,
     val progression: Double,
     val pageNumber: Int? = null,
+    val kind: JumpOriginKind = JumpOriginKind.GENERAL,
 )
 
 /**
@@ -476,6 +483,7 @@ data class JumpHistoryState(
         chapterTitle: String,
         progression: Double,
         pageNumber: Int? = null,
+        kind: JumpOriginKind = JumpOriginKind.GENERAL,
         maxEntries: Int = MAX_ENTRIES,
     ): JumpHistoryState {
         if (locator == null) return this
@@ -487,6 +495,10 @@ data class JumpHistoryState(
             top.locator.position == locator.position &&
             kotlin.math.abs(top.progression - clampedProgression) < DEDUP_PROGRESSION_EPSILON
         ) {
+            if (top.kind == JumpOriginKind.GENERAL && kind == JumpOriginKind.SEARCH) {
+                val upgraded = top.copy(kind = JumpOriginKind.SEARCH, pageNumber = pageNumber ?: top.pageNumber)
+                return copy(entries = entries.dropLast(1) + upgraded)
+            }
             return this
         }
         val next =
@@ -496,6 +508,7 @@ data class JumpHistoryState(
                     chapterTitle = chapterTitle,
                     progression = clampedProgression,
                     pageNumber = pageNumber,
+                    kind = kind,
                 )
         return copy(entries = next.takeLast(maxEntries))
     }
@@ -503,6 +516,18 @@ data class JumpHistoryState(
     fun pop(): Pair<JumpHistoryEntry?, JumpHistoryState> {
         val last = entries.lastOrNull() ?: return null to this
         return last to copy(entries = entries.dropLast(1))
+    }
+
+    /** Returns the entry at [index] and drops it along with any newer entries stacked above it. */
+    fun popThrough(index: Int): Pair<JumpHistoryEntry?, JumpHistoryState> {
+        val target = entries.getOrNull(index) ?: return null to this
+        return target to copy(entries = entries.take(index))
+    }
+
+    /** Removes only the entry at [index], preserving older and newer entries. */
+    fun removeAt(index: Int): JumpHistoryState {
+        if (index !in entries.indices) return this
+        return copy(entries = entries.filterIndexed { i, _ -> i != index })
     }
 
     fun clear(): JumpHistoryState = JumpHistoryState()

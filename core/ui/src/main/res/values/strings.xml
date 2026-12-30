@@ -636,6 +636,8 @@
     <string name="reader_jump_back_pct">Back · %1$d%%</string>
     <string name="reader_jump_back_page">Back · p. %1$d</string>
     <string name="reader_jump_back_dismiss">Dismiss return pill</string>
+    <string name="reader_jump_back_expand">Expand return stack</string>
+    <string name="reader_jump_back_collapse">Collapse return stack</string>
     <string name="reader_lookup_dictionary">Look up in Dictionary</string>
     <string name="reader_more_options">More options</string>
     <string name="reader_switch_day_paper">Switch to day paper</string>

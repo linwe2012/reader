@@ -512,6 +512,7 @@ fun ReaderScreen(
     var miniPlayerHeightPx by remember { mutableFloatStateOf(0f) }
     var searchReturnState by remember(state.book?.id) { mutableStateOf(SearchReturnState()) }
     var jumpHistory by remember(state.book?.id) { mutableStateOf(JumpHistoryState()) }
+    var jumpStackExpanded by remember(state.book?.id) { mutableStateOf(false) }
     LaunchedEffect(state.settings.rememberJumpPosition) {
         if (!state.settings.rememberJumpPosition) {
             jumpHistory = jumpHistory.clear()
@@ -750,44 +751,6 @@ fun ReaderScreen(
             )
     }
 
-    fun returnToPreviousJumpPosition() {
-        val (entry, nextHistory) = jumpHistory.pop()
-        if (entry == null) return
-        jumpHistory = nextHistory
-        if (searchReturnState.anchor?.locator == entry.locator) {
-            searchReturnState = searchReturnState.clear()
-        }
-        pauseTtsAutoFollow()
-        when {
-            isComicBook -> {
-                val page =
-                    entry.locator.href
-                        .removePrefix("page:")
-                        .toIntOrNull()
-                if (page != null) {
-                    comicNavigatorController.goToPage(page)
-                } else {
-                    comicNavigatorController.goToProgression(entry.progression)
-                }
-            }
-            isNativeTextRender -> {
-                val line =
-                    entry.locator.href
-                        .takeIf { it.startsWith("line:") }
-                        ?.removePrefix("line:")
-                        ?.toIntOrNull()
-                if (line != null) {
-                    textNavigatorController.goToAnchor(line, entry.locator.position ?: 0)
-                } else {
-                    textNavigatorController.goToProgression(entry.progression)
-                }
-            }
-            else -> {
-                navigatorController.goToLocatorJson(entry.locator.toJson(), state.settings.animatePageTurns)
-            }
-        }
-    }
-
     fun selectTocItem(item: TocItem) {
         recordJumpOrigin()
         pauseTtsAutoFollow()
@@ -826,6 +789,7 @@ fun ReaderScreen(
                         locator = origin.locator,
                         chapterTitle = origin.chapterTitle,
                         progression = origin.progression,
+                        kind = JumpOriginKind.SEARCH,
                     )
             }
         }
@@ -841,10 +805,20 @@ fun ReaderScreen(
     fun returnToPreSearchLocation() {
         val anchor = searchReturnState.anchor ?: return
         pauseTtsAutoFollow()
-        if (isNativeTextRender) {
-            textNavigatorController.returnToSearchOrigin(anchor)
-        } else {
-            navigatorController.goToLocatorJson(anchor.locator.toJson(), state.settings.animatePageTurns)
+        when {
+            isComicBook -> {
+                val page =
+                    anchor.locator.href
+                        .removePrefix("page:")
+                        .toIntOrNull()
+                if (page != null) {
+                    comicNavigatorController.goToPage(page)
+                } else {
+                    comicNavigatorController.goToProgression(anchor.progression)
+                }
+            }
+            isNativeTextRender -> textNavigatorController.returnToSearchOrigin(anchor)
+            else -> navigatorController.goToLocatorJson(anchor.locator.toJson(), state.settings.animatePageTurns)
         }
         if (jumpHistory.latest?.locator == anchor.locator) {
             jumpHistory = jumpHistory.pop().second
@@ -854,6 +828,68 @@ fun ReaderScreen(
             searchExpanded = false
             activeSearchIdx = 0
             callbacks.onClearSearch()
+        }
+    }
+
+    fun returnToJumpStackItem(item: JumpStackItem) {
+        jumpStackExpanded = false
+        val historyIndex = item.historyIndex
+        if (historyIndex == null) {
+            returnToPreSearchLocation()
+            return
+        }
+        val (target, nextHistory) = jumpHistory.popThrough(historyIndex)
+        if (target == null) return
+        jumpHistory = nextHistory
+        val clearedSearch =
+            item.entry.kind == JumpOriginKind.SEARCH ||
+                searchReturnState.anchor?.locator == target.locator
+        if (clearedSearch) {
+            searchReturnState = searchReturnState.clear()
+            if (searchExpanded) {
+                searchExpanded = false
+                activeSearchIdx = 0
+                callbacks.onClearSearch()
+            }
+        }
+        pauseTtsAutoFollow()
+        when {
+            isComicBook -> {
+                val page =
+                    target.locator.href
+                        .removePrefix("page:")
+                        .toIntOrNull()
+                if (page != null) {
+                    comicNavigatorController.goToPage(page)
+                } else {
+                    comicNavigatorController.goToProgression(target.progression)
+                }
+            }
+            isNativeTextRender -> {
+                val line =
+                    target.locator.href
+                        .takeIf { it.startsWith("line:") }
+                        ?.removePrefix("line:")
+                        ?.toIntOrNull()
+                if (line != null) {
+                    textNavigatorController.goToAnchor(line, target.locator.position ?: 0)
+                } else {
+                    textNavigatorController.goToProgression(target.progression)
+                }
+            }
+            else -> {
+                navigatorController.goToLocatorJson(target.locator.toJson(), state.settings.animatePageTurns)
+            }
+        }
+    }
+
+    fun dismissJumpStackItem(item: JumpStackItem) {
+        val historyIndex = item.historyIndex
+        if (historyIndex != null) {
+            jumpHistory = jumpHistory.removeAt(historyIndex)
+        }
+        if (item.entry.kind == JumpOriginKind.SEARCH || searchReturnState.anchor?.locator == item.entry.locator) {
+            searchReturnState = searchReturnState.clear()
         }
     }
 
@@ -2215,16 +2251,61 @@ fun ReaderScreen(
             // smoothly lifting above the bottom drawer and TTS mini-player when open.
             val showSearchOriginPill = searchReturnState.canReturn
             val showJumpHistoryPill =
-                !showSearchOriginPill &&
-                    jumpHistory.canGoBack &&
+                jumpHistory.canGoBack &&
                     state.settings.rememberJumpPosition
             val canShowBottomFloatingPills =
                 hasReadableContent &&
                     !state.focusModeEnabled &&
                     activePopover == null &&
                     !(state.showOverlay && !searchExpanded && drawerDetent == DrawerDetent.FULL)
-            val showFloatingReturnPill =
-                canShowBottomFloatingPills && (showSearchOriginPill || showJumpHistoryPill)
+            val returnStackItems =
+                remember(showSearchOriginPill, searchReturnState.anchor, showJumpHistoryPill, jumpHistory.entries) {
+                    buildList {
+                        val searchAnchor = searchReturnState.anchor.takeIf { showSearchOriginPill }
+                        val hasSearchInHistory =
+                            showJumpHistoryPill &&
+                                searchAnchor != null &&
+                                jumpHistory.entries.any { it.locator == searchAnchor.locator }
+                        if (searchAnchor != null && !hasSearchInHistory) {
+                            add(
+                                JumpStackItem(
+                                    key = "search:${searchAnchor.locator.href}:${searchAnchor.locator.position}",
+                                    entry =
+                                        JumpHistoryEntry(
+                                            locator = searchAnchor.locator,
+                                            chapterTitle = searchAnchor.chapterTitle,
+                                            progression = searchAnchor.progression,
+                                            kind = JumpOriginKind.SEARCH,
+                                        ),
+                                    historyIndex = null,
+                                ),
+                            )
+                        }
+                        if (showJumpHistoryPill) {
+                            for (i in jumpHistory.entries.lastIndex downTo 0) {
+                                val entry = jumpHistory.entries[i]
+                                val effectiveEntry =
+                                    if (
+                                        searchAnchor != null &&
+                                        entry.locator == searchAnchor.locator &&
+                                        entry.kind != JumpOriginKind.SEARCH
+                                    ) {
+                                        entry.copy(kind = JumpOriginKind.SEARCH)
+                                    } else {
+                                        entry
+                                    }
+                                add(
+                                    JumpStackItem(
+                                        key = "hist:$i:${entry.locator.href}:${entry.locator.position}",
+                                        entry = effectiveEntry,
+                                        historyIndex = i,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            val showFloatingReturnPill = canShowBottomFloatingPills && returnStackItems.isNotEmpty()
             val showSearchNavPill =
                 canShowBottomFloatingPills &&
                     searchExpanded &&
@@ -2260,151 +2341,28 @@ fun ReaderScreen(
                             alpha = hudGhostAlpha
                         },
             ) {
-                val searchAnchor = searchReturnState.anchor
-                val jumpEntry = jumpHistory.latest
-                if (showSearchOriginPill && searchAnchor != null) {
-                    val originPct = (searchAnchor.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                    QuietGlassSurface(
-                        chrome = chrome,
-                        shape = CircleShape,
-                        color = chrome.surface.copy(alpha = 0.96f),
-                        contentColor = chrome.ink,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 6.dp,
-                        useThemeAppearance = true,
-                        modifier =
-                            Modifier
-                                .imePadding()
-                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                                .padding(
-                                    start = if (showSearchNavPill) 16.dp else 0.dp,
-                                    bottom = 16.dp,
-                                ),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        ) {
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .clickable { returnToPreSearchLocation() }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                CrosshairTargetIcon(
-                                    tint = chrome.accent,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = chrome.accent,
-                                    maxLines = 1,
-                                )
-                            }
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            jumpHistory = jumpHistory.clear()
-                                            searchReturnState = searchReturnState.clear()
-                                        },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.X,
-                                    contentDescription = stringResource(UiR.string.reader_jump_back_dismiss),
-                                    tint = chrome.inkMuted,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
-                    }
-                } else if (jumpEntry != null) {
-                    val originPct = (jumpEntry.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                    val baseLabel =
-                        if (jumpEntry.pageNumber != null) {
-                            stringResource(UiR.string.reader_jump_back_page, jumpEntry.pageNumber)
-                        } else {
-                            stringResource(UiR.string.reader_jump_back_pct, originPct)
-                        }
-                    val label =
-                        if (jumpHistory.depth > 1) {
-                            "$baseLabel (${jumpHistory.depth})"
-                        } else {
-                            baseLabel
-                        }
-                    QuietGlassSurface(
-                        chrome = chrome,
-                        shape = CircleShape,
-                        color = chrome.surface.copy(alpha = 0.96f),
-                        contentColor = chrome.ink,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 6.dp,
-                        useThemeAppearance = true,
-                        modifier =
-                            Modifier
-                                .imePadding()
-                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                                .padding(
-                                    start = if (showSearchNavPill) 16.dp else 0.dp,
-                                    bottom = 16.dp,
-                                ),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        ) {
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .clickable { returnToPreviousJumpPosition() }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.ArrowLeft,
-                                    contentDescription = null,
-                                    tint = chrome.accent,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = chrome.accent,
-                                    maxLines = 1,
-                                )
-                            }
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            jumpHistory = jumpHistory.clear()
-                                            searchReturnState = searchReturnState.clear()
-                                        },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.X,
-                                    contentDescription = stringResource(UiR.string.reader_jump_back_dismiss),
-                                    tint = chrome.inkMuted,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
-                    }
-                }
+                JumpBackStackPill(
+                    items = returnStackItems,
+                    expanded = jumpStackExpanded,
+                    chrome = chrome,
+                    alignStart = showSearchNavPill,
+                    onExpandedChange = { jumpStackExpanded = it },
+                    onSelectItem = ::returnToJumpStackItem,
+                    onDismissItem = ::dismissJumpStackItem,
+                    onDismissAll = {
+                        jumpStackExpanded = false
+                        jumpHistory = jumpHistory.clear()
+                        searchReturnState = searchReturnState.clear()
+                    },
+                    modifier =
+                        Modifier
+                            .imePadding()
+                            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                            .padding(
+                                start = if (showSearchNavPill) 16.dp else 0.dp,
+                                bottom = 16.dp,
+                            ),
+                )
             }
             AnimatedVisibility(
                 visible = showSearchNavPill,
@@ -5581,7 +5539,7 @@ private fun ReaderTtsMiniPlayerBar(
 }
 
 @Composable
-private fun CrosshairTargetIcon(
+internal fun CrosshairTargetIcon(
     tint: Color,
     modifier: Modifier = Modifier,
 ) {

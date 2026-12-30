@@ -620,6 +620,8 @@
     <string name="reader_jump_back_pct">戻る · %1$d%%</string>
     <string name="reader_jump_back_page">戻る · %1$d頁</string>
     <string name="reader_jump_back_dismiss">戻るボタンを閉じる</string>
+    <string name="reader_jump_back_expand">戻る履歴を展開</string>
+    <string name="reader_jump_back_collapse">戻る履歴を折りたたむ</string>
     <string name="reader_lookup_dictionary">辞書で調べる</string>
     <string name="reader_more_options">その他のオプション</string>
     <string name="reader_switch_day_paper">デイペーパーに切替</string>
