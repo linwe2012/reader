@@ -740,10 +740,12 @@ fun OverlayGlassSettingsScreen(
                                     }
                                 }
                                 else -> {
-                                    val popupBlurRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP
-                                    val tintStrengthRange =
-                                        ReaderSettings.MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH..ReaderSettings.MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH
+                                    val minPopupBlur = ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP
+                                    val maxPopupBlur = ReaderSettings.MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP
+                                    val popupBlurRange = minPopupBlur..maxPopupBlur
+                                    val minTintStrength = ReaderSettings.MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH
+                                    val maxTintStrength = ReaderSettings.MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH
+                                    val tintStrengthRange = minTintStrength..maxTintStrength
                                     QuietGroupCard(chrome = chrome) {
                                         GlassSliderRow(
                                             label = stringResource(UiR.string.tts_player_blur_radius),
