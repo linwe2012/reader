@@ -38,22 +38,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
-import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
-import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
-import com.linleon.reader.core.ui.components.quietGlassBorderColor
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.TtsEngineType
@@ -335,305 +332,290 @@ internal fun TtsVoicePickerDialog(
                 }.toList()
         }
 
-    val glassEnabled = LocalQuietGlassEnabled.current
-    Dialog(
+    QuietModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
+        shape = RoundedCornerShape(22.dp),
     ) {
-        ApplyGlassWindowBlur(enabled = glassEnabled)
-        Surface(
+        val chrome = chrome.adaptedForQuietGlass()
+        Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
-            contentColor = chrome.ink,
-            tonalElevation = 0.dp,
-            shadowElevation = 12.dp,
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(UiR.string.tts_choose_voice),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                    )
+                    Text(
+                        text = stringResource(UiR.string.tts_voices_count, visibleVoices.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.inkMuted,
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Lucide.X,
+                        contentDescription = stringResource(UiR.string.action_close),
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            QuietSearchBox(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = stringResource(UiR.string.tts_search_voices_placeholder),
+                chrome = chrome,
+            )
+
+            QuietSegmentedControl(
+                items =
+                    listOf(
+                        stringResource(UiR.string.tts_filter_all),
+                        stringResource(UiR.string.tts_filter_offline),
+                    ),
+                selectedIndex = filterMode,
+                onSelect = { filterMode = it },
+                chrome = chrome,
+            )
+
+            if (prioritizedLanguages.isNotEmpty() && searchQuery.isBlank()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item(key = "lang_auto") {
+                        PickerLanguagePill(
+                            label = stringResource(UiR.string.label_auto),
+                            selected = activeLangTag.isBlank(),
+                            chrome = chrome,
+                            onClick = {
+                                activeLangTag = ""
+                                onSelectLanguage("")
+                            },
+                        )
+                    }
+                    items(prioritizedLanguages, key = { it.tag }) { group ->
+                        PickerLanguagePill(
+                            label = "${group.label} (${group.count})",
+                            selected = activeLangTag == group.tag,
+                            chrome = chrome,
+                            onClick = {
+                                activeLangTag = group.tag
+                                onSelectLanguage(group.tag)
+                            },
+                        )
+                    }
+                }
+            }
+
+            QuietHairlineDivider(chrome)
+
+            LazyColumn(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .border(
-                            1.dp,
-                            quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled),
-                            RoundedCornerShape(22.dp),
-                        ).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .heightIn(min = 180.dp, max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(UiR.string.tts_choose_voice),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = chrome.ink,
-                        )
-                        Text(
-                            text = stringResource(UiR.string.tts_voices_count, visibleVoices.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = chrome.inkMuted,
-                        )
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = Lucide.X,
-                            contentDescription = stringResource(UiR.string.action_close),
-                            tint = chrome.inkMuted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
-                QuietSearchBox(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = stringResource(UiR.string.tts_search_voices_placeholder),
-                    chrome = chrome,
-                )
-
-                QuietSegmentedControl(
-                    items =
-                        listOf(
-                            stringResource(UiR.string.tts_filter_all),
-                            stringResource(UiR.string.tts_filter_offline),
-                        ),
-                    selectedIndex = filterMode,
-                    onSelect = { filterMode = it },
-                    chrome = chrome,
-                )
-
-                if (prioritizedLanguages.isNotEmpty() && searchQuery.isBlank()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item(key = "lang_auto") {
-                            PickerLanguagePill(
-                                label = stringResource(UiR.string.label_auto),
-                                selected = activeLangTag.isBlank(),
-                                chrome = chrome,
-                                onClick = {
-                                    activeLangTag = ""
-                                    onSelectLanguage("")
-                                },
-                            )
-                        }
-                        items(prioritizedLanguages, key = { it.tag }) { group ->
-                            PickerLanguagePill(
-                                label = "${group.label} (${group.count})",
-                                selected = activeLangTag == group.tag,
-                                chrome = chrome,
-                                onClick = {
-                                    activeLangTag = group.tag
-                                    onSelectLanguage(group.tag)
-                                },
-                            )
-                        }
-                    }
-                }
-
-                QuietHairlineDivider(chrome)
-
-                LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (searchQuery.isBlank()) {
-                        item(key = "voice_system_default") {
-                            val selected = state.selectedVoiceId == null
-                            Row(
+                if (searchQuery.isBlank()) {
+                    item(key = "voice_system_default") {
+                        val selected = state.selectedVoiceId == null
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) chrome.card else Color.Transparent)
+                                    .quietPressHighlight(
+                                        chrome = chrome,
+                                        onClick = {
+                                            onSelectVoice("")
+                                            onDismiss()
+                                        },
+                                        cornerRadius = 12.dp,
+                                    ).padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
                                 modifier =
                                     Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) chrome.card else Color.Transparent)
-                                        .quietPressHighlight(
-                                            chrome = chrome,
-                                            onClick = {
-                                                onSelectVoice("")
-                                                onDismiss()
-                                            },
-                                            cornerRadius = 12.dp,
-                                        ).padding(horizontal = 10.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(chrome.groupBg),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Lucide.Volume2,
-                                        contentDescription = null,
-                                        tint = if (selected) chrome.accent else chrome.inkMuted,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(UiR.string.tts_system_default_voice),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (selected) chrome.accent else chrome.ink,
-                                    )
-                                    Text(
-                                        text = stringResource(UiR.string.tts_system_default_voice_sub),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = chrome.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (selected) {
-                                    Icon(
-                                        Lucide.Check,
-                                        contentDescription = stringResource(UiR.string.action_selected),
-                                        tint = chrome.accent,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (visibleVoices.isEmpty()) {
-                        item(key = "voice_empty") {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(chrome.groupBg),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                Icon(
+                                    Lucide.Volume2,
+                                    contentDescription = null,
+                                    tint = if (selected) chrome.accent else chrome.inkMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(UiR.string.tts_no_matching_voices),
+                                    text = stringResource(UiR.string.tts_system_default_voice),
                                     style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) chrome.accent else chrome.ink,
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.tts_system_default_voice_sub),
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = chrome.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    Lucide.Check,
+                                    contentDescription = stringResource(UiR.string.action_selected),
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         }
-                    } else {
-                        items(visibleVoices, key = { it.voice.id }) { item ->
-                            val selected = state.selectedVoiceId == item.voice.id
-                            val isRowPlaying = isPlaying && previewingVoiceId == item.voice.id
-                            val badgeLabel =
-                                when (item.kind) {
-                                    TtsVoiceKind.DEFAULT -> defaultBadge
-                                    TtsVoiceKind.OFFLINE -> offlineBadge
-                                    TtsVoiceKind.NETWORK -> networkBadge
-                                }
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) chrome.card else Color.Transparent)
-                                        .quietPressHighlight(
-                                            chrome = chrome,
-                                            onClick = {
-                                                onSelectLanguage(item.languageGroupTag)
-                                                onSelectVoice(item.voice.id)
-                                                onDismiss()
-                                            },
-                                            cornerRadius = 12.dp,
-                                        ).padding(horizontal = 10.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        text = item.displayTitle,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) chrome.accent else chrome.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Box(
-                                            modifier =
-                                                Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(
-                                                        if (item.kind == TtsVoiceKind.NETWORK) {
-                                                            chrome.groupBg
-                                                        } else {
-                                                            chrome.accent.copy(alpha = 0.14f)
-                                                        },
-                                                    ).padding(horizontal = 6.dp, vertical = 1.dp),
-                                        ) {
-                                            Text(
-                                                text = badgeLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (item.kind == TtsVoiceKind.NETWORK) chrome.inkMuted else chrome.accent,
-                                            )
-                                        }
-                                        val meta =
-                                            listOfNotNull(
-                                                item.voice.locale.takeIf { it.isNotBlank() },
-                                                item.variantCode.takeIf { code ->
-                                                    code.isNotBlank() &&
-                                                        code != item.voice.locale.lowercase(Locale.ROOT)
-                                                },
-                                            ).joinToString(" · ")
-                                        if (meta.isNotBlank()) {
-                                            Text(
-                                                text = meta,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = chrome.inkMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                                if (onPreviewVoice != null) {
+                    }
+                }
+
+                if (visibleVoices.isEmpty()) {
+                    item(key = "voice_empty") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.tts_no_matching_voices),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = chrome.inkMuted,
+                            )
+                        }
+                    }
+                } else {
+                    items(visibleVoices, key = { it.voice.id }) { item ->
+                        val selected = state.selectedVoiceId == item.voice.id
+                        val isRowPlaying = isPlaying && previewingVoiceId == item.voice.id
+                        val badgeLabel =
+                            when (item.kind) {
+                                TtsVoiceKind.DEFAULT -> defaultBadge
+                                TtsVoiceKind.OFFLINE -> offlineBadge
+                                TtsVoiceKind.NETWORK -> networkBadge
+                            }
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) chrome.card else Color.Transparent)
+                                    .quietPressHighlight(
+                                        chrome = chrome,
+                                        onClick = {
+                                            onSelectLanguage(item.languageGroupTag)
+                                            onSelectVoice(item.voice.id)
+                                            onDismiss()
+                                        },
+                                        cornerRadius = 12.dp,
+                                    ).padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = item.displayTitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) chrome.accent else chrome.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
                                     Box(
                                         modifier =
                                             Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .background(if (isRowPlaying) chrome.accent else chrome.groupBg)
-                                                .clickable {
-                                                    if (isRowPlaying) {
-                                                        previewingVoiceId = null
-                                                        onStopPreview?.invoke()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(
+                                                    if (item.kind == TtsVoiceKind.NETWORK) {
+                                                        chrome.groupBg
                                                     } else {
-                                                        onSelectLanguage(item.languageGroupTag)
-                                                        onSelectVoice(item.voice.id)
-                                                        previewingVoiceId = item.voice.id
-                                                        onPreviewVoice(sampleSentenceForLanguage(item.languageGroupTag))
-                                                    }
-                                                },
-                                        contentAlignment = Alignment.Center,
+                                                        chrome.accent.copy(alpha = 0.14f)
+                                                    },
+                                                ).padding(horizontal = 6.dp, vertical = 1.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = if (isRowPlaying) Lucide.Square else Lucide.Play,
-                                            contentDescription = stringResource(UiR.string.tts_test_voice),
-                                            tint = if (isRowPlaying) Color.White else chrome.ink,
-                                            modifier = Modifier.size(13.dp),
+                                        Text(
+                                            text = badgeLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (item.kind == TtsVoiceKind.NETWORK) chrome.inkMuted else chrome.accent,
+                                        )
+                                    }
+                                    val meta =
+                                        listOfNotNull(
+                                            item.voice.locale.takeIf { it.isNotBlank() },
+                                            item.variantCode.takeIf { code ->
+                                                code.isNotBlank() &&
+                                                    code != item.voice.locale.lowercase(Locale.ROOT)
+                                            },
+                                        ).joinToString(" · ")
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = chrome.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
-                                if (selected) {
+                            }
+                            if (onPreviewVoice != null) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isRowPlaying) chrome.accent else chrome.groupBg)
+                                            .clickable {
+                                                if (isRowPlaying) {
+                                                    previewingVoiceId = null
+                                                    onStopPreview?.invoke()
+                                                } else {
+                                                    onSelectLanguage(item.languageGroupTag)
+                                                    onSelectVoice(item.voice.id)
+                                                    previewingVoiceId = item.voice.id
+                                                    onPreviewVoice(sampleSentenceForLanguage(item.languageGroupTag))
+                                                }
+                                            },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Icon(
-                                        Lucide.Check,
-                                        contentDescription = stringResource(UiR.string.action_selected),
-                                        tint = chrome.accent,
-                                        modifier = Modifier.size(17.dp),
+                                        imageVector = if (isRowPlaying) Lucide.Square else Lucide.Play,
+                                        contentDescription = stringResource(UiR.string.tts_test_voice),
+                                        tint = if (isRowPlaying) Color.White else chrome.ink,
+                                        modifier = Modifier.size(13.dp),
                                     )
                                 }
+                            }
+                            if (selected) {
+                                Icon(
+                                    Lucide.Check,
+                                    contentDescription = stringResource(UiR.string.action_selected),
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(17.dp),
+                                )
                             }
                         }
                     }

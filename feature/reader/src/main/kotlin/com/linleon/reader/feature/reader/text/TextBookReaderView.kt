@@ -2593,6 +2593,7 @@ private fun IrImageZoomDialog(
     val useLiquidGlass = LocalQuietGlassLiquid.current
     val lensBackdrop = rememberQuietGlassLensBackdrop()
 
+    // material-schema-ignore: fullscreen-lightbox
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

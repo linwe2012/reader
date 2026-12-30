@@ -1,10 +1,12 @@
 package com.linleon.reader.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -12,14 +14,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -374,5 +381,76 @@ fun QuietModalSheet(
                     .navigationBarsPadding(),
             content = content,
         )
+    }
+}
+
+/**
+ * Semantic confirmation / form alert dialog backed by [QuietModalDialog].
+ * Replaces raw Material [androidx.compose.material3.AlertDialog] so every dialog automatically
+ * inherits Solid, Frosted, in-window Liquid Glass refraction, and Compatibility Mode rules.
+ */
+@Composable
+fun QuietAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    chrome: QuietChromeTokens = rememberMaterialQuietChrome(),
+    role: QuietMaterialRole = QuietMaterialRole.MODAL_DIALOG,
+    shape: CornerBasedShape = RoundedCornerShape(role.spec().defaultCornerRadius),
+) {
+    QuietModalDialog(
+        onDismissRequest = onDismissRequest,
+        chrome = chrome,
+        role = role,
+        shape = shape,
+        modifier = modifier,
+    ) {
+        val adapted = chrome.adaptedForQuietGlass()
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides adapted.accent) {
+                        icon()
+                    }
+                }
+            }
+            if (title != null) {
+                CompositionLocalProvider(LocalContentColor provides adapted.ink) {
+                    ProvideTextStyle(MaterialTheme.typography.headlineSmall) {
+                        title()
+                    }
+                }
+            }
+            if (text != null) {
+                CompositionLocalProvider(LocalContentColor provides adapted.inkMuted) {
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                        text()
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (dismissButton != null) {
+                    dismissButton()
+                }
+                confirmButton()
+            }
+        }
     }
 }

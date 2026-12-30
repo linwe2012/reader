@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -50,12 +49,10 @@ import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Underline
-import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
-import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalSheet
 import com.linleon.reader.core.ui.components.QuietTextInput
-import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
@@ -635,12 +632,10 @@ internal fun TextSelectionActionDialog(
             }
         }
 
-    val glassEnabled = LocalQuietGlassEnabled.current
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = quietLiquidPopupContainerColor(chrome.surface, chrome.isDark, glassEnabled, isLargeArea = true),
+        chrome = chrome,
         title = {
-            ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
             Text(stringResource(UiR.string.annotation_selection), color = chrome.ink)
         },
         text = {

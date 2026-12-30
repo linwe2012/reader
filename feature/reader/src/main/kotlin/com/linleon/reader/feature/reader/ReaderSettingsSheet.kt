@@ -40,7 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,8 +102,7 @@ import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.X
-import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
-import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
@@ -120,7 +118,6 @@ import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -2310,14 +2307,12 @@ private fun CustomKeepAwakeMinutesDialog(
     var minutesText by remember(initialMinutes) { mutableStateOf(initialMinutes.toString()) }
     val parsedMinutes = minutesText.trim().toIntOrNull()
     val isValid = parsedMinutes != null && parsedMinutes in 1..MAX_CUSTOM_KEEP_AWAKE_MINUTES
-    val glassEnabled = LocalQuietGlassEnabled.current
     val buttonBg = chrome.ink.copy(alpha = if (chrome.isDark) 0.10f else 0.06f)
 
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
+        chrome = chrome,
         title = {
-            ApplyGlassWindowBlur(enabled = glassEnabled)
             Text(stringResource(UiR.string.reader_keep_awake_custom_dialog_title), color = chrome.ink)
         },
         text = {
@@ -2810,12 +2805,10 @@ private fun ManageFontsDialog(
             settings.curatedFontFamilies.map { it.lowercase() }.toSet()
         }
 
-    val glassEnabled = LocalQuietGlassEnabled.current
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
+        chrome = chrome,
         title = {
-            ApplyGlassWindowBlur(enabled = glassEnabled)
             Text(stringResource(UiR.string.reader_manage_fonts), color = chrome.ink)
         },
         text = {

@@ -56,8 +56,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Copy
@@ -66,12 +64,10 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
-import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
-import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSearchBox
-import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
-import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
-import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
@@ -216,373 +212,360 @@ fun TextLookupDialog(
         trimmedQuery.isNotEmpty() &&
             ((!registryState.isLoaded && registryState.lastError == null) || isExternalSearching)
 
-    val glassEnabled = LocalQuietGlassEnabled.current
     val dialogShape = RoundedCornerShape(24.dp)
-    Dialog(
+    QuietModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
+        shape = dialogShape,
+        maxHeight = 640.dp,
     ) {
-        ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
-        Surface(
-            shape = dialogShape,
-            color = quietLiquidPopupContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled, isLargeArea = true),
-            contentColor = chrome.ink,
-            border = quietLiquidPopupBorder(isDark = chrome.isDark, fallback = chrome.border, enabled = glassEnabled, isLargeArea = true),
-            tonalElevation = 0.dp,
-            shadowElevation = 18.dp,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp)
-                    .heightIn(max = 640.dp)
-                    .quietLiquidPopupSheen(isDark = chrome.isDark, shape = dialogShape, enabled = glassEnabled),
+        val chrome = chrome.adaptedForQuietGlass()
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Header
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 8.dp, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Header
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 8.dp, top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(UiR.string.dictionary_and_translate),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = chrome.ink,
+                Text(
+                    text = stringResource(UiR.string.dictionary_and_translate),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Lucide.X,
+                        contentDescription = stringResource(UiR.string.action_done),
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(18.dp),
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Lucide.X,
-                            contentDescription = stringResource(UiR.string.action_done),
-                            tint = chrome.inkMuted,
-                            modifier = Modifier.size(18.dp),
+                }
+            }
+
+            QuietSearchBox(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(UiR.string.lookup_search_placeholder),
+                chrome = chrome,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+            ) {
+                // Bundled custom dictionary card
+                if (dictionaryMatch != null) {
+                    DictionaryEntryCard(
+                        match = dictionaryMatch,
+                        languageTag = targetLanguage.code,
+                    )
+                }
+
+                // Installed MDict & Free Catalog offline dictionary hits
+                if (externalHits.isNotEmpty()) {
+                    externalHits.forEach { hit ->
+                        ExternalDictionaryHitCard(
+                            hit = hit,
+                            chrome = chrome,
+                            onSelectCrossRef = { target -> query = target },
                         )
                     }
                 }
 
-                QuietSearchBox(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = stringResource(UiR.string.lookup_search_placeholder),
-                    chrome = chrome,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
-                ) {
-                    // Bundled custom dictionary card
-                    if (dictionaryMatch != null) {
-                        DictionaryEntryCard(
-                            match = dictionaryMatch,
-                            languageTag = targetLanguage.code,
-                        )
-                    }
-
-                    // Installed MDict & Free Catalog offline dictionary hits
-                    if (externalHits.isNotEmpty()) {
-                        externalHits.forEach { hit ->
-                            ExternalDictionaryHitCard(
-                                hit = hit,
-                                chrome = chrome,
-                                onSelectCrossRef = { target -> query = target },
-                            )
-                        }
-                    }
-
-                    // Suggestions, segmentation chips, loading, or quiet miss hint when no direct hit
-                    if (!hasAnyDirectMatch) {
-                        when {
-                            suggestedMatches.isNotEmpty() || wordChips.isNotEmpty() -> {
-                                if (suggestedMatches.isNotEmpty()) {
+                // Suggestions, segmentation chips, loading, or quiet miss hint when no direct hit
+                if (!hasAnyDirectMatch) {
+                    when {
+                        suggestedMatches.isNotEmpty() || wordChips.isNotEmpty() -> {
+                            if (suggestedMatches.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    for (suggested in suggestedMatches) {
+                                        val suggestedLabel = suggested.entry.title.resolve(targetLanguage.code)
+                                        Surface(
+                                            onClick = { query = suggested.matchedAlias },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = chrome.accentSoft,
+                                        ) {
+                                            Text(
+                                                text = stringResource(UiR.string.lookup_go_term_suggestion, suggestedLabel),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = chrome.accent,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (wordChips.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = stringResource(UiR.string.lookup_words),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = chrome.inkMuted,
+                                        modifier = Modifier.padding(start = 2.dp),
+                                    )
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        for (suggested in suggestedMatches) {
-                                            val suggestedLabel = suggested.entry.title.resolve(targetLanguage.code)
+                                        for (word in wordChips) {
                                             Surface(
-                                                onClick = { query = suggested.matchedAlias },
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = chrome.accentSoft,
+                                                onClick = { query = word },
+                                                shape = CircleShape,
+                                                color = chrome.groupBg,
                                             ) {
                                                 Text(
-                                                    text = stringResource(UiR.string.lookup_go_term_suggestion, suggestedLabel),
+                                                    text = word,
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = chrome.accent,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                    color = chrome.ink,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                                 )
                                             }
                                         }
                                     }
                                 }
-                                if (wordChips.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            text = stringResource(UiR.string.lookup_words),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = chrome.inkMuted,
-                                            modifier = Modifier.padding(start = 2.dp),
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            for (word in wordChips) {
-                                                Surface(
-                                                    onClick = { query = word },
-                                                    shape = CircleShape,
-                                                    color = chrome.groupBg,
-                                                ) {
-                                                    Text(
-                                                        text = word,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = chrome.ink,
-                                                        maxLines = 1,
-                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            isDictionaryLoading -> {
-                                Text(
-                                    text = stringResource(UiR.string.lookup_loading_dictionary),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.inkMuted,
-                                    modifier = Modifier.padding(horizontal = 2.dp),
-                                )
-                            }
-                            trimmedQuery.isNotEmpty() -> {
-                                Text(
-                                    text = stringResource(UiR.string.lookup_no_match),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.inkMuted,
-                                    modifier = Modifier.padding(horizontal = 2.dp),
-                                )
                             }
                         }
+                        isDictionaryLoading -> {
+                            Text(
+                                text = stringResource(UiR.string.lookup_loading_dictionary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        }
+                        trimmedQuery.isNotEmpty() -> {
+                            Text(
+                                text = stringResource(UiR.string.lookup_no_match),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        }
                     }
+                }
 
-                    // On-device Local AI translation button & inline result card
-                    if (onTranslateWithLocalAi != null) {
-                        val aiReady = aiAvailability?.isAvailable == true
-                        LookupActionTile(
-                            label =
-                                if (isAiTranslating) {
-                                    stringResource(UiR.string.lookup_translating_local_ai)
-                                } else {
-                                    stringResource(UiR.string.lookup_translate_local_ai, targetLanguage.label)
-                                },
-                            icon = Lucide.Sparkles,
-                            enabled = trimmedQuery.isNotEmpty() && !isAiTranslating,
-                            bgColor = if (aiReady) chrome.accentSoft else chrome.groupBg,
-                            fgColor = if (aiReady) chrome.accent else chrome.ink,
-                            onClick = {
-                                val textToTranslate = trimmedQuery
-                                val lang = targetLanguage
-                                isAiTranslating = true
-                                aiTranslationResult = null
-                                resultMessage = null
-                                scope.launch {
-                                    val result =
-                                        onTranslateWithLocalAi(
-                                            textToTranslate,
-                                            lang.englishName,
-                                            lang.code,
-                                        )
-                                    isAiTranslating = false
-                                    aiTranslationResult = result
-                                }
+                // On-device Local AI translation button & inline result card
+                if (onTranslateWithLocalAi != null) {
+                    val aiReady = aiAvailability?.isAvailable == true
+                    LookupActionTile(
+                        label =
+                            if (isAiTranslating) {
+                                stringResource(UiR.string.lookup_translating_local_ai)
+                            } else {
+                                stringResource(UiR.string.lookup_translate_local_ai, targetLanguage.label)
                             },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        if (isAiTranslating) {
-                            LinearProgressIndicator(
-                                color = chrome.accent,
-                                trackColor = chrome.groupBg,
-                                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                            )
-                        }
-
-                        aiTranslationResult?.let { aiRes ->
-                            LocalAiTranslationResultCard(
-                                result = aiRes,
-                                chrome = chrome,
-                                onCopy = { translated ->
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("translation", translated))
-                                    resultMessage = copiedTranslationMsg
-                                },
-                                onOpenLocalAiSettings = onOpenLocalAiSettings,
-                            )
-                        }
-                    }
-
-                    // Clean tonal action buttons
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        icon = Lucide.Sparkles,
+                        enabled = trimmedQuery.isNotEmpty() && !isAiTranslating,
+                        bgColor = if (aiReady) chrome.accentSoft else chrome.groupBg,
+                        fgColor = if (aiReady) chrome.accent else chrome.ink,
+                        onClick = {
+                            val textToTranslate = trimmedQuery
+                            val lang = targetLanguage
+                            isAiTranslating = true
+                            aiTranslationResult = null
+                            resultMessage = null
+                            scope.launch {
+                                val result =
+                                    onTranslateWithLocalAi(
+                                        textToTranslate,
+                                        lang.englishName,
+                                        lang.code,
+                                    )
+                                isAiTranslating = false
+                                aiTranslationResult = result
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        LookupActionTile(
-                            label =
-                                if (hasAnyDirectMatch) {
-                                    stringResource(UiR.string.lookup_external_dictionary)
-                                } else {
-                                    stringResource(UiR.string.lookup_define_offline)
-                                },
-                            icon = Lucide.BookOpen,
-                            enabled = trimmedQuery.isNotEmpty(),
-                            bgColor = chrome.groupBg,
-                            fgColor = chrome.ink,
-                            onClick = {
-                                val opened = openOfflineDictionary(context, trimmedQuery)
-                                resultMessage =
-                                    if (opened) {
-                                        openedDictionaryMsg
-                                    } else {
-                                        noDictionaryAppMsg
-                                    }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        LookupActionTile(
-                            label = stringResource(UiR.string.lookup_translate_offline),
-                            icon = Lucide.Languages,
-                            enabled = trimmedQuery.isNotEmpty(),
-                            bgColor = chrome.groupBg,
-                            fgColor = chrome.ink,
-                            onClick = {
-                                val opened = openProcessTextTranslator(context, trimmedQuery)
-                                resultMessage =
-                                    if (opened) {
-                                        openedTranslatorMsg
-                                    } else {
-                                        noTranslatorAppMsg
-                                    }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    // Compact language selector with "Match interface" default
-                    Text(
-                        text = stringResource(UiR.string.lookup_target_language),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = chrome.inkMuted,
-                        modifier = Modifier.padding(start = 2.dp, top = 2.dp),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
+
+                    if (isAiTranslating) {
+                        LinearProgressIndicator(
+                            color = chrome.accent,
+                            trackColor = chrome.groupBg,
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                        )
+                    }
+
+                    aiTranslationResult?.let { aiRes ->
+                        LocalAiTranslationResultCard(
+                            result = aiRes,
+                            chrome = chrome,
+                            onCopy = { translated ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("translation", translated))
+                                resultMessage = copiedTranslationMsg
+                            },
+                            onOpenLocalAiSettings = onOpenLocalAiSettings,
+                        )
+                    }
+                }
+
+                // Clean tonal action buttons
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    LookupActionTile(
+                        label =
+                            if (hasAnyDirectMatch) {
+                                stringResource(UiR.string.lookup_external_dictionary)
+                            } else {
+                                stringResource(UiR.string.lookup_define_offline)
+                            },
+                        icon = Lucide.BookOpen,
+                        enabled = trimmedQuery.isNotEmpty(),
+                        bgColor = chrome.groupBg,
+                        fgColor = chrome.ink,
+                        onClick = {
+                            val opened = openOfflineDictionary(context, trimmedQuery)
+                            resultMessage =
+                                if (opened) {
+                                    openedDictionaryMsg
+                                } else {
+                                    noDictionaryAppMsg
+                                }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    LookupActionTile(
+                        label = stringResource(UiR.string.lookup_translate_offline),
+                        icon = Lucide.Languages,
+                        enabled = trimmedQuery.isNotEmpty(),
+                        bgColor = chrome.groupBg,
+                        fgColor = chrome.ink,
+                        onClick = {
+                            val opened = openProcessTextTranslator(context, trimmedQuery)
+                            resultMessage =
+                                if (opened) {
+                                    openedTranslatorMsg
+                                } else {
+                                    noTranslatorAppMsg
+                                }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // Compact language selector with "Match interface" default
+                Text(
+                    text = stringResource(UiR.string.lookup_target_language),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.inkMuted,
+                    modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val matchInterfaceSelected = selectedLanguage == null
+                    Surface(
+                        onClick = { selectedLanguage = null },
+                        shape = CircleShape,
+                        color = if (matchInterfaceSelected) chrome.accentSoft else chrome.groupBg,
                     ) {
-                        val matchInterfaceSelected = selectedLanguage == null
+                        Text(
+                            text = stringResource(UiR.string.lookup_match_interface_language),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (matchInterfaceSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (matchInterfaceSelected) chrome.accent else chrome.inkMuted,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    for (lang in LookupTargetLanguage.entries) {
+                        val selected = selectedLanguage == lang
                         Surface(
-                            onClick = { selectedLanguage = null },
+                            onClick = { selectedLanguage = lang },
                             shape = CircleShape,
-                            color = if (matchInterfaceSelected) chrome.accentSoft else chrome.groupBg,
+                            color = if (selected) chrome.accentSoft else chrome.groupBg,
                         ) {
                             Text(
-                                text = stringResource(UiR.string.lookup_match_interface_language),
+                                text = lang.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (matchInterfaceSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (matchInterfaceSelected) chrome.accent else chrome.inkMuted,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) chrome.accent else chrome.inkMuted,
                                 maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
-                        for (lang in LookupTargetLanguage.entries) {
-                            val selected = selectedLanguage == lang
-                            Surface(
-                                onClick = { selectedLanguage = lang },
-                                shape = CircleShape,
-                                color = if (selected) chrome.accentSoft else chrome.groupBg,
-                            ) {
-                                Text(
-                                    text = lang.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) chrome.accent else chrome.inkMuted,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
                     }
+                }
 
-                    HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+                HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
 
-                    // Online consent fallback
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .toggleable(
-                                    value = onlineConsent,
-                                    role = Role.Checkbox,
-                                    onValueChange = { onlineConsent = it },
-                                ).padding(vertical = 2.dp),
+                // Online consent fallback
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .toggleable(
+                                value = onlineConsent,
+                                role = Role.Checkbox,
+                                onValueChange = { onlineConsent = it },
+                            ).padding(vertical = 2.dp),
+                ) {
+                    Checkbox(
+                        checked = onlineConsent,
+                        onCheckedChange = null,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(UiR.string.lookup_online_consent),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
+                }
+                if (onlineConsent) {
+                    TextButton(
+                        onClick = {
+                            val opened = openOnlineTranslationConsent(context, trimmedQuery, targetLanguage)
+                            resultMessage =
+                                if (opened) {
+                                    openedOnlineMsg
+                                } else {
+                                    noBrowserMsg
+                                }
+                        },
+                        enabled = trimmedQuery.isNotEmpty(),
                     ) {
-                        Checkbox(
-                            checked = onlineConsent,
-                            onCheckedChange = null,
-                        )
-                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = stringResource(UiR.string.lookup_online_consent),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
+                            text = stringResource(UiR.string.lookup_translate_online, targetLanguage.label),
+                            color = chrome.accent,
                         )
                     }
-                    if (onlineConsent) {
-                        TextButton(
-                            onClick = {
-                                val opened = openOnlineTranslationConsent(context, trimmedQuery, targetLanguage)
-                                resultMessage =
-                                    if (opened) {
-                                        openedOnlineMsg
-                                    } else {
-                                        noBrowserMsg
-                                    }
-                            },
-                            enabled = trimmedQuery.isNotEmpty(),
-                        ) {
-                            Text(
-                                text = stringResource(UiR.string.lookup_translate_online, targetLanguage.label),
-                                color = chrome.accent,
-                            )
-                        }
-                    }
-                    resultMessage?.let { msg ->
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                            modifier = Modifier.padding(horizontal = 2.dp),
-                        )
-                    }
+                }
+                resultMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
                 }
             }
         }
