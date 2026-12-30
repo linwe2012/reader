@@ -131,6 +131,7 @@
     <string name="reader_tab_font">Police</string>
     <string name="reader_tab_layout">Mise en page</string>
     <string name="reader_tab_nav">Nav</string>
+    <string name="reader_tap_zones_more_control">Plus de contrôle ? Ouvrir les paramètres</string>
     <string name="reader_tab_manga">Manga</string>
     <string name="reader_customize_layout">Personnaliser le lecteur</string>
     <string name="reader_bottom_tab_bar">Afficher la barre du bas</string>

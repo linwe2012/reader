@@ -475,6 +475,9 @@ fun ReaderScreen(
         animationSpec = tween(durationMillis = if (isGhostingLayout) 180 else 220),
         label = "layout drag hud ghost alpha",
     )
+    var styleDrawerTabIndex by remember { mutableIntStateOf(0) }
+    var isTapZoneAdjusting by remember { mutableStateOf(false) }
+    var tapZoneOpenedFromPopover by remember { mutableStateOf(false) }
     val handleLayoutDragChange: (ActiveLayoutDrag?) -> Unit = { drag ->
         if (drag != null) lastLayoutDrag = drag
         activeLayoutDrag = drag
@@ -1053,6 +1056,7 @@ fun ReaderScreen(
             showOverflowMenu = false
             extraDimExpanded = false
             activeLayoutDrag = null
+            isTapZoneAdjusting = false
             if (searchExpanded) {
                 searchExpanded = false
                 searchReturnState = searchReturnState.onSearchClosed()
@@ -1196,6 +1200,24 @@ fun ReaderScreen(
                         (ttsGlassEnabled && !ttsLiquidGlass && isTtsGlassSurfaceVisible)
                 )
         val shouldCaptureGlassBackdrop = captureVitroBackdrop || captureFrostedBackdrop
+        val activeTapZoneReadingMode =
+            if (isComicBook) state.settings.comicReadingMode else state.settings.readingMode
+        val activeTapZoneConfig =
+            state.settings.effectiveGestureConfig(activeTapZoneReadingMode)
+        val isNavTabOpenInStyleDrawer =
+            styleDrawerTabIndex == 3 &&
+                (
+                    (activeDrawerTab == ReaderDrawerTab.STYLE && drawerDetent != DrawerDetent.COLLAPSED) ||
+                        activePopover == ReaderDrawerTab.STYLE
+                )
+        val showLiveTapZoneOverlay =
+            effectiveShowHud &&
+                hasReadableContent &&
+                !searchExpanded &&
+                !isGhostingLayout &&
+                activeTapZoneReadingMode == ReadingMode.PAGINATED_HORIZONTAL &&
+                shouldShowLiveTapZoneOverlay(activeTapZoneConfig) &&
+                (isNavTabOpenInStyleDrawer || isTapZoneAdjusting)
         CompositionLocalProvider(
             LocalQuietGlassEnabled provides readerGlassEnabled,
             LocalQuietGlassLiquid provides readerLiquidGlass,
@@ -1521,6 +1543,43 @@ fun ReaderScreen(
                             }
                         }
                     }
+
+                    AnimatedVisibility(
+                        visible = showLiveTapZoneOverlay,
+                        enter = fadeIn(animationSpec = tween(180)),
+                        exit = fadeOut(animationSpec = tween(160)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        ReaderLiveTapZoneOverlay(
+                            config = activeTapZoneConfig,
+                            chrome = chrome,
+                            isRtl = isComicBook && comicRtl,
+                            topObstructionPx = topOverlayHeightPx,
+                            bottomObstructionPx = if (isTapZoneAdjusting) 0f else bottomDrawerHeightPx,
+                            onUpdateSplits = { left, right, top, bottom ->
+                                callbacks.onUpdateSettings { current ->
+                                    val next =
+                                        current.gestureConfig
+                                            .sanitized()
+                                            .withSplits(left = left, right = right, top = top, bottom = bottom)
+                                    current.copy(gestureConfig = next)
+                                }
+                            },
+                            onDragStarted = {
+                                if (!isTapZoneAdjusting) {
+                                    tapZoneOpenedFromPopover = activePopover == ReaderDrawerTab.STYLE
+                                    isTapZoneAdjusting = true
+                                    if (activePopover == ReaderDrawerTab.STYLE) {
+                                        activePopover = null
+                                    }
+                                    if (drawerDetent != DrawerDetent.COLLAPSED) {
+                                        drawerDetent = DrawerDetent.COLLAPSED
+                                    }
+                                }
+                            },
+                            onDragEnded = {},
+                        )
+                    }
                 }
             }
 
@@ -1558,6 +1617,7 @@ fun ReaderScreen(
             if (
                 isComicBook &&
                 effectiveShowHud &&
+                !showLiveTapZoneOverlay &&
                 state.settings.comicReadingMode == ReadingMode.PAGINATED_HORIZONTAL &&
                 state.comicPages.isNotEmpty()
             ) {
@@ -1572,9 +1632,48 @@ fun ReaderScreen(
                 )
             }
 
+            // Live tap-zone top banner ("Need more control? Go to settings") replacing the title bar
+            AnimatedVisibility(
+                visible = effectiveShowHud && showLiveTapZoneOverlay,
+                enter =
+                    slideInVertically(
+                        animationSpec = tween(220, easing = HudSlideEasing),
+                        initialOffsetY = { -it },
+                    ) + fadeIn(animationSpec = tween(180)),
+                exit =
+                    slideOutVertically(
+                        animationSpec = tween(200, easing = HudSlideEasing),
+                        targetOffsetY = { -it },
+                    ) + fadeOut(animationSpec = tween(160)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                ReaderTapZoneControlBanner(
+                    chrome = chrome,
+                    showDoneButton = isTapZoneAdjusting,
+                    onOpenGestureStudio = {
+                        isTapZoneAdjusting = false
+                        activePopover = null
+                        callbacks.onOpenGestureStudio()
+                    },
+                    onDone = {
+                        isTapZoneAdjusting = false
+                        if (tapZoneOpenedFromPopover) {
+                            activePopover = ReaderDrawerTab.STYLE
+                        } else {
+                            activeDrawerTab = ReaderDrawerTab.STYLE
+                            drawerDetent = DrawerDetent.HALF
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .onGloballyPositioned { coords -> topOverlayHeightPx = coords.size.height.toFloat() }
+                            .graphicsLayer { alpha = hudGhostAlpha },
+                )
+            }
+
             // Harmonized Quiet Reader Top Overlay Bar (smooth slide + fade, visibility-independent insets)
             AnimatedVisibility(
-                visible = effectiveShowHud,
+                visible = effectiveShowHud && !showLiveTapZoneOverlay,
                 enter =
                     slideInVertically(
                         animationSpec = tween(240, easing = HudSlideEasing),
@@ -1747,6 +1846,9 @@ fun ReaderScreen(
                         isBookmarked = state.isCurrentPositionBookmarked,
                         onTriggerBottomControl = { item -> triggerControl(item, openPanelAsPopover = false) },
                         onDetentChange = { next ->
+                            if (next != DrawerDetent.COLLAPSED) {
+                                isTapZoneAdjusting = false
+                            }
                             drawerDetent = next
                             if (next == DrawerDetent.COLLAPSED && activeDrawerTab != ReaderDrawerTab.CHAPTERS) {
                                 activeDrawerTab = ReaderDrawerTab.CHAPTERS
@@ -1808,6 +1910,7 @@ fun ReaderScreen(
                         onOpenThemeStudio = callbacks.onOpenThemeStudio,
                         onOpenGestureStudio = callbacks.onOpenGestureStudio,
                         onOpenCustomizeControls = { showCustomizeControls = true },
+                        onStyleDrawerTabChanged = { styleDrawerTabIndex = it },
                         onLayoutDragChange = handleLayoutDragChange,
                         activeLayoutDragMetric = activeLayoutDrag?.metric,
                         hudGhostAlpha = hudGhostAlpha,
@@ -2293,6 +2396,7 @@ fun ReaderScreen(
                                         activePopover = null
                                         showCustomizeControls = true
                                     },
+                                    onActiveTabChanged = { styleDrawerTabIndex = it },
                                     onLayoutDragChange = handleLayoutDragChange,
                                     activeLayoutDragMetric = activeLayoutDrag?.metric,
                                     hudGhostAlpha = hudGhostAlpha,
@@ -3260,6 +3364,7 @@ private fun QuietReaderBottomDrawer(
     onOpenThemeStudio: (bookId: String?) -> Unit,
     onOpenGestureStudio: () -> Unit,
     onOpenCustomizeControls: () -> Unit,
+    onStyleDrawerTabChanged: (Int) -> Unit = {},
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
     activeLayoutDragMetric: LayoutDragMetric? = null,
     hudGhostAlpha: Float = 1f,
@@ -3600,6 +3705,7 @@ private fun QuietReaderBottomDrawer(
                                 onOpenThemeStudio = onOpenThemeStudio,
                                 onOpenGestureStudio = onOpenGestureStudio,
                                 onOpenCustomizeControls = onOpenCustomizeControls,
+                                onActiveTabChanged = onStyleDrawerTabChanged,
                                 onLayoutDragChange = onLayoutDragChange,
                                 activeLayoutDragMetric = activeLayoutDragMetric,
                                 hudGhostAlpha = hudGhostAlpha,

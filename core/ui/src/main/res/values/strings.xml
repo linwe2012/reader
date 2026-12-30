@@ -131,6 +131,7 @@
     <string name="reader_tab_font">Font</string>
     <string name="reader_tab_layout">Layout</string>
     <string name="reader_tab_nav">Nav</string>
+    <string name="reader_tap_zones_more_control">Need more control? Go to settings</string>
     <string name="reader_tab_manga">Manga</string>
     <string name="reader_customize_layout">Customize reader layout</string>
     <string name="reader_bottom_tab_bar">Show bottom tab bar</string>
