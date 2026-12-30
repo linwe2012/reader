@@ -1,5 +1,9 @@
 package com.linleon.reader.feature.reader
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -44,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,10 +67,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Lucide
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.QuietGlassLensBackdropState
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.quietLiquidGlassActiveLens
+import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.localizedShortLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -340,6 +354,10 @@ private fun GesturePreviewCard(
     val latestOnTapCell by rememberUpdatedState(onTapCell)
     val latestOnDraggingChange by rememberUpdatedState(onDraggingChange)
     val haptic = LocalHapticFeedback.current
+    val useLiquidGlass = LocalQuietGlassLiquid.current
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
 
     var activeHandle by remember { mutableStateOf<SplitHandle?>(null) }
     var draftLeft by remember { mutableFloatStateOf(config.leftSplit) }
@@ -398,19 +416,53 @@ private fun GesturePreviewCard(
                         1f - displayConfig.bottomSplit,
                     )
 
-                Column(modifier = Modifier.fillMaxSize()) {
-                    for (r in 0 until GRID_DIM) {
-                        Row(modifier = Modifier.fillMaxWidth().weight(rows[r].coerceAtLeast(MIN_WEIGHT))) {
-                            for (c in 0 until GRID_DIM) {
-                                val cell = TapGridCell.entries[r * GRID_DIM + c]
-                                val action = displayConfig.tapGrid[cell] ?: ReaderAction.NONE
-                                ZoneCellBox(
-                                    action = action,
-                                    chrome = chrome,
-                                    modifier = Modifier.fillMaxHeight().weight(cols[c].coerceAtLeast(MIN_WEIGHT)),
-                                )
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .captureQuietGlassLensBackdrop(
+                                state = lensBackdrop,
+                                enabled = useVitroLens,
+                            ).background(chrome.surface),
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        for (r in 0 until GRID_DIM) {
+                            Row(modifier = Modifier.fillMaxWidth().weight(rows[r].coerceAtLeast(MIN_WEIGHT))) {
+                                for (c in 0 until GRID_DIM) {
+                                    val cell = TapGridCell.entries[r * GRID_DIM + c]
+                                    val action = displayConfig.tapGrid[cell] ?: ReaderAction.NONE
+                                    ZoneCellBox(
+                                        action = action,
+                                        chrome = chrome,
+                                        modifier = Modifier.fillMaxHeight().weight(cols[c].coerceAtLeast(MIN_WEIGHT)),
+                                    )
+                                }
                             }
                         }
+                    }
+
+                    displayConfig.leftEdgeDrag.pickerIcon()?.let { icon ->
+                        EdgeStripIndicator(
+                            icon,
+                            displayConfig.leftEdgeDrag.localizedShortLabel(),
+                            chrome,
+                            Modifier.align(Alignment.CenterStart),
+                        )
+                    }
+                    displayConfig.rightEdgeDrag.pickerIcon()?.let { icon ->
+                        EdgeStripIndicator(
+                            icon,
+                            displayConfig.rightEdgeDrag.localizedShortLabel(),
+                            chrome,
+                            Modifier.align(Alignment.CenterEnd),
+                        )
+                    }
+                    if (displayConfig.topEdgeGuardDp > 0) {
+                        TopEdgeGuardIndicator(
+                            guardDp = displayConfig.topEdgeGuardDp,
+                            chrome = chrome,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
                     }
                 }
 
@@ -574,29 +626,42 @@ private fun GesturePreviewCard(
                             },
                 )
 
-                VerticalSplitHandle(displayConfig.leftSplit, widthPx, chrome, active = activeHandle == SplitHandle.LEFT)
-                VerticalSplitHandle(displayConfig.rightSplit, widthPx, chrome, active = activeHandle == SplitHandle.RIGHT)
-                HorizontalSplitHandle(displayConfig.topSplit, heightPx, chrome, active = activeHandle == SplitHandle.TOP)
-                HorizontalSplitHandle(displayConfig.bottomSplit, heightPx, chrome, active = activeHandle == SplitHandle.BOTTOM)
-
-                displayConfig.leftEdgeDrag.pickerIcon()?.let { icon ->
-                    EdgeStripIndicator(
-                        icon,
-                        displayConfig.leftEdgeDrag.localizedShortLabel(),
-                        chrome,
-                        Modifier.align(Alignment.CenterStart),
-                    )
-                }
-                displayConfig.rightEdgeDrag.pickerIcon()?.let { icon ->
-                    EdgeStripIndicator(icon, displayConfig.rightEdgeDrag.localizedShortLabel(), chrome, Modifier.align(Alignment.CenterEnd))
-                }
-                if (displayConfig.topEdgeGuardDp > 0) {
-                    TopEdgeGuardIndicator(
-                        guardDp = displayConfig.topEdgeGuardDp,
-                        chrome = chrome,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
-                }
+                VerticalSplitHandle(
+                    fraction = displayConfig.leftSplit,
+                    widthPx = widthPx,
+                    chrome = chrome,
+                    active = activeHandle == SplitHandle.LEFT,
+                    useLiquidGlass = useLiquidGlass,
+                    reduceMotion = glassPolicy.reduceMotion,
+                    lensBackdrop = lensBackdrop,
+                )
+                VerticalSplitHandle(
+                    fraction = displayConfig.rightSplit,
+                    widthPx = widthPx,
+                    chrome = chrome,
+                    active = activeHandle == SplitHandle.RIGHT,
+                    useLiquidGlass = useLiquidGlass,
+                    reduceMotion = glassPolicy.reduceMotion,
+                    lensBackdrop = lensBackdrop,
+                )
+                HorizontalSplitHandle(
+                    fraction = displayConfig.topSplit,
+                    heightPx = heightPx,
+                    chrome = chrome,
+                    active = activeHandle == SplitHandle.TOP,
+                    useLiquidGlass = useLiquidGlass,
+                    reduceMotion = glassPolicy.reduceMotion,
+                    lensBackdrop = lensBackdrop,
+                )
+                HorizontalSplitHandle(
+                    fraction = displayConfig.bottomSplit,
+                    heightPx = heightPx,
+                    chrome = chrome,
+                    active = activeHandle == SplitHandle.BOTTOM,
+                    useLiquidGlass = useLiquidGlass,
+                    reduceMotion = glassPolicy.reduceMotion,
+                    lensBackdrop = lensBackdrop,
+                )
             }
         }
         Text(
@@ -650,8 +715,27 @@ private fun VerticalSplitHandle(
     widthPx: Float,
     chrome: QuietChromeTokens,
     active: Boolean,
+    useLiquidGlass: Boolean,
+    reduceMotion: Boolean,
+    lensBackdrop: QuietGlassLensBackdropState,
 ) {
-    val visualWidthDp = if (active) HANDLE_PILL_ACTIVE_THICKNESS_DP else HANDLE_PILL_THICKNESS_DP
+    val glassExpand by animateFloatAsState(
+        targetValue = if (active && useLiquidGlass) 1f else 0f,
+        animationSpec =
+            if (reduceMotion) {
+                snap()
+            } else {
+                spring(stiffness = 380f, dampingRatio = 0.76f)
+            },
+        label = "vertical split handle glass",
+    )
+    val clampedExpand = glassExpand.coerceIn(0f, 1f)
+    val restThickness = if (active && !useLiquidGlass) HANDLE_PILL_ACTIVE_THICKNESS_DP else HANDLE_PILL_THICKNESS_DP
+    val restLength = if (active && !useLiquidGlass) HANDLE_PILL_ACTIVE_LENGTH_DP else HANDLE_PILL_LENGTH_DP
+    val pillWidthDp =
+        (restThickness + (HANDLE_GLASS_THICKNESS_DP - restThickness) * glassExpand.coerceIn(0f, 1.08f)).dp
+    val pillHeightDp =
+        (restLength + (HANDLE_GLASS_LENGTH_DP - restLength) * glassExpand.coerceIn(0f, 1.08f)).dp
     val containerWidthPx = with(LocalDensity.current) { HANDLE_VISUAL_BOX_DP.dp.toPx() }
     val offsetX = (fraction * widthPx - containerWidthPx / 2f).roundToInt()
     Box(
@@ -668,13 +752,35 @@ private fun VerticalSplitHandle(
                 .fillMaxHeight()
                 .background(chrome.accent.copy(alpha = if (active) HANDLE_ACTIVE_LINE_ALPHA else HANDLE_LINE_ALPHA)),
         )
-        Box(
-            Modifier
-                .width(visualWidthDp.dp)
-                .height((if (active) HANDLE_PILL_ACTIVE_LENGTH_DP else HANDLE_PILL_LENGTH_DP).dp)
-                .clip(CircleShape)
-                .background(chrome.accent),
-        )
+        val dotFade = ((clampedExpand - 0.14f) / 0.64f).coerceIn(0f, 1f)
+        val solidAlpha = 1f - (dotFade * dotFade * (3f - 2f * dotFade))
+        if (solidAlpha > 0.005f) {
+            Box(
+                Modifier
+                    .requiredSize(width = pillWidthDp, height = pillHeightDp)
+                    .graphicsLayer { alpha = solidAlpha }
+                    .clip(CircleShape)
+                    .background(chrome.accent),
+            )
+        }
+        val glassAlpha = (clampedExpand / 0.45f).coerceIn(0f, 1f)
+        if (clampedExpand > 0.005f) {
+            Box(
+                Modifier
+                    .requiredSize(width = pillWidthDp, height = pillHeightDp)
+                    .graphicsLayer { alpha = glassAlpha }
+                    .shadow(4.dp, CircleShape)
+                    .quietLiquidGlassActiveLens(
+                        active = true,
+                        shape = CircleShape,
+                        chrome = chrome,
+                        lensBackdrop = lensBackdrop,
+                        maxRefractionHeightDp = 9f,
+                        maxRefractionAmountDp = 22f,
+                        expandProgress = clampedExpand,
+                    ),
+            )
+        }
     }
 }
 
@@ -684,8 +790,27 @@ private fun HorizontalSplitHandle(
     heightPx: Float,
     chrome: QuietChromeTokens,
     active: Boolean,
+    useLiquidGlass: Boolean,
+    reduceMotion: Boolean,
+    lensBackdrop: QuietGlassLensBackdropState,
 ) {
-    val visualHeightDp = if (active) HANDLE_PILL_ACTIVE_THICKNESS_DP else HANDLE_PILL_THICKNESS_DP
+    val glassExpand by animateFloatAsState(
+        targetValue = if (active && useLiquidGlass) 1f else 0f,
+        animationSpec =
+            if (reduceMotion) {
+                snap()
+            } else {
+                spring(stiffness = 380f, dampingRatio = 0.76f)
+            },
+        label = "horizontal split handle glass",
+    )
+    val clampedExpand = glassExpand.coerceIn(0f, 1f)
+    val restThickness = if (active && !useLiquidGlass) HANDLE_PILL_ACTIVE_THICKNESS_DP else HANDLE_PILL_THICKNESS_DP
+    val restLength = if (active && !useLiquidGlass) HANDLE_PILL_ACTIVE_LENGTH_DP else HANDLE_PILL_LENGTH_DP
+    val pillHeightDp =
+        (restThickness + (HANDLE_GLASS_THICKNESS_DP - restThickness) * glassExpand.coerceIn(0f, 1.08f)).dp
+    val pillWidthDp =
+        (restLength + (HANDLE_GLASS_LENGTH_DP - restLength) * glassExpand.coerceIn(0f, 1.08f)).dp
     val containerHeightPx = with(LocalDensity.current) { HANDLE_VISUAL_BOX_DP.dp.toPx() }
     val offsetY = (fraction * heightPx - containerHeightPx / 2f).roundToInt()
     Box(
@@ -702,13 +827,35 @@ private fun HorizontalSplitHandle(
                 .fillMaxWidth()
                 .background(chrome.accent.copy(alpha = if (active) HANDLE_ACTIVE_LINE_ALPHA else HANDLE_LINE_ALPHA)),
         )
-        Box(
-            Modifier
-                .height(visualHeightDp.dp)
-                .width((if (active) HANDLE_PILL_ACTIVE_LENGTH_DP else HANDLE_PILL_LENGTH_DP).dp)
-                .clip(CircleShape)
-                .background(chrome.accent),
-        )
+        val dotFade = ((clampedExpand - 0.14f) / 0.64f).coerceIn(0f, 1f)
+        val solidAlpha = 1f - (dotFade * dotFade * (3f - 2f * dotFade))
+        if (solidAlpha > 0.005f) {
+            Box(
+                Modifier
+                    .requiredSize(width = pillWidthDp, height = pillHeightDp)
+                    .graphicsLayer { alpha = solidAlpha }
+                    .clip(CircleShape)
+                    .background(chrome.accent),
+            )
+        }
+        val glassAlpha = (clampedExpand / 0.45f).coerceIn(0f, 1f)
+        if (clampedExpand > 0.005f) {
+            Box(
+                Modifier
+                    .requiredSize(width = pillWidthDp, height = pillHeightDp)
+                    .graphicsLayer { alpha = glassAlpha }
+                    .shadow(4.dp, CircleShape)
+                    .quietLiquidGlassActiveLens(
+                        active = true,
+                        shape = CircleShape,
+                        chrome = chrome,
+                        lensBackdrop = lensBackdrop,
+                        maxRefractionHeightDp = 9f,
+                        maxRefractionAmountDp = 22f,
+                        expandProgress = clampedExpand,
+                    ),
+            )
+        }
     }
 }
 
@@ -787,6 +934,8 @@ private const val HANDLE_PILL_THICKNESS_DP = 7
 private const val HANDLE_PILL_ACTIVE_THICKNESS_DP = 10
 private const val HANDLE_PILL_LENGTH_DP = 28
 private const val HANDLE_PILL_ACTIVE_LENGTH_DP = 36
+private const val HANDLE_GLASS_THICKNESS_DP = 18
+private const val HANDLE_GLASS_LENGTH_DP = 46
 private const val HANDLE_LINE_ALPHA = 0.55f
 private const val HANDLE_ACTIVE_LINE_ALPHA = 0.90f
 private const val MENU_ZONE_ALPHA = 0.85f
