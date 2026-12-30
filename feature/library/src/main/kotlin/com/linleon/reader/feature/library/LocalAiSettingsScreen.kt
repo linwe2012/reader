@@ -19,16 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,12 +45,12 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.CircleAlert
-import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Trash2
+import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
@@ -472,90 +468,63 @@ private fun ModelRow(
                     color = chrome.inkMuted,
                 )
             }
-            when {
-                state.isDownloading -> {
-                    TextButton(onClick = onCancel) {
-                        Text(stringResource(UiR.string.action_cancel), color = chrome.inkMuted)
-                    }
-                }
-                state.isInstalled -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val badgeShape = RoundedCornerShape(999.dp)
-                        Box(
-                            modifier =
-                                Modifier
-                                    .clip(badgeShape)
-                                    .background(if (isSelected) chrome.accent else chrome.card)
-                                    .clickable(onClick = onSelect)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            if (state.isInstalled) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val badgeShape = RoundedCornerShape(999.dp)
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(badgeShape)
+                                .background(if (isSelected) chrome.accent else chrome.card)
+                                .clickable(onClick = onSelect)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        Lucide.Check,
-                                        contentDescription = null,
-                                        tint = chrome.surface,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                                Text(
-                                    text =
-                                        if (isSelected) {
-                                            stringResource(UiR.string.label_active)
-                                        } else {
-                                            stringResource(UiR.string.action_use)
-                                        },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected) chrome.surface else chrome.inkMuted,
+                            if (isSelected) {
+                                Icon(
+                                    Lucide.Check,
+                                    contentDescription = null,
+                                    tint = chrome.surface,
+                                    modifier = Modifier.size(12.dp),
                                 )
                             }
-                        }
-                        IconButton(onClick = onDelete) {
-                            Icon(
-                                Lucide.Trash2,
-                                contentDescription = stringResource(UiR.string.ai_delete_model),
-                                tint = chrome.inkMuted,
-                                modifier = Modifier.size(17.dp),
+                            Text(
+                                text =
+                                    if (isSelected) {
+                                        stringResource(UiR.string.label_active)
+                                    } else {
+                                        stringResource(UiR.string.action_use)
+                                    },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) chrome.surface else chrome.inkMuted,
                             )
                         }
                     }
-                }
-                else -> {
-                    Button(
-                        onClick = onDownload,
-                        colors = ButtonDefaults.buttonColors(containerColor = chrome.accent, contentColor = chrome.surface),
-                    ) {
-                        Icon(Lucide.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(stringResource(UiR.string.action_get))
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Lucide.Trash2,
+                            contentDescription = stringResource(UiR.string.ai_delete_model),
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(17.dp),
+                        )
                     }
                 }
+            } else {
+                QuietDownloadButton(
+                    isDownloading = state.isDownloading,
+                    progress = state.progress.coerceIn(0f, 1f),
+                    indeterminate = state.progress <= 0f,
+                    chrome = chrome,
+                    onClick = onDownload,
+                    onCancel = onCancel,
+                )
             }
         }
-        if (state.isDownloading) {
-            LinearProgressIndicator(
-                progress = { state.progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-                color = chrome.accent,
-                trackColor = chrome.borderSubtle,
-            )
-            val pct = (state.progress * 100f).toInt().coerceIn(0, 100)
-            Text(
-                text =
-                    stringResource(
-                        UiR.string.ai_downloading_progress,
-                        pct,
-                        formatBytes(state.downloadedBytes),
-                        formatBytes(state.totalBytes),
-                    ),
-                style = MaterialTheme.typography.labelSmall,
-                color = chrome.inkMuted,
-            )
-        } else if (!state.errorMessage.isNullOrBlank()) {
+        if (!state.isDownloading && !state.errorMessage.isNullOrBlank()) {
             val errorText = state.errorMessage.orEmpty()
             Text(
                 text = errorText,

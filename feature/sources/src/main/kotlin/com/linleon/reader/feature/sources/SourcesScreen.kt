@@ -23,7 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -48,21 +47,19 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Book
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleCheck
-import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Trash2
-import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
@@ -82,7 +79,6 @@ import java.net.URLDecoder
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 /** Callbacks for SourcesScreen. */
@@ -411,7 +407,6 @@ fun SourcesScreen(
                                     entry = entry,
                                     downloadStatus = status,
                                     onClick = { callbacks.onOpenEntry(entry) },
-                                    onPause = { status?.let { callbacks.onPauseDownload(it.bookId) } },
                                     onCancel = { status?.let { callbacks.onCancelDownload(it.bookId) } },
                                 )
                             }
@@ -455,7 +450,6 @@ private fun RemoteEntryRow(
     entry: RemoteEntry,
     downloadStatus: EntryDownloadStatus?,
     onClick: () -> Unit,
-    onPause: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val spacing = LocalReaderSpacing.current
@@ -528,42 +522,34 @@ private fun RemoteEntryRow(
                     }
                 }
                 if (entry.kind == RemoteEntryKind.BOOK) {
-                    when (downloadStatus?.state) {
-                        DownloadState.LOCAL -> {
-                            Icon(Lucide.CircleCheck, contentDescription = stringResource(UiR.string.sources_downloaded))
-                        }
-                        DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
-                            IconButton(onClick = onPause) {
-                                Icon(Lucide.Pause, contentDescription = stringResource(UiR.string.sources_pause_download))
+                    if (downloadStatus?.state == DownloadState.LOCAL) {
+                        Icon(Lucide.CircleCheck, contentDescription = stringResource(UiR.string.sources_downloaded))
+                    } else {
+                        val isDownloading =
+                            downloadStatus?.state == DownloadState.DOWNLOADING ||
+                                downloadStatus?.state == DownloadState.QUEUED
+                        val isQueued = downloadStatus?.state == DownloadState.QUEUED
+                        val progress =
+                            if (downloadStatus == null || isQueued) {
+                                null
+                            } else {
+                                downloadStatus.progress.coerceIn(0f, 1f)
                             }
-                            IconButton(onClick = onCancel) {
-                                Icon(Lucide.X, contentDescription = stringResource(UiR.string.sources_cancel_download))
-                            }
-                        }
-                        else -> {
-                            Icon(Lucide.Download, contentDescription = stringResource(UiR.string.sources_download_book))
-                        }
+                        QuietDownloadButton(
+                            isDownloading = isDownloading,
+                            progress = progress,
+                            indeterminate = isQueued || (downloadStatus?.progress ?: 0f) <= 0f,
+                            statusLabel =
+                                if (isQueued) {
+                                    stringResource(UiR.string.sources_queued_download)
+                                } else {
+                                    null
+                                },
+                            onClick = onClick,
+                            onCancel = onCancel,
+                        )
                     }
                 }
-            }
-            if (downloadStatus != null &&
-                (downloadStatus.state == DownloadState.DOWNLOADING || downloadStatus.state == DownloadState.QUEUED)
-            ) {
-                val percent = (downloadStatus.progress * PERCENT_SCALE).roundToInt().coerceIn(0, PERCENT_SCALE)
-                LinearProgressIndicator(
-                    progress = { downloadStatus.progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text =
-                        if (downloadStatus.state == DownloadState.QUEUED) {
-                            stringResource(UiR.string.sources_queued_download)
-                        } else {
-                            stringResource(UiR.string.sources_downloading_pct, percent)
-                        },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
@@ -802,5 +788,4 @@ internal fun formatEntryModifiedDate(epochMs: Long): String =
     }.getOrDefault("")
 
 private const val BREADCRUMB_ICON_SIZE = 14
-private const val PERCENT_SCALE = 100
 private const val BYTES_PER_UNIT = 1024.0

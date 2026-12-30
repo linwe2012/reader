@@ -27,11 +27,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,14 +52,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronRight
-import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Upload
-import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSearchBox
@@ -578,125 +575,76 @@ fun DictionarySettingsScreen(
                                     )
                                 }
 
-                                when {
-                                    progress != null -> {
-                                        IconButton(
-                                            onClick = { ExternalDictionaryStore.cancelDownload(item.id) },
-                                            modifier = Modifier.size(34.dp),
+                                if (isInstalled) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(chrome.accentSoft)
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Icon(
-                                                Lucide.X,
-                                                contentDescription = stringResource(UiR.string.action_cancel),
-                                                tint = chrome.inkMuted,
-                                                modifier = Modifier.size(16.dp),
+                                                Lucide.Check,
+                                                contentDescription = null,
+                                                tint = chrome.accent,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(UiR.string.dict_catalog_installed),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = chrome.accent,
                                             )
                                         }
                                     }
-                                    isInstalled -> {
-                                        Box(
-                                            modifier =
-                                                Modifier
-                                                    .clip(CircleShape)
-                                                    .background(chrome.accentSoft)
-                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                Icon(
-                                                    Lucide.Check,
-                                                    contentDescription = null,
-                                                    tint = chrome.accent,
-                                                    modifier = Modifier.size(13.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(UiR.string.dict_catalog_installed),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = chrome.accent,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    else -> {
-                                        Surface(
-                                            onClick = {
-                                                ExternalDictionaryStore.downloadCatalogDictionary(
-                                                    context = context,
-                                                    item = item,
-                                                    onComplete = { result ->
-                                                        scope.launch {
-                                                            result
-                                                                .onSuccess { dict ->
-                                                                    snackbarHostState.showSnackbar(
-                                                                        downloadSuccessTemplate.format(
-                                                                            dict.title,
-                                                                            dict.entryCount,
-                                                                        ),
-                                                                    )
-                                                                }.onFailure { err ->
-                                                                    snackbarHostState.showSnackbar(
-                                                                        downloadErrorTemplate.format(
-                                                                            err.message ?: err::class.simpleName.orEmpty(),
-                                                                        ),
-                                                                    )
-                                                                }
-                                                        }
-                                                    },
-                                                )
-                                            },
-                                            shape = CircleShape,
-                                            color = chrome.accentSoft,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                            ) {
-                                                Icon(
-                                                    Lucide.Download,
-                                                    contentDescription = null,
-                                                    tint = chrome.accent,
-                                                    modifier = Modifier.size(13.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(UiR.string.dict_catalog_download),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = chrome.accent,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (progress != null) {
-                                val statusText =
-                                    when (progress.phase) {
-                                        CatalogDownloadPhase.DOWNLOADING ->
-                                            stringResource(UiR.string.dict_catalog_downloading, progress.detail)
-                                        CatalogDownloadPhase.INDEXING ->
-                                            stringResource(UiR.string.dict_catalog_indexing, progress.detail)
-                                    }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.accent,
-                                )
-                                if (progress.phase == CatalogDownloadPhase.DOWNLOADING && progress.fraction > 0f) {
-                                    LinearProgressIndicator(
-                                        progress = { progress.fraction },
-                                        color = chrome.accent,
-                                        trackColor = chrome.accentSoft,
-                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                                    )
                                 } else {
-                                    LinearProgressIndicator(
-                                        color = chrome.accent,
-                                        trackColor = chrome.accentSoft,
-                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                    val isIndexing = progress?.phase == CatalogDownloadPhase.INDEXING
+                                    QuietDownloadButton(
+                                        isDownloading = progress != null,
+                                        progress =
+                                            if (progress == null || isIndexing) {
+                                                null
+                                            } else {
+                                                progress.fraction.coerceIn(0f, 1f)
+                                            },
+                                        indeterminate = isIndexing || (progress?.fraction ?: 0f) <= 0f,
+                                        statusLabel =
+                                            if (isIndexing) {
+                                                stringResource(UiR.string.dict_catalog_indexing, "").trim()
+                                            } else {
+                                                null
+                                            },
+                                        chrome = chrome,
+                                        onClick = {
+                                            ExternalDictionaryStore.downloadCatalogDictionary(
+                                                context = context,
+                                                item = item,
+                                                onComplete = { result ->
+                                                    scope.launch {
+                                                        result
+                                                            .onSuccess { dict ->
+                                                                snackbarHostState.showSnackbar(
+                                                                    downloadSuccessTemplate.format(
+                                                                        dict.title,
+                                                                        dict.entryCount,
+                                                                    ),
+                                                                )
+                                                            }.onFailure { err ->
+                                                                snackbarHostState.showSnackbar(
+                                                                    downloadErrorTemplate.format(
+                                                                        err.message ?: err::class.simpleName.orEmpty(),
+                                                                    ),
+                                                                )
+                                                            }
+                                                    }
+                                                },
+                                            )
+                                        },
+                                        onCancel = { ExternalDictionaryStore.cancelDownload(item.id) },
                                     )
                                 }
                             }

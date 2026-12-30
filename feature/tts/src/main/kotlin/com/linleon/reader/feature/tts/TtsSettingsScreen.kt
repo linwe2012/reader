@@ -73,6 +73,7 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -642,81 +643,65 @@ fun TtsSettingsScreen(
                                         color = chrome.inkMuted,
                                     )
                                 }
-                                when {
-                                    isDownloading -> {
-                                        val prog = state.downloadingPackProgress ?: 0f
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            CircularProgressIndicator(
-                                                color = chrome.accent,
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text =
-                                                    if (prog >= 0.99f) {
-                                                        stringResource(UiR.string.tts_pack_extracting)
-                                                    } else {
-                                                        "${(prog * 100f).toInt()}%" // i18n-ignore
-                                                    },
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = chrome.accent,
-                                            )
-                                        }
-                                    }
-                                    pack.isInstalled -> {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            if (hasMultiSpeakers) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
-                                                        if (!isSelected) {
-                                                            onSetVoice("${pack.id}#0")
-                                                        }
-                                                        showVoicePicker = true
-                                                    },
-                                                ) {
-                                                    Text(stringResource(UiR.string.tts_voice_label))
-                                                }
-                                            }
+                                if (pack.isInstalled) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (hasMultiSpeakers) {
                                             OutlinedButton(
                                                 onClick = {
                                                     onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
                                                     if (!isSelected) {
-                                                        onSetVoice(if (hasMultiSpeakers) "${pack.id}#0" else pack.id)
+                                                        onSetVoice("${pack.id}#0")
                                                     }
+                                                    showVoicePicker = true
                                                 },
                                             ) {
-                                                Text(
-                                                    text =
-                                                        stringResource(
-                                                            if (isSelected) UiR.string.tts_pack_active else UiR.string.tts_pack_use,
-                                                        ),
-                                                )
-                                            }
-                                            IconButton(onClick = { onRemoveVoicePack(pack.id) }) {
-                                                Icon(
-                                                    Lucide.Trash2,
-                                                    contentDescription = stringResource(UiR.string.ai_delete_model),
-                                                    tint = chrome.inkMuted,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
+                                                Text(stringResource(UiR.string.tts_voice_label))
                                             }
                                         }
-                                    }
-                                    else -> {
                                         OutlinedButton(
-                                            onClick = { onInstallVoicePack(pack.id) },
-                                            enabled = state.downloadingPackId == null,
+                                            onClick = {
+                                                onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
+                                                if (!isSelected) {
+                                                    onSetVoice(if (hasMultiSpeakers) "${pack.id}#0" else pack.id)
+                                                }
+                                            },
                                         ) {
-                                            Text(stringResource(UiR.string.tts_pack_download))
+                                            Text(
+                                                text =
+                                                    stringResource(
+                                                        if (isSelected) UiR.string.tts_pack_active else UiR.string.tts_pack_use,
+                                                    ),
+                                            )
+                                        }
+                                        IconButton(onClick = { onRemoveVoicePack(pack.id) }) {
+                                            Icon(
+                                                Lucide.Trash2,
+                                                contentDescription = stringResource(UiR.string.ai_delete_model),
+                                                tint = chrome.inkMuted,
+                                                modifier = Modifier.size(18.dp),
+                                            )
                                         }
                                     }
+                                } else {
+                                    val prog = state.downloadingPackProgress ?: 0f
+                                    val isExtracting = isDownloading && prog >= 0.99f
+                                    QuietDownloadButton(
+                                        isDownloading = isDownloading,
+                                        progress = if (isExtracting) null else prog.coerceIn(0f, 1f),
+                                        indeterminate = isExtracting || prog <= 0f,
+                                        statusLabel =
+                                            if (isExtracting) {
+                                                stringResource(UiR.string.tts_pack_extracting)
+                                            } else {
+                                                null
+                                            },
+                                        enabled = state.downloadingPackId == null,
+                                        chrome = chrome,
+                                        onClick = { onInstallVoicePack(pack.id) },
+                                    )
                                 }
                             }
                             val prosCons = voicePackProsCons(pack.id)
