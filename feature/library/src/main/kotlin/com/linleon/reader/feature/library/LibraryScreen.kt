@@ -161,6 +161,7 @@ import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.ImageEdgeAnalysisCache
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SmartFitImage
 import com.linleon.reader.core.ui.components.SourceStateBadge
@@ -2085,7 +2086,9 @@ private object CoverBitmapCache {
             get(path, maxDimPx)?.let { return@withPermit it }
             val decoded =
                 withContext(Dispatchers.IO) {
-                    runCatching { decodeSampled(path, maxDimPx) }.getOrNull()
+                    runCatching { decodeSampled(path, maxDimPx) }
+                        .getOrNull()
+                        ?.also { ImageEdgeAnalysisCache.precompute(path, it) }
                 }
             if (decoded != null) {
                 put(path, maxDimPx, decoded)
@@ -2106,7 +2109,9 @@ private object CoverBitmapCache {
             getForTarget(path, snapW, snapH)?.let { return@withPermit it }
             val decoded =
                 withContext(Dispatchers.IO) {
-                    runCatching { decodeSampledForTarget(path, snapW, snapH) }.getOrNull()
+                    runCatching { decodeSampledForTarget(path, snapW, snapH) }
+                        .getOrNull()
+                        ?.also { ImageEdgeAnalysisCache.precompute(path, it) }
                 }
             if (decoded != null) {
                 putForTarget(path, snapW, snapH, decoded)

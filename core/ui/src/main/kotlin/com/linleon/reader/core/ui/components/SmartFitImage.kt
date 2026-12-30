@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -24,6 +28,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.linleon.reader.model.BookCoverFitMode
 import com.linleon.reader.model.SmartImageFitMath
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -70,20 +76,42 @@ private data class EdgeStats(
             abs(blue - other.blue) <= tolerance
 }
 
-private object ImageEdgeAnalysisCache {
+/**
+ * Thread-safe LRU cache for [ImageEdgeAnalysis] results.
+ * Call [precompute] from background import or decode threads so [SmartFitImage] gets an
+ * immediate O(1) cache hit with zero main-thread pixel sampling.
+ */
+object ImageEdgeAnalysisCache {
     private val cache = LruCache<String, ImageEdgeAnalysis>(EDGE_CACHE_MAX_ENTRIES)
 
-    fun getOrAnalyze(
+    fun get(key: String?): ImageEdgeAnalysis? = key?.takeIf { it.isNotBlank() }?.let { cache.get(it) }
+
+    fun put(
+        key: String?,
+        analysis: ImageEdgeAnalysis,
+    ) {
+        if (!key.isNullOrBlank()) {
+            cache.put(key, analysis)
+        }
+    }
+
+    fun precompute(
         key: String?,
         bitmap: ImageBitmap,
     ): ImageEdgeAnalysis {
-        if (!key.isNullOrBlank()) {
-            cache.get(key)?.let { return it }
-        }
+        get(key)?.let { return it }
         val result = analyzeBitmapEdges(bitmap)
-        if (!key.isNullOrBlank()) {
-            cache.put(key, result)
-        }
+        put(key, result)
+        return result
+    }
+
+    fun precompute(
+        key: String?,
+        bitmap: Bitmap,
+    ): ImageEdgeAnalysis {
+        get(key)?.let { return it }
+        val result = analyzeAndroidBitmapEdges(bitmap)
+        put(key, result)
         return result
     }
 }
@@ -92,8 +120,12 @@ private fun analyzeBitmapEdges(imageBitmap: ImageBitmap): ImageEdgeAnalysis {
     val bmp =
         runCatching { imageBitmap.asAndroidBitmap() }
             .getOrNull()
-            ?.takeIf { !it.isRecycled && it.width >= 4 && it.height >= 4 }
             ?: return ImageEdgeAnalysis()
+    return analyzeAndroidBitmapEdges(bmp)
+}
+
+fun analyzeAndroidBitmapEdges(bmp: Bitmap): ImageEdgeAnalysis {
+    if (bmp.isRecycled || bmp.width < 4 || bmp.height < 4) return ImageEdgeAnalysis()
     val readable =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bmp.config == Bitmap.Config.HARDWARE) {
             return ImageEdgeAnalysis()
@@ -288,15 +320,29 @@ fun SmartFitImage(
     filterQuality: FilterQuality = FilterQuality.Medium,
     imageModifier: Modifier = Modifier,
 ) {
-    val edgeAnalysis =
-        remember(edgeCacheKey, bitmap) {
-            when (fitMode) {
-                BookCoverFitMode.AUTO, BookCoverFitMode.EDGE_FILL -> {
-                    ImageEdgeAnalysisCache.getOrAnalyze(edgeCacheKey, bitmap)
-                }
-                else -> ImageEdgeAnalysis()
-            }
+    val needsEdgeAnalysis = fitMode == BookCoverFitMode.AUTO || fitMode == BookCoverFitMode.EDGE_FILL
+    var edgeAnalysis by remember(edgeCacheKey, bitmap, needsEdgeAnalysis) {
+        mutableStateOf(
+            if (needsEdgeAnalysis) {
+                ImageEdgeAnalysisCache.get(edgeCacheKey) ?: ImageEdgeAnalysis()
+            } else {
+                ImageEdgeAnalysis()
+            },
+        )
+    }
+    LaunchedEffect(edgeCacheKey, bitmap, needsEdgeAnalysis) {
+        if (!needsEdgeAnalysis) return@LaunchedEffect
+        val cached = ImageEdgeAnalysisCache.get(edgeCacheKey)
+        if (cached != null) {
+            edgeAnalysis = cached
+            return@LaunchedEffect
         }
+        val computed =
+            withContext(Dispatchers.Default) {
+                ImageEdgeAnalysisCache.precompute(edgeCacheKey, bitmap)
+            }
+        edgeAnalysis = computed
+    }
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center,

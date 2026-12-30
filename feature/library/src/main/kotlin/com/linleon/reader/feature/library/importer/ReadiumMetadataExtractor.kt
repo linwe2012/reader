@@ -405,14 +405,18 @@ class ReadiumMetadataExtractor(
         val format = if (lossless) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
         val quality = if (lossless) 100 else COVER_JPEG_QUALITY
         val extension = if (lossless) "png" else "jpg"
-        try {
-            check(scaled.compress(format, quality, encoded))
-        } finally {
-            if (scaled !== bitmap) {
-                scaled.recycle()
+        val edgeAnalysis =
+            try {
+                check(scaled.compress(format, quality, encoded))
+                com.linleon.reader.core.ui.components.analyzeAndroidBitmapEdges(scaled)
+            } finally {
+                if (scaled !== bitmap) {
+                    scaled.recycle()
+                }
             }
-        }
-        return publishCoverBytes(coversDir, bookId, encoded.toByteArray(), extension)
+        val savedPath = publishCoverBytes(coversDir, bookId, encoded.toByteArray(), extension)
+        com.linleon.reader.core.ui.components.ImageEdgeAnalysisCache.put(savedPath, edgeAnalysis)
+        return savedPath
     }
 
     /** Publishes immutable, content-addressed covers so stale refreshes cannot mutate a live path. */
