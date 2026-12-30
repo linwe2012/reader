@@ -133,6 +133,9 @@ data class IrSearchBatchResponse(
     val hasMore: Boolean = false,
     val totalVirtualPages: Int = 0,
     val chaptersSearched: Int = 0,
+    val loadMs: Long = 0L,
+    val scanMs: Long = 0L,
+    val cachedChapters: Int = 0,
     val errorMessage: String? = null,
 )
 
@@ -244,6 +247,9 @@ internal fun parseNativeSearchBatchResponse(
             hasMore = root.optBoolean("hasMore", false),
             totalVirtualPages = root.optInt("totalVirtualPages", 0),
             chaptersSearched = root.optInt("chaptersSearched", 0),
+            loadMs = root.optLong("loadMs", 0L),
+            scanMs = root.optLong("scanMs", 0L),
+            cachedChapters = root.optInt("cachedChapters", 0),
         )
     }.getOrElse { err ->
         IrSearchBatchResponse(errorMessage = err.message ?: "Failed to parse search batch response")

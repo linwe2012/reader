@@ -2881,7 +2881,7 @@ class ReaderViewModel(
         private val pendingHeadingWrites = ConcurrentHashMap<BookId, CompletableDeferred<Unit>>()
         private val pendingBookmarkWrites = ConcurrentHashMap<BookId, CompletableDeferred<Unit>>()
         private const val DEFAULT_DEBOUNCE_MS = 500L
-        private const val SEARCH_DEBOUNCE_MS = 180L
+        private const val SEARCH_DEBOUNCE_MS = 100L
         private const val MAX_SEARCH_RESULTS = 200
         private const val SEARCH_BATCH_SIZE = 50
         private const val INITIAL_PREFETCH_BATCHES = 4

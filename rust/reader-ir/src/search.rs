@@ -1,11 +1,12 @@
 //! Full-text and structured search engine for `reader-ir`.
 //!
-//! Supports literal substring search, whole-word matching, regular expressions,
-//! block-kind scope filtering (e.g. titles/headings only, body text, tables, footnotes,
-//! code blocks, captions), chapter-range filtering, and caller-selected response fields
-//! (`search_fields` bitmask) so callers only pay for the metadata they need.
+//! Supports literal substring search (with regex-free fast paths), whole-word matching,
+//! regular expressions, block-kind scope filtering, chapter-range filtering, caller-selected
+//! response fields (`search_fields` bitmask), lightweight EPUB XHTML text stripping, and
+//! compact binary sidecar persistence (`RBSX` v1).
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use regex::{Regex, RegexBuilder};
 
@@ -23,7 +24,7 @@ use crate::OpenedBook;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum SearchMode {
-    /// Literal substring match (SIMD-accelerated via `regex` literal prefilter).
+    /// Literal substring match (fast-pathed without regex when `!whole_word`).
     #[default]
     Literal = 0,
     /// Regular expression match using Rust `regex` syntax.
@@ -105,6 +106,21 @@ pub enum SearchBlockKind {
 }
 
 impl SearchBlockKind {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Title,
+            2 => Self::Heading,
+            3 => Self::Paragraph,
+            4 => Self::BlockQuote,
+            5 => Self::ListItem,
+            6 => Self::Table,
+            7 => Self::CodeBlock,
+            8 => Self::Footnote,
+            9 => Self::Caption,
+            _ => Self::Unknown,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Unknown => "unknown",
@@ -252,12 +268,105 @@ pub struct SearchBatchResult {
     pub total_virtual_pages: u32,
     /// Cumulative number of chapters scanned by this cursor so far.
     pub chapters_searched: u32,
+    /// Milliseconds spent decompressing/extracting uncached chapters during this batch.
+    pub load_ms: u64,
+    /// Milliseconds spent scanning text and building snippets during this batch.
+    pub scan_ms: u64,
+}
+
+/// Fast-path matcher avoiding regex compilation & automata overhead for literal queries.
+enum QueryMatcher {
+    ExactLiteral(String),
+    AsciiInsensitiveLiteral { lower: Vec<u8>, first_upper: u8 },
+    Regex(Regex),
+}
+
+impl QueryMatcher {
+    fn compile(query: &SearchQuery) -> Result<Option<Self>, String> {
+        let raw = query.query.trim();
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        if query.mode == SearchMode::Literal && !query.whole_word {
+            if query.case_sensitive {
+                return Ok(Some(Self::ExactLiteral(raw.to_string())));
+            }
+            if raw.is_ascii() {
+                let lower: Vec<u8> = raw.bytes().map(|b| b.to_ascii_lowercase()).collect();
+                let first_upper = lower[0].to_ascii_uppercase();
+                return Ok(Some(Self::AsciiInsensitiveLiteral { lower, first_upper }));
+            }
+        }
+        let pattern = match query.mode {
+            SearchMode::Literal => {
+                let escaped = regex::escape(raw);
+                if query.whole_word {
+                    format!(r"\b(?:{escaped})\b")
+                } else {
+                    escaped
+                }
+            }
+            SearchMode::Regex => {
+                if query.whole_word {
+                    format!(r"\b(?:{raw})\b")
+                } else {
+                    raw.to_string()
+                }
+            }
+        };
+        RegexBuilder::new(&pattern)
+            .case_insensitive(!query.case_sensitive)
+            .size_limit(REGEX_SIZE_LIMIT_BYTES)
+            .build()
+            .map(|r| Some(Self::Regex(r)))
+            .map_err(|e| format!("Invalid search pattern: {e}"))
+    }
+
+    #[inline]
+    fn find_at(&self, text: &str, start: usize) -> Option<(usize, usize)> {
+        if start > text.len() {
+            return None;
+        }
+        match self {
+            Self::ExactLiteral(needle) => text[start..]
+                .find(needle.as_str())
+                .map(|off| (start + off, start + off + needle.len())),
+            Self::AsciiInsensitiveLiteral { lower, first_upper } => {
+                let hay = text.as_bytes();
+                let nlen = lower.len();
+                if nlen == 0 || start + nlen > hay.len() {
+                    return None;
+                }
+                let first_lower = lower[0];
+                let limit = hay.len() - nlen;
+                let mut i = start;
+                while i <= limit {
+                    let b = hay[i];
+                    if b == first_lower || b == *first_upper {
+                        let mut matched = true;
+                        for j in 1..nlen {
+                            if hay[i + j].to_ascii_lowercase() != lower[j] {
+                                matched = false;
+                                break;
+                            }
+                        }
+                        if matched {
+                            return Some((i, i + nlen));
+                        }
+                    }
+                    i += 1;
+                }
+                None
+            }
+            Self::Regex(re) => re.find_at(text, start).map(|m| (m.start(), m.end())),
+        }
+    }
 }
 
 /// Stateful streaming search cursor that yields hits in bounded batches without
 /// rescanning earlier chapters or slots.
 pub struct SearchCursor {
-    regex: Regex,
+    matcher: QueryMatcher,
     query: SearchQuery,
     scope_mask: u32,
     manifest: BookManifest,
@@ -279,7 +388,7 @@ impl SearchCursor {
     /// Constructs a new streaming cursor over `manifest` for `query`.
     /// Returns `Ok(None)` when the query is blank or the chapter range is empty.
     pub fn new(manifest: BookManifest, query: SearchQuery) -> Result<Option<Self>, String> {
-        let Some(regex) = compile_query_regex(&query)? else {
+        let Some(matcher) = QueryMatcher::compile(&query)? else {
             return Ok(None);
         };
         let chapter_count = manifest.chapters.len();
@@ -308,7 +417,7 @@ impl SearchCursor {
             0
         };
         Ok(Some(Self {
-            regex,
+            matcher,
             query,
             scope_mask,
             manifest,
@@ -346,6 +455,21 @@ impl SearchCursor {
     where
         F: FnMut(u32) -> Result<ChapterIr, String>,
     {
+        self.next_batch_internal(index, batch_size, |manifest, ch_idx| {
+            let ref_index = manifest.chapters[ch_idx].index;
+            load_chapter(ref_index).map(|ch| build_indexed_chapter(manifest, ch_idx, &ch))
+        })
+    }
+
+    fn next_batch_internal<F>(
+        &mut self,
+        index: &mut BookSearchIndex,
+        batch_size: usize,
+        mut load_indexed: F,
+    ) -> SearchBatchResult
+    where
+        F: FnMut(&BookManifest, usize) -> Result<IndexedChapter, String>,
+    {
         if self.finished || batch_size == 0 {
             return SearchBatchResult {
                 hits: Vec::new(),
@@ -354,8 +478,13 @@ impl SearchCursor {
                 has_more: !self.finished,
                 total_virtual_pages: self.total_virtual_pages,
                 chapters_searched: self.chapters_searched,
+                load_ms: 0,
+                scan_ms: 0,
             };
         }
+
+        let batch_start = Instant::now();
+        let mut load_ns: u128 = 0;
 
         let include = self.query.include_fields;
         let want_chapter_title = (include & search_fields::CHAPTER_TITLE) != 0;
@@ -371,10 +500,12 @@ impl SearchCursor {
             let ch_idx = self.next_ch;
             let key = ch_idx as u32;
             if !index.chapters.contains_key(&key) {
-                let ref_index = self.manifest.chapters[ch_idx].index;
-                match load_chapter(ref_index) {
-                    Ok(chapter) => {
-                        index.get_or_build_from_chapter(&self.manifest, ch_idx, &chapter);
+                let t_load = Instant::now();
+                let built = load_indexed(&self.manifest, ch_idx);
+                load_ns += t_load.elapsed().as_nanos();
+                match built {
+                    Ok(indexed) => {
+                        index.chapters.insert(key, indexed);
                     }
                     Err(_) => {
                         self.next_ch += 1;
@@ -415,11 +546,11 @@ impl SearchCursor {
                     continue;
                 }
                 while self.next_byte_offset <= slot.text.len() {
-                    let Some(m) = self.regex.find_at(&slot.text, self.next_byte_offset) else {
+                    let Some((m_start, m_end)) =
+                        self.matcher.find_at(&slot.text, self.next_byte_offset)
+                    else {
                         break;
                     };
-                    let m_start = m.start();
-                    let m_end = m.end();
                     if m_end == m_start {
                         if m_start >= slot.text.len() {
                             break;
@@ -437,6 +568,8 @@ impl SearchCursor {
                     // `has_more` is exact even when total hits is a multiple of `batch_size`.
                     if hits.len() >= batch_size {
                         self.next_byte_offset = m_start;
+                        let total_ns = batch_start.elapsed().as_nanos();
+                        let scan_ms = (total_ns.saturating_sub(load_ns) / 1_000_000) as u64;
                         return SearchBatchResult {
                             hits,
                             total_found: self.total_found,
@@ -444,6 +577,8 @@ impl SearchCursor {
                             has_more: true,
                             total_virtual_pages: self.total_virtual_pages,
                             chapters_searched: self.chapters_searched,
+                            load_ms: (load_ns / 1_000_000) as u64,
+                            scan_ms,
                         };
                     }
 
@@ -478,7 +613,7 @@ impl SearchCursor {
                             String::new()
                         },
                         section_heading: if want_section {
-                            slot.section_heading.clone()
+                            indexed.section_heading(slot.heading_idx).to_string()
                         } else {
                             String::new()
                         },
@@ -507,6 +642,8 @@ impl SearchCursor {
         }
 
         self.finished = true;
+        let total_ns = batch_start.elapsed().as_nanos();
+        let scan_ms = (total_ns.saturating_sub(load_ns) / 1_000_000) as u64;
         SearchBatchResult {
             hits,
             total_found: self.total_found,
@@ -514,10 +651,13 @@ impl SearchCursor {
             has_more: false,
             total_virtual_pages: self.total_virtual_pages,
             chapters_searched: self.chapters_searched,
+            load_ms: (load_ns / 1_000_000) as u64,
+            scan_ms,
         }
     }
 
-    /// Convenience wrapper that loads uncached chapters from an [`OpenedBook`].
+    /// Convenience wrapper that loads uncached chapters from an [`OpenedBook`], using the
+    /// fast text-only XHTML stripper for EPUBs.
     #[cfg(any(
         feature = "epub",
         feature = "mobi",
@@ -530,18 +670,22 @@ impl SearchCursor {
         index: &mut BookSearchIndex,
         batch_size: usize,
     ) -> SearchBatchResult {
-        self.next_batch_with_loader(index, batch_size, |ch_ref| book.load_chapter(ch_ref))
+        self.next_batch_internal(index, batch_size, |manifest, ch_idx| {
+            load_indexed_chapter_from_book(book, manifest, ch_idx)
+        })
     }
 }
 
-/// Compact per-chapter searchable representation cached lazily by [`BookSearchIndex`].
+const NO_HEADING: u32 = u32::MAX;
+
+/// Compact per-chapter searchable representation cached by [`BookSearchIndex`].
 #[derive(Debug, Clone)]
 struct IndexedSlot {
     slot_index: u32,
     kind: SearchBlockKind,
     text: String,
-    /// Nearest preceding heading text in this chapter (empty if none).
-    section_heading: String,
+    /// Index into `IndexedChapter::headings`, or `u32::MAX` if no preceding heading.
+    heading_idx: u32,
     /// Cumulative char offset within the chapter at the start of this slot.
     chapter_char_offset: u32,
 }
@@ -550,14 +694,31 @@ struct IndexedSlot {
 struct IndexedChapter {
     chapter_title: String,
     slot_count: u32,
+    headings: Vec<String>,
     slots: Vec<IndexedSlot>,
 }
 
-/// Lazily populated in-memory plain-text search cache for an [`OpenedBook`].
+impl IndexedChapter {
+    #[inline]
+    fn section_heading(&self, heading_idx: u32) -> &str {
+        if heading_idx == NO_HEADING {
+            ""
+        } else {
+            self.headings
+                .get(heading_idx as usize)
+                .map(String::as_str)
+                .unwrap_or("")
+        }
+    }
+}
+
+const RBSX_MAGIC: &[u8; 4] = b"RBSX";
+const RBSX_VERSION: u32 = 1;
+
+/// Persistent/in-memory plain-text search index for an [`OpenedBook`].
 ///
-/// The first search extracts only the searchable text slots from each scanned chapter
-/// (skipping layout extensions, RBIR encoding, and Kotlin allocations). Subsequent searches
-/// scan directly over cached UTF-8 strings in memory.
+/// Supports fast binary sidecar serialization (`RBSX` v1) so a book's text is
+/// only extracted from the archive once.
 #[derive(Debug, Default)]
 pub struct BookSearchIndex {
     chapters: HashMap<u32, IndexedChapter>,
@@ -578,66 +739,207 @@ impl BookSearchIndex {
         self.chapters.len()
     }
 
-    fn get_or_build_from_chapter(
-        &mut self,
-        manifest: &BookManifest,
-        chapter_idx: usize,
-        chapter: &ChapterIr,
-    ) -> &IndexedChapter {
-        let key = chapter_idx as u32;
-        self.chapters
-            .entry(key)
-            .or_insert_with(|| build_indexed_chapter(manifest, chapter_idx, chapter))
+    pub fn has_chapter(&self, chapter_idx: u32) -> bool {
+        self.chapters.contains_key(&chapter_idx)
     }
+
+    /// Indexes a single chapter if not already cached, returning `Ok(true)` if newly indexed.
+    #[cfg(any(
+        feature = "epub",
+        feature = "mobi",
+        feature = "markdown",
+        feature = "txt"
+    ))]
+    pub fn index_book_chapter(
+        &mut self,
+        book: &mut OpenedBook,
+        chapter_idx: usize,
+    ) -> Result<bool, String> {
+        let key = chapter_idx as u32;
+        if self.chapters.contains_key(&key) {
+            return Ok(false);
+        }
+        let manifest = book.manifest().clone();
+        if chapter_idx >= manifest.chapters.len() {
+            return Err(format!("Chapter index {chapter_idx} out of bounds"));
+        }
+        let indexed = load_indexed_chapter_from_book(book, &manifest, chapter_idx)?;
+        self.chapters.insert(key, indexed);
+        Ok(true)
+    }
+
+    /// Encodes the entire index into a compact little-endian `RBSX` v1 byte buffer.
+    pub fn encode_binary(&self) -> Vec<u8> {
+        let mut keys: Vec<u32> = self.chapters.keys().copied().collect();
+        keys.sort_unstable();
+        let mut out = Vec::with_capacity(keys.len() * 2048 + 16);
+        out.extend_from_slice(RBSX_MAGIC);
+        out.extend_from_slice(&RBSX_VERSION.to_le_bytes());
+        out.extend_from_slice(&(keys.len() as u32).to_le_bytes());
+        for key in keys {
+            let ch = &self.chapters[&key];
+            out.extend_from_slice(&key.to_le_bytes());
+            out.extend_from_slice(&ch.slot_count.to_le_bytes());
+            write_str(&mut out, &ch.chapter_title);
+            out.extend_from_slice(&(ch.headings.len() as u32).to_le_bytes());
+            for h in &ch.headings {
+                write_str(&mut out, h);
+            }
+            out.extend_from_slice(&(ch.slots.len() as u32).to_le_bytes());
+            for s in &ch.slots {
+                out.extend_from_slice(&s.slot_index.to_le_bytes());
+                out.push(s.kind as u8);
+                out.extend_from_slice(&s.heading_idx.to_le_bytes());
+                out.extend_from_slice(&s.chapter_char_offset.to_le_bytes());
+                write_str(&mut out, &s.text);
+            }
+        }
+        out
+    }
+
+    /// Decodes an `RBSX` v1 binary sidecar buffer back into a [`BookSearchIndex`].
+    pub fn decode_binary(bytes: &[u8]) -> Result<Self, String> {
+        let mut pos = 0usize;
+        if bytes.len() < 12 || &bytes[0..4] != RBSX_MAGIC {
+            return Err("Invalid RBSX magic".to_string());
+        }
+        pos += 4;
+        let version = read_u32(bytes, &mut pos)?;
+        if version != RBSX_VERSION {
+            return Err(format!("Unsupported RBSX version {version}"));
+        }
+        let chapter_count = read_u32(bytes, &mut pos)? as usize;
+        if chapter_count > 100_000 {
+            return Err("RBSX chapter count out of range".to_string());
+        }
+        let mut chapters = HashMap::with_capacity(chapter_count);
+        for _ in 0..chapter_count {
+            let key = read_u32(bytes, &mut pos)?;
+            let slot_count = read_u32(bytes, &mut pos)?;
+            let chapter_title = read_str(bytes, &mut pos)?;
+            let heading_count = read_u32(bytes, &mut pos)? as usize;
+            if heading_count > 100_000 {
+                return Err("RBSX heading count out of range".to_string());
+            }
+            let mut headings = Vec::with_capacity(heading_count);
+            for _ in 0..heading_count {
+                headings.push(read_str(bytes, &mut pos)?);
+            }
+            let slot_len = read_u32(bytes, &mut pos)? as usize;
+            if slot_len > 500_000 {
+                return Err("RBSX slot count out of range".to_string());
+            }
+            let mut slots = Vec::with_capacity(slot_len);
+            for _ in 0..slot_len {
+                let slot_index = read_u32(bytes, &mut pos)?;
+                let kind = SearchBlockKind::from_u8(read_u8(bytes, &mut pos)?);
+                let heading_idx = read_u32(bytes, &mut pos)?;
+                let chapter_char_offset = read_u32(bytes, &mut pos)?;
+                let text = read_str(bytes, &mut pos)?;
+                slots.push(IndexedSlot {
+                    slot_index,
+                    kind,
+                    text,
+                    heading_idx,
+                    chapter_char_offset,
+                });
+            }
+            chapters.insert(
+                key,
+                IndexedChapter {
+                    chapter_title,
+                    slot_count,
+                    headings,
+                    slots,
+                },
+            );
+        }
+        Ok(Self { chapters })
+    }
+}
+
+fn write_str(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+    out.extend_from_slice(s.as_bytes());
+}
+
+fn read_u8(bytes: &[u8], pos: &mut usize) -> Result<u8, String> {
+    let b = *bytes.get(*pos).ok_or_else(|| "Unexpected EOF reading u8".to_string())?;
+    *pos += 1;
+    Ok(b)
+}
+
+fn read_u32(bytes: &[u8], pos: &mut usize) -> Result<u32, String> {
+    let end = pos
+        .checked_add(4)
+        .ok_or_else(|| "Overflow reading u32".to_string())?;
+    if end > bytes.len() {
+        return Err("Unexpected EOF reading u32".to_string());
+    }
+    let arr = [bytes[*pos], bytes[*pos + 1], bytes[*pos + 2], bytes[*pos + 3]];
+    *pos = end;
+    Ok(u32::from_le_bytes(arr))
+}
+
+fn read_str(bytes: &[u8], pos: &mut usize) -> Result<String, String> {
+    let len = read_u32(bytes, pos)? as usize;
+    let end = pos
+        .checked_add(len)
+        .ok_or_else(|| "Overflow reading string".to_string())?;
+    if end > bytes.len() {
+        return Err("Unexpected EOF reading string".to_string());
+    }
+    let s = std::str::from_utf8(&bytes[*pos..end])
+        .map_err(|_| "Invalid UTF-8 in RBSX string".to_string())?;
+    *pos = end;
+    Ok(s.to_string())
+}
+
+#[cfg(any(
+    feature = "epub",
+    feature = "mobi",
+    feature = "markdown",
+    feature = "txt"
+))]
+fn load_indexed_chapter_from_book(
+    book: &mut OpenedBook,
+    manifest: &BookManifest,
+    ch_idx: usize,
+) -> Result<IndexedChapter, String> {
+    let ref_index = manifest.chapters[ch_idx].index;
+    #[cfg(feature = "epub")]
+    if let Some((html, fallback_title)) = book.read_epub_chapter_html(ref_index) {
+        return Ok(build_indexed_chapter_from_html(
+            manifest,
+            ch_idx,
+            &html,
+            &fallback_title,
+        ));
+    }
+    let chapter = book.load_chapter(ref_index)?;
+    Ok(build_indexed_chapter(manifest, ch_idx, &chapter))
 }
 
 const REGEX_SIZE_LIMIT_BYTES: usize = 2 * 1024 * 1024;
 const MIN_CHAPTER_WEIGHT: u64 = 1_000;
 
-fn compile_query_regex(query: &SearchQuery) -> Result<Option<Regex>, String> {
-    let raw = query.query.trim();
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    let pattern = match query.mode {
-        SearchMode::Literal => {
-            let escaped = regex::escape(raw);
-            if query.whole_word {
-                format!(r"\b(?:{escaped})\b")
-            } else {
-                escaped
-            }
-        }
-        SearchMode::Regex => {
-            if query.whole_word {
-                format!(r"\b(?:{raw})\b")
-            } else {
-                raw.to_string()
-            }
-        }
-    };
-    RegexBuilder::new(&pattern)
-        .case_insensitive(!query.case_sensitive)
-        .size_limit(REGEX_SIZE_LIMIT_BYTES)
-        .build()
-        .map(Some)
-        .map_err(|e| format!("Invalid search pattern: {e}"))
-}
-
-fn needs_chapter_heading(manifest: &BookManifest, chapter: &ChapterIr) -> bool {
-    if manifest.chapters.len() <= 1
-        || chapter.title.trim().is_empty()
-        || matches!(chapter.blocks.first(), Some(Block::Heading { .. }))
-    {
+fn needs_chapter_heading_meta(
+    manifest: &BookManifest,
+    chapter_idx: usize,
+    chapter_title: &str,
+    first_is_heading: bool,
+) -> bool {
+    let trimmed = chapter_title.trim();
+    if manifest.chapters.len() <= 1 || trimmed.is_empty() || first_is_heading {
         return false;
     }
-    let prev_idx = chapter.chapter_index.checked_sub(1);
-    let prev_title = prev_idx
-        .and_then(|idx| manifest.chapters.get(idx as usize))
+    let prev_title = chapter_idx
+        .checked_sub(1)
+        .and_then(|idx| manifest.chapters.get(idx))
         .map(|c| c.title.trim());
     match prev_title {
         None => true,
-        Some(prev) => prev != chapter.title.trim(),
+        Some(prev) => prev != trimmed,
     }
 }
 
@@ -665,6 +967,12 @@ fn flatten_table(rows: &[crate::TableRow]) -> String {
     out
 }
 
+fn push_heading(headings: &mut Vec<String>, text: &str) -> u32 {
+    let idx = headings.len() as u32;
+    headings.push(text.to_string());
+    idx
+}
+
 fn build_indexed_chapter(
     manifest: &BookManifest,
     chapter_idx: usize,
@@ -680,20 +988,22 @@ fn build_indexed_chapter(
             .unwrap_or_default()
     };
 
+    let mut headings = Vec::new();
     let mut slots = Vec::new();
     let mut slot_count: u32 = 0;
     let mut chapter_chars: u32 = 0;
-    let mut current_heading = String::new();
+    let mut current_heading_idx = NO_HEADING;
 
-    if needs_chapter_heading(manifest, chapter) {
+    let first_is_heading = matches!(chapter.blocks.first(), Some(Block::Heading { .. }));
+    if needs_chapter_heading_meta(manifest, chapter_idx, &chapter.title, first_is_heading) {
         let title_text = chapter.title.trim().to_string();
-        current_heading = title_text.clone();
+        current_heading_idx = push_heading(&mut headings, &title_text);
         let len = title_text.chars().count() as u32;
         slots.push(IndexedSlot {
             slot_index: slot_count,
             kind: SearchBlockKind::Title,
             text: title_text,
-            section_heading: current_heading.clone(),
+            heading_idx: current_heading_idx,
             chapter_char_offset: chapter_chars,
         });
         chapter_chars = chapter_chars.saturating_add(len);
@@ -707,13 +1017,13 @@ fn build_indexed_chapter(
                 if text.is_empty() {
                     continue;
                 }
-                current_heading = text.clone();
+                current_heading_idx = push_heading(&mut headings, &text);
                 let len = text.chars().count() as u32;
                 slots.push(IndexedSlot {
                     slot_index: slot_count,
                     kind: SearchBlockKind::Heading,
                     text,
-                    section_heading: current_heading.clone(),
+                    heading_idx: current_heading_idx,
                     chapter_char_offset: chapter_chars,
                 });
                 chapter_chars = chapter_chars.saturating_add(len);
@@ -729,7 +1039,7 @@ fn build_indexed_chapter(
                     slot_index: slot_count,
                     kind: SearchBlockKind::Paragraph,
                     text,
-                    section_heading: current_heading.clone(),
+                    heading_idx: current_heading_idx,
                     chapter_char_offset: chapter_chars,
                 });
                 chapter_chars = chapter_chars.saturating_add(len);
@@ -745,7 +1055,7 @@ fn build_indexed_chapter(
                     slot_index: slot_count,
                     kind: SearchBlockKind::BlockQuote,
                     text,
-                    section_heading: current_heading.clone(),
+                    heading_idx: current_heading_idx,
                     chapter_char_offset: chapter_chars,
                 });
                 chapter_chars = chapter_chars.saturating_add(len);
@@ -761,7 +1071,7 @@ fn build_indexed_chapter(
                     slot_index: slot_count,
                     kind: SearchBlockKind::ListItem,
                     text,
-                    section_heading: current_heading.clone(),
+                    heading_idx: current_heading_idx,
                     chapter_char_offset: chapter_chars,
                 });
                 chapter_chars = chapter_chars.saturating_add(len);
@@ -777,7 +1087,7 @@ fn build_indexed_chapter(
                     slot_index: slot_count,
                     kind: SearchBlockKind::Footnote,
                     text,
-                    section_heading: current_heading.clone(),
+                    heading_idx: current_heading_idx,
                     chapter_char_offset: chapter_chars,
                 });
                 chapter_chars = chapter_chars.saturating_add(len);
@@ -792,7 +1102,7 @@ fn build_indexed_chapter(
                     slot_index: slot_count,
                     kind: SearchBlockKind::CodeBlock,
                     text: code.clone(),
-                    section_heading: current_heading.clone(),
+                    heading_idx: current_heading_idx,
                     chapter_char_offset: chapter_chars,
                 });
                 chapter_chars = chapter_chars.saturating_add(len);
@@ -809,7 +1119,7 @@ fn build_indexed_chapter(
                         slot_index: slot_count,
                         kind: SearchBlockKind::Table,
                         text,
-                        section_heading: current_heading.clone(),
+                        heading_idx: current_heading_idx,
                         chapter_char_offset: chapter_chars,
                     });
                     chapter_chars = chapter_chars.saturating_add(len);
@@ -839,7 +1149,7 @@ fn build_indexed_chapter(
                         slot_index: slot_count,
                         kind: SearchBlockKind::Caption,
                         text: combined,
-                        section_heading: current_heading.clone(),
+                        heading_idx: current_heading_idx,
                         chapter_char_offset: chapter_chars,
                     });
                     chapter_chars = chapter_chars.saturating_add(len);
@@ -857,7 +1167,7 @@ fn build_indexed_chapter(
                         slot_index: slot_count,
                         kind: SearchBlockKind::Caption,
                         text,
-                        section_heading: current_heading.clone(),
+                        heading_idx: current_heading_idx,
                         chapter_char_offset: chapter_chars,
                     });
                     chapter_chars = chapter_chars.saturating_add(len);
@@ -879,16 +1189,548 @@ fn build_indexed_chapter(
     IndexedChapter {
         chapter_title,
         slot_count: slot_count.max(1),
+        headings,
         slots,
     }
+}
+
+/// Fast text-only XHTML stripper for EPUB chapters.
+/// Skips CSS resolution, selector matching, inline style spans, and full `ChapterIr` allocation.
+#[cfg(feature = "epub")]
+fn build_indexed_chapter_from_html(
+    manifest: &BookManifest,
+    chapter_idx: usize,
+    html: &str,
+    fallback_title: &str,
+) -> IndexedChapter {
+    use quick_xml::events::Event;
+    use quick_xml::Reader as XmlReader;
+
+    let mut reader = XmlReader::from_str(html);
+    reader.config_mut().check_end_names = false;
+    reader.config_mut().trim_text(false);
+    let mut buf = Vec::new();
+
+    let mut headings: Vec<String> = Vec::new();
+    let mut slots: Vec<IndexedSlot> = Vec::new();
+    let mut slot_count: u32 = 0;
+    let mut chapter_chars: u32 = 0;
+    let mut current_heading_idx = NO_HEADING;
+    let mut doc_title = String::new();
+    let mut in_title = false;
+    let mut skip_depth: u32 = 0;
+    let mut in_pre_depth: u32 = 0;
+    let mut in_body = false;
+    let mut saw_any_body_tag = false;
+    let mut block_kind = SearchBlockKind::Paragraph;
+    let mut block_buf = String::new();
+    let mut saw_first_slot = false;
+    let mut title_inserted = false;
+
+    let push_slot = |kind: SearchBlockKind,
+                     raw: &str,
+                     preserve_ws: bool,
+                     headings: &mut Vec<String>,
+                     slots: &mut Vec<IndexedSlot>,
+                     slot_count: &mut u32,
+                     chapter_chars: &mut u32,
+                     current_heading_idx: &mut u32,
+                     saw_first_slot: &mut bool,
+                     title_inserted: &mut bool,
+                     doc_title: &str| {
+        let text = if preserve_ws {
+            raw.trim_end().to_string()
+        } else {
+            collapse_ws(raw)
+        };
+        if text.is_empty() {
+            return;
+        }
+        let eff_title = if !doc_title.trim().is_empty() {
+            doc_title.trim()
+        } else {
+            fallback_title.trim()
+        };
+        if !*saw_first_slot {
+            *saw_first_slot = true;
+            if kind != SearchBlockKind::Heading
+                && needs_chapter_heading_meta(manifest, chapter_idx, eff_title, false)
+            {
+                let t = eff_title.to_string();
+                let h_idx = push_heading(headings, &t);
+                *current_heading_idx = h_idx;
+                let tlen = t.chars().count() as u32;
+                slots.push(IndexedSlot {
+                    slot_index: *slot_count,
+                    kind: SearchBlockKind::Title,
+                    text: t,
+                    heading_idx: h_idx,
+                    chapter_char_offset: *chapter_chars,
+                });
+                *chapter_chars = chapter_chars.saturating_add(tlen);
+                *slot_count += 1;
+                *title_inserted = true;
+            }
+        }
+        if kind == SearchBlockKind::Heading {
+            *current_heading_idx = push_heading(headings, &text);
+        }
+        let len = text.chars().count() as u32;
+        slots.push(IndexedSlot {
+            slot_index: *slot_count,
+            kind,
+            text,
+            heading_idx: *current_heading_idx,
+            chapter_char_offset: *chapter_chars,
+        });
+        *chapter_chars = chapter_chars.saturating_add(len);
+        *slot_count += 1;
+    };
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                let tag = html_local_name(e.name().as_ref());
+                match tag.as_str() {
+                    "script" | "style" => skip_depth += 1,
+                    "title" => {
+                        in_title = true;
+                        skip_depth += 1;
+                    }
+                    "head" => skip_depth += 1,
+                    "body" => {
+                        in_body = true;
+                        saw_any_body_tag = true;
+                    }
+                    _ if skip_depth > 0 => {}
+                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        block_kind = SearchBlockKind::Heading;
+                    }
+                    "p" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        block_kind = SearchBlockKind::Paragraph;
+                    }
+                    "blockquote" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        block_kind = SearchBlockKind::BlockQuote;
+                    }
+                    "li" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        block_kind = SearchBlockKind::ListItem;
+                    }
+                    "pre" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                false,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        in_pre_depth += 1;
+                        block_kind = SearchBlockKind::CodeBlock;
+                    }
+                    "tr" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        block_kind = SearchBlockKind::Table;
+                    }
+                    "td" | "th" => {
+                        if !block_buf.is_empty() {
+                            block_buf.push(' ');
+                        }
+                    }
+                    "figcaption" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        block_kind = SearchBlockKind::Caption;
+                    }
+                    "aside" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        block_kind = SearchBlockKind::Footnote;
+                    }
+                    "br" => block_buf.push(' '),
+                    "hr" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        slot_count += 1;
+                    }
+                    "img" => {
+                        for attr in e.attributes().flatten() {
+                            if html_local_name(attr.key.as_ref()) == "alt" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    let alt = v.trim();
+                                    if !alt.is_empty() {
+                                        push_slot(
+                                            SearchBlockKind::Caption,
+                                            alt,
+                                            false,
+                                            &mut headings,
+                                            &mut slots,
+                                            &mut slot_count,
+                                            &mut chapter_chars,
+                                            &mut current_heading_idx,
+                                            &mut saw_first_slot,
+                                            &mut title_inserted,
+                                            &doc_title,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                if skip_depth > 0 {
+                    buf.clear();
+                    continue;
+                }
+                let tag = html_local_name(e.name().as_ref());
+                match tag.as_str() {
+                    "br" => block_buf.push(' '),
+                    "hr" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        slot_count += 1;
+                    }
+                    "img" => {
+                        for attr in e.attributes().flatten() {
+                            if html_local_name(attr.key.as_ref()) == "alt" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    let alt = v.trim();
+                                    if !alt.is_empty() {
+                                        push_slot(
+                                            SearchBlockKind::Caption,
+                                            alt,
+                                            false,
+                                            &mut headings,
+                                            &mut slots,
+                                            &mut slot_count,
+                                            &mut chapter_chars,
+                                            &mut current_heading_idx,
+                                            &mut saw_first_slot,
+                                            &mut title_inserted,
+                                            &doc_title,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Text(e)) => {
+                if in_title {
+                    if let Ok(t) = e.unescape() {
+                        doc_title.push_str(&t);
+                    }
+                } else if skip_depth == 0 && (in_body || !saw_any_body_tag) {
+                    if let Ok(t) = e.unescape() {
+                        block_buf.push_str(&t);
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                let tag = html_local_name(e.name().as_ref());
+                match tag.as_str() {
+                    "script" | "style" | "head" => {
+                        skip_depth = skip_depth.saturating_sub(1);
+                    }
+                    "title" => {
+                        in_title = false;
+                        skip_depth = skip_depth.saturating_sub(1);
+                    }
+                    "body" => {
+                        if !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        in_body = false;
+                    }
+                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "blockquote" | "li"
+                    | "figcaption" | "aside" | "tr" | "div" => {
+                        if skip_depth == 0 && !block_buf.is_empty() {
+                            push_slot(
+                                block_kind,
+                                &block_buf,
+                                in_pre_depth > 0,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        if matches!(tag.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "li" | "figcaption" | "aside" | "tr") {
+                            block_kind = SearchBlockKind::Paragraph;
+                        }
+                    }
+                    "pre" => {
+                        if skip_depth == 0 && !block_buf.is_empty() {
+                            push_slot(
+                                SearchBlockKind::CodeBlock,
+                                &block_buf,
+                                true,
+                                &mut headings,
+                                &mut slots,
+                                &mut slot_count,
+                                &mut chapter_chars,
+                                &mut current_heading_idx,
+                                &mut saw_first_slot,
+                                &mut title_inserted,
+                                &doc_title,
+                            );
+                            block_buf.clear();
+                        }
+                        in_pre_depth = in_pre_depth.saturating_sub(1);
+                        block_kind = SearchBlockKind::Paragraph;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    if !block_buf.is_empty() {
+        push_slot(
+            block_kind,
+            &block_buf,
+            in_pre_depth > 0,
+            &mut headings,
+            &mut slots,
+            &mut slot_count,
+            &mut chapter_chars,
+            &mut current_heading_idx,
+            &mut saw_first_slot,
+            &mut title_inserted,
+            &doc_title,
+        );
+    }
+
+    let chapter_title = if !doc_title.trim().is_empty() {
+        doc_title.trim().to_string()
+    } else if !fallback_title.trim().is_empty() {
+        fallback_title.trim().to_string()
+    } else {
+        manifest
+            .chapters
+            .get(chapter_idx)
+            .map(|c| c.title.trim().to_string())
+            .unwrap_or_default()
+    };
+
+    IndexedChapter {
+        chapter_title,
+        slot_count: slot_count.max(1),
+        headings,
+        slots,
+    }
+}
+
+#[cfg(feature = "epub")]
+fn html_local_name(raw: &[u8]) -> String {
+    let s = std::str::from_utf8(raw).unwrap_or("");
+    let local = match s.rfind(':') {
+        Some(idx) => &s[idx + 1..],
+        None => s,
+    };
+    local.to_ascii_lowercase()
+}
+
+#[cfg(feature = "epub")]
+fn collapse_ws(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut prev_ws = true;
+    for ch in input.chars() {
+        if ch.is_whitespace() {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
 }
 
 fn utf16_len(s: &str) -> u32 {
     s.encode_utf16().count() as u32
 }
 
-fn build_snippet(text: &str, match_start_byte: usize, match_end_byte: usize, radius: usize) -> (String, u32, u32) {
-    // Walk backward `radius` chars from `match_start_byte`.
+fn build_snippet(
+    text: &str,
+    match_start_byte: usize,
+    match_end_byte: usize,
+    radius: usize,
+) -> (String, u32, u32) {
     let start_byte = text[..match_start_byte]
         .char_indices()
         .rev()
@@ -896,7 +1738,6 @@ fn build_snippet(text: &str, match_start_byte: usize, match_end_byte: usize, rad
         .map(|(idx, _)| idx)
         .unwrap_or(if radius == 0 { match_start_byte } else { 0 });
 
-    // Walk forward `radius` chars from `match_end_byte`.
     let end_byte = if radius == 0 {
         match_end_byte
     } else {
@@ -919,7 +1760,8 @@ fn build_snippet(text: &str, match_start_byte: usize, match_end_byte: usize, rad
     snippet.push_str(trimmed_body);
     snippet.push_str(suffix);
 
-    let before_match_in_raw = &raw_slice[..match_start_byte.saturating_sub(start_byte).min(raw_slice.len())];
+    let before_match_in_raw =
+        &raw_slice[..match_start_byte.saturating_sub(start_byte).min(raw_slice.len())];
     let trimmed_before = if before_match_in_raw.len() > leading_ws_bytes {
         &before_match_in_raw[leading_ws_bytes..]
     } else {
@@ -947,10 +1789,11 @@ fn compute_chapter_weights(manifest: &BookManifest) -> (Vec<u64>, u64, Vec<u64>,
     (virtual_starts, v_cursor.max(1), char_starts, c_cursor.max(1))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_indexed_chapter(
     indexed: &IndexedChapter,
     chapter_idx: u32,
-    regex: &Regex,
+    matcher: &QueryMatcher,
     query: &SearchQuery,
     scope_mask: u32,
     virtual_start: u64,
@@ -976,13 +1819,10 @@ fn scan_indexed_chapter(
         }
         let mut search_from = 0usize;
         while search_from <= slot.text.len() {
-            let Some(m) = regex.find_at(&slot.text, search_from) else {
+            let Some((m_start, m_end)) = matcher.find_at(&slot.text, search_from) else {
                 break;
             };
-            let m_start = m.start();
-            let m_end = m.end();
 
-            // Guard against zero-length matches (e.g. `^`, `$`, `a*`) causing infinite loops.
             if m_end == m_start {
                 if m_start >= slot.text.len() {
                     break;
@@ -997,7 +1837,7 @@ fn scan_indexed_chapter(
             }
 
             if hits.len() >= query.max_results {
-                return true; // has_more = true
+                return true;
             }
 
             let char_offset_utf16 = utf16_len(&slot.text[..m_start]);
@@ -1033,7 +1873,7 @@ fn scan_indexed_chapter(
                     String::new()
                 },
                 section_heading: if want_section {
-                    slot.section_heading.clone()
+                    indexed.section_heading(slot.heading_idx).to_string()
                 } else {
                     String::new()
                 },
@@ -1069,7 +1909,7 @@ pub fn search_chapter(
             chapters_searched: 0,
         });
     }
-    let Some(regex) = compile_query_regex(query)? else {
+    let Some(matcher) = QueryMatcher::compile(query)? else {
         return Ok(SearchResult {
             hits: Vec::new(),
             has_more: false,
@@ -1095,7 +1935,7 @@ pub fn search_chapter(
     let has_more = scan_indexed_chapter(
         &indexed,
         chapter.chapter_index,
-        &regex,
+        &matcher,
         query,
         scope_mask,
         v_start,
@@ -1150,7 +1990,7 @@ impl OpenedBook {
                 chapters_searched: 0,
             });
         }
-        let Some(regex) = compile_query_regex(query)? else {
+        let Some(matcher) = QueryMatcher::compile(query)? else {
             return Ok(SearchResult {
                 hits: Vec::new(),
                 has_more: false,
@@ -1198,10 +2038,9 @@ impl OpenedBook {
         for ch_idx in start_ch..=end_ch {
             let key = ch_idx as u32;
             if !index.chapters.contains_key(&key) {
-                let ref_index = manifest.chapters[ch_idx].index;
-                match self.load_chapter(ref_index) {
-                    Ok(chapter) => {
-                        index.get_or_build_from_chapter(&manifest, ch_idx, &chapter);
+                match load_indexed_chapter_from_book(self, &manifest, ch_idx) {
+                    Ok(indexed) => {
+                        index.chapters.insert(key, indexed);
                     }
                     Err(_) => continue,
                 }
@@ -1216,7 +2055,7 @@ impl OpenedBook {
             if scan_indexed_chapter(
                 indexed,
                 key,
-                &regex,
+                &matcher,
                 query,
                 scope_mask,
                 v_start,
@@ -1249,7 +2088,9 @@ impl OpenedBook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BlockStyle, BookFormatKind, ChapterRef, FallbackReason, TableRow, WritingDirection};
+    use crate::{
+        BlockStyle, BookFormatKind, ChapterRef, FallbackReason, TableRow, WritingDirection,
+    };
 
     fn sample_manifest() -> BookManifest {
         BookManifest {
@@ -1329,7 +2170,6 @@ mod tests {
         let manifest = sample_manifest();
         let ch0 = sample_chapter_0();
 
-        // Titles only should match only the Heading block.
         let title_res = search_chapter(&manifest, &ch0, &SearchQuery::titles_only("strength"))
             .expect("title search succeeds");
         assert_eq!(title_res.hits.len(), 1);
@@ -1337,7 +2177,6 @@ mod tests {
         assert_eq!(title_res.hits[0].slot_index, 0);
         assert_eq!(title_res.hits[0].chapter_title, "Introduction");
 
-        // All text matches Heading + Paragraph + Table + Footnote (4 hits), skipping Caption.
         let text_res = search_chapter(&manifest, &ch0, &SearchQuery::literal("strength"))
             .expect("text search succeeds");
         assert_eq!(text_res.hits.len(), 4);
@@ -1346,7 +2185,6 @@ mod tests {
         assert_eq!(text_res.hits[2].block_kind, SearchBlockKind::Table);
         assert_eq!(text_res.hits[3].block_kind, SearchBlockKind::Footnote);
 
-        // Including captions adds the image alt/caption hit (5 hits).
         let mut all_q = SearchQuery::literal("strength");
         all_q.scope_mask = search_scope::ALL;
         let all_res = search_chapter(&manifest, &ch0, &all_q).expect("all scope search");
@@ -1367,12 +2205,12 @@ mod tests {
         let mut case_q = SearchQuery::literal("Strength");
         case_q.case_sensitive = true;
         let case_res = search_chapter(&manifest, &ch0, &case_q).expect("case sensitive");
-        assert_eq!(case_res.hits.len(), 2); // "Strength Basics" and "Strength Target"
+        assert_eq!(case_res.hits.len(), 2);
 
         let mut whole_q = SearchQuery::literal("over");
         whole_q.whole_word = true;
         let whole_res = search_chapter(&manifest, &ch0, &whole_q).expect("whole word");
-        assert_eq!(whole_res.hits.len(), 1); // matches "over 12 weeks", NOT "overload"
+        assert_eq!(whole_res.hits.len(), 1);
 
         let bad_regex = search_chapter(&manifest, &ch0, &SearchQuery::regex("[unclosed"));
         assert!(bad_regex.is_err());
@@ -1422,7 +2260,6 @@ mod tests {
         let manifest = sample_manifest();
         let ch0 = sample_chapter_0();
 
-        // 4 hits in ALL_TEXT on chapter 0 (exact multiple of batch size 2)
         let mut q_exact = SearchQuery::literal("strength");
         q_exact.chapter_end = Some(0);
         let mut cursor = SearchCursor::new(manifest.clone(), q_exact)
@@ -1442,7 +2279,6 @@ mod tests {
         assert!(!b2.has_more);
         assert!(b2.is_complete);
 
-        // 5 hits in ALL on chapter 0 (non-multiple of batch size 2: 2 + 2 + 1)
         let mut q_all = SearchQuery::literal("strength");
         q_all.chapter_end = Some(0);
         q_all.scope_mask = search_scope::ALL;
@@ -1465,5 +2301,49 @@ mod tests {
         assert_eq!(c3.total_found, 5);
         assert!(!c3.has_more);
         assert!(c3.is_complete);
+    }
+
+    #[test]
+    fn rbsx_binary_sidecar_roundtrips_cleanly() {
+        let manifest = sample_manifest();
+        let ch0 = sample_chapter_0();
+        let mut index = BookSearchIndex::new();
+        index
+            .chapters
+            .insert(0, build_indexed_chapter(&manifest, 0, &ch0));
+
+        let encoded = index.encode_binary();
+        let decoded = BookSearchIndex::decode_binary(&encoded).expect("decode succeeds");
+        assert_eq!(decoded.cached_chapter_count(), 1);
+        let orig = &index.chapters[&0];
+        let copy = &decoded.chapters[&0];
+        assert_eq!(orig.chapter_title, copy.chapter_title);
+        assert_eq!(orig.slot_count, copy.slot_count);
+        assert_eq!(orig.headings, copy.headings);
+        assert_eq!(orig.slots.len(), copy.slots.len());
+        assert_eq!(
+            orig.section_heading(orig.slots[1].heading_idx),
+            copy.section_heading(copy.slots[1].heading_idx)
+        );
+    }
+
+    #[cfg(feature = "epub")]
+    #[test]
+    fn fast_html_stripper_preserves_headings_and_slots() {
+        let manifest = sample_manifest();
+        let html = r#"<html><head><title>Intro</title><style>p{color:red}</style></head>
+            <body><h1>Strength Basics</h1><p>The quick <b>brown</b> fox jumps over the lazy dog.</p>
+            <script>var ignored = "the";</script>
+            <img src="x.png" alt="The diagram" /></body></html>"#;
+        let indexed = build_indexed_chapter_from_html(&manifest, 0, html, "Intro");
+        assert_eq!(indexed.chapter_title, "Intro");
+        assert_eq!(indexed.slots.len(), 3);
+        assert_eq!(indexed.slots[0].kind, SearchBlockKind::Heading);
+        assert_eq!(indexed.slots[0].text, "Strength Basics");
+        assert_eq!(indexed.slots[1].kind, SearchBlockKind::Paragraph);
+        assert_eq!(indexed.slots[1].text, "The quick brown fox jumps over the lazy dog.");
+        assert_eq!(indexed.section_heading(indexed.slots[1].heading_idx), "Strength Basics");
+        assert_eq!(indexed.slots[2].kind, SearchBlockKind::Caption);
+        assert_eq!(indexed.slots[2].text, "The diagram");
     }
 }

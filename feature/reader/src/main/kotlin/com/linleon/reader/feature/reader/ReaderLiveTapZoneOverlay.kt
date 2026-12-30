@@ -78,9 +78,9 @@ internal fun shouldShowLiveTapZoneOverlay(config: ReaderGestureConfig): Boolean 
 
 private fun ReaderGestureConfig.hasDistinctRows(): Boolean {
     val g = sanitized().tapGrid
-    val leftUniform = g[TapGridCell.TOP_LEFT] == g[TapGridCell.CENTER_LEFT] && g[TapGridCell.CENTER_LEFT] == g[TapGridCell.BOTTOM_LEFT]
-    val centerUniform = g[TapGridCell.TOP_CENTER] == g[TapGridCell.CENTER] && g[TapGridCell.CENTER] == g[TapGridCell.BOTTOM_CENTER]
-    val rightUniform = g[TapGridCell.TOP_RIGHT] == g[TapGridCell.CENTER_RIGHT] && g[TapGridCell.CENTER_RIGHT] == g[TapGridCell.BOTTOM_RIGHT]
+    val leftUniform = g[TapGridCell.TOP_LEFT] == g[TapGridCell.MIDDLE_LEFT] && g[TapGridCell.MIDDLE_LEFT] == g[TapGridCell.BOTTOM_LEFT]
+    val centerUniform = g[TapGridCell.TOP_CENTER] == g[TapGridCell.MIDDLE_CENTER] && g[TapGridCell.MIDDLE_CENTER] == g[TapGridCell.BOTTOM_CENTER]
+    val rightUniform = g[TapGridCell.TOP_RIGHT] == g[TapGridCell.MIDDLE_RIGHT] && g[TapGridCell.MIDDLE_RIGHT] == g[TapGridCell.BOTTOM_RIGHT]
     return !(leftUniform && centerUniform && rightUniform)
 }
 
@@ -100,9 +100,9 @@ private fun ReaderGestureConfig.actionForDisplayCell(
                 }
             1 ->
                 when (resolvedCol) {
-                    0 -> TapGridCell.CENTER_LEFT
-                    1 -> TapGridCell.CENTER
-                    else -> TapGridCell.CENTER_RIGHT
+                    0 -> TapGridCell.MIDDLE_LEFT
+                    1 -> TapGridCell.MIDDLE_CENTER
+                    else -> TapGridCell.MIDDLE_RIGHT
                 }
             else ->
                 when (resolvedCol) {
@@ -431,7 +431,7 @@ private fun TapZoneLabelPill(
                         if (isPrimary) chrome.surface.copy(alpha = 0.84f) else chrome.surface.copy(alpha = 0.72f),
                     ).border(
                         width = 0.8.dp,
-                        color = if (isPrimary) chrome.accent.copy(alpha = 0.42f) else chrome.hairline,
+                        color = if (isPrimary) chrome.accent.copy(alpha = 0.42f) else chrome.border,
                         shape = RoundedCornerShape(999.dp),
                     ).padding(horizontal = 10.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,

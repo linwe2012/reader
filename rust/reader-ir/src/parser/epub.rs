@@ -218,6 +218,26 @@ impl EpubBook {
         Ok(chapter)
     }
 
+    /// Reads only the raw XHTML string and manifest fallback title for `chapter_index`,
+    /// skipping CSS stylesheet loading and full IR construction.
+    pub fn read_chapter_html(&mut self, chapter_index: u32) -> Result<(String, String), String> {
+        let idx = chapter_index as usize;
+        let href = self
+            .spine_hrefs
+            .get(idx)
+            .ok_or_else(|| format!("Chapter index {chapter_index} out of bounds"))?
+            .clone();
+        let fallback_title = self
+            .manifest
+            .chapters
+            .get(idx)
+            .map(|c| c.title.clone())
+            .unwrap_or_default();
+        let html = read_zip_string(&mut self.archive, &href)
+            .ok_or_else(|| format!("EPUB chapter not found in archive: {href}"))?;
+        Ok((html, fallback_title))
+    }
+
     pub fn load_chapter_with_layout(
         &mut self,
         chapter_index: u32,

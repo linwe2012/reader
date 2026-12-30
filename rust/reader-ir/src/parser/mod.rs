@@ -149,6 +149,16 @@ impl OpenedBook {
         }
     }
 
+    /// Fast path for EPUB search indexing: returns raw `(html, fallback_title)`
+    /// without resolving CSS stylesheets or building a full `ChapterIr`.
+    #[cfg(feature = "epub")]
+    pub fn read_epub_chapter_html(&mut self, chapter_index: u32) -> Option<(String, String)> {
+        match self {
+            Self::Epub(b) => b.read_chapter_html(chapter_index).ok(),
+            _ => None,
+        }
+    }
+
     /// Load a chapter together with its optional separately framed layout extension.
     /// When `feature_mask == 0`, returns `(chapter, None)` with unchanged baseline output.
     pub fn load_chapter_with_layout(

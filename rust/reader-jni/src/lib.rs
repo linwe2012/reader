@@ -587,6 +587,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             match book.start_search_cursor(&req) {
                 Ok(Some(mut cursor)) => {
                     let batch = cursor.next_batch(book, search_index, batch_len);
+                    let cached = search_index.cached_chapter_count();
                     let search_id = NEXT_SEARCH_ID.fetch_add(1, Ordering::Relaxed);
                     let returned_id = if batch.is_complete {
                         0
@@ -594,7 +595,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
                         *active_search = Some((search_id, cursor));
                         search_id
                     };
-                    Ok((returned_id, batch))
+                    Ok((returned_id, batch, cached))
                 }
                 Ok(None) => Ok((
                     0,
@@ -605,7 +606,10 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
                         has_more: false,
                         total_virtual_pages: 0,
                         chapters_searched: 0,
+                        load_ms: 0,
+                        scan_ms: 0,
                     },
+                    search_index.cached_chapter_count(),
                 )),
                 Err(e) => Err(e),
             }
@@ -614,18 +618,21 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
     };
 
     match result {
-        Ok((search_id, batch)) => {
+        Ok((search_id, batch, cached)) => {
             use std::fmt::Write;
-            let mut json = String::with_capacity(batch.hits.len() * 160 + 128);
+            let mut json = String::with_capacity(batch.hits.len() * 160 + 160);
             let _ = write!(
                 json,
-                "{{\"searchId\":{},\"totalFound\":{},\"isComplete\":{},\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"hits\":[",
+                "{{\"searchId\":{},\"totalFound\":{},\"isComplete\":{},\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"loadMs\":{},\"scanMs\":{},\"cachedChapters\":{},\"hits\":[",
                 search_id,
                 batch.total_found,
                 batch.is_complete,
                 batch.has_more,
                 batch.total_virtual_pages,
-                batch.chapters_searched
+                batch.chapters_searched,
+                batch.load_ms,
+                batch.scan_ms,
+                cached
             );
             serialize_search_hits_json(&mut json, &batch.hits, fields);
             json.push_str("]}");
@@ -668,43 +675,47 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
                 .map(|(id, _)| *id == search_id)
                 .unwrap_or(false);
             if !matches_id {
-                Ok((0u32, None))
+                Ok((0u32, None, search_index.cached_chapter_count()))
             } else if let Some((_, mut cursor)) = active_search.take() {
                 let fields = cursor.include_fields();
                 let batch = cursor.next_batch(book, search_index, batch_len);
+                let cached = search_index.cached_chapter_count();
                 if !batch.is_complete {
                     *active_search = Some((search_id, cursor));
                 }
-                Ok((fields, Some(batch)))
+                Ok((fields, Some(batch), cached))
             } else {
-                Ok((0u32, None))
+                Ok((0u32, None, search_index.cached_chapter_count()))
             }
         }
         Err(_) => Err("Book lock poisoned".to_string()),
     };
 
     match result {
-        Ok((fields, Some(batch))) => {
+        Ok((fields, Some(batch), cached)) => {
             use std::fmt::Write;
-            let mut json = String::with_capacity(batch.hits.len() * 160 + 128);
+            let mut json = String::with_capacity(batch.hits.len() * 160 + 160);
             let returned_id = if batch.is_complete { 0 } else { search_id };
             let _ = write!(
                 json,
-                "{{\"searchId\":{},\"totalFound\":{},\"isComplete\":{},\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"hits\":[",
+                "{{\"searchId\":{},\"totalFound\":{},\"isComplete\":{},\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"loadMs\":{},\"scanMs\":{},\"cachedChapters\":{},\"hits\":[",
                 returned_id,
                 batch.total_found,
                 batch.is_complete,
                 batch.has_more,
                 batch.total_virtual_pages,
-                batch.chapters_searched
+                batch.chapters_searched,
+                batch.load_ms,
+                batch.scan_ms,
+                cached
             );
             serialize_search_hits_json(&mut json, &batch.hits, fields);
             json.push_str("]}");
             env.new_string(json).unwrap_or_default()
         }
-        Ok((_, None)) => env
+        Ok((_, None, _)) => env
             .new_string(
-                "{\"searchId\":0,\"totalFound\":0,\"isComplete\":true,\"hasMore\":false,\"totalVirtualPages\":0,\"chaptersSearched\":0,\"hits\":[]}",
+                "{\"searchId\":0,\"totalFound\":0,\"isComplete\":true,\"hasMore\":false,\"totalVirtualPages\":0,\"chaptersSearched\":0,\"loadMs\":0,\"scanMs\":0,\"cachedChapters\":0,\"hits\":[]}",
             )
             .unwrap_or_default(),
         Err(err) => {
@@ -712,6 +723,121 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             env.new_string(error_json(&err)).unwrap_or_default()
         }
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeLoadSearchIndex(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    path: JString,
+) -> jboolean {
+    let path_str: String = match env.get_string(&path) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            set_last_error(format!("Invalid search index path: {e}"));
+            return 0;
+        }
+    };
+    let bytes = match std::fs::read(&path_str) {
+        Ok(b) => b,
+        Err(_) => return 0,
+    };
+    let decoded = match BookSearchIndex::decode_binary(&bytes) {
+        Ok(idx) => idx,
+        Err(e) => {
+            set_last_error(e);
+            return 0;
+        }
+    };
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return 0;
+        }
+    };
+    let res = match book_arc.lock() {
+        Ok(mut entry) => {
+            entry.search_index = decoded;
+            JNI_TRUE
+        }
+        Err(_) => 0,
+    };
+    res
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeSaveSearchIndex(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    path: JString,
+) -> jboolean {
+    let path_str: String = match env.get_string(&path) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            set_last_error(format!("Invalid search index path: {e}"));
+            return 0;
+        }
+    };
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return 0;
+        }
+    };
+    let bytes = match book_arc.lock() {
+        Ok(entry) => entry.search_index.encode_binary(),
+        Err(_) => return 0,
+    };
+    let target = PathBuf::from(&path_str);
+    if let Some(parent) = target.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = target.with_extension("rbidx.tmp");
+    if std::fs::write(&tmp, &bytes).is_err() {
+        return 0;
+    }
+    if std::fs::rename(&tmp, &target).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        if std::fs::write(&target, &bytes).is_err() {
+            return 0;
+        }
+    }
+    JNI_TRUE
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeIndexSearchChapter(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    chapter_index: jint,
+) -> jboolean {
+    if chapter_index < 0 {
+        return 0;
+    }
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(_) => return 0,
+    };
+    let res = match book_arc.lock() {
+        Ok(mut entry) => {
+            let BookEntry {
+                book,
+                search_index,
+                ..
+            } = &mut *entry;
+            match search_index.index_book_chapter(book, chapter_index as usize) {
+                Ok(_) => JNI_TRUE,
+                Err(_) => 0,
+            }
+        }
+        Err(_) => 0,
+    };
+    res
 }
 
 #[no_mangle]

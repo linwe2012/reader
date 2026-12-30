@@ -88,6 +88,24 @@ object NativeBookIrBridge {
     external fun nativeClearSearch(handle: Long)
 
     @JvmStatic
+    external fun nativeLoadSearchIndex(
+        handle: Long,
+        path: String,
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeSaveSearchIndex(
+        handle: Long,
+        path: String,
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeIndexSearchChapter(
+        handle: Long,
+        chapterIndex: Int,
+    ): Boolean
+
+    @JvmStatic
     external fun nativeRenderSvg(
         svgXml: String,
         maxWidthPx: Int,

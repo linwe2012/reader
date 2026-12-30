@@ -553,6 +553,7 @@ class NativeBookIrSession private constructor(
         if (handle == 0L || !NativeBookIrBridge.isAvailable) {
             return IrSearchBatchResponse(errorMessage = "Native IR search unavailable")
         }
+        val tStart = ColdLaunchPerf.nowMs()
         val json =
             synchronized(this) {
                 if (closed || handle == 0L) {
@@ -574,12 +575,26 @@ class NativeBookIrSession private constructor(
                     )
                 }
             } ?: return IrSearchBatchResponse()
-        return parseNativeSearchBatchResponse(
-            json = json,
-            chapterStartLine = ::chapterStartLine,
-            chapterEndLineExclusive = ::chapterEndLineExclusive,
-            totalVirtualLines = totalVirtualLines,
-        )
+        val nativeMs = ColdLaunchPerf.nowMs() - tStart
+        val tParse = ColdLaunchPerf.nowMs()
+        val response =
+            parseNativeSearchBatchResponse(
+                json = json,
+                chapterStartLine = ::chapterStartLine,
+                chapterEndLineExclusive = ::chapterEndLineExclusive,
+                totalVirtualLines = totalVirtualLines,
+            )
+        val parseMs = ColdLaunchPerf.nowMs() - tParse
+        runCatching {
+            ColdLaunchPerf.mark(
+                "ir_search_start",
+                "qLen=${trimmed.length} nativeMs=$nativeMs loadMs=${response.loadMs} scanMs=${response.scanMs} " +
+                    "parseMs=$parseMs jsonBytes=${json.length} hits=${response.hits.size} " +
+                    "ch=${response.chaptersSearched} cached=${response.cachedChapters} " +
+                    "hasMore=${response.hasMore} done=${response.isComplete}",
+            )
+        }
+        return response
     }
 
     /** Fetches the next [batchSize] hits from an active Rust search cursor. */
@@ -590,6 +605,7 @@ class NativeBookIrSession private constructor(
         if (searchId == 0L || batchSize <= 0 || closed || handle == 0L || !NativeBookIrBridge.isAvailable) {
             return IrSearchBatchResponse()
         }
+        val tStart = ColdLaunchPerf.nowMs()
         val json =
             synchronized(this) {
                 if (closed || handle == 0L) {
@@ -602,12 +618,26 @@ class NativeBookIrSession private constructor(
                     )
                 }
             } ?: return IrSearchBatchResponse()
-        return parseNativeSearchBatchResponse(
-            json = json,
-            chapterStartLine = ::chapterStartLine,
-            chapterEndLineExclusive = ::chapterEndLineExclusive,
-            totalVirtualLines = totalVirtualLines,
-        )
+        val nativeMs = ColdLaunchPerf.nowMs() - tStart
+        val tParse = ColdLaunchPerf.nowMs()
+        val response =
+            parseNativeSearchBatchResponse(
+                json = json,
+                chapterStartLine = ::chapterStartLine,
+                chapterEndLineExclusive = ::chapterEndLineExclusive,
+                totalVirtualLines = totalVirtualLines,
+            )
+        val parseMs = ColdLaunchPerf.nowMs() - tParse
+        runCatching {
+            ColdLaunchPerf.mark(
+                "ir_search_batch",
+                "nativeMs=$nativeMs loadMs=${response.loadMs} scanMs=${response.scanMs} " +
+                    "parseMs=$parseMs jsonBytes=${json.length} hits=${response.hits.size} " +
+                    "ch=${response.chaptersSearched} cached=${response.cachedChapters} " +
+                    "hasMore=${response.hasMore} done=${response.isComplete}",
+            )
+        }
+        return response
     }
 
     /** Releases any active streaming search cursor on the native side. */
@@ -618,6 +648,76 @@ class NativeBookIrSession private constructor(
                 NativeBookIrBridge.nativeClearSearch(handle)
             }
         }
+    }
+
+    /**
+     * Loads the persisted `search_index.rbidx` sidecar if present; otherwise pre-warms
+     * the search index on a low-priority background thread (one chapter at a time,
+     * releasing the lock between chapters) and persists the sidecar atomically.
+     */
+    fun loadOrPrewarmSearchIndex() {
+        val dir = chapterCacheDir ?: return
+        if (closed || handle == 0L || !NativeBookIrBridge.isAvailable) return
+        val sidecar = File(dir, SEARCH_INDEX_FILENAME)
+        if (sidecar.isFile) {
+            val tLoad = ColdLaunchPerf.nowMs()
+            val ok =
+                synchronized(this) {
+                    if (closed || handle == 0L) {
+                        false
+                    } else {
+                        NativeBookIrBridge.nativeLoadSearchIndex(handle, sidecar.absolutePath)
+                    }
+                }
+            if (ok) {
+                runCatching {
+                    ColdLaunchPerf.mark(
+                        "ir_search_idx_load",
+                        "bytes=${sidecar.length()} ms=${ColdLaunchPerf.nowMs() - tLoad}",
+                    )
+                }
+                return
+            } else {
+                runCatching { sidecar.delete() }
+            }
+        }
+        val t =
+            Thread({
+                val tWarm = ColdLaunchPerf.nowMs()
+                var indexed = 0
+                for (chIdx in manifest.chapters.indices) {
+                    if (closed) return@Thread
+                    val ok =
+                        synchronized(this) {
+                            if (closed || handle == 0L) {
+                                false
+                            } else {
+                                NativeBookIrBridge.nativeIndexSearchChapter(handle, chIdx)
+                            }
+                        }
+                    if (ok) indexed++
+                    Thread.yield()
+                }
+                if (!closed && indexed > 0) {
+                    val saved =
+                        synchronized(this) {
+                            if (closed || handle == 0L) {
+                                false
+                            } else {
+                                NativeBookIrBridge.nativeSaveSearchIndex(handle, sidecar.absolutePath)
+                            }
+                        }
+                    runCatching {
+                        ColdLaunchPerf.mark(
+                            "ir_search_idx_warm",
+                            "chapters=$indexed saved=$saved bytes=${sidecar.length()} ms=${ColdLaunchPerf.nowMs() - tWarm}",
+                        )
+                    }
+                }
+            }, "ir-search-prewarm")
+        t.isDaemon = true
+        t.priority = Thread.MIN_PRIORITY
+        t.start()
     }
 
     /** Searches across all chapters via the Rust IR engine (with Kotlin fallback if JNI is unavailable). */
@@ -955,6 +1055,7 @@ class NativeBookIrSession private constructor(
         private const val WINDOW_SHIFT_STEP = 2
         private const val MAX_WINDOW_CHAPTERS = 7
         private const val IR_CHAPTER_CACHE_DIR = "ir_chapters"
+        private const val SEARCH_INDEX_FILENAME = "search_index.rbidx"
         private const val IR_CACHE_VERSION = 5
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
@@ -1399,6 +1500,11 @@ class NativeBookIrSession private constructor(
                     }
 
                     committed = true
+                    Thread({ session.loadOrPrewarmSearchIndex() }, "ir-search-init").apply {
+                        isDaemon = true
+                        priority = Thread.MIN_PRIORITY
+                        start()
+                    }
                     NativeIrOpenOutcome.Ready(
                         session = session,
                         analyzedBook = window.analyzedBook,
