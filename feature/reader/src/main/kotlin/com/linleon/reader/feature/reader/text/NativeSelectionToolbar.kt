@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.reader.text
 
+import android.content.ClipData
 import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMen
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,9 +32,11 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +90,7 @@ import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -130,9 +135,12 @@ internal fun ReaderSelectionHost(
     val latestOnUnderline by rememberUpdatedState(onUnderline)
     val latestOnNote by rememberUpdatedState(onNote)
     val captureHolder = remember { CaptureCallbackHolder() }
+    val selectionState = remember { SelectionState() }
+    val scope = rememberCoroutineScope()
     var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var activeMenu by remember { mutableStateOf<ActiveSelectionMenu?>(null) }
     val latestHasActiveMenu by rememberUpdatedState(activeMenu != null)
+    val liveSelectedText = formatSelectedTexts(selectionState.selectedTexts)
 
     DisposableEffect(Unit) {
         onDispose { captureHolder.clear() }
@@ -311,7 +319,7 @@ internal fun ReaderSelectionHost(
                             hostOriginInWindow = coords.positionInWindow()
                         }.captureQuietGlassLensBackdrop(selectionBackdrop, enabled = useInWindowLiquid && activeMenu != null),
             ) {
-                SelectionContainer {
+                SelectionContainer(state = selectionState) {
                     content()
                 }
             }
@@ -339,6 +347,24 @@ internal fun ReaderSelectionHost(
                         )
                     }
 
+                var lastNonEmptySelected by remember(menu) { mutableStateOf(liveSelectedText) }
+                SideEffect {
+                    if (liveSelectedText.isNotEmpty()) {
+                        lastNonEmptySelected = liveSelectedText
+                    }
+                }
+
+                fun componentSummary(): String =
+                    runCatching {
+                        menu.dataProvider
+                            .data()
+                            .components
+                            .joinToString { comp ->
+                                val label = (comp as? TextContextMenuItem)?.label
+                                "${comp::class.simpleName}(key=${comp.key},label=$label)"
+                            }
+                    }.getOrElse { "err=${it::class.simpleName}" }
+
                 fun findCopyItem(): TextContextMenuItem? {
                     val items =
                         menu.dataProvider
@@ -352,11 +378,34 @@ internal fun ReaderSelectionHost(
                         }
                 }
 
-                val copyItem = findCopyItem()
+                val cachedCopyItem = remember(menu) { findCopyItem() }
+                val copyItem = findCopyItem() ?: cachedCopyItem
+                val resolvedSelectedText = liveSelectedText.ifEmpty { lastNonEmptySelected }
+
+                DisposableEffect(menu.session) {
+                    Log.d(
+                        TAG,
+                        "menuOpen selLen=${resolvedSelectedText.length} copyFound=${copyItem != null} " +
+                            "components=[${componentSummary()}]",
+                    )
+                    onDispose {}
+                }
 
                 fun captureAndRun(action: (String) -> Unit) {
-                    val copy = findCopyItem()
-                    Log.d(TAG, "captureAndRun copyFound=${copy != null}")
+                    val selected = liveSelectedText.ifEmpty { lastNonEmptySelected }
+                    if (selected.isNotEmpty()) {
+                        Log.d(TAG, "captureAndRun via SelectionState len=${selected.length}")
+                        action(selected)
+                        selectionState.clear()
+                        menu.session.close()
+                        return
+                    }
+                    val copy = findCopyItem() ?: cachedCopyItem
+                    Log.d(
+                        TAG,
+                        "captureAndRun emptySelection fallback copyFound=${copy != null} " +
+                            "components=[${componentSummary()}]",
+                    )
                     if (copy != null) {
                         captureHolder.setPending(action)
                         copy.onClick(menu.session)
@@ -407,7 +456,7 @@ internal fun ReaderSelectionHost(
                             isLiquid = isLiquid,
                             onClick = { captureAndRun(latestOnNote) },
                         )
-                        if (copyItem != null) {
+                        if (copyItem != null || resolvedSelectedText.isNotEmpty()) {
                             VerticalDivider(
                                 modifier = Modifier.height(18.dp),
                                 color = borderColor,
@@ -420,7 +469,17 @@ internal fun ReaderSelectionHost(
                                 isLiquid = isLiquid,
                                 onClick = {
                                     captureHolder.clear()
-                                    copyItem.onClick(menu.session)
+                                    val selected = liveSelectedText.ifEmpty { lastNonEmptySelected }
+                                    if (selected.isNotEmpty()) {
+                                        scope.launch {
+                                            realClipboard.setClipEntry(
+                                                ClipEntry(ClipData.newPlainText(null, selected)),
+                                            )
+                                        }
+                                        selectionState.clear()
+                                    } else if (copyItem != null) {
+                                        copyItem.onClick(menu.session)
+                                    }
                                     menu.session.close()
                                 },
                             )
@@ -545,6 +604,12 @@ private fun SelectionActionPill(
         )
     }
 }
+
+internal fun formatSelectedTexts(texts: List<AnnotatedString>): String =
+    texts
+        .mapNotNull { segment -> segment.text.takeIf { it.isNotEmpty() } }
+        .joinToString("\n")
+        .trim()
 
 private class CaptureCallbackHolder {
     private var pending: ((String) -> Unit)? = null
