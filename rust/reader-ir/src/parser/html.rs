@@ -1,18 +1,104 @@
 use std::collections::HashMap;
 
 use crate::{
-    Block, BlockStyle, ChapterIr, FallbackReason, Inline, InlineStyle, MathFormat,
-    RendererCapabilities, TextAlign,
+    compute_chapter_baseline_fingerprint, layout_features, typography_flags,
+    unsupported_layout_flags, Block, BlockStyle, BorderStyleKind, ChapterIr, ChapterLayoutExt,
+    CssLength, CssLengthUnit, FallbackReason, GroupRecord, ImageAspectPolicy, ImageSizeRecord,
+    Inline, InlineStyle, LayoutGroupKind, MathFormat, RendererCapabilities, TableCell,
+    TableCellHeaderMeta, TableHeaderRecord, TableHeaderScope, TableRow, TextAlign,
+    TypographyRecord, WritingDirection,
 };
 
-#[derive(Debug, Clone, Default)]
-struct CssRule {
-    bold: bool,
-    italic: bool,
-    underline: bool,
-    strike: bool,
-    hidden: bool,
-    align: Option<TextAlign>,
+use super::css::{
+    parse_css_length, parse_stylesheet, resolve_element_style, ComputedStyle, CssStyleRule,
+    ElementNode, MAX_RULES_PER_CHAPTER,
+};
+
+/// Optional context passed by format frontends (EPUB, MOBI/KF8) so the HTML parser can
+/// resolve internal cross-chapter links and `filepos=` offsets into `Inline::InternalLink`.
+pub struct HtmlLinkContext<'a> {
+    pub href_to_chapter: Option<&'a HashMap<String, i32>>,
+    pub filepos_chapters: Option<&'a [(usize, i32)]>,
+}
+
+impl<'a> Default for HtmlLinkContext<'a> {
+    fn default() -> Self {
+        Self {
+            href_to_chapter: None,
+            filepos_chapters: None,
+        }
+    }
+}
+
+/// Extended context carrying pre-loaded local linked stylesheets and requested layout features.
+pub struct HtmlLayoutContext<'a> {
+    pub link_ctx: HtmlLinkContext<'a>,
+    pub linked_stylesheets: &'a [CssStyleRule],
+    pub saw_remote_stylesheet: bool,
+    pub feature_mask: u32,
+}
+
+impl<'a> Default for HtmlLayoutContext<'a> {
+    fn default() -> Self {
+        Self {
+            link_ctx: HtmlLinkContext::default(),
+            linked_stylesheets: &[],
+            saw_remote_stylesheet: false,
+            feature_mask: 0,
+        }
+    }
+}
+
+/// Extract `<link rel="stylesheet" href="...">` hrefs from an HTML/XHTML document in document order.
+pub fn extract_stylesheet_links(html: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut pos = 0;
+    while pos < len && out.len() < 32 {
+        let Some(rel_lt) = html[pos..].find('<') else {
+            break;
+        };
+        pos += rel_lt;
+        if html[pos..].starts_with("<!--") {
+            if let Some(end) = html[pos + 4..].find("-->") {
+                pos += 4 + end + 3;
+                continue;
+            } else {
+                break;
+            }
+        }
+        let Some(close_rel) = html[pos + 1..].find('>') else {
+            break;
+        };
+        let raw_tag = &html[pos + 1..pos + 1 + close_rel];
+        pos += close_rel + 2;
+        let trimmed = raw_tag.trim();
+        if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.starts_with('!') {
+            continue;
+        }
+        let tag_inner = trimmed.trim_end_matches('/').trim();
+        let (tag_name, attrs) = parse_tag_attrs(tag_inner);
+        if tag_name == "body" {
+            break;
+        }
+        if tag_name == "link" {
+            let rel = attrs
+                .get("rel")
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            let is_sheet = rel.split_whitespace().any(|r| r == "stylesheet");
+            if is_sheet {
+                if let Some(href) = attrs.get("href") {
+                    let h = href.trim();
+                    if !h.is_empty() {
+                        out.push(h.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Resolve a relative href/src path against a base chapter path inside an archive.
@@ -121,107 +207,196 @@ fn decode_single_entity(entity: &str) -> Option<String> {
         return char::from_u32(code).map(|c| c.to_string());
     }
     let s = match entity {
+        // XML core
         "amp" => "&",
         "lt" => "<",
         "gt" => ">",
         "quot" => "\"",
         "apos" => "'",
+        // Spaces & punctuation
         "nbsp" => "\u{00A0}",
+        "ensp" => "\u{2002}",
+        "emsp" => "\u{2003}",
+        "thinsp" => "\u{2009}",
+        "shy" => "\u{00AD}",
         "mdash" => "—",
         "ndash" => "–",
         "hellip" => "…",
         "lsquo" => "‘",
         "rsquo" => "’",
+        "sbquo" => "‚",
         "ldquo" => "“",
         "rdquo" => "”",
+        "bdquo" => "„",
+        "laquo" => "«",
+        "raquo" => "»",
+        "lsaquo" => "‹",
+        "rsaquo" => "›",
+        "dagger" => "†",
+        "Dagger" => "‡",
+        "permil" => "‰",
+        "prime" => "′",
+        "Prime" => "″",
+        "middot" => "·",
+        "bull" => "•",
+        "sect" => "§",
+        "para" => "¶",
+        "iexcl" => "¡",
+        "iquest" => "¿",
+        // Legal & currency
         "copy" => "©",
         "reg" => "®",
         "trade" => "™",
-        "middot" => "·",
-        "bull" => "•",
+        "cent" => "¢",
+        "pound" => "£",
+        "yen" => "¥",
+        "euro" => "€",
+        "curren" => "¤",
+        // Math & arrows
+        "plusmn" => "±",
         "times" => "×",
         "divide" => "÷",
-        "ensp" | "emsp" | "thinsp" => " ",
+        "minus" => "−",
+        "deg" => "°",
+        "micro" => "µ",
+        "frac14" => "¼",
+        "frac12" => "½",
+        "frac34" => "¾",
+        "sup1" => "¹",
+        "sup2" => "²",
+        "sup3" => "³",
+        "ne" => "≠",
+        "le" => "≤",
+        "ge" => "≥",
+        "asymp" => "≈",
+        "equiv" => "≡",
+        "infin" => "∞",
+        "radic" => "√",
+        "sum" => "∑",
+        "prod" => "∏",
+        "int" => "∫",
+        "part" => "∂",
+        "nabla" => "∇",
+        "forall" => "∀",
+        "exist" => "∃",
+        "isin" => "∈",
+        "notin" => "∉",
+        "sub" => "⊂",
+        "sup" => "⊃",
+        "cap" => "∩",
+        "cup" => "∪",
+        "and" => "∧",
+        "or" => "∨",
+        "not" => "¬",
+        "there4" => "∴",
+        "larr" => "←",
+        "uarr" => "↑",
+        "rarr" => "→",
+        "darr" => "↓",
+        "harr" => "↔",
+        "lArr" => "⇐",
+        "rArr" => "⇒",
+        "hArr" => "⇔",
+        // Greek
+        "Alpha" => "Α",
+        "Beta" => "Β",
+        "Gamma" => "Γ",
+        "Delta" => "Δ",
+        "Epsilon" => "Ε",
+        "Theta" => "Θ",
+        "Lambda" => "Λ",
+        "Pi" => "Π",
+        "Sigma" => "Σ",
+        "Phi" => "Φ",
+        "Psi" => "Ψ",
+        "Omega" => "Ω",
+        "alpha" => "α",
+        "beta" => "β",
+        "gamma" => "γ",
+        "delta" => "δ",
+        "epsilon" => "ε",
+        "zeta" => "ζ",
+        "eta" => "η",
+        "theta" => "θ",
+        "iota" => "ι",
+        "kappa" => "κ",
+        "lambda" => "λ",
+        "mu" => "μ",
+        "nu" => "ν",
+        "xi" => "ξ",
+        "pi" => "π",
+        "rho" => "ρ",
+        "sigma" => "σ",
+        "tau" => "τ",
+        "upsilon" => "υ",
+        "phi" => "φ",
+        "chi" => "χ",
+        "psi" => "ψ",
+        "omega" => "ω",
+        // Common Latin-1 accented letters
+        "Agrave" => "À",
+        "Aacute" => "Á",
+        "Acirc" => "Â",
+        "Atilde" => "Ã",
+        "Auml" => "Ä",
+        "Aring" => "Å",
+        "AElig" => "Æ",
+        "Ccedil" => "Ç",
+        "Egrave" => "È",
+        "Eacute" => "É",
+        "Ecirc" => "Ê",
+        "Euml" => "Ë",
+        "Igrave" => "Ì",
+        "Iacute" => "Í",
+        "Icirc" => "Î",
+        "Iuml" => "Ï",
+        "Ntilde" => "Ñ",
+        "Ograve" => "Ò",
+        "Oacute" => "Ó",
+        "Ocirc" => "Ô",
+        "Otilde" => "Õ",
+        "Ouml" => "Ö",
+        "Oslash" => "Ø",
+        "Ugrave" => "Ù",
+        "Uacute" => "Ú",
+        "Ucirc" => "Û",
+        "Uuml" => "Ü",
+        "Yacute" => "Ý",
+        "szlig" => "ß",
+        "agrave" => "à",
+        "aacute" => "á",
+        "acirc" => "â",
+        "atilde" => "ã",
+        "auml" => "ä",
+        "aring" => "å",
+        "aelig" => "æ",
+        "ccedil" => "ç",
+        "egrave" => "è",
+        "eacute" => "é",
+        "ecirc" => "ê",
+        "euml" => "ë",
+        "igrave" => "ì",
+        "iacute" => "í",
+        "icirc" => "î",
+        "iuml" => "ï",
+        "ntilde" => "ñ",
+        "ograve" => "ò",
+        "oacute" => "ó",
+        "ocirc" => "ô",
+        "otilde" => "õ",
+        "ouml" => "ö",
+        "oslash" => "ø",
+        "ugrave" => "ù",
+        "uacute" => "ú",
+        "ucirc" => "û",
+        "uuml" => "ü",
+        "yacute" => "ý",
+        "yuml" => "ÿ",
+        "OElig" => "Œ",
+        "oelig" => "œ",
         _ => return None,
     };
     Some(s.to_string())
-}
-
-fn parse_css_declarations(decls: &str) -> CssRule {
-    let mut rule = CssRule::default();
-    for part in decls.split(';') {
-        let Some((k, v)) = part.split_once(':') else {
-            continue;
-        };
-        let key = k.trim().to_ascii_lowercase();
-        let val = v.trim().to_ascii_lowercase();
-        match key.as_str() {
-            "font-weight" => {
-                if val.contains("bold") || val.parse::<u16>().map(|n| n >= 600).unwrap_or(false) {
-                    rule.bold = true;
-                }
-            }
-            "font-style" => {
-                if val.contains("italic") || val.contains("oblique") {
-                    rule.italic = true;
-                }
-            }
-            "text-decoration" => {
-                if val.contains("underline") {
-                    rule.underline = true;
-                }
-                if val.contains("line-through") {
-                    rule.strike = true;
-                }
-            }
-            "display" => {
-                let v = val.split("!important").next().unwrap_or("").trim();
-                if v == "none" {
-                    rule.hidden = true;
-                }
-            }
-            "visibility" => {
-                let v = val.split("!important").next().unwrap_or("").trim();
-                if v == "hidden" {
-                    rule.hidden = true;
-                }
-            }
-            "text-align" => {
-                rule.align = match val.as_str() {
-                    "center" => Some(TextAlign::Center),
-                    "right" | "end" => Some(TextAlign::End),
-                    "left" | "start" => Some(TextAlign::Start),
-                    "justify" => Some(TextAlign::Justify),
-                    _ => None,
-                };
-            }
-            _ => {}
-        }
-    }
-    rule
-}
-
-fn parse_style_sheet(css: &str, class_rules: &mut HashMap<String, CssRule>) {
-    let mut rest = css;
-    while let Some(open) = rest.find('{') {
-        let selector_raw = rest[..open].trim();
-        let after_open = &rest[open + 1..];
-        let Some(close) = after_open.find('}') else {
-            break;
-        };
-        let body = &after_open[..close];
-        let rule = parse_css_declarations(body);
-        for sel in selector_raw.split(',') {
-            let sel = sel.trim();
-            if let Some(dot) = sel.rfind('.') {
-                let class_name = sel[dot + 1..].trim();
-                if !class_name.is_empty() && !class_name.contains(' ') && !class_name.contains(':') {
-                    class_rules.insert(class_name.to_string(), rule.clone());
-                }
-            }
-        }
-        rest = &after_open[close + 1..];
-    }
 }
 
 fn parse_tag_attrs(tag_body: &str) -> (String, HashMap<String, String>) {
@@ -310,6 +485,27 @@ fn parse_tag_attrs(tag_body: &str) -> (String, HashMap<String, String>) {
     (name, attrs)
 }
 
+fn is_void_html_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+            | "mbp:pagebreak"
+    )
+}
+
 fn parse_px_attr(val: Option<&String>) -> u32 {
     let Some(s) = val else {
         return 0;
@@ -319,7 +515,70 @@ fn parse_px_attr(val: Option<&String>) -> u32 {
         .chars()
         .take_while(|c| c.is_ascii_digit() || *c == '.')
         .collect();
-    num.parse::<f32>().ok().map(|f| f.round().max(0.0) as u32).unwrap_or(0)
+    num.parse::<f32>()
+        .ok()
+        .map(|f| f.round().max(0.0) as u32)
+        .unwrap_or(0)
+}
+
+fn parse_attr_css_length(val: Option<&String>) -> CssLength {
+    let Some(s) = val else {
+        return CssLength::absent();
+    };
+    let trimmed = s.trim();
+    if let Some(len) = parse_css_length(&trimmed.to_ascii_lowercase(), false) {
+        return len;
+    }
+    if let Ok(px) = trimmed.parse::<f32>() {
+        if px > 0.0 {
+            return CssLength::new(CssLengthUnit::Px, (px * 100.0).round() as i32);
+        }
+    }
+    CssLength::absent()
+}
+
+fn parse_span_attr(val: Option<&String>) -> u16 {
+    val.and_then(|s| s.trim().parse::<u16>().ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
+fn parse_dir_attr(val: Option<&String>) -> Option<WritingDirection> {
+    match val?.trim().to_ascii_lowercase().as_str() {
+        "rtl" => Some(WritingDirection::Rtl),
+        "ltr" => Some(WritingDirection::Ltr),
+        _ => None,
+    }
+}
+
+fn parse_align_attr(val: Option<&String>) -> Option<TextAlign> {
+    match val?.trim().to_ascii_lowercase().as_str() {
+        "center" => Some(TextAlign::Center),
+        "right" | "end" => Some(TextAlign::End),
+        "left" | "start" => Some(TextAlign::Start),
+        "justify" => Some(TextAlign::Justify),
+        _ => None,
+    }
+}
+
+fn parse_table_scope(val: Option<&String>) -> TableHeaderScope {
+    match val.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("col") => TableHeaderScope::Col,
+        Some("row") => TableHeaderScope::Row,
+        Some("colgroup") => TableHeaderScope::ColGroup,
+        Some("rowgroup") => TableHeaderScope::RowGroup,
+        _ => TableHeaderScope::None,
+    }
+}
+
+#[derive(Debug, Clone)]
+enum ActiveLink {
+    External(String),
+    Internal {
+        chapter_index: i32,
+        anchor_id: String,
+        is_footnote: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,6 +587,372 @@ enum ContainerKind {
     Heading(u8),
     BlockQuote,
     ListItem,
+    Footnote,
+    FigCaption,
+}
+
+#[derive(Debug, Clone)]
+struct DomFrame {
+    node: ElementNode,
+    style: ComputedStyle,
+    pushed_inline_style: bool,
+    opened_wrapper_id: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+struct OpenWrapper {
+    group_id: u32,
+    parent_group_id: u32,
+    kind: LayoutGroupKind,
+    start_block: u32,
+    caption_block_index: i32,
+    style: ComputedStyle,
+    dir: WritingDirection,
+    figure_image_count: u32,
+}
+
+fn build_typography_record(
+    block_index: u32,
+    style: &ComputedStyle,
+    doc_direction: WritingDirection,
+) -> Option<TypographyRecord> {
+    let dir = if style.direction != WritingDirection::Inherit {
+        style.direction
+    } else {
+        doc_direction
+    };
+    let mut rec = TypographyRecord {
+        block_index,
+        ..TypographyRecord::default()
+    };
+    if let Some(fw) = style.font_weight {
+        rec.present_flags |= typography_flags::FONT_WEIGHT;
+        rec.font_weight = fw;
+    }
+    if let Some(italic) = style.font_style_italic {
+        rec.present_flags |= typography_flags::FONT_STYLE;
+        rec.font_style = if italic { 1 } else { 0 };
+    }
+    if style.font_size_explicit {
+        rec.present_flags |= typography_flags::FONT_SIZE;
+        rec.font_size_x100 = style.font_size_x100;
+    }
+    if style.line_height.is_present() {
+        rec.present_flags |= typography_flags::LINE_HEIGHT;
+        rec.line_height = style.line_height;
+    }
+    if let Some(align) = style.text_align {
+        rec.present_flags |= typography_flags::TEXT_ALIGN;
+        rec.text_align = align;
+    }
+    if style.direction_explicit {
+        rec.present_flags |= typography_flags::DIRECTION;
+        rec.direction = style.direction;
+    }
+    if style.text_indent.is_present() {
+        rec.present_flags |= typography_flags::TEXT_INDENT;
+        rec.text_indent = style.text_indent;
+    }
+    if style.margin_top.is_present() {
+        rec.present_flags |= typography_flags::MARGIN_TOP;
+        rec.margin_top = style.margin_top;
+    }
+    if style.margin_bottom.is_present() {
+        rec.present_flags |= typography_flags::MARGIN_BOTTOM;
+        rec.margin_bottom = style.margin_bottom;
+    }
+    let ms = style.effective_margin_start(dir);
+    if ms.is_present() {
+        rec.present_flags |= typography_flags::MARGIN_START;
+        rec.margin_start = ms;
+    }
+    let me = style.effective_margin_end(dir);
+    if me.is_present() {
+        rec.present_flags |= typography_flags::MARGIN_END;
+        rec.margin_end = me;
+    }
+    if let Some(deco) = style.text_decoration {
+        rec.present_flags |= typography_flags::TEXT_DECORATION;
+        rec.text_decoration = deco;
+    }
+    if rec.present_flags != 0 {
+        Some(rec)
+    } else {
+        None
+    }
+}
+
+fn compute_reducible_image_width(
+    wrappers: &[OpenWrapper],
+    img_width: CssLength,
+    img_max_width: CssLength,
+) -> (bool, CssLength) {
+    let mut current_pct: i32 = 10_000; // 100.00%
+    let mut current_px: Option<i32> = None;
+
+    for w in wrappers {
+        // Horizontal padding or border makes inner % depend on subtracted px -> non-reducible.
+        if w.style.has_nonzero_horizontal_padding()
+            || (w.style.border_width_px_x100 > 0 && w.style.border_style != BorderStyleKind::None)
+        {
+            return (false, CssLength::absent());
+        }
+        let constraint = if w.style.width.is_present() && w.style.width.unit != CssLengthUnit::Auto
+        {
+            w.style.width
+        } else if w.style.max_width.is_present() && w.style.max_width.unit != CssLengthUnit::Auto {
+            w.style.max_width
+        } else {
+            CssLength::absent()
+        };
+        match constraint.unit {
+            CssLengthUnit::Absent | CssLengthUnit::Auto => {}
+            CssLengthUnit::Percent => {
+                if constraint.value_x100 <= 0 {
+                    return (false, CssLength::absent());
+                }
+                if let Some(px) = current_px {
+                    current_px = Some(((px as i64 * constraint.value_x100 as i64) / 10_000) as i32);
+                } else {
+                    current_pct =
+                        ((current_pct as i64 * constraint.value_x100 as i64) / 10_000) as i32;
+                }
+            }
+            CssLengthUnit::Px => {
+                if constraint.value_x100 <= 0 {
+                    return (false, CssLength::absent());
+                }
+                if let Some(px) = current_px {
+                    current_px = Some(px.min(constraint.value_x100));
+                } else if current_pct == 10_000 {
+                    current_px = Some(constraint.value_x100);
+                } else {
+                    return (false, CssLength::absent());
+                }
+            }
+            _ => return (false, CssLength::absent()),
+        }
+    }
+
+    let img_constraint = if img_width.is_present() && img_width.unit != CssLengthUnit::Auto {
+        img_width
+    } else if img_max_width.is_present() && img_max_width.unit != CssLengthUnit::Auto {
+        img_max_width
+    } else {
+        CssLength::absent()
+    };
+
+    match img_constraint.unit {
+        CssLengthUnit::Percent => {
+            if img_constraint.value_x100 <= 0 {
+                return (false, CssLength::absent());
+            }
+            if let Some(px) = current_px {
+                let eff = ((px as i64 * img_constraint.value_x100 as i64) / 10_000) as i32;
+                (true, CssLength::new(CssLengthUnit::Px, eff))
+            } else {
+                let eff = ((current_pct as i64 * img_constraint.value_x100 as i64) / 10_000) as i32;
+                (true, CssLength::new(CssLengthUnit::Percent, eff))
+            }
+        }
+        CssLengthUnit::Px => {
+            if img_constraint.value_x100 <= 0 {
+                return (false, CssLength::absent());
+            }
+            if let Some(px) = current_px {
+                (
+                    true,
+                    CssLength::new(CssLengthUnit::Px, px.min(img_constraint.value_x100)),
+                )
+            } else if current_pct == 10_000 {
+                (true, img_constraint)
+            } else {
+                (false, CssLength::absent())
+            }
+        }
+        CssLengthUnit::Em | CssLengthUnit::Rem => {
+            if current_px.is_none() && current_pct == 10_000 {
+                (true, img_constraint)
+            } else {
+                (false, CssLength::absent())
+            }
+        }
+        CssLengthUnit::Absent | CssLengthUnit::Auto => {
+            if let Some(px) = current_px {
+                (true, CssLength::new(CssLengthUnit::Px, px))
+            } else if current_pct < 10_000 {
+                (true, CssLength::new(CssLengthUnit::Percent, current_pct))
+            } else {
+                (false, CssLength::absent())
+            }
+        }
+        _ => (false, CssLength::absent()),
+    }
+}
+
+fn build_image_size_record(
+    block_index: u32,
+    img_style: &ComputedStyle,
+    attrs: &HashMap<String, String>,
+    wrappers: &[OpenWrapper],
+    emit_groups: bool,
+) -> Option<ImageSizeRecord> {
+    let width = if img_style.width.is_present() {
+        img_style.width
+    } else {
+        parse_attr_css_length(attrs.get("width"))
+    };
+    let height = if img_style.height.is_present() {
+        img_style.height
+    } else {
+        parse_attr_css_length(attrs.get("height"))
+    };
+    let max_width = img_style.max_width;
+    let max_height = img_style.max_height;
+
+    let containing_group_id = if emit_groups {
+        wrappers.last().map(|w| w.group_id).unwrap_or(0)
+    } else {
+        0
+    };
+    let (has_reducible, reducible_width) =
+        compute_reducible_image_width(wrappers, width, max_width);
+
+    if !width.is_present()
+        && !max_width.is_present()
+        && !height.is_present()
+        && !max_height.is_present()
+        && containing_group_id == 0
+        && !has_reducible
+    {
+        return None;
+    }
+
+    let aspect_policy = if width.is_present() && height.unit == CssLengthUnit::Auto {
+        ImageAspectPolicy::PreserveWidth
+    } else if height.is_present() && width.unit == CssLengthUnit::Auto {
+        ImageAspectPolicy::PreserveHeight
+    } else if (width.is_present() || max_width.is_present())
+        && (height.is_present() || max_height.is_present())
+    {
+        ImageAspectPolicy::Contain
+    } else {
+        ImageAspectPolicy::Intrinsic
+    };
+
+    Some(ImageSizeRecord {
+        block_index,
+        containing_group_id,
+        width,
+        max_width,
+        height,
+        max_height,
+        aspect_policy,
+        has_reducible_content_width: has_reducible,
+        reducible_content_width: reducible_width,
+    })
+}
+
+fn resolve_link(
+    attrs: &HashMap<String, String>,
+    chapter_index: u32,
+    chapter_href: &str,
+    link_ctx: &HtmlLinkContext<'_>,
+) -> Option<ActiveLink> {
+    let epub_type = attrs
+        .get("epub:type")
+        .or_else(|| attrs.get("type"))
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let role = attrs
+        .get("role")
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let class_lower = attrs
+        .get("class")
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mut is_footnote = epub_type.split_whitespace().any(|t| t == "noteref")
+        || role.split_whitespace().any(|r| r == "doc-noteref")
+        || class_lower.contains("noteref")
+        || class_lower.contains("footnote");
+
+    // MOBI filepos="000012345" attribute
+    if let Some(fp_str) = attrs.get("filepos") {
+        if let Ok(fp) = fp_str.trim().parse::<usize>() {
+            if let Some(ranges) = link_ctx.filepos_chapters {
+                let target_ch = resolve_filepos_chapter(ranges, fp);
+                return Some(ActiveLink::Internal {
+                    chapter_index: target_ch,
+                    anchor_id: format!("filepos-{fp}"),
+                    is_footnote,
+                });
+            }
+        }
+    }
+
+    let raw_href = attrs.get("href")?.trim();
+    if raw_href.is_empty() {
+        return None;
+    }
+    let lower = raw_href.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("tel:")
+    {
+        return Some(ActiveLink::External(raw_href.to_string()));
+    }
+
+    // Same-chapter fragment link `#anchor`
+    if let Some(anchor) = raw_href.strip_prefix('#') {
+        let anchor_lower = anchor.to_ascii_lowercase();
+        if anchor_lower.starts_with("fn") || anchor_lower.starts_with("note") {
+            is_footnote = true;
+        }
+        return Some(ActiveLink::Internal {
+            chapter_index: chapter_index as i32,
+            anchor_id: anchor.to_string(),
+            is_footnote,
+        });
+    }
+
+    // Cross-chapter link (e.g. `ch02.xhtml#sec1` or `../text/notes.xhtml#fn3`)
+    if let Some(href_map) = link_ctx.href_to_chapter {
+        let (file_part, anchor_id) = match raw_href.split_once('#') {
+            Some((f, a)) => (f, a.to_string()),
+            None => (raw_href, String::new()),
+        };
+        let resolved = resolve_relative_path(chapter_href, file_part);
+        if let Some(&target_ch) = href_map.get(&resolved) {
+            let anchor_lower = anchor_id.to_ascii_lowercase();
+            if anchor_lower.starts_with("fn") || anchor_lower.starts_with("note") {
+                is_footnote = true;
+            }
+            return Some(ActiveLink::Internal {
+                chapter_index: target_ch,
+                anchor_id,
+                is_footnote,
+            });
+        }
+    }
+
+    Some(ActiveLink::External(raw_href.to_string()))
+}
+
+fn resolve_filepos_chapter(ranges: &[(usize, i32)], filepos: usize) -> i32 {
+    if ranges.is_empty() {
+        return 0;
+    }
+    let mut best = ranges[0].1;
+    for &(start_off, ch_idx) in ranges {
+        if start_off <= filepos {
+            best = ch_idx;
+        } else {
+            break;
+        }
+    }
+    best
 }
 
 /// Parse an XHTML / HTML5 chapter into a portable `ChapterIr` using default capabilities.
@@ -354,21 +979,107 @@ pub fn parse_html_to_chapter_with_caps(
     fallback_title: &str,
     caps: RendererCapabilities,
 ) -> ChapterIr {
-    let mut class_rules: HashMap<String, CssRule> = HashMap::new();
+    parse_html_to_chapter_with_links(
+        html,
+        chapter_index,
+        href,
+        fallback_title,
+        caps,
+        &HtmlLinkContext::default(),
+    )
+}
+
+/// Parse an XHTML / HTML5 chapter into a portable `ChapterIr` with capability negotiation
+/// and internal link resolution context.
+pub fn parse_html_to_chapter_with_links(
+    html: &str,
+    chapter_index: u32,
+    href: &str,
+    fallback_title: &str,
+    caps: RendererCapabilities,
+    link_ctx: &HtmlLinkContext<'_>,
+) -> ChapterIr {
+    let layout_ctx = HtmlLayoutContext {
+        link_ctx: HtmlLinkContext {
+            href_to_chapter: link_ctx.href_to_chapter,
+            filepos_chapters: link_ctx.filepos_chapters,
+        },
+        linked_stylesheets: &[],
+        saw_remote_stylesheet: false,
+        feature_mask: 0,
+    };
+    let (chapter, _) = parse_html_to_chapter_with_layout(
+        html,
+        chapter_index,
+        href,
+        fallback_title,
+        caps,
+        &layout_ctx,
+    );
+    chapter
+}
+
+/// Parse an XHTML / HTML5 chapter into a canonical `ChapterIr` and optional `ChapterLayoutExt`
+/// governed by `layout_ctx.feature_mask`.
+///
+/// The returned `ChapterIr` is strictly independent of `feature_mask` (except that linked CSS
+/// visibility rules are evaluated consistently for all masks).
+pub fn parse_html_to_chapter_with_layout(
+    html: &str,
+    chapter_index: u32,
+    href: &str,
+    fallback_title: &str,
+    caps: RendererCapabilities,
+    layout_ctx: &HtmlLayoutContext<'_>,
+) -> (ChapterIr, Option<ChapterLayoutExt>) {
+    let feature_mask = layout_ctx.feature_mask & layout_features::ALL;
+    let emit_typography = (feature_mask & layout_features::TYPOGRAPHY) != 0;
+    let emit_groups = (feature_mask & layout_features::GROUPS) != 0;
+    let emit_image_size = (feature_mask & layout_features::IMAGE_SIZE) != 0;
+    let emit_table_headers = (feature_mask & layout_features::TABLE_HEADERS) != 0;
+
+    // Seed chapter CSS rules with pre-loaded linked stylesheets (capped at MAX_RULES_PER_CHAPTER).
+    let mut rules: Vec<CssStyleRule> = layout_ctx
+        .linked_stylesheets
+        .iter()
+        .take(MAX_RULES_PER_CHAPTER)
+        .cloned()
+        .collect();
+    let mut css_order: u32 = rules
+        .last()
+        .map(|r| r.order.saturating_add(1))
+        .unwrap_or(0);
+
     let mut blocks: Vec<Block> = Vec::new();
     let mut chapter_title = fallback_title.to_string();
     let mut fallback_reason = FallbackReason::None;
     let mut fallback_detail = String::new();
+    let mut doc_direction = WritingDirection::Inherit;
+
+    let mut typography_records: Vec<TypographyRecord> = Vec::new();
+    let mut finished_groups: Vec<GroupRecord> = Vec::new();
+    let mut image_size_records: Vec<ImageSizeRecord> = Vec::new();
+    let mut table_header_records: Vec<TableHeaderRecord> = Vec::new();
+    let mut chapter_unsupported_flags: u32 = if layout_ctx.saw_remote_stylesheet {
+        unsupported_layout_flags::REMOTE_STYLESHEET
+    } else {
+        0
+    };
 
     let mut cur_kind = ContainerKind::Paragraph;
     let mut cur_id = String::new();
     let mut cur_marker = String::new();
     let mut cur_depth: u8 = 0;
     let mut cur_block_style = BlockStyle::default();
+    let mut cur_computed_style: Option<ComputedStyle> = None;
     let mut cur_inlines: Vec<Inline> = Vec::new();
 
+    let mut dom_stack: Vec<DomFrame> = Vec::new();
+    let mut wrapper_stack: Vec<OpenWrapper> = Vec::new();
+    let mut next_group_id: u32 = 1;
+
     let mut style_stack: Vec<InlineStyle> = vec![InlineStyle::default()];
-    let mut link_stack: Vec<Option<String>> = vec![None];
+    let mut link_stack: Vec<Option<ActiveLink>> = vec![None];
     let mut list_stack: Vec<(bool, u32)> = Vec::new(); // (is_ordered, counter)
     let mut skip_depth: usize = 0;
     let mut hidden_depth: usize = 0;
@@ -380,13 +1091,31 @@ pub fn parse_html_to_chapter_with_caps(
     let mut pre_buf = String::new();
     let mut pre_id = String::new();
     let mut in_blockquote: usize = 0;
+    let mut in_footnote_aside: usize = 0;
+    let mut footnote_id = String::new();
+    let mut in_figure = false;
+    let mut figure_image_block_idx: Option<usize> = None;
+    let mut figure_image_count: u32 = 0;
+
+    // Rich table state
     let mut in_table = false;
-    let mut table_rows: Vec<Vec<String>> = Vec::new();
-    let mut cur_row: Vec<String> = Vec::new();
-    let mut cur_cell = String::new();
+    let mut in_thead = false;
+    let mut table_id = String::new();
+    let mut table_rows: Vec<TableRow> = Vec::new();
+    let mut table_header_cells: Vec<TableCellHeaderMeta> = Vec::new();
+    let mut table_has_any_header = false;
+    let mut cur_row_cells: Vec<TableCell> = Vec::new();
+    let mut cur_row_is_header = false;
     let mut in_cell = false;
+    let mut cur_cell_inlines: Vec<Inline> = Vec::new();
+    let mut cur_cell_col_span: u16 = 1;
+    let mut cur_cell_row_span: u16 = 1;
+    let mut cur_cell_align = TextAlign::Inherit;
+
+    // Ruby state
     let mut in_ruby = false;
     let mut in_rt = false;
+    let mut in_rp = false;
     let mut ruby_base = String::new();
     let mut ruby_rt = String::new();
 
@@ -407,29 +1136,87 @@ pub fn parse_html_to_chapter_with_caps(
     let mut math_display = false;
 
     let flush_current = |blocks: &mut Vec<Block>,
+                         typography_records: &mut Vec<TypographyRecord>,
+                         wrapper_stack: &mut Vec<OpenWrapper>,
                          cur_kind: &mut ContainerKind,
                          cur_id: &mut String,
                          cur_marker: &mut String,
                          cur_depth: &mut u8,
                          cur_block_style: &mut BlockStyle,
+                         cur_computed_style: &mut Option<ComputedStyle>,
                          cur_inlines: &mut Vec<Inline>,
                          chapter_title: &mut String,
-                         in_blockquote: usize| {
+                         in_blockquote: usize,
+                         in_footnote_aside: usize,
+                         footnote_id: &mut String,
+                         figure_image_block_idx: Option<usize>,
+                         figure_image_count: u32,
+                         doc_direction: WritingDirection,
+                         emit_typography: bool| {
         trim_inlines(cur_inlines);
         if cur_inlines.is_empty() {
             cur_id.clear();
             *cur_block_style = BlockStyle::default();
+            *cur_computed_style = None;
             return;
         }
         let inlines = std::mem::take(cur_inlines);
         let id = std::mem::take(cur_id);
-        let style = *cur_block_style;
+        let mut style = *cur_block_style;
+        if style.direction == WritingDirection::Inherit && doc_direction != WritingDirection::Inherit
+        {
+            style.direction = doc_direction;
+        }
         *cur_block_style = BlockStyle::default();
-        let effective_kind = if in_blockquote > 0 && *cur_kind == ContainerKind::Paragraph {
+        let computed = cur_computed_style.take();
+
+        if *cur_kind == ContainerKind::FigCaption {
+            // Single-image figure: fold caption onto Block::Image.caption (matches v3 baseline, rendered once).
+            if figure_image_count == 1 {
+                if let Some(img_idx) = figure_image_block_idx {
+                    if let Some(Block::Image { caption, .. }) = blocks.get_mut(img_idx) {
+                        let mut cap_text = String::new();
+                        for inl in &inlines {
+                            inl.plain_text_into(&mut cap_text);
+                        }
+                        let cap_trimmed = cap_text.trim();
+                        if !cap_trimmed.is_empty() {
+                            *caption = cap_trimmed.to_string();
+                            return;
+                        }
+                    }
+                }
+            }
+            let block_idx = blocks.len() as u32;
+            blocks.push(Block::Paragraph { id, style, inlines });
+            if let Some(fig_wrapper) = wrapper_stack
+                .iter_mut()
+                .rev()
+                .find(|w| w.kind == LayoutGroupKind::Figure)
+            {
+                if fig_wrapper.caption_block_index < 0 {
+                    fig_wrapper.caption_block_index = block_idx as i32;
+                }
+            }
+            if emit_typography {
+                if let Some(ref comp) = computed {
+                    if let Some(rec) = build_typography_record(block_idx, comp, doc_direction) {
+                        typography_records.push(rec);
+                    }
+                }
+            }
+            return;
+        }
+
+        let effective_kind = if in_footnote_aside > 0 && *cur_kind == ContainerKind::Paragraph {
+            ContainerKind::Footnote
+        } else if in_blockquote > 0 && *cur_kind == ContainerKind::Paragraph {
             ContainerKind::BlockQuote
         } else {
             *cur_kind
         };
+
+        let block_idx = blocks.len() as u32;
         match effective_kind {
             ContainerKind::Heading(level) => {
                 if chapter_title.is_empty() {
@@ -456,11 +1243,7 @@ pub fn parse_html_to_chapter_with_caps(
                 blocks.push(Block::BlockQuote { id, style, inlines });
             }
             ContainerKind::ListItem => {
-                let marker = if cur_marker.is_empty() {
-                    "•".to_string()
-                } else {
-                    std::mem::take(cur_marker)
-                };
+                let marker = std::mem::take(cur_marker);
                 blocks.push(Block::ListItem {
                     id,
                     marker,
@@ -468,6 +1251,75 @@ pub fn parse_html_to_chapter_with_caps(
                     style,
                     inlines,
                 });
+            }
+            ContainerKind::Footnote => {
+                let fn_id = if !id.is_empty() {
+                    id
+                } else {
+                    std::mem::take(footnote_id)
+                };
+                let label = fn_id.clone();
+                blocks.push(Block::Footnote {
+                    id: fn_id,
+                    label,
+                    inlines,
+                });
+            }
+            ContainerKind::FigCaption => {
+                blocks.push(Block::Paragraph { id, style, inlines });
+            }
+        }
+
+        if emit_typography {
+            if let Some(ref comp) = computed {
+                if let Some(rec) = build_typography_record(block_idx, comp, doc_direction) {
+                    typography_records.push(rec);
+                }
+            }
+        }
+    };
+
+    let close_wrapper_if_id = |wrapper_id: u32,
+                               wrapper_stack: &mut Vec<OpenWrapper>,
+                               finished_groups: &mut Vec<GroupRecord>,
+                               block_len: usize,
+                               emit_groups: bool| {
+        if let Some(pos) = wrapper_stack
+            .iter()
+            .rposition(|w| w.group_id == wrapper_id)
+        {
+            // Close this wrapper and any unclosed nested wrappers above it to guarantee non-crossing ranges.
+            while wrapper_stack.len() > pos {
+                let w = wrapper_stack.pop().unwrap();
+                let end_block = block_len as u32;
+                if emit_groups && end_block > w.start_block {
+                    let align = if w.style.is_horizontally_centered_by_margin() {
+                        TextAlign::Center
+                    } else {
+                        w.style.text_align.unwrap_or(TextAlign::Inherit)
+                    };
+                    finished_groups.push(GroupRecord {
+                        group_id: w.group_id,
+                        parent_group_id: w.parent_group_id,
+                        kind: w.kind,
+                        start_block: w.start_block,
+                        end_block_exclusive: end_block,
+                        caption_block_index: w.caption_block_index,
+                        align,
+                        width: w.style.width,
+                        max_width: w.style.max_width,
+                        padding_top: w.style.padding_top,
+                        padding_bottom: w.style.padding_bottom,
+                        padding_start: w.style.effective_padding_start(w.dir),
+                        padding_end: w.style.effective_padding_end(w.dir),
+                        margin_top: w.style.margin_top,
+                        margin_bottom: w.style.margin_bottom,
+                        border_width_px_x100: w.style.border_width_px_x100,
+                        border_style: w.style.border_style,
+                        border_color_argb: w.style.border_color_argb,
+                        background_color_argb: w.style.background_color_argb,
+                    });
+                }
             }
         }
     };
@@ -479,7 +1331,6 @@ pub fn parse_html_to_chapter_with_caps(
     while pos < len {
         if bytes[pos] == b'<' {
             let tag_start_pos = pos;
-            // Comment or CDATA or DOCTYPE
             if html[pos..].starts_with("<!--") {
                 if let Some(end) = html[pos + 4..].find("-->") {
                     pos += 4 + end + 3;
@@ -495,11 +1346,16 @@ pub fn parse_html_to_chapter_with_caps(
                         if in_pre {
                             pre_buf.push_str(text);
                         } else if skip_depth == 0 {
+                            let target = if in_table && in_cell {
+                                &mut cur_cell_inlines
+                            } else {
+                                &mut cur_inlines
+                            };
                             push_inline_text(
-                                &mut cur_inlines,
+                                target,
                                 text,
                                 *style_stack.last().unwrap(),
-                                link_stack.last().and_then(|l| l.as_deref()),
+                                link_stack.last().and_then(|l| l.as_ref()),
                             );
                         }
                     }
@@ -518,7 +1374,7 @@ pub fn parse_html_to_chapter_with_caps(
                 continue;
             }
             let is_closing = trimmed.starts_with('/');
-            let is_self_closing = !is_closing && trimmed.ends_with('/');
+            let is_self_closing_syntax = !is_closing && trimmed.ends_with('/');
             let tag_inner = trimmed
                 .trim_start_matches('/')
                 .trim_end_matches('/')
@@ -528,6 +1384,7 @@ pub fn parse_html_to_chapter_with_caps(
                 continue;
             }
             let local_tag = tag_name.rsplit(':').next().unwrap_or(tag_name.as_str());
+            let is_self_closing = is_self_closing_syntax || (!is_closing && is_void_html_tag(&tag_name));
 
             // Inside hidden subtree (display:none / visibility:hidden / hidden attr)
             if hidden_depth > 0 {
@@ -547,17 +1404,26 @@ pub fn parse_html_to_chapter_with_caps(
                         if math_depth == 0 {
                             let math_xml = html[math_start_pos..pos].trim().to_string();
                             if caps.supports_math && !math_xml.is_empty() {
-                                if math_display {
+                                if math_display && !in_cell {
                                     flush_current(
                                         &mut blocks,
+                                        &mut typography_records,
+                                        &mut wrapper_stack,
                                         &mut cur_kind,
                                         &mut cur_id,
                                         &mut cur_marker,
                                         &mut cur_depth,
                                         &mut cur_block_style,
+                                        &mut cur_computed_style,
                                         &mut cur_inlines,
                                         &mut chapter_title,
                                         in_blockquote,
+                                        in_footnote_aside,
+                                        &mut footnote_id,
+                                        figure_image_block_idx,
+                                        figure_image_count,
+                                        doc_direction,
+                                        emit_typography,
                                     );
                                     blocks.push(Block::Math {
                                         id: std::mem::take(&mut math_id),
@@ -566,7 +1432,12 @@ pub fn parse_html_to_chapter_with_caps(
                                         source: math_xml,
                                     });
                                 } else {
-                                    cur_inlines.push(Inline::Math {
+                                    let target = if in_table && in_cell {
+                                        &mut cur_cell_inlines
+                                    } else {
+                                        &mut cur_inlines
+                                    };
+                                    target.push(Inline::Math {
                                         format: MathFormat::MathMl,
                                         source: math_xml,
                                     });
@@ -594,29 +1465,51 @@ pub fn parse_html_to_chapter_with_caps(
                                 if let Some(img_blk) = svg_image_block.take() {
                                     flush_current(
                                         &mut blocks,
+                                        &mut typography_records,
+                                        &mut wrapper_stack,
                                         &mut cur_kind,
                                         &mut cur_id,
                                         &mut cur_marker,
                                         &mut cur_depth,
                                         &mut cur_block_style,
+                                        &mut cur_computed_style,
                                         &mut cur_inlines,
                                         &mut chapter_title,
                                         in_blockquote,
+                                        in_footnote_aside,
+                                        &mut footnote_id,
+                                        figure_image_block_idx,
+                                        figure_image_count,
+                                        doc_direction,
+                                        emit_typography,
                                     );
+                                    if in_figure {
+                                        figure_image_block_idx = Some(blocks.len());
+                                        figure_image_count += 1;
+                                    }
                                     blocks.push(img_blk);
                                 }
                             } else if caps.supports_svg {
                                 let svg_xml = html[svg_start_pos..pos].trim().to_string();
                                 flush_current(
                                     &mut blocks,
+                                    &mut typography_records,
+                                    &mut wrapper_stack,
                                     &mut cur_kind,
                                     &mut cur_id,
                                     &mut cur_marker,
                                     &mut cur_depth,
                                     &mut cur_block_style,
+                                    &mut cur_computed_style,
                                     &mut cur_inlines,
                                     &mut chapter_title,
                                     in_blockquote,
+                                    in_footnote_aside,
+                                    &mut footnote_id,
+                                    figure_image_block_idx,
+                                    figure_image_count,
+                                    doc_direction,
+                                    emit_typography,
                                 );
                                 blocks.push(Block::Svg {
                                     id: std::mem::take(&mut svg_id),
@@ -677,7 +1570,16 @@ pub fn parse_html_to_chapter_with_caps(
 
             if in_style {
                 if is_closing && tag_name == "style" {
-                    parse_style_sheet(&style_buf, &mut class_rules);
+                    let parsed = parse_stylesheet(&style_buf, &mut css_order);
+                    if parsed.saw_remote_import {
+                        chapter_unsupported_flags |= unsupported_layout_flags::REMOTE_STYLESHEET;
+                    }
+                    for r in parsed.rules {
+                        if rules.len() >= MAX_RULES_PER_CHAPTER {
+                            break;
+                        }
+                        rules.push(r);
+                    }
                     style_buf.clear();
                     in_style = false;
                 }
@@ -714,32 +1616,107 @@ pub fn parse_html_to_chapter_with_caps(
                             in_pre = false;
                         }
                     }
-                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "div" | "section"
-                    | "article" | "header" | "footer" | "figcaption" | "li" => {
+                    "figure" => {
                         flush_current(
                             &mut blocks,
+                            &mut typography_records,
+                            &mut wrapper_stack,
                             &mut cur_kind,
                             &mut cur_id,
                             &mut cur_marker,
                             &mut cur_depth,
                             &mut cur_block_style,
+                            &mut cur_computed_style,
                             &mut cur_inlines,
                             &mut chapter_title,
                             in_blockquote,
+                            in_footnote_aside,
+                            &mut footnote_id,
+                            figure_image_block_idx,
+                            figure_image_count,
+                            doc_direction,
+                            emit_typography,
                         );
+                        in_figure = false;
+                        figure_image_block_idx = None;
+                        figure_image_count = 0;
                         cur_kind = ContainerKind::Paragraph;
+                    }
+                    "aside" => {
+                        flush_current(
+                            &mut blocks,
+                            &mut typography_records,
+                            &mut wrapper_stack,
+                            &mut cur_kind,
+                            &mut cur_id,
+                            &mut cur_marker,
+                            &mut cur_depth,
+                            &mut cur_block_style,
+                            &mut cur_computed_style,
+                            &mut cur_inlines,
+                            &mut chapter_title,
+                            in_blockquote,
+                            in_footnote_aside,
+                            &mut footnote_id,
+                            figure_image_block_idx,
+                            figure_image_count,
+                            doc_direction,
+                            emit_typography,
+                        );
+                        if in_footnote_aside > 0 {
+                            in_footnote_aside -= 1;
+                            if in_footnote_aside == 0 {
+                                footnote_id.clear();
+                            }
+                        }
+                        cur_kind = ContainerKind::Paragraph;
+                    }
+                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "div" | "section"
+                    | "article" | "header" | "footer" | "figcaption" | "li" | "dt" | "dd" => {
+                        if !in_table {
+                            flush_current(
+                                &mut blocks,
+                                &mut typography_records,
+                                &mut wrapper_stack,
+                                &mut cur_kind,
+                                &mut cur_id,
+                                &mut cur_marker,
+                                &mut cur_depth,
+                                &mut cur_block_style,
+                                &mut cur_computed_style,
+                                &mut cur_inlines,
+                                &mut chapter_title,
+                                in_blockquote,
+                                in_footnote_aside,
+                                &mut footnote_id,
+                                figure_image_block_idx,
+                                figure_image_count,
+                                doc_direction,
+                                emit_typography,
+                            );
+                            cur_kind = ContainerKind::Paragraph;
+                        }
                     }
                     "blockquote" => {
                         flush_current(
                             &mut blocks,
+                            &mut typography_records,
+                            &mut wrapper_stack,
                             &mut cur_kind,
                             &mut cur_id,
                             &mut cur_marker,
                             &mut cur_depth,
                             &mut cur_block_style,
+                            &mut cur_computed_style,
                             &mut cur_inlines,
                             &mut chapter_title,
                             in_blockquote,
+                            in_footnote_aside,
+                            &mut footnote_id,
+                            figure_image_block_idx,
+                            figure_image_count,
+                            doc_direction,
+                            emit_typography,
                         );
                         in_blockquote = in_blockquote.saturating_sub(1);
                         cur_kind = ContainerKind::Paragraph;
@@ -747,24 +1724,53 @@ pub fn parse_html_to_chapter_with_caps(
                     "ul" | "ol" => {
                         flush_current(
                             &mut blocks,
+                            &mut typography_records,
+                            &mut wrapper_stack,
                             &mut cur_kind,
                             &mut cur_id,
                             &mut cur_marker,
                             &mut cur_depth,
                             &mut cur_block_style,
+                            &mut cur_computed_style,
                             &mut cur_inlines,
                             &mut chapter_title,
                             in_blockquote,
+                            in_footnote_aside,
+                            &mut footnote_id,
+                            figure_image_block_idx,
+                            figure_image_count,
+                            doc_direction,
+                            emit_typography,
                         );
                         list_stack.pop();
                         cur_kind = ContainerKind::Paragraph;
                     }
+                    "thead" => {
+                        in_thead = false;
+                    }
                     "table" => {
                         if in_table {
-                            if !cur_row.is_empty() {
-                                table_rows.push(std::mem::take(&mut cur_row));
+                            if in_cell {
+                                trim_inlines(&mut cur_cell_inlines);
+                                cur_row_cells.push(TableCell {
+                                    inlines: std::mem::take(&mut cur_cell_inlines),
+                                    col_span: cur_cell_col_span,
+                                    row_span: cur_cell_row_span,
+                                    align: cur_cell_align,
+                                });
                             }
-                            let max_cols = table_rows.iter().map(|r| r.len()).max().unwrap_or(0);
+                            if !cur_row_cells.is_empty() {
+                                table_rows.push(TableRow {
+                                    is_header: cur_row_is_header || in_thead,
+                                    cells: std::mem::take(&mut cur_row_cells),
+                                });
+                                cur_row_is_header = false;
+                            }
+                            let max_cols = table_rows
+                                .iter()
+                                .map(|r| r.cells.iter().map(|c| c.col_span as usize).sum::<usize>())
+                                .max()
+                                .unwrap_or(0);
                             if caps.max_table_columns > 0
                                 && max_cols > caps.max_table_columns as usize
                                 && fallback_reason == FallbackReason::None
@@ -773,32 +1779,80 @@ pub fn parse_html_to_chapter_with_caps(
                                 fallback_detail = format!("Wide table with {max_cols} columns");
                             }
                             if !table_rows.is_empty() {
+                                let tbl_block_idx = blocks.len() as u32;
                                 blocks.push(Block::Table {
-                                    id: String::new(),
+                                    id: std::mem::take(&mut table_id),
                                     rows: std::mem::take(&mut table_rows),
                                 });
+                                if emit_table_headers {
+                                    table_header_records.push(TableHeaderRecord {
+                                        block_index: tbl_block_idx,
+                                        has_any_header: table_has_any_header,
+                                        cells: std::mem::take(&mut table_header_cells),
+                                    });
+                                }
                             }
+                            table_header_cells.clear();
+                            table_has_any_header = false;
                             in_table = false;
+                            in_thead = false;
                             in_cell = false;
                         }
                     }
                     "tr" => {
                         if in_table {
                             if in_cell {
-                                cur_row.push(cur_cell.trim().to_string());
-                                cur_cell.clear();
+                                trim_inlines(&mut cur_cell_inlines);
+                                cur_row_cells.push(TableCell {
+                                    inlines: std::mem::take(&mut cur_cell_inlines),
+                                    col_span: cur_cell_col_span,
+                                    row_span: cur_cell_row_span,
+                                    align: cur_cell_align,
+                                });
                                 in_cell = false;
                             }
-                            if !cur_row.is_empty() {
-                                table_rows.push(std::mem::take(&mut cur_row));
+                            if !cur_row_cells.is_empty() {
+                                table_rows.push(TableRow {
+                                    is_header: cur_row_is_header || in_thead,
+                                    cells: std::mem::take(&mut cur_row_cells),
+                                });
                             }
+                            cur_row_is_header = false;
                         }
                     }
                     "td" | "th" => {
                         if in_table && in_cell {
-                            cur_row.push(cur_cell.trim().to_string());
-                            cur_cell.clear();
+                            trim_inlines(&mut cur_cell_inlines);
+                            cur_row_cells.push(TableCell {
+                                inlines: std::mem::take(&mut cur_cell_inlines),
+                                col_span: cur_cell_col_span,
+                                row_span: cur_cell_row_span,
+                                align: cur_cell_align,
+                            });
                             in_cell = false;
+                        }
+                    }
+                    "rp" => {
+                        in_rp = false;
+                    }
+                    "rt" => {
+                        if in_ruby && in_rt {
+                            let base = ruby_base.trim().to_string();
+                            let ann = ruby_rt.trim().to_string();
+                            if !base.is_empty() {
+                                let target = if in_table && in_cell {
+                                    &mut cur_cell_inlines
+                                } else {
+                                    &mut cur_inlines
+                                };
+                                target.push(Inline::Ruby {
+                                    base,
+                                    annotation: ann,
+                                });
+                            }
+                            ruby_base.clear();
+                            ruby_rt.clear();
+                            in_rt = false;
                         }
                     }
                     "ruby" => {
@@ -806,7 +1860,12 @@ pub fn parse_html_to_chapter_with_caps(
                             let base = ruby_base.trim().to_string();
                             let ann = ruby_rt.trim().to_string();
                             if !base.is_empty() {
-                                cur_inlines.push(Inline::Ruby {
+                                let target = if in_table && in_cell {
+                                    &mut cur_cell_inlines
+                                } else {
+                                    &mut cur_inlines
+                                };
+                                target.push(Inline::Ruby {
                                     base,
                                     annotation: ann,
                                 });
@@ -815,24 +1874,34 @@ pub fn parse_html_to_chapter_with_caps(
                             ruby_rt.clear();
                             in_ruby = false;
                             in_rt = false;
+                            in_rp = false;
                         }
-                    }
-                    "rt" => {
-                        in_rt = false;
                     }
                     "a" => {
                         if link_stack.len() > 1 {
                             link_stack.pop();
                         }
                     }
-                    "b" | "strong" | "i" | "em" | "cite" | "u" | "ins" | "s" | "del"
-                    | "strike" | "code" | "tt" | "kbd" | "sup" | "sub" | "span" | "small"
-                    | "font" => {
-                        if style_stack.len() > 1 {
+                    _ => {}
+                }
+
+                // Pop matching DOM frame(s) and close any wrappers / inline styles they opened.
+                if let Some(match_idx) = dom_stack.iter().rposition(|f| f.node.tag == tag_name) {
+                    while dom_stack.len() > match_idx {
+                        let frame = dom_stack.pop().unwrap();
+                        if frame.pushed_inline_style && style_stack.len() > 1 {
                             style_stack.pop();
                         }
+                        if let Some(wid) = frame.opened_wrapper_id {
+                            close_wrapper_if_id(
+                                wid,
+                                &mut wrapper_stack,
+                                &mut finished_groups,
+                                blocks.len(),
+                                emit_groups,
+                            );
+                        }
                     }
-                    _ => {}
                 }
                 continue;
             }
@@ -877,24 +1946,75 @@ pub fn parse_html_to_chapter_with_caps(
                 continue;
             }
 
-            // Compute CSS rule from class + inline style early so hidden subtrees are skipped
-            let mut css = CssRule::default();
-            if let Some(cls) = attrs.get("class") {
-                for name in cls.split_whitespace() {
-                    if let Some(r) = class_rules.get(name) {
-                        merge_css(&mut css, r);
-                    }
+            // Build ElementNode and resolve bounded CSS cascade against element stack
+            let el_node = ElementNode {
+                tag: tag_name.clone(),
+                id: attrs.get("id").filter(|s| !s.is_empty()).cloned(),
+                classes: attrs
+                    .get("class")
+                    .map(|c| c.split_whitespace().map(|s| s.to_string()).collect())
+                    .unwrap_or_default(),
+            };
+            let parent_style = dom_stack
+                .last()
+                .map(|f| f.style)
+                .unwrap_or_else(ComputedStyle::default);
+            let mut eval_nodes: Vec<ElementNode> =
+                dom_stack.iter().map(|f| f.node.clone()).collect();
+            eval_nodes.push(el_node.clone());
+            let mut el_style = resolve_element_style(
+                &rules,
+                &eval_nodes,
+                attrs.get("style").map(|s| s.as_str()),
+                &parent_style,
+                doc_direction,
+            );
+
+            // Honor HTML `dir` attribute as explicit direction override
+            if let Some(attr_dir) = parse_dir_attr(attrs.get("dir")) {
+                el_style.direction = attr_dir;
+                el_style.direction_explicit = true;
+            }
+
+            if matches!(tag_name.as_str(), "html" | "body") {
+                if el_style.direction != WritingDirection::Inherit {
+                    doc_direction = el_style.direction;
                 }
+                if !is_self_closing {
+                    dom_stack.push(DomFrame {
+                        node: el_node,
+                        style: el_style,
+                        pushed_inline_style: false,
+                        opened_wrapper_id: None,
+                    });
+                }
+                continue;
             }
-            if let Some(st) = attrs.get("style") {
-                let r = parse_css_declarations(st);
-                merge_css(&mut css, &r);
-            }
-            if css.hidden || attrs.contains_key("hidden") {
+
+            // Content-affecting visibility (evaluated identically regardless of feature_mask)
+            if el_style.display_none || el_style.visibility_hidden || attrs.contains_key("hidden") {
                 if !is_self_closing {
                     hidden_depth = 1;
                 }
                 continue;
+            }
+
+            // Record material unsupported layout flags on rendered elements
+            if el_style.unsupported_flags != 0 {
+                chapter_unsupported_flags |= el_style.unsupported_flags;
+                let material_mask = unsupported_layout_flags::POSITION_ABSOLUTE_OR_FIXED
+                    | unsupported_layout_flags::GRID_OR_FLEX
+                    | unsupported_layout_flags::MULTI_COLUMN
+                    | unsupported_layout_flags::TRANSFORM;
+                if (el_style.unsupported_flags & material_mask) != 0
+                    && fallback_reason == FallbackReason::None
+                {
+                    fallback_reason = FallbackReason::UnsupportedLayout;
+                    fallback_detail = format!(
+                        "Chapter uses unsupported CSS layout (flags=0x{:x})",
+                        el_style.unsupported_flags & material_mask
+                    );
+                }
             }
 
             if local_tag == "math" {
@@ -933,105 +2053,470 @@ pub fn parse_html_to_chapter_with_caps(
                 continue;
             }
 
+            let mut pushed_inline_style = false;
+            let mut opened_wrapper_id: Option<u32> = None;
+
+            let attr_dir = if el_style.direction_explicit {
+                Some(el_style.direction)
+            } else {
+                parse_dir_attr(attrs.get("dir"))
+            };
+            let resolved_align = el_style
+                .text_align
+                .or_else(|| parse_align_attr(attrs.get("align")));
+
             match tag_name.as_str() {
-                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                "figure" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
+                    );
+                    in_figure = true;
+                    figure_image_block_idx = None;
+                    figure_image_count = 0;
+                    if !is_self_closing {
+                        let gid = next_group_id;
+                        next_group_id = next_group_id.saturating_add(1);
+                        let parent_gid = wrapper_stack.last().map(|w| w.group_id).unwrap_or(0);
+                        wrapper_stack.push(OpenWrapper {
+                            group_id: gid,
+                            parent_group_id: parent_gid,
+                            kind: LayoutGroupKind::Figure,
+                            start_block: blocks.len() as u32,
+                            caption_block_index: -1,
+                            style: el_style,
+                            dir: if el_style.direction != WritingDirection::Inherit {
+                                el_style.direction
+                            } else {
+                                doc_direction
+                            },
+                            figure_image_count: 0,
+                        });
+                        opened_wrapper_id = Some(gid);
+                    }
+                }
+                "figcaption" => {
+                    flush_current(
+                        &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
+                        &mut cur_kind,
+                        &mut cur_id,
+                        &mut cur_marker,
+                        &mut cur_depth,
+                        &mut cur_block_style,
+                        &mut cur_computed_style,
+                        &mut cur_inlines,
+                        &mut chapter_title,
+                        in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
+                    );
+                    cur_kind = ContainerKind::FigCaption;
+                    cur_id = attrs.get("id").cloned().unwrap_or_default();
+                    cur_computed_style = Some(el_style);
+                    if let Some(align) = resolved_align {
+                        cur_block_style.align = align;
+                    }
+                }
+                "aside" => {
+                    flush_current(
+                        &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
+                        &mut cur_kind,
+                        &mut cur_id,
+                        &mut cur_marker,
+                        &mut cur_depth,
+                        &mut cur_block_style,
+                        &mut cur_computed_style,
+                        &mut cur_inlines,
+                        &mut chapter_title,
+                        in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
+                    );
+                    let epub_type = attrs
+                        .get("epub:type")
+                        .or_else(|| attrs.get("type"))
+                        .map(|s| s.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let role = attrs
+                        .get("role")
+                        .map(|s| s.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let is_fn = epub_type
+                        .split_whitespace()
+                        .any(|t| matches!(t, "footnote" | "endnote" | "rearnote"))
+                        || role
+                            .split_whitespace()
+                            .any(|r| matches!(r, "doc-footnote" | "doc-endnote"));
+                    if is_fn && !is_self_closing {
+                        in_footnote_aside += 1;
+                        if let Some(id) = attrs.get("id") {
+                            footnote_id = id.clone();
+                        }
+                        cur_kind = ContainerKind::Footnote;
+                        cur_computed_style = Some(el_style);
+                    } else if !is_self_closing && el_style.has_box_cues() {
+                        let gid = next_group_id;
+                        next_group_id = next_group_id.saturating_add(1);
+                        let parent_gid = wrapper_stack.last().map(|w| w.group_id).unwrap_or(0);
+                        wrapper_stack.push(OpenWrapper {
+                            group_id: gid,
+                            parent_group_id: parent_gid,
+                            kind: LayoutGroupKind::Callout,
+                            start_block: blocks.len() as u32,
+                            caption_block_index: -1,
+                            style: el_style,
+                            dir: if el_style.direction != WritingDirection::Inherit {
+                                el_style.direction
+                            } else {
+                                doc_direction
+                            },
+                            figure_image_count: 0,
+                        });
+                        opened_wrapper_id = Some(gid);
+                    }
+                }
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    flush_current(
+                        &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
+                        &mut cur_kind,
+                        &mut cur_id,
+                        &mut cur_marker,
+                        &mut cur_depth,
+                        &mut cur_block_style,
+                        &mut cur_computed_style,
+                        &mut cur_inlines,
+                        &mut chapter_title,
+                        in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
                     let level = tag_name.as_bytes()[1].saturating_sub(b'0').clamp(1, 6);
                     cur_kind = ContainerKind::Heading(level);
                     cur_id = attrs.get("id").cloned().unwrap_or_default();
-                    if let Some(align) = css.align {
+                    cur_computed_style = Some(el_style);
+                    if let Some(align) = resolved_align {
                         cur_block_style.align = align;
                     }
+                    if let Some(d) = attr_dir {
+                        cur_block_style.direction = d;
+                    }
                 }
-                "p" | "div" | "section" | "article" | "header" | "footer" | "figcaption" => {
+                "p" | "div" | "section" | "article" | "header" | "footer" => {
+                    if !in_table {
+                        flush_current(
+                            &mut blocks,
+                            &mut typography_records,
+                            &mut wrapper_stack,
+                            &mut cur_kind,
+                            &mut cur_id,
+                            &mut cur_marker,
+                            &mut cur_depth,
+                            &mut cur_block_style,
+                            &mut cur_computed_style,
+                            &mut cur_inlines,
+                            &mut chapter_title,
+                            in_blockquote,
+                            in_footnote_aside,
+                            &mut footnote_id,
+                            figure_image_block_idx,
+                            figure_image_count,
+                            doc_direction,
+                            emit_typography,
+                        );
+                        if !is_self_closing
+                            && matches!(
+                                tag_name.as_str(),
+                                "div" | "section" | "article" | "header" | "footer"
+                            )
+                            && el_style.has_box_cues()
+                        {
+                            let gid = next_group_id;
+                            next_group_id = next_group_id.saturating_add(1);
+                            let parent_gid = wrapper_stack.last().map(|w| w.group_id).unwrap_or(0);
+                            wrapper_stack.push(OpenWrapper {
+                                group_id: gid,
+                                parent_group_id: parent_gid,
+                                kind: LayoutGroupKind::Box,
+                                start_block: blocks.len() as u32,
+                                caption_block_index: -1,
+                                style: el_style,
+                                dir: if el_style.direction != WritingDirection::Inherit {
+                                    el_style.direction
+                                } else {
+                                    doc_direction
+                                },
+                                figure_image_count: 0,
+                            });
+                            opened_wrapper_id = Some(gid);
+                        }
+                        cur_kind = ContainerKind::Paragraph;
+                        cur_computed_style = Some(el_style);
+                        if let Some(id) = attrs.get("id") {
+                            cur_id = id.clone();
+                        }
+                        if let Some(align) = resolved_align {
+                            cur_block_style.align = align;
+                        }
+                        if let Some(d) = attr_dir {
+                            cur_block_style.direction = d;
+                        }
+                    }
+                }
+                "dt" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
                     cur_kind = ContainerKind::Paragraph;
+                    cur_computed_style = Some(el_style);
                     if let Some(id) = attrs.get("id") {
                         cur_id = id.clone();
                     }
-                    if let Some(align) = css.align {
-                        cur_block_style.align = align;
+                    if !is_self_closing {
+                        let next = style_stack.last().unwrap().with_flag(InlineStyle::BOLD);
+                        style_stack.push(next);
+                        pushed_inline_style = true;
+                    }
+                }
+                "dd" => {
+                    flush_current(
+                        &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
+                        &mut cur_kind,
+                        &mut cur_id,
+                        &mut cur_marker,
+                        &mut cur_depth,
+                        &mut cur_block_style,
+                        &mut cur_computed_style,
+                        &mut cur_inlines,
+                        &mut chapter_title,
+                        in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
+                    );
+                    cur_kind = ContainerKind::ListItem;
+                    cur_computed_style = Some(el_style);
+                    cur_marker.clear();
+                    cur_depth = 1;
+                    if let Some(id) = attrs.get("id") {
+                        cur_id = id.clone();
                     }
                 }
                 "blockquote" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
+                    if !is_self_closing && el_style.has_box_cues() {
+                        let gid = next_group_id;
+                        next_group_id = next_group_id.saturating_add(1);
+                        let parent_gid = wrapper_stack.last().map(|w| w.group_id).unwrap_or(0);
+                        wrapper_stack.push(OpenWrapper {
+                            group_id: gid,
+                            parent_group_id: parent_gid,
+                            kind: LayoutGroupKind::Callout,
+                            start_block: blocks.len() as u32,
+                            caption_block_index: -1,
+                            style: el_style,
+                            dir: if el_style.direction != WritingDirection::Inherit {
+                                el_style.direction
+                            } else {
+                                doc_direction
+                            },
+                            figure_image_count: 0,
+                        });
+                        opened_wrapper_id = Some(gid);
+                    }
                     in_blockquote += 1;
                     cur_kind = ContainerKind::BlockQuote;
+                    cur_computed_style = Some(el_style);
                     if let Some(id) = attrs.get("id") {
                         cur_id = id.clone();
+                    }
+                    if let Some(d) = attr_dir {
+                        cur_block_style.direction = d;
                     }
                 }
                 "ul" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
+                    if !is_self_closing && el_style.has_box_cues() {
+                        let gid = next_group_id;
+                        next_group_id = next_group_id.saturating_add(1);
+                        let parent_gid = wrapper_stack.last().map(|w| w.group_id).unwrap_or(0);
+                        wrapper_stack.push(OpenWrapper {
+                            group_id: gid,
+                            parent_group_id: parent_gid,
+                            kind: LayoutGroupKind::ListGroup,
+                            start_block: blocks.len() as u32,
+                            caption_block_index: -1,
+                            style: el_style,
+                            dir: if el_style.direction != WritingDirection::Inherit {
+                                el_style.direction
+                            } else {
+                                doc_direction
+                            },
+                            figure_image_count: 0,
+                        });
+                        opened_wrapper_id = Some(gid);
+                    }
                     list_stack.push((false, 0));
                 }
                 "ol" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
+                    if !is_self_closing && el_style.has_box_cues() {
+                        let gid = next_group_id;
+                        next_group_id = next_group_id.saturating_add(1);
+                        let parent_gid = wrapper_stack.last().map(|w| w.group_id).unwrap_or(0);
+                        wrapper_stack.push(OpenWrapper {
+                            group_id: gid,
+                            parent_group_id: parent_gid,
+                            kind: LayoutGroupKind::ListGroup,
+                            start_block: blocks.len() as u32,
+                            caption_block_index: -1,
+                            style: el_style,
+                            dir: if el_style.direction != WritingDirection::Inherit {
+                                el_style.direction
+                            } else {
+                                doc_direction
+                            },
+                            figure_image_count: 0,
+                        });
+                        opened_wrapper_id = Some(gid);
+                    }
                     list_stack.push((true, 0));
                 }
                 "li" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
                     cur_kind = ContainerKind::ListItem;
+                    cur_computed_style = Some(el_style);
                     cur_depth = list_stack.len().saturating_sub(1) as u8;
                     if let Some((is_ordered, counter)) = list_stack.last_mut() {
                         *counter += 1;
@@ -1046,18 +2531,30 @@ pub fn parse_html_to_chapter_with_caps(
                     if let Some(id) = attrs.get("id") {
                         cur_id = id.clone();
                     }
+                    if let Some(d) = attr_dir {
+                        cur_block_style.direction = d;
+                    }
                 }
                 "pre" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
                     in_pre = true;
                     pre_buf.clear();
@@ -1066,36 +2563,56 @@ pub fn parse_html_to_chapter_with_caps(
                 "hr" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
                     blocks.push(Block::ThematicBreak);
                 }
                 "mbp:pagebreak" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
                     blocks.push(Block::PageBreak);
                 }
                 "br" => {
                     if in_pre {
                         pre_buf.push('\n');
-                    } else if in_cell {
-                        cur_cell.push(' ');
+                    } else if in_table && in_cell {
+                        if !cur_cell_inlines.is_empty() {
+                            cur_cell_inlines.push(Inline::LineBreak);
+                        }
                     } else if !cur_inlines.is_empty() {
                         cur_inlines.push(Inline::LineBreak);
                     }
@@ -1115,7 +2632,24 @@ pub fn parse_html_to_chapter_with_caps(
                     let resolved = resolve_relative_path(href, &src);
                     if !resolved.is_empty() {
                         let alt = attrs.get("alt").cloned().unwrap_or_default();
-                        if cur_inlines.is_empty() {
+                        if in_table && in_cell {
+                            cur_cell_inlines.push(Inline::InlineImage {
+                                resource_path: resolved,
+                                alt,
+                            });
+                        } else if cur_inlines.is_empty() {
+                            let img_idx = blocks.len();
+                            if in_figure {
+                                figure_image_block_idx = Some(img_idx);
+                                figure_image_count += 1;
+                                if let Some(fig_w) = wrapper_stack
+                                    .iter_mut()
+                                    .rev()
+                                    .find(|w| w.kind == LayoutGroupKind::Figure)
+                                {
+                                    fig_w.figure_image_count += 1;
+                                }
+                            }
                             blocks.push(Block::Image {
                                 id: attrs.get("id").cloned().unwrap_or_default(),
                                 resource_path: resolved,
@@ -1124,6 +2658,17 @@ pub fn parse_html_to_chapter_with_caps(
                                 width_px: parse_px_attr(attrs.get("width")),
                                 height_px: parse_px_attr(attrs.get("height")),
                             });
+                            if emit_image_size {
+                                if let Some(rec) = build_image_size_record(
+                                    img_idx as u32,
+                                    &el_style,
+                                    &attrs,
+                                    &wrapper_stack,
+                                    emit_groups,
+                                ) {
+                                    image_size_records.push(rec);
+                                }
+                            }
                         } else {
                             cur_inlines.push(Inline::InlineImage {
                                 resource_path: resolved,
@@ -1135,24 +2680,74 @@ pub fn parse_html_to_chapter_with_caps(
                 "table" => {
                     flush_current(
                         &mut blocks,
+                        &mut typography_records,
+                        &mut wrapper_stack,
                         &mut cur_kind,
                         &mut cur_id,
                         &mut cur_marker,
                         &mut cur_depth,
                         &mut cur_block_style,
+                        &mut cur_computed_style,
                         &mut cur_inlines,
                         &mut chapter_title,
                         in_blockquote,
+                        in_footnote_aside,
+                        &mut footnote_id,
+                        figure_image_block_idx,
+                        figure_image_count,
+                        doc_direction,
+                        emit_typography,
                     );
                     in_table = true;
+                    in_thead = false;
+                    table_id = attrs.get("id").cloned().unwrap_or_default();
                     table_rows.clear();
-                    cur_row.clear();
-                    cur_cell.clear();
+                    table_header_cells.clear();
+                    table_has_any_header = false;
+                    cur_row_cells.clear();
+                    cur_row_is_header = false;
+                    cur_cell_inlines.clear();
                     in_cell = false;
+                }
+                "thead" => {
+                    if in_table && !is_self_closing {
+                        in_thead = true;
+                    }
                 }
                 "td" | "th" => {
                     if in_table {
-                        cur_cell.clear();
+                        if in_cell {
+                            trim_inlines(&mut cur_cell_inlines);
+                            cur_row_cells.push(TableCell {
+                                inlines: std::mem::take(&mut cur_cell_inlines),
+                                col_span: cur_cell_col_span,
+                                row_span: cur_cell_row_span,
+                                align: cur_cell_align,
+                            });
+                        }
+                        let is_th = tag_name == "th";
+                        let is_hdr_cell = is_th || in_thead;
+                        if is_th {
+                            cur_row_is_header = true;
+                        }
+                        if is_hdr_cell {
+                            table_has_any_header = true;
+                            if emit_table_headers {
+                                let row_idx = table_rows.len() as u16;
+                                let col_idx = cur_row_cells.len() as u16;
+                                let scope = parse_table_scope(attrs.get("scope"));
+                                table_header_cells.push(TableCellHeaderMeta {
+                                    row_index: row_idx,
+                                    col_index: col_idx,
+                                    is_header: true,
+                                    scope,
+                                });
+                            }
+                        }
+                        cur_cell_inlines.clear();
+                        cur_cell_col_span = parse_span_attr(attrs.get("colspan"));
+                        cur_cell_row_span = parse_span_attr(attrs.get("rowspan"));
+                        cur_cell_align = resolved_align.unwrap_or(TextAlign::Inherit);
                         in_cell = true;
                     }
                 }
@@ -1160,6 +2755,7 @@ pub fn parse_html_to_chapter_with_caps(
                     if !is_self_closing {
                         in_ruby = true;
                         in_rt = false;
+                        in_rp = false;
                         ruby_base.clear();
                         ruby_rt.clear();
                     }
@@ -1169,9 +2765,26 @@ pub fn parse_html_to_chapter_with_caps(
                         in_rt = true;
                     }
                 }
+                "rp" => {
+                    if in_ruby && !is_self_closing {
+                        in_rp = true;
+                    }
+                }
                 "a" => {
                     if !is_self_closing {
-                        link_stack.push(attrs.get("href").cloned());
+                        link_stack.push(resolve_link(
+                            &attrs,
+                            chapter_index,
+                            href,
+                            &layout_ctx.link_ctx,
+                        ));
+                    }
+                    if cur_id.is_empty() {
+                        if let Some(id) = attrs.get("id").or_else(|| attrs.get("name")) {
+                            if !id.is_empty() {
+                                cur_id = id.clone();
+                            }
+                        }
                     }
                 }
                 "b" | "strong" | "i" | "em" | "cite" | "u" | "ins" | "s" | "del" | "strike"
@@ -1189,22 +2802,47 @@ pub fn parse_html_to_chapter_with_caps(
                             "small" => next.scale_x100 = 85,
                             _ => {}
                         }
-                        if css.bold {
-                            next.flags |= InlineStyle::BOLD;
+                        // Apply resolved CSS inline style, honoring explicit resets (`normal`, `none`)
+                        if let Some(fw) = el_style.font_weight {
+                            if fw >= 600 {
+                                next.flags |= InlineStyle::BOLD;
+                            } else {
+                                next.flags &= !InlineStyle::BOLD;
+                            }
                         }
-                        if css.italic {
-                            next.flags |= InlineStyle::ITALIC;
+                        if let Some(italic) = el_style.font_style_italic {
+                            if italic {
+                                next.flags |= InlineStyle::ITALIC;
+                            } else {
+                                next.flags &= !InlineStyle::ITALIC;
+                            }
                         }
-                        if css.underline {
-                            next.flags |= InlineStyle::UNDERLINE;
-                        }
-                        if css.strike {
-                            next.flags |= InlineStyle::STRIKE;
+                        if let Some(deco) = el_style.text_decoration {
+                            if deco == 0 {
+                                next.flags &= !(InlineStyle::UNDERLINE | InlineStyle::STRIKE);
+                            } else {
+                                if (deco & 1) != 0 {
+                                    next.flags |= InlineStyle::UNDERLINE;
+                                }
+                                if (deco & 2) != 0 {
+                                    next.flags |= InlineStyle::STRIKE;
+                                }
+                            }
                         }
                         style_stack.push(next);
+                        pushed_inline_style = true;
                     }
                 }
                 _ => {}
+            }
+
+            if !is_self_closing {
+                dom_stack.push(DomFrame {
+                    node: el_node,
+                    style: el_style,
+                    pushed_inline_style,
+                    opened_wrapper_id,
+                });
             }
         } else {
             let next_tag = html[pos..].find('<').map(|rel| pos + rel).unwrap_or(len);
@@ -1230,19 +2868,10 @@ pub fn parse_html_to_chapter_with_caps(
                 continue;
             }
             let decoded = decode_html_entities(raw_text);
-            if in_table {
-                if in_cell {
-                    let normalized = collapse_ws(&decoded);
-                    if !normalized.is_empty() {
-                        if !cur_cell.is_empty() {
-                            cur_cell.push(' ');
-                        }
-                        cur_cell.push_str(normalized.trim());
-                    }
-                }
-                continue;
-            }
             if in_ruby {
+                if in_rp {
+                    continue;
+                }
                 if in_rt {
                     ruby_rt.push_str(decoded.trim());
                 } else {
@@ -1254,45 +2883,132 @@ pub fn parse_html_to_chapter_with_caps(
             if collapsed.is_empty() {
                 continue;
             }
+            if in_table {
+                if in_cell {
+                    push_inline_text(
+                        &mut cur_cell_inlines,
+                        &collapsed,
+                        *style_stack.last().unwrap(),
+                        link_stack.last().and_then(|l| l.as_ref()),
+                    );
+                }
+                continue;
+            }
             push_inline_text(
                 &mut cur_inlines,
                 &collapsed,
                 *style_stack.last().unwrap(),
-                link_stack.last().and_then(|l| l.as_deref()),
+                link_stack.last().and_then(|l| l.as_ref()),
             );
         }
     }
 
     flush_current(
         &mut blocks,
+        &mut typography_records,
+        &mut wrapper_stack,
         &mut cur_kind,
         &mut cur_id,
         &mut cur_marker,
         &mut cur_depth,
         &mut cur_block_style,
+        &mut cur_computed_style,
         &mut cur_inlines,
         &mut chapter_title,
         in_blockquote,
+        in_footnote_aside,
+        &mut footnote_id,
+        figure_image_block_idx,
+        figure_image_count,
+        doc_direction,
+        emit_typography,
     );
 
-    ChapterIr {
+    // Close any unclosed wrappers cleanly at chapter end
+    while let Some(w) = wrapper_stack.pop() {
+        let end_block = blocks.len() as u32;
+        if emit_groups && end_block > w.start_block {
+            let align = if w.style.is_horizontally_centered_by_margin() {
+                TextAlign::Center
+            } else {
+                w.style.text_align.unwrap_or(TextAlign::Inherit)
+            };
+            finished_groups.push(GroupRecord {
+                group_id: w.group_id,
+                parent_group_id: w.parent_group_id,
+                kind: w.kind,
+                start_block: w.start_block,
+                end_block_exclusive: end_block,
+                caption_block_index: w.caption_block_index,
+                align,
+                width: w.style.width,
+                max_width: w.style.max_width,
+                padding_top: w.style.padding_top,
+                padding_bottom: w.style.padding_bottom,
+                padding_start: w.style.effective_padding_start(w.dir),
+                padding_end: w.style.effective_padding_end(w.dir),
+                margin_top: w.style.margin_top,
+                margin_bottom: w.style.margin_bottom,
+                border_width_px_x100: w.style.border_width_px_x100,
+                border_style: w.style.border_style,
+                border_color_argb: w.style.border_color_argb,
+                background_color_argb: w.style.background_color_argb,
+            });
+        }
+    }
+
+    // Sort groups deterministically: outer/earlier groups before inner/later groups.
+    finished_groups.sort_by(|a, b| {
+        a.start_block
+            .cmp(&b.start_block)
+            .then_with(|| b.end_block_exclusive.cmp(&a.end_block_exclusive))
+            .then_with(|| a.group_id.cmp(&b.group_id))
+    });
+
+    let chapter = ChapterIr {
         chapter_index,
         href: href.to_string(),
         title: chapter_title,
         fallback_reason,
         fallback_detail,
         blocks,
-    }
-}
+    };
 
-fn merge_css(dst: &mut CssRule, src: &CssRule) {
-    dst.bold |= src.bold;
-    dst.italic |= src.italic;
-    dst.underline |= src.underline;
-    dst.strike |= src.strike;
-    dst.hidden |= src.hidden;
-    if src.align.is_some() {
-        dst.align = src.align;
+    if feature_mask == 0 {
+        return (chapter, None);
+    }
+
+    let baseline_fingerprint = compute_chapter_baseline_fingerprint(&chapter);
+    let mut emitted_features = 0u32;
+    if !typography_records.is_empty() {
+        emitted_features |= layout_features::TYPOGRAPHY;
+    }
+    if !finished_groups.is_empty() {
+        emitted_features |= layout_features::GROUPS;
+    }
+    if !image_size_records.is_empty() {
+        emitted_features |= layout_features::IMAGE_SIZE;
+    }
+    if !table_header_records.is_empty() {
+        emitted_features |= layout_features::TABLE_HEADERS;
+    }
+
+    let ext = ChapterLayoutExt {
+        chapter_index,
+        block_count: chapter.blocks.len() as u32,
+        baseline_fingerprint,
+        emitted_features,
+        unsupported_layout_flags: chapter_unsupported_flags,
+        typography: typography_records,
+        groups: finished_groups,
+        image_sizes: image_size_records,
+        table_headers: table_header_records,
+    };
+
+    if ext.is_empty() {
+        (chapter, None)
+    } else {
+        (chapter, Some(ext))
     }
 }
 
@@ -1320,7 +3036,7 @@ fn push_inline_text(
     inlines: &mut Vec<Inline>,
     text: &str,
     style: InlineStyle,
-    link_href: Option<&str>,
+    active_link: Option<&ActiveLink>,
 ) {
     if text.is_empty() {
         return;
@@ -1328,45 +3044,80 @@ fn push_inline_text(
     if text == " " && inlines.is_empty() {
         return;
     }
-    if let Some(href) = link_href {
-        if let Some(Inline::Link {
-            text: prev,
-            href: prev_href,
-            style: prev_style,
-        }) = inlines.last_mut()
-        {
-            if prev_href == href && *prev_style == style {
-                prev.push_str(text);
-                return;
+    match active_link {
+        Some(ActiveLink::External(href)) => {
+            if let Some(Inline::Link {
+                text: prev,
+                href: prev_href,
+                style: prev_style,
+            }) = inlines.last_mut()
+            {
+                if prev_href == href && *prev_style == style {
+                    prev.push_str(text);
+                    return;
+                }
             }
+            inlines.push(Inline::Link {
+                text: text.to_string(),
+                href: href.clone(),
+                style,
+            });
         }
-        inlines.push(Inline::Link {
-            text: text.to_string(),
-            href: href.to_string(),
-            style,
-        });
-    } else {
-        if let Some(Inline::Text {
-            text: prev,
-            style: prev_style,
-        }) = inlines.last_mut()
-        {
-            if *prev_style == style {
-                prev.push_str(text);
-                return;
+        Some(ActiveLink::Internal {
+            chapter_index,
+            anchor_id,
+            is_footnote,
+        }) => {
+            if let Some(Inline::InternalLink {
+                text: prev,
+                chapter_index: prev_ch,
+                anchor_id: prev_anchor,
+                is_footnote: prev_fn,
+                style: prev_style,
+            }) = inlines.last_mut()
+            {
+                if *prev_ch == *chapter_index
+                    && prev_anchor == anchor_id
+                    && *prev_fn == *is_footnote
+                    && *prev_style == style
+                {
+                    prev.push_str(text);
+                    return;
+                }
             }
+            inlines.push(Inline::InternalLink {
+                text: text.to_string(),
+                chapter_index: *chapter_index,
+                anchor_id: anchor_id.clone(),
+                is_footnote: *is_footnote,
+                style,
+            });
         }
-        inlines.push(Inline::Text {
-            text: text.to_string(),
-            style,
-        });
+        None => {
+            if let Some(Inline::Text {
+                text: prev,
+                style: prev_style,
+            }) = inlines.last_mut()
+            {
+                if *prev_style == style {
+                    prev.push_str(text);
+                    return;
+                }
+            }
+            inlines.push(Inline::Text {
+                text: text.to_string(),
+                style,
+            });
+        }
     }
 }
 
 fn trim_inlines(inlines: &mut Vec<Inline>) {
     while let Some(first) = inlines.first_mut() {
         match first {
-            Inline::Text { text, .. } | Inline::Link { text, .. } => {
+            Inline::Text { text, .. }
+            | Inline::Link { text, .. }
+            | Inline::InternalLink { text, .. } => {
                 let trimmed = text.trim_start();
                 if trimmed.is_empty() {
                     inlines.remove(0);
@@ -1385,7 +3136,9 @@ fn trim_inlines(inlines: &mut Vec<Inline>) {
     }
     while let Some(last) = inlines.last_mut() {
         match last {
-            Inline::Text { text, .. } | Inline::Link { text, .. } => {
+            Inline::Text { text, .. }
+            | Inline::Link { text, .. }
+            | Inline::InternalLink { text, .. } => {
                 let trimmed = text.trim_end();
                 if trimmed.is_empty() {
                     inlines.pop();

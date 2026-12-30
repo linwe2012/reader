@@ -1455,4 +1455,5 @@
     <string name="book_sources_tab_local">Dossiers locaux</string>
     <string name="book_sources_tab_remote">Catalogues distants</string>
     <string name="settings_local_ai_not_ready">Non prêt</string>
+    <string name="reader_footnote_go_to">Aller à →</string>
 </resources>

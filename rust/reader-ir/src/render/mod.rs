@@ -10,21 +10,55 @@ use resvg::usvg::{self, fontdb};
 
 static FONT_DB: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
 
+const ANDROID_TARGET_FONTS: &[&str] = &[
+    "/system/fonts/NotoSerif-Regular.ttf",
+    "/system/fonts/NotoSerif-Italic.ttf",
+    "/system/fonts/NotoSerif-Bold.ttf",
+    "/system/fonts/NotoSerif-BoldItalic.ttf",
+    "/system/fonts/Roboto-Regular.ttf",
+    "/system/fonts/Roboto-Italic.ttf",
+    "/system/fonts/Roboto-Bold.ttf",
+    "/system/fonts/Roboto-BoldItalic.ttf",
+    "/system/fonts/RobotoStatic-Regular.ttf",
+    "/system/fonts/DroidSansMono.ttf",
+    "/system/fonts/CutiveMono.ttf",
+    "/system/fonts/NotoSansMath-Regular.ttf",
+    "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+    "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf",
+    "/system/fonts/NotoSansSymbols2-Regular.ttf",
+    "/product/fonts/NotoSerif-Regular.ttf",
+    "/product/fonts/NotoSerif-Italic.ttf",
+    "/product/fonts/NotoSerif-Bold.ttf",
+    "/product/fonts/NotoSansMath-Regular.ttf",
+    "/product/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+    "/product/fonts/NotoSansSymbols2-Regular.ttf",
+];
+
 fn font_database() -> Arc<fontdb::Database> {
     FONT_DB
         .get_or_init(|| {
             let mut db = fontdb::Database::new();
-            let android_dirs = ["/system/fonts", "/product/fonts", "/vendor/fonts"];
-            let mut loaded_android = false;
-            for dir in android_dirs {
-                let p = Path::new(dir);
-                if p.is_dir() {
-                    db.load_fonts_dir(p);
-                    loaded_android = true;
+            let mut loaded_targeted = 0usize;
+            for font_path in ANDROID_TARGET_FONTS {
+                let p = Path::new(font_path);
+                if p.is_file() && db.load_font_file(p).is_ok() {
+                    loaded_targeted += 1;
                 }
             }
-            if !loaded_android {
-                db.load_system_fonts();
+            if loaded_targeted == 0 {
+                // Non-Android host (macOS/Linux tests) or custom ROM without standard font names.
+                let android_dirs = ["/system/fonts", "/product/fonts"];
+                let mut loaded_android = false;
+                for dir in android_dirs {
+                    let p = Path::new(dir);
+                    if p.is_dir() {
+                        db.load_fonts_dir(p);
+                        loaded_android = true;
+                    }
+                }
+                if !loaded_android {
+                    db.load_system_fonts();
+                }
             }
             db.set_serif_family("Noto Serif");
             db.set_sans_serif_family("Roboto");
@@ -41,12 +75,12 @@ fn argb_to_hex_rgb(argb: u32) -> String {
     format!("#{r:02X}{g:02X}{b:02X}")
 }
 
-/// Rasterize an SVG XML string into a PNG byte buffer using `resvg`.
-pub fn render_svg_to_png(
+fn render_svg_to_pixmap(
     svg_xml: &str,
     max_width_px: u32,
     ink_color_argb: u32,
-) -> Result<Vec<u8>, String> {
+    allow_upscale: bool,
+) -> Result<Pixmap, String> {
     let trimmed = svg_xml.trim();
     if trimmed.is_empty() {
         return Err("Empty SVG payload".to_string());
@@ -70,8 +104,10 @@ pub fn render_svg_to_png(
 
     let mut scale = if src_w > target_max_w {
         target_max_w / src_w
-    } else {
+    } else if allow_upscale {
         (target_max_w / src_w).min(2.5)
+    } else {
+        1.0
     };
     if src_h * scale > max_h {
         scale = max_h / src_h;
@@ -91,7 +127,56 @@ pub fn render_svg_to_png(
         Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
+    Ok(pixmap)
+}
 
+fn pack_pixmap_rgba_blob(pixmap: &Pixmap) -> Vec<u8> {
+    let w = pixmap.width();
+    let h = pixmap.height();
+    let pixels = pixmap.data();
+    let mut out = Vec::with_capacity(12 + pixels.len());
+    out.extend_from_slice(b"RGBA");
+    out.extend_from_slice(&w.to_le_bytes());
+    out.extend_from_slice(&h.to_le_bytes());
+    out.extend_from_slice(pixels);
+    out
+}
+
+/// Rasterize an SVG XML string into a self-describing premultiplied RGBA8888 blob (`"RGBA" + w + h + pixels`).
+pub fn render_svg_to_rgba_blob(
+    svg_xml: &str,
+    max_width_px: u32,
+    ink_color_argb: u32,
+) -> Result<Vec<u8>, String> {
+    let pixmap = render_svg_to_pixmap(svg_xml, max_width_px, ink_color_argb, true)?;
+    Ok(pack_pixmap_rgba_blob(&pixmap))
+}
+
+/// Render a Presentation MathML or LaTeX expression into a themed premultiplied RGBA8888 blob.
+///
+/// The output pixmap is rendered at 1:1 physical pixels matching `font_size_px` (clamped only if
+/// wider than `max_width_px`), so callers can map `bitmap.width` / `bitmap.height` directly to
+/// screen pixels without heuristic scale-factor division.
+pub fn render_math_to_rgba_blob(
+    source: &str,
+    format: MathFormat,
+    display: bool,
+    font_size_px: f32,
+    max_width_px: u32,
+    ink_color_argb: u32,
+) -> Result<Vec<u8>, String> {
+    let svg = math_to_svg(source, format, display, font_size_px, ink_color_argb);
+    let pixmap = render_svg_to_pixmap(&svg, max_width_px, ink_color_argb, false)?;
+    Ok(pack_pixmap_rgba_blob(&pixmap))
+}
+
+/// Rasterize an SVG XML string into a PNG byte buffer using `resvg`.
+pub fn render_svg_to_png(
+    svg_xml: &str,
+    max_width_px: u32,
+    ink_color_argb: u32,
+) -> Result<Vec<u8>, String> {
+    let pixmap = render_svg_to_pixmap(svg_xml, max_width_px, ink_color_argb, true)?;
     pixmap
         .encode_png()
         .map_err(|e| format!("Failed to encode SVG PNG: {e}"))
@@ -107,7 +192,82 @@ pub fn render_math_to_png(
     ink_color_argb: u32,
 ) -> Result<Vec<u8>, String> {
     let svg = math_to_svg(source, format, display, font_size_px, ink_color_argb);
-    render_svg_to_png(&svg, max_width_px, ink_color_argb)
+    let pixmap = render_svg_to_pixmap(&svg, max_width_px, ink_color_argb, false)?;
+    pixmap
+        .encode_png()
+        .map_err(|e| format!("Failed to encode math PNG: {e}"))
+}
+
+fn render_latex_with_ratex(
+    source: &str,
+    display: bool,
+    font_size_px: f32,
+    ink_color_argb: u32,
+) -> Result<String, String> {
+    use ratex_layout::{layout, to_display_list, LayoutOptions};
+    use ratex_svg::{render_to_svg, SvgOptions};
+    use ratex_types::color::Color;
+    use ratex_types::math_style::MathStyle;
+
+    let ast = ratex_parser::parse(source).map_err(|e| format!("RaTeX parse error: {e:?}"))?;
+    let a = ((ink_color_argb >> 24) & 0xFF) as f32 / 255.0;
+    let r = ((ink_color_argb >> 16) & 0xFF) as f32 / 255.0;
+    let g = ((ink_color_argb >> 8) & 0xFF) as f32 / 255.0;
+    let b = (ink_color_argb & 0xFF) as f32 / 255.0;
+    let color = Color::new(r, g, b, if a > 0.0 { a } else { 1.0 });
+
+    let layout_opts = LayoutOptions {
+        style: if display {
+            MathStyle::Display
+        } else {
+            MathStyle::Text
+        },
+        ..LayoutOptions::default()
+    }
+    .with_color(color);
+
+    let boxed = layout(&ast, &layout_opts);
+    let display_list = to_display_list(&boxed);
+
+    let fs = font_size_px.clamp(12.0, 144.0) as f64;
+    let pad = if display { fs * 0.22 } else { fs * 0.06 };
+    let svg_opts = SvgOptions {
+        font_size: fs,
+        padding: pad,
+        stroke_width: (fs / 40.0 * 1.5).max(0.8),
+        embed_glyphs: true,
+        ..SvgOptions::default()
+    };
+
+    let raw_svg = render_to_svg(&display_list, &svg_opts);
+    if display {
+        return Ok(raw_svg);
+    }
+
+    // Center the TeX math axis vertically in the viewBox so Compose's
+    // PlaceholderVerticalAlign.TextCenter aligns inline equations cleanly with
+    // the surrounding text baseline, and add light horizontal breathing room.
+    let dl_w = (display_list.width as f64) * fs + 2.0 * pad;
+    let dl_h = ((display_list.height + display_list.depth) as f64) * fs + 2.0 * pad;
+    let y_base = pad + (display_list.height as f64) * fs;
+    let y_axis = y_base - 0.26 * fs;
+    let above = y_axis.max(0.0);
+    let below = (dl_h - y_axis).max(0.0);
+    let half = above.max(below).max(fs * 0.58);
+    let h_pad = fs * 0.14;
+    let vb_x = -h_pad;
+    let vb_y = y_axis - half;
+    let vb_w = (dl_w + 2.0 * h_pad).max(fs * 0.6);
+    let vb_h = (half * 2.0).max(fs * 1.16);
+
+    if let (Some(open_end), Some(close_start)) = (raw_svg.find('>'), raw_svg.rfind("</svg>")) {
+        let inner = &raw_svg[open_end + 1..close_start];
+        Ok(format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{vb_w:.2}" height="{vb_h:.2}" viewBox="{vb_x:.2} {vb_y:.2} {vb_w:.2} {vb_h:.2}">{inner}</svg>"#
+        ))
+    } else {
+        Ok(raw_svg)
+    }
 }
 
 /// Convert Presentation MathML or LaTeX into a self-contained SVG string.
@@ -118,7 +278,16 @@ pub fn math_to_svg(
     font_size_px: f32,
     ink_color_argb: u32,
 ) -> String {
-    let base_fs = font_size_px.clamp(12.0, 96.0);
+    if matches!(format, MathFormat::Latex) {
+        if let Ok(svg) = std::panic::catch_unwind(|| {
+            render_latex_with_ratex(source, display, font_size_px, ink_color_argb)
+        })
+        .unwrap_or_else(|_| Err("RaTeX panic".to_string()))
+        {
+            return svg;
+        }
+    }
+    let base_fs = font_size_px.clamp(12.0, 144.0);
     let node = match format {
         MathFormat::MathMl => parse_mathml(source),
         MathFormat::Latex => parse_latex(source),

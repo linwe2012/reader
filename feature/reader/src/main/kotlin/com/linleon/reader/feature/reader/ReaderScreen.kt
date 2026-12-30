@@ -205,6 +205,7 @@ import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.comic.ComicBookReaderView
 import com.linleon.reader.feature.reader.comic.ComicDirectionTogglePill
 import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
+import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
@@ -313,6 +314,8 @@ data class ReaderScreenCallbacks(
     val onLoadIrImage: (suspend (String) -> android.graphics.Bitmap?)? = null,
     val onRenderIrSvg: (suspend (String, Int, Int) -> android.graphics.Bitmap?)? = null,
     val onRenderIrMath: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> android.graphics.Bitmap?)? = null,
+    val onResolveIrInternalLink: (suspend (Int, String) -> Int?)? = null,
+    val onResolveIrFootnotePreview: (suspend (Int, String) -> IrFootnotePreview?)? = null,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1202,9 +1205,12 @@ fun ReaderScreen(
                                             ColdLaunchPerf.mark("native_first_paint_ready")
                                         }
                                     },
+                                    isUsingNativeIrEngine = state.isUsingNativeIrEngine,
                                     irImageLoader = callbacks.onLoadIrImage,
                                     irSvgRenderer = callbacks.onRenderIrSvg,
                                     irMathRenderer = callbacks.onRenderIrMath,
+                                    onResolveInternalLink = callbacks.onResolveIrInternalLink,
+                                    onResolveFootnotePreview = callbacks.onResolveIrFootnotePreview,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

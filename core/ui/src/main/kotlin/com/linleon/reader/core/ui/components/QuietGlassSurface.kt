@@ -1306,6 +1306,7 @@ fun Modifier.quietClearLiquidGlassPanel(
     isDark: Boolean,
     shadowRadius: Dp = 14.dp,
     highlightScale: Float = 1f,
+    dimming: Float = 0f,
 ): Modifier {
     val styleConfig = LocalQuietGlassConfig.current
     val glassState = rememberGlassEffectState()
@@ -1314,14 +1315,23 @@ fun Modifier.quietClearLiquidGlassPanel(
     val refractionNorm = styleConfig.liquidLargeRefraction.coerceIn(0.45f, 1f)
     val dispersionNorm = styleConfig.liquidLargeDispersion.coerceIn(0.08f, 0.6f)
     val highlightBase = (styleConfig.liquidLargeHighlight * highlightScale).coerceIn(0.28f, 0.72f)
+    val clampedDimming = dimming.coerceIn(0f, 0.85f)
     val panelGlass =
-        remember(refractionHeightDp, refractionNorm, dispersionNorm, highlightBase, glassAppearance, shadowRadius) {
+        remember(
+            refractionHeightDp,
+            refractionNorm,
+            dispersionNorm,
+            highlightBase,
+            clampedDimming,
+            glassAppearance,
+            shadowRadius,
+        ) {
             Glass.Clear.copy(
                 blurRadius = 0.dp,
                 refractionHeight = refractionHeightDp.dp,
                 refractionAmount = (refractionNorm * 40f).coerceIn(16f, 40f).dp,
                 dispersion = (dispersionNorm * 0.45f).coerceIn(0.03f, 0.45f),
-                dimming = 0f,
+                dimming = clampedDimming,
                 tint = Color.Unspecified,
                 highlightIntensity = highlightBase,
                 shadowRadius = shadowRadius,

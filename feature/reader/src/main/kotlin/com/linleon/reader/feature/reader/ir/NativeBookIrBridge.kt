@@ -36,6 +36,34 @@ object NativeBookIrBridge {
     ): ByteArray?
 
     @JvmStatic
+    external fun nativeLoadChapterLayout(
+        handle: Long,
+        chapterIndex: Int,
+        featureMask: Int,
+    ): ByteArray?
+
+    @Volatile
+    private var layoutSymbolMissing: Boolean = false
+
+    /**
+     * Safely probes and calls `nativeLoadChapterLayout`, gracefully returning null when running
+     * against an older `libreader_ir.so` that does not yet export the optional RBEX symbol.
+     */
+    fun loadChapterLayoutSafely(
+        handle: Long,
+        chapterIndex: Int,
+        featureMask: Int,
+    ): ByteArray? {
+        if (!isAvailable || handle == 0L || featureMask <= 0 || layoutSymbolMissing) return null
+        return try {
+            nativeLoadChapterLayout(handle, chapterIndex, featureMask)
+        } catch (_: UnsatisfiedLinkError) {
+            layoutSymbolMissing = true
+            null
+        }
+    }
+
+    @JvmStatic
     external fun nativeLoadResource(
         handle: Long,
         resourcePath: String,

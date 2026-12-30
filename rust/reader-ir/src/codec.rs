@@ -1,10 +1,10 @@
 use crate::{
     Block, BlockStyle, BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason,
-    Inline, InlineStyle, MathFormat, TextAlign, TocNode,
+    Inline, InlineStyle, MathFormat, TableCell, TableRow, TextAlign, TocNode, WritingDirection,
 };
 
 pub const MAGIC: &[u8; 4] = b"RBIR";
-pub const FORMAT_VERSION: u16 = 2;
+pub const FORMAT_VERSION: u16 = 3;
 
 const KIND_MANIFEST: u8 = 1;
 const KIND_CHAPTER: u8 = 2;
@@ -57,6 +57,7 @@ impl Writer {
         self.write_i16(style.indent_em_x100);
         self.write_u16(style.margin_top_em_x100);
         self.write_u16(style.margin_bottom_em_x100);
+        self.write_u8(style.direction as u8);
     }
 
     fn write_inlines(&mut self, inlines: &[Inline]) {
@@ -91,6 +92,20 @@ impl Writer {
                     self.write_u8(5);
                     self.write_u8(*format as u8);
                     self.write_str(source);
+                }
+                Inline::InternalLink {
+                    text,
+                    chapter_index,
+                    anchor_id,
+                    is_footnote,
+                    style,
+                } => {
+                    self.write_u8(6);
+                    self.write_str(text);
+                    self.write_i32(*chapter_index);
+                    self.write_str(anchor_id);
+                    self.write_u8(u8::from(*is_footnote));
+                    self.write_inline_style(*style);
                 }
             }
         }
@@ -163,9 +178,13 @@ impl Writer {
                 self.write_str(id);
                 self.write_u32(rows.len() as u32);
                 for row in rows {
-                    self.write_u32(row.len() as u32);
-                    for cell in row {
-                        self.write_str(cell);
+                    self.write_u8(u8::from(row.is_header));
+                    self.write_u32(row.cells.len() as u32);
+                    for cell in &row.cells {
+                        self.write_u16(cell.col_span.max(1));
+                        self.write_u16(cell.row_span.max(1));
+                        self.write_u8(cell.align as u8);
+                        self.write_inlines(&cell.inlines);
                     }
                 }
             }
@@ -201,6 +220,12 @@ impl Writer {
                 self.write_u8(u8::from(*display));
                 self.write_str(source);
             }
+            Block::Footnote { id, label, inlines } => {
+                self.write_u8(11);
+                self.write_str(id);
+                self.write_str(label);
+                self.write_inlines(inlines);
+            }
         }
     }
 }
@@ -208,11 +233,16 @@ impl Writer {
 struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
+    version: u16,
 }
 
 impl<'a> Reader<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, pos: 0 }
+        Self {
+            bytes,
+            pos: 0,
+            version: FORMAT_VERSION,
+        }
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8], String> {
@@ -265,11 +295,21 @@ impl<'a> Reader<'a> {
     }
 
     fn read_block_style(&mut self) -> Result<BlockStyle, String> {
+        let align = TextAlign::from_u8(self.read_u8()?);
+        let indent_em_x100 = self.read_i16()?;
+        let margin_top_em_x100 = self.read_u16()?;
+        let margin_bottom_em_x100 = self.read_u16()?;
+        let direction = if self.version >= 3 {
+            WritingDirection::from_u8(self.read_u8()?)
+        } else {
+            WritingDirection::Inherit
+        };
         Ok(BlockStyle {
-            align: TextAlign::from_u8(self.read_u8()?),
-            indent_em_x100: self.read_i16()?,
-            margin_top_em_x100: self.read_u16()?,
-            margin_bottom_em_x100: self.read_u16()?,
+            align,
+            indent_em_x100,
+            margin_top_em_x100,
+            margin_bottom_em_x100,
+            direction,
         })
     }
 
@@ -300,6 +340,13 @@ impl<'a> Reader<'a> {
                 5 => Inline::Math {
                     format: MathFormat::from_u8(self.read_u8()?),
                     source: self.read_str()?,
+                },
+                6 => Inline::InternalLink {
+                    text: self.read_str()?,
+                    chapter_index: self.read_i32()?,
+                    anchor_id: self.read_str()?,
+                    is_footnote: self.read_u8()? != 0,
+                    style: self.read_inline_style()?,
                 },
                 other => return Err(format!("Unknown RBIR inline tag: {other}")),
             };
@@ -351,13 +398,37 @@ impl<'a> Reader<'a> {
                 let id = self.read_str()?;
                 let row_count = self.read_u32()? as usize;
                 let mut rows = Vec::with_capacity(row_count.min(1024));
-                for _ in 0..row_count {
-                    let cell_count = self.read_u32()? as usize;
-                    let mut row = Vec::with_capacity(cell_count.min(64));
-                    for _ in 0..cell_count {
-                        row.push(self.read_str()?);
+                if self.version >= 3 {
+                    for _ in 0..row_count {
+                        let is_header = self.read_u8()? != 0;
+                        let cell_count = self.read_u32()? as usize;
+                        let mut cells = Vec::with_capacity(cell_count.min(64));
+                        for _ in 0..cell_count {
+                            let col_span = self.read_u16()?.max(1);
+                            let row_span = self.read_u16()?.max(1);
+                            let align = TextAlign::from_u8(self.read_u8()?);
+                            let inlines = self.read_inlines()?;
+                            cells.push(TableCell {
+                                inlines,
+                                col_span,
+                                row_span,
+                                align,
+                            });
+                        }
+                        rows.push(TableRow { is_header, cells });
                     }
-                    rows.push(row);
+                } else {
+                    for _ in 0..row_count {
+                        let cell_count = self.read_u32()? as usize;
+                        let mut cells = Vec::with_capacity(cell_count.min(64));
+                        for _ in 0..cell_count {
+                            cells.push(TableCell::plain(self.read_str()?));
+                        }
+                        rows.push(TableRow {
+                            is_header: false,
+                            cells,
+                        });
+                    }
                 }
                 Ok(Block::Table { id, rows })
             }
@@ -375,6 +446,11 @@ impl<'a> Reader<'a> {
                 format: MathFormat::from_u8(self.read_u8()?),
                 display: self.read_u8()? != 0,
                 source: self.read_str()?,
+            }),
+            11 => Ok(Block::Footnote {
+                id: self.read_str()?,
+                label: self.read_str()?,
+                inlines: self.read_inlines()?,
             }),
             other => Err(format!("Unknown RBIR block tag: {other}")),
         }
@@ -408,6 +484,7 @@ pub fn encode_manifest(manifest: &BookManifest) -> Vec<u8> {
         w.write_str(&node.anchor_id);
         w.write_u8(node.level);
     }
+    w.write_u8(manifest.writing_direction as u8);
     w.buf
 }
 
@@ -417,9 +494,10 @@ pub fn decode_manifest(bytes: &[u8]) -> Result<BookManifest, String> {
         return Err("Invalid RBIR magic header".to_string());
     }
     let version = r.read_u16()?;
-    if version != FORMAT_VERSION && version != 1 {
+    if !(1..=FORMAT_VERSION).contains(&version) {
         return Err(format!("Unsupported RBIR version: {version}"));
     }
+    r.version = version;
     let kind = r.read_u8()?;
     if kind != KIND_MANIFEST {
         return Err(format!("Expected manifest payload, got kind {kind}"));
@@ -452,6 +530,11 @@ pub fn decode_manifest(bytes: &[u8]) -> Result<BookManifest, String> {
             level: r.read_u8()?,
         });
     }
+    let writing_direction = if version >= 3 {
+        WritingDirection::from_u8(r.read_u8()?)
+    } else {
+        WritingDirection::Inherit
+    };
     Ok(BookManifest {
         format,
         title,
@@ -462,6 +545,7 @@ pub fn decode_manifest(bytes: &[u8]) -> Result<BookManifest, String> {
         fallback_detail,
         chapters,
         toc,
+        writing_direction,
     })
 }
 
@@ -488,9 +572,10 @@ pub fn decode_chapter(bytes: &[u8]) -> Result<ChapterIr, String> {
         return Err("Invalid RBIR magic header".to_string());
     }
     let version = r.read_u16()?;
-    if version != FORMAT_VERSION && version != 1 {
+    if !(1..=FORMAT_VERSION).contains(&version) {
         return Err(format!("Unsupported RBIR version: {version}"));
     }
+    r.version = version;
     let kind = r.read_u8()?;
     if kind != KIND_CHAPTER {
         return Err(format!("Expected chapter payload, got kind {kind}"));
@@ -542,6 +627,7 @@ mod tests {
                 anchor_id: "c1".to_string(),
                 level: 0,
             }],
+            writing_direction: WritingDirection::VerticalRl,
         };
         let encoded = encode_manifest(&manifest);
         let decoded = decode_manifest(&encoded).expect("decode manifest");
@@ -562,6 +648,7 @@ mod tests {
                     id: "h1".to_string(),
                     style: BlockStyle {
                         align: TextAlign::Center,
+                        direction: WritingDirection::Rtl,
                         ..Default::default()
                     },
                     inlines: vec![Inline::Text {
@@ -576,8 +663,15 @@ mod tests {
                         Inline::plain("Hello "),
                         Inline::Link {
                             text: "world".to_string(),
-                            href: "#fn1".to_string(),
+                            href: "https://example.com".to_string(),
                             style: InlineStyle::default().with_flag(InlineStyle::ITALIC),
+                        },
+                        Inline::InternalLink {
+                            text: "[1]".to_string(),
+                            chapter_index: 2,
+                            anchor_id: "fn1".to_string(),
+                            is_footnote: true,
+                            style: InlineStyle::default().with_flag(InlineStyle::SUP),
                         },
                         Inline::Ruby {
                             base: "漢".to_string(),
@@ -598,8 +692,30 @@ mod tests {
                     height_px: 600,
                 },
                 Block::Table {
-                    id: String::new(),
-                    rows: vec![vec!["A".to_string(), "B".to_string()]],
+                    id: "tbl1".to_string(),
+                    rows: vec![
+                        TableRow {
+                            is_header: true,
+                            cells: vec![
+                                TableCell {
+                                    inlines: vec![Inline::Text {
+                                        text: "A".to_string(),
+                                        style: InlineStyle::default().with_flag(InlineStyle::BOLD),
+                                    }],
+                                    col_span: 2,
+                                    row_span: 1,
+                                    align: TextAlign::Center,
+                                },
+                                TableCell::plain("B"),
+                            ],
+                        },
+                        TableRow::plain(vec!["1".to_string(), "2".to_string()], false),
+                    ],
+                },
+                Block::Footnote {
+                    id: "fn1".to_string(),
+                    label: "1".to_string(),
+                    inlines: vec![Inline::plain("Footnote body.")],
                 },
                 Block::Svg {
                     id: "svg1".to_string(),

@@ -1,0 +1,1488 @@
+//! Bounded CSS parser and cascade resolver for EPUB/HTML chapters.
+//!
+//! Supports a documented, deterministic subset:
+//! - Selectors: `*`, element, `.class`, `#id`, compound (`p.subhead#s1`), descendant (`div.box p`),
+//!   and direct child (`figure > img`) combinators up to `MAX_SELECTOR_PARTS`.
+//! - Specificity `(ids, classes, tags)`, document source order, `!important`, and inline declarations.
+//! - Inheritance (`font-size` multiplicative resolution, `line-height`, `font-weight`, `font-style`,
+//!   `text-align`, `text-indent`, `direction`, `visibility`) with explicit resets (`normal`, `0`, `none`).
+//! - Shorthand expansion for `margin`, `padding`, `border`, and `background`.
+//! - Logical alignment resolution (`left`/`right`/`start`/`end`) aware of `direction`.
+//! - Strict memory/time bounds and path traversal / remote-fetch rejection.
+
+use crate::{
+    unsupported_layout_flags, BorderStyleKind, CssLength, CssLengthUnit, TextAlign,
+    WritingDirection,
+};
+
+pub const MAX_STYLESHEET_BYTES: usize = 256 * 1024;
+pub const MAX_TOTAL_CSS_BYTES_PER_BOOK: usize = 1024 * 1024;
+pub const MAX_RULES_PER_SHEET: usize = 2048;
+pub const MAX_RULES_PER_CHAPTER: usize = 4096;
+pub const MAX_IMPORT_DEPTH: usize = 3;
+pub const MAX_SELECTOR_PARTS: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Specificity {
+    pub ids: u16,
+    pub classes: u16,
+    pub tags: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimpleSelector {
+    pub tag: Option<String>,
+    pub id: Option<String>,
+    pub classes: Vec<String>,
+    /// True if this segment is joined to the previous segment with `>` (direct child).
+    pub direct_child_of_prev: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Selector {
+    pub parts: Vec<SimpleSelector>,
+    pub specificity: Specificity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declaration {
+    pub property: String,
+    pub value: String,
+    pub important: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct CssStyleRule {
+    pub selector: Selector,
+    pub declarations: Vec<Declaration>,
+    pub order: u32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ParsedStylesheet {
+    pub rules: Vec<CssStyleRule>,
+    pub imports: Vec<String>,
+    pub saw_remote_import: bool,
+}
+
+/// Element ancestor node tracked on the HTML parser's element stack for selector matching.
+#[derive(Debug, Clone)]
+pub struct ElementNode {
+    pub tag: String,
+    pub id: Option<String>,
+    pub classes: Vec<String>,
+}
+
+impl ElementNode {
+    pub fn matches_simple(&self, sel: &SimpleSelector) -> bool {
+        if let Some(ref tag) = sel.tag {
+            if tag != "*" && self.tag != *tag {
+                return false;
+            }
+        }
+        if let Some(ref id) = sel.id {
+            if self.id.as_deref() != Some(id.as_str()) {
+                return false;
+            }
+        }
+        for cls in &sel.classes {
+            if !self.classes.iter().any(|c| c == cls) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Check if a CSS or link href is a remote URL (never fetched).
+pub fn is_remote_href(href: &str) -> bool {
+    let lower = href.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("//")
+}
+
+/// Safely normalize a relative stylesheet path inside an EPUB ZIP archive.
+/// Rejects remote URLs, NUL bytes, backslashes, and `..` traversal above archive root.
+pub fn normalize_archive_css_path(base_href: &str, rel_href: &str) -> Option<String> {
+    let raw = rel_href
+        .trim()
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if raw.is_empty()
+        || raw.contains('\0')
+        || raw.contains('\\')
+        || is_remote_href(raw)
+        || raw.to_ascii_lowercase().starts_with("data:")
+        || raw.starts_with('/')
+    {
+        return None;
+    }
+    let base_dir = match base_href.rfind('/') {
+        Some(idx) => &base_href[..idx],
+        None => "",
+    };
+    let mut parts: Vec<&str> = if base_dir.is_empty() {
+        Vec::new()
+    } else {
+        base_dir.split('/').filter(|p| !p.is_empty()).collect()
+    };
+    for seg in raw.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                // Reject path traversal escaping archive root!
+                parts.pop()?;
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+/// Parse a CSS stylesheet string with strict byte and rule bounds.
+pub fn parse_stylesheet(css: &str, order_offset: &mut u32) -> ParsedStylesheet {
+    let mut sheet = ParsedStylesheet::default();
+    let bounded = if css.len() > MAX_STYLESHEET_BYTES {
+        let mut end = MAX_STYLESHEET_BYTES;
+        while end > 0 && !css.is_char_boundary(end) {
+            end -= 1;
+        }
+        &css[..end]
+    } else {
+        css
+    };
+
+    let stripped = strip_css_comments(bounded);
+    let bytes = stripped.as_bytes();
+    let len = bytes.len();
+    let mut pos = 0;
+
+    while pos < len && sheet.rules.len() < MAX_RULES_PER_SHEET {
+        skip_ws(bytes, &mut pos);
+        if pos >= len {
+            break;
+        }
+
+        // At-rules (@import, @media, @font-face, @page, @charset, etc.)
+        if bytes[pos] == b'@' {
+            let start = pos;
+            while pos < len && bytes[pos] != b';' && bytes[pos] != b'{' {
+                pos += 1;
+            }
+            let header = stripped[start..pos].trim();
+            let header_lower = header.to_ascii_lowercase();
+            if header_lower.starts_with("@import") {
+                if let Some(url) = extract_import_url(header) {
+                    if is_remote_href(&url) {
+                        sheet.saw_remote_import = true;
+                    } else {
+                        sheet.imports.push(url);
+                    }
+                }
+                if pos < len && bytes[pos] == b';' {
+                    pos += 1;
+                }
+                continue;
+            }
+            if pos < len && bytes[pos] == b';' {
+                pos += 1;
+                continue;
+            }
+            if pos < len && bytes[pos] == b'{' {
+                // Skip balanced block for @font-face, @page, @keyframes, @media, etc.
+                let block_start = pos + 1;
+                let block_end = skip_balanced_braces(bytes, &mut pos);
+                // For simple `@media screen` / `@media all`, parse inner rules
+                if header_lower.starts_with("@media")
+                    && !header_lower.contains("print")
+                    && !header_lower.contains("speech")
+                    && block_end > block_start
+                {
+                    let inner = &stripped[block_start..block_end];
+                    let sub = parse_stylesheet(inner, order_offset);
+                    for r in sub.rules {
+                        if sheet.rules.len() >= MAX_RULES_PER_SHEET {
+                            break;
+                        }
+                        sheet.rules.push(r);
+                    }
+                }
+                continue;
+            }
+            continue;
+        }
+
+        // Regular rule: selector_list { declarations }
+        let sel_start = pos;
+        while pos < len && bytes[pos] != b'{' {
+            pos += 1;
+        }
+        if pos >= len {
+            break;
+        }
+        let sel_raw = stripped[sel_start..pos].trim();
+        let body_start = pos + 1;
+        let body_end = skip_balanced_braces(bytes, &mut pos);
+        if body_end <= body_start {
+            continue;
+        }
+        let decls = parse_declaration_list(&stripped[body_start..body_end]);
+        if decls.is_empty() {
+            continue;
+        }
+
+        for single_sel in sel_raw.split(',') {
+            if sheet.rules.len() >= MAX_RULES_PER_SHEET {
+                break;
+            }
+            if let Some(parsed_sel) = parse_selector(single_sel.trim()) {
+                let order = *order_offset;
+                *order_offset = order_offset.saturating_add(1);
+                sheet.rules.push(CssStyleRule {
+                    selector: parsed_sel,
+                    declarations: decls.clone(),
+                    order,
+                });
+            }
+        }
+    }
+
+    sheet
+}
+
+fn strip_css_comments(input: &str) -> String {
+    if !input.contains("/*") {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("*/") {
+            rest = &after[end + 2..];
+        } else {
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn skip_ws(bytes: &[u8], pos: &mut usize) {
+    while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
+        *pos += 1;
+    }
+}
+
+fn skip_balanced_braces(bytes: &[u8], pos: &mut usize) -> usize {
+    if *pos >= bytes.len() || bytes[*pos] != b'{' {
+        return *pos;
+    }
+    let mut depth = 0usize;
+    let mut in_quote: Option<u8> = None;
+    let len = bytes.len();
+    while *pos < len {
+        let b = bytes[*pos];
+        if let Some(q) = in_quote {
+            if b == b'\\' && *pos + 1 < len {
+                *pos += 2;
+                continue;
+            }
+            if b == q {
+                in_quote = None;
+            }
+        } else {
+            match b {
+                b'"' | b'\'' => in_quote = Some(b),
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        let end = *pos;
+                        *pos += 1;
+                        return end;
+                    }
+                }
+                _ => {}
+            }
+        }
+        *pos += 1;
+    }
+    len
+}
+
+fn extract_import_url(at_rule: &str) -> Option<String> {
+    let rest = at_rule[7..].trim();
+    if let Some(after_url) = rest
+        .strip_prefix("url(")
+        .or_else(|| rest.strip_prefix("URL("))
+    {
+        let end = after_url.find(')')?;
+        let inner = after_url[..end].trim().trim_matches('"').trim_matches('\'');
+        return (!inner.is_empty()).then(|| inner.to_string());
+    }
+    let quote = rest.as_bytes().first().copied()?;
+    if quote == b'"' || quote == b'\'' {
+        let after = &rest[1..];
+        let end = after.find(quote as char)?;
+        let inner = after[..end].trim();
+        return (!inner.is_empty()).then(|| inner.to_string());
+    }
+    None
+}
+
+pub fn parse_selector(raw: &str) -> Option<Selector> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Reject pseudo-elements/classes and attribute/sibling combinators that aren't in our supported subset
+    if trimmed.contains(':')
+        || trimmed.contains('[')
+        || trimmed.contains('+')
+        || trimmed.contains('~')
+    {
+        return None;
+    }
+
+    // Tokenize by whitespace and `>`
+    let mut parts = Vec::new();
+    let mut specificity = Specificity::default();
+    let mut next_direct_child = false;
+
+    let mut cur = String::new();
+    let mut tokens: Vec<(String, bool)> = Vec::new();
+
+    for ch in trimmed.chars() {
+        if ch == '>' {
+            if !cur.is_empty() {
+                tokens.push((std::mem::take(&mut cur), next_direct_child));
+            }
+            next_direct_child = true;
+        } else if ch.is_whitespace() {
+            if !cur.is_empty() {
+                tokens.push((std::mem::take(&mut cur), next_direct_child));
+                next_direct_child = false;
+            }
+        } else {
+            cur.push(ch);
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push((cur, next_direct_child));
+    }
+    if tokens.is_empty() || tokens.len() > MAX_SELECTOR_PARTS {
+        return None;
+    }
+
+    for (tok, direct_child) in tokens {
+        let simple = parse_simple_selector(&tok, direct_child, &mut specificity)?;
+        parts.push(simple);
+    }
+
+    Some(Selector { parts, specificity })
+}
+
+fn parse_simple_selector(
+    token: &str,
+    direct_child_of_prev: bool,
+    spec: &mut Specificity,
+) -> Option<SimpleSelector> {
+    let mut tag: Option<String> = None;
+    let mut id: Option<String> = None;
+    let mut classes: Vec<String> = Vec::new();
+
+    let mut chars = token.char_indices().peekable();
+    let mut mode = 0u8; // 0=tag, 1=class, 2=id
+    let mut start = 0usize;
+
+    let flush = |mode: u8,
+                 seg: &str,
+                 tag: &mut Option<String>,
+                 id: &mut Option<String>,
+                 classes: &mut Vec<String>,
+                 spec: &mut Specificity|
+     -> bool {
+        if seg.is_empty() {
+            return mode == 0;
+        }
+        match mode {
+            0 => {
+                if seg == "*" {
+                    *tag = Some("*".to_string());
+                } else {
+                    *tag = Some(seg.to_ascii_lowercase());
+                    spec.tags = spec.tags.saturating_add(1);
+                }
+            }
+            1 => {
+                classes.push(seg.to_string());
+                spec.classes = spec.classes.saturating_add(1);
+            }
+            2 => {
+                *id = Some(seg.to_string());
+                spec.ids = spec.ids.saturating_add(1);
+            }
+            _ => return false,
+        }
+        true
+    };
+
+    while let Some((idx, ch)) = chars.next() {
+        if ch == '.' || ch == '#' {
+            if !flush(mode, &token[start..idx], &mut tag, &mut id, &mut classes, spec) {
+                return None;
+            }
+            mode = if ch == '.' { 1 } else { 2 };
+            start = idx + 1;
+        }
+    }
+    if !flush(mode, &token[start..], &mut tag, &mut id, &mut classes, spec) {
+        return None;
+    }
+
+    if tag.is_none() && id.is_none() && classes.is_empty() {
+        return None;
+    }
+
+    Some(SimpleSelector {
+        tag,
+        id,
+        classes,
+        direct_child_of_prev,
+    })
+}
+
+/// Match a parsed selector against an element stack (last element = target element).
+pub fn selector_matches(selector: &Selector, stack: &[ElementNode]) -> bool {
+    if stack.is_empty() || selector.parts.is_empty() {
+        return false;
+    }
+    let last_part = selector.parts.len() - 1;
+    let last_node = stack.len() - 1;
+    if !stack[last_node].matches_simple(&selector.parts[last_part]) {
+        return false;
+    }
+    if last_part == 0 {
+        return true;
+    }
+    match_ancestors(&selector.parts, last_part, stack, last_node)
+}
+
+fn match_ancestors(
+    parts: &[SimpleSelector],
+    part_idx: usize,
+    stack: &[ElementNode],
+    node_idx: usize,
+) -> bool {
+    if part_idx == 0 {
+        return true;
+    }
+    if node_idx == 0 {
+        return false;
+    }
+    let prev_part_idx = part_idx - 1;
+    let require_direct_child = parts[part_idx].direct_child_of_prev;
+    if require_direct_child {
+        let parent_idx = node_idx - 1;
+        stack[parent_idx].matches_simple(&parts[prev_part_idx])
+            && match_ancestors(parts, prev_part_idx, stack, parent_idx)
+    } else {
+        for cand in (0..node_idx).rev() {
+            if stack[cand].matches_simple(&parts[prev_part_idx])
+                && match_ancestors(parts, prev_part_idx, stack, cand)
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+pub fn parse_declaration_list(raw: &str) -> Vec<Declaration> {
+    let mut out = Vec::new();
+    for part in raw.split(';') {
+        let Some((k, v)) = part.split_once(':') else {
+            continue;
+        };
+        let prop = k.trim().to_ascii_lowercase();
+        if prop.is_empty() {
+            continue;
+        }
+        let v_trim = v.trim();
+        let (val, important) = strip_important(v_trim);
+        if val.is_empty() {
+            continue;
+        }
+        out.push(Declaration {
+            property: prop,
+            value: val.to_string(),
+            important,
+        });
+    }
+    out
+}
+
+fn strip_important(v: &str) -> (&str, bool) {
+    let lower = v.to_ascii_lowercase();
+    if let Some(idx) = lower.rfind("!important") {
+        (v[..idx].trim(), true)
+    } else {
+        (v.trim(), false)
+    }
+}
+
+/// Priority tuple for CSS cascade resolution: `(important, is_inline, specificity, source_order)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+struct CascadePriority {
+    important: bool,
+    is_inline: bool,
+    specificity: Specificity,
+    order: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Cascaded<T: Copy> {
+    value: Option<T>,
+    prio: CascadePriority,
+}
+
+impl<T: Copy> Default for Cascaded<T> {
+    fn default() -> Self {
+        Self {
+            value: None,
+            prio: CascadePriority::default(),
+        }
+    }
+}
+
+impl<T: Copy> Cascaded<T> {
+    fn set(&mut self, val: T, prio: CascadePriority) {
+        if self.value.is_none() || prio >= self.prio {
+            self.value = Some(val);
+            self.prio = prio;
+        }
+    }
+}
+
+/// Fully resolved computed style for an HTML element node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComputedStyle {
+    // Inherited properties
+    /// Computed font size relative to root `1.0` * 100 (e.g. `120` = `1.2em` of root).
+    pub font_size_x100: u16,
+    pub font_size_explicit: bool,
+    pub font_weight: Option<u16>,
+    pub font_style_italic: Option<bool>,
+    pub line_height: CssLength,
+    pub text_align: Option<TextAlign>,
+    pub text_indent: CssLength,
+    pub direction: WritingDirection,
+    pub direction_explicit: bool,
+    pub color_argb: u32,
+    pub text_decoration: Option<u8>, // bit 0 = underline, bit 1 = strike, 0 = explicit none
+
+    // Visibility (content-affecting)
+    pub display_none: bool,
+    pub visibility_hidden: bool,
+
+    // Non-inherited box properties
+    pub margin_top: CssLength,
+    pub margin_bottom: CssLength,
+    pub margin_left: CssLength,
+    pub margin_right: CssLength,
+    pub margin_start: CssLength,
+    pub margin_end: CssLength,
+    pub padding_top: CssLength,
+    pub padding_bottom: CssLength,
+    pub padding_left: CssLength,
+    pub padding_right: CssLength,
+    pub padding_start: CssLength,
+    pub padding_end: CssLength,
+    pub width: CssLength,
+    pub max_width: CssLength,
+    pub height: CssLength,
+    pub max_height: CssLength,
+    pub border_width_px_x100: u16,
+    pub border_style: BorderStyleKind,
+    pub border_color_argb: u32,
+    pub background_color_argb: u32,
+
+    // Unsupported material layout flags matched on THIS element
+    pub unsupported_flags: u32,
+}
+
+impl Default for ComputedStyle {
+    fn default() -> Self {
+        Self {
+            font_size_x100: 100,
+            font_size_explicit: false,
+            font_weight: None,
+            font_style_italic: None,
+            line_height: CssLength::absent(),
+            text_align: None,
+            text_indent: CssLength::absent(),
+            direction: WritingDirection::Inherit,
+            direction_explicit: false,
+            color_argb: 0,
+            text_decoration: None,
+            display_none: false,
+            visibility_hidden: false,
+            margin_top: CssLength::absent(),
+            margin_bottom: CssLength::absent(),
+            margin_left: CssLength::absent(),
+            margin_right: CssLength::absent(),
+            margin_start: CssLength::absent(),
+            margin_end: CssLength::absent(),
+            padding_top: CssLength::absent(),
+            padding_bottom: CssLength::absent(),
+            padding_left: CssLength::absent(),
+            padding_right: CssLength::absent(),
+            padding_start: CssLength::absent(),
+            padding_end: CssLength::absent(),
+            width: CssLength::absent(),
+            max_width: CssLength::absent(),
+            height: CssLength::absent(),
+            max_height: CssLength::absent(),
+            border_width_px_x100: 0,
+            border_style: BorderStyleKind::None,
+            border_color_argb: 0,
+            background_color_argb: 0,
+            unsupported_flags: 0,
+        }
+    }
+}
+
+impl ComputedStyle {
+    /// True if horizontal margins are both `auto` (classic CSS block centering).
+    pub fn is_horizontally_centered_by_margin(&self) -> bool {
+        (self.margin_left.unit == CssLengthUnit::Auto
+            && self.margin_right.unit == CssLengthUnit::Auto)
+            || (self.margin_start.unit == CssLengthUnit::Auto
+                && self.margin_end.unit == CssLengthUnit::Auto)
+    }
+
+    /// Logical start margin resolved against `direction`.
+    pub fn effective_margin_start(&self, dir: WritingDirection) -> CssLength {
+        if self.margin_start.is_present() {
+            self.margin_start
+        } else if dir.is_rtl() {
+            self.margin_right
+        } else {
+            self.margin_left
+        }
+    }
+
+    /// Logical end margin resolved against `direction`.
+    pub fn effective_margin_end(&self, dir: WritingDirection) -> CssLength {
+        if self.margin_end.is_present() {
+            self.margin_end
+        } else if dir.is_rtl() {
+            self.margin_left
+        } else {
+            self.margin_right
+        }
+    }
+
+    /// Logical start padding resolved against `direction`.
+    pub fn effective_padding_start(&self, dir: WritingDirection) -> CssLength {
+        if self.padding_start.is_present() {
+            self.padding_start
+        } else if dir.is_rtl() {
+            self.padding_right
+        } else {
+            self.padding_left
+        }
+    }
+
+    /// Logical end padding resolved against `direction`.
+    pub fn effective_padding_end(&self, dir: WritingDirection) -> CssLength {
+        if self.padding_end.is_present() {
+            self.padding_end
+        } else if dir.is_rtl() {
+            self.padding_left
+        } else {
+            self.padding_right
+        }
+    }
+
+    pub fn has_nonzero_horizontal_padding(&self) -> bool {
+        is_nonzero_length(self.padding_left)
+            || is_nonzero_length(self.padding_right)
+            || is_nonzero_length(self.padding_start)
+            || is_nonzero_length(self.padding_end)
+    }
+
+    pub fn has_box_cues(&self) -> bool {
+        self.width.is_present()
+            || self.max_width.is_present()
+            || self.border_style != BorderStyleKind::None
+            || self.background_color_argb != 0
+            || is_nonzero_length(self.padding_top)
+            || is_nonzero_length(self.padding_bottom)
+            || self.has_nonzero_horizontal_padding()
+            || self.is_horizontally_centered_by_margin()
+    }
+}
+
+fn is_nonzero_length(len: CssLength) -> bool {
+    matches!(
+        len.unit,
+        CssLengthUnit::Px | CssLengthUnit::Em | CssLengthUnit::Rem | CssLengthUnit::Percent
+    ) && len.value_x100 > 0
+}
+
+#[derive(Debug, Clone, Copy)]
+enum RawAlign {
+    Left,
+    Right,
+    Start,
+    End,
+    Center,
+    Justify,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum RawFontSize {
+    ScaleX100(u16), // relative to parent (em, %, keywords)
+    RootScaleX100(u16), // relative to root (rem, px/16)
+}
+
+/// Resolve the computed style for the top element of `stack` given the chapter's stylesheet rules,
+/// optional inline `style` attribute, and the parent's `ComputedStyle`.
+pub fn resolve_element_style(
+    rules: &[CssStyleRule],
+    stack: &[ElementNode],
+    inline_style: Option<&str>,
+    parent: &ComputedStyle,
+    doc_direction: WritingDirection,
+) -> ComputedStyle {
+    let mut font_size = Cascaded::<RawFontSize>::default();
+    let mut font_weight = Cascaded::<u16>::default();
+    let mut font_style_italic = Cascaded::<bool>::default();
+    let mut line_height = Cascaded::<CssLength>::default();
+    let mut raw_align = Cascaded::<RawAlign>::default();
+    let mut text_indent = Cascaded::<CssLength>::default();
+    let mut direction = Cascaded::<WritingDirection>::default();
+    let mut color_argb = Cascaded::<u32>::default();
+    let mut text_decoration = Cascaded::<u8>::default();
+    let mut display_none = Cascaded::<bool>::default();
+    let mut visibility_hidden = Cascaded::<bool>::default();
+
+    let mut margin_top = Cascaded::<CssLength>::default();
+    let mut margin_bottom = Cascaded::<CssLength>::default();
+    let mut margin_left = Cascaded::<CssLength>::default();
+    let mut margin_right = Cascaded::<CssLength>::default();
+    let mut margin_start = Cascaded::<CssLength>::default();
+    let mut margin_end = Cascaded::<CssLength>::default();
+
+    let mut padding_top = Cascaded::<CssLength>::default();
+    let mut padding_bottom = Cascaded::<CssLength>::default();
+    let mut padding_left = Cascaded::<CssLength>::default();
+    let mut padding_right = Cascaded::<CssLength>::default();
+    let mut padding_start = Cascaded::<CssLength>::default();
+    let mut padding_end = Cascaded::<CssLength>::default();
+
+    let mut width = Cascaded::<CssLength>::default();
+    let mut max_width = Cascaded::<CssLength>::default();
+    let mut height = Cascaded::<CssLength>::default();
+    let mut max_height = Cascaded::<CssLength>::default();
+
+    let mut border_width = Cascaded::<u16>::default();
+    let mut border_style = Cascaded::<BorderStyleKind>::default();
+    let mut border_color = Cascaded::<u32>::default();
+    let mut bg_color = Cascaded::<u32>::default();
+
+    let mut unsupported_flags = 0u32;
+
+    let mut apply_decls = |decls: &[Declaration], is_inline: bool, spec: Specificity, order: u32| {
+        for d in decls {
+            let prio = CascadePriority {
+                important: d.important,
+                is_inline,
+                specificity: spec,
+                order,
+            };
+            let val_lower = d.value.trim().to_ascii_lowercase();
+            match d.property.as_str() {
+                "font-size" => {
+                    if let Some(fs) = parse_font_size(&val_lower) {
+                        font_size.set(fs, prio);
+                    }
+                }
+                "font-weight" => {
+                    if let Some(fw) = parse_font_weight(&val_lower, parent.font_weight.unwrap_or(400)) {
+                        font_weight.set(fw, prio);
+                    }
+                }
+                "font-style" => match val_lower.as_str() {
+                    "italic" | "oblique" => font_style_italic.set(true, prio),
+                    "normal" => font_style_italic.set(false, prio),
+                    _ => {}
+                },
+                "line-height" => {
+                    if let Some(lh) = parse_line_height(&val_lower) {
+                        line_height.set(lh, prio);
+                    }
+                }
+                "text-align" => match val_lower.as_str() {
+                    "left" => raw_align.set(RawAlign::Left, prio),
+                    "right" => raw_align.set(RawAlign::Right, prio),
+                    "start" => raw_align.set(RawAlign::Start, prio),
+                    "end" => raw_align.set(RawAlign::End, prio),
+                    "center" => raw_align.set(RawAlign::Center, prio),
+                    "justify" => raw_align.set(RawAlign::Justify, prio),
+                    _ => {}
+                },
+                "text-indent" => {
+                    if let Some(len) = parse_css_length(&val_lower, false) {
+                        text_indent.set(len, prio);
+                    }
+                }
+                "direction" => match val_lower.as_str() {
+                    "rtl" => direction.set(WritingDirection::Rtl, prio),
+                    "ltr" => direction.set(WritingDirection::Ltr, prio),
+                    _ => {}
+                },
+                "writing-mode" | "-webkit-writing-mode" | "-epub-writing-mode" => {
+                    if val_lower.contains("vertical-rl") || val_lower == "tb-rl" {
+                        direction.set(WritingDirection::VerticalRl, prio);
+                    } else if val_lower.contains("vertical-lr") || val_lower == "tb-lr" {
+                        direction.set(WritingDirection::VerticalLr, prio);
+                    }
+                }
+                "color" => {
+                    if let Some(c) = parse_css_color(&val_lower) {
+                        color_argb.set(c, prio);
+                    }
+                }
+                "text-decoration" | "text-decoration-line" => {
+                    if val_lower == "none" {
+                        text_decoration.set(0, prio);
+                    } else {
+                        let mut bits = 0u8;
+                        if val_lower.contains("underline") {
+                            bits |= 1;
+                        }
+                        if val_lower.contains("line-through") {
+                            bits |= 2;
+                        }
+                        if bits != 0 {
+                            text_decoration.set(bits, prio);
+                        }
+                    }
+                }
+                "display" => {
+                    if val_lower == "none" {
+                        display_none.set(true, prio);
+                    } else {
+                        display_none.set(false, prio);
+                        if matches!(
+                            val_lower.as_str(),
+                            "grid" | "inline-grid" | "flex" | "inline-flex"
+                        ) {
+                            unsupported_flags |= unsupported_layout_flags::GRID_OR_FLEX;
+                        }
+                    }
+                }
+                "visibility" => {
+                    if val_lower == "hidden" || val_lower == "collapse" {
+                        visibility_hidden.set(true, prio);
+                    } else if val_lower == "visible" {
+                        visibility_hidden.set(false, prio);
+                    }
+                }
+                "position" => {
+                    if matches!(val_lower.as_str(), "fixed" | "absolute") {
+                        unsupported_flags |= unsupported_layout_flags::POSITION_ABSOLUTE_OR_FIXED;
+                    }
+                }
+                "float" => {
+                    if matches!(val_lower.as_str(), "left" | "right") {
+                        unsupported_flags |= unsupported_layout_flags::COMPLEX_FLOAT;
+                    }
+                }
+                "column-count" | "columns" | "-webkit-column-count" => {
+                    if val_lower != "auto" && val_lower != "1" {
+                        unsupported_flags |= unsupported_layout_flags::MULTI_COLUMN;
+                    }
+                }
+                "transform" => {
+                    if val_lower != "none" && !val_lower.is_empty() {
+                        unsupported_flags |= unsupported_layout_flags::TRANSFORM;
+                    }
+                }
+                "margin" => {
+                    if let Some([t, r, b, l]) = parse_four_sided_lengths(&val_lower, true) {
+                        margin_top.set(t, prio);
+                        margin_right.set(r, prio);
+                        margin_bottom.set(b, prio);
+                        margin_left.set(l, prio);
+                    }
+                }
+                "margin-top" | "margin-block-start" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        margin_top.set(len, prio);
+                    }
+                }
+                "margin-bottom" | "margin-block-end" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        margin_bottom.set(len, prio);
+                    }
+                }
+                "margin-left" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        margin_left.set(len, prio);
+                    }
+                }
+                "margin-right" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        margin_right.set(len, prio);
+                    }
+                }
+                "margin-inline-start" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        margin_start.set(len, prio);
+                    }
+                }
+                "margin-inline-end" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        margin_end.set(len, prio);
+                    }
+                }
+                "padding" => {
+                    if let Some([t, r, b, l]) = parse_four_sided_lengths(&val_lower, false) {
+                        padding_top.set(t, prio);
+                        padding_right.set(r, prio);
+                        padding_bottom.set(b, prio);
+                        padding_left.set(l, prio);
+                    }
+                }
+                "padding-top" | "padding-block-start" => {
+                    if let Some(len) = parse_css_length(&val_lower, false) {
+                        padding_top.set(len, prio);
+                    }
+                }
+                "padding-bottom" | "padding-block-end" => {
+                    if let Some(len) = parse_css_length(&val_lower, false) {
+                        padding_bottom.set(len, prio);
+                    }
+                }
+                "padding-left" => {
+                    if let Some(len) = parse_css_length(&val_lower, false) {
+                        padding_left.set(len, prio);
+                    }
+                }
+                "padding-right" => {
+                    if let Some(len) = parse_css_length(&val_lower, false) {
+                        padding_right.set(len, prio);
+                    }
+                }
+                "padding-inline-start" => {
+                    if let Some(len) = parse_css_length(&val_lower, false) {
+                        padding_start.set(len, prio);
+                    }
+                }
+                "padding-inline-end" => {
+                    if let Some(len) = parse_css_length(&val_lower, false) {
+                        padding_end.set(len, prio);
+                    }
+                }
+                "width" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        width.set(len, prio);
+                    }
+                }
+                "max-width" => {
+                    if val_lower == "none" {
+                        max_width.set(CssLength::absent(), prio);
+                    } else if let Some(len) = parse_css_length(&val_lower, true) {
+                        max_width.set(len, prio);
+                    }
+                }
+                "height" => {
+                    if let Some(len) = parse_css_length(&val_lower, true) {
+                        height.set(len, prio);
+                    }
+                }
+                "max-height" => {
+                    if val_lower == "none" {
+                        max_height.set(CssLength::absent(), prio);
+                    } else if let Some(len) = parse_css_length(&val_lower, true) {
+                        max_height.set(len, prio);
+                    }
+                }
+                "border" | "border-left" | "border-top" | "border-bottom" | "border-right" => {
+                    let (bw, bs, bc) = parse_border_shorthand(&val_lower);
+                    if let Some(w) = bw {
+                        border_width.set(w, prio);
+                    }
+                    if let Some(s) = bs {
+                        border_style.set(s, prio);
+                    }
+                    if let Some(c) = bc {
+                        border_color.set(c, prio);
+                    }
+                }
+                "border-width" => {
+                    if let Some(w) = parse_border_width_px_x100(&val_lower) {
+                        border_width.set(w, prio);
+                    }
+                }
+                "border-style" => {
+                    if let Some(s) = parse_border_style(&val_lower) {
+                        border_style.set(s, prio);
+                    }
+                }
+                "border-color" => {
+                    if let Some(c) = parse_css_color(&val_lower) {
+                        border_color.set(c, prio);
+                    }
+                }
+                "background-color" | "background" => {
+                    if val_lower == "none" || val_lower == "transparent" {
+                        bg_color.set(0, prio);
+                    } else {
+                        for tok in val_lower.split_whitespace() {
+                            if let Some(c) = parse_css_color(tok) {
+                                bg_color.set(c, prio);
+                                break;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
+
+    for rule in rules {
+        if selector_matches(&rule.selector, stack) {
+            apply_decls(&rule.declarations, false, rule.selector.specificity, rule.order);
+        }
+    }
+
+    if let Some(inline) = inline_style {
+        let inline_decls = parse_declaration_list(inline);
+        if !inline_decls.is_empty() {
+            apply_decls(&inline_decls, true, Specificity::default(), u32::MAX);
+        }
+    }
+
+    // Resolve inherited direction first so logical alignment (`left`/`right` vs `start`/`end`) is accurate.
+    let eff_dir = direction
+        .value
+        .unwrap_or(if parent.direction != WritingDirection::Inherit {
+            parent.direction
+        } else {
+            doc_direction
+        });
+
+    let resolved_align = match raw_align.value {
+        Some(RawAlign::Center) => Some(TextAlign::Center),
+        Some(RawAlign::Justify) => Some(TextAlign::Justify),
+        Some(RawAlign::Start) => Some(TextAlign::Start),
+        Some(RawAlign::End) => Some(TextAlign::End),
+        Some(RawAlign::Left) => Some(if eff_dir.is_rtl() {
+            TextAlign::End
+        } else {
+            TextAlign::Start
+        }),
+        Some(RawAlign::Right) => Some(if eff_dir.is_rtl() {
+            TextAlign::Start
+        } else {
+            TextAlign::End
+        }),
+        None => parent.text_align,
+    };
+
+    // Resolve font-size once in Rust multiplicatively against parent (clamped 50..=400 -> 0.5x..4.0x).
+    let (resolved_font_size, font_size_explicit) = match font_size.value {
+        Some(RawFontSize::ScaleX100(scale)) => {
+            let computed = ((parent.font_size_x100 as u32 * scale as u32) + 50) / 100;
+            (computed.clamp(50, 400) as u16, true)
+        }
+        Some(RawFontSize::RootScaleX100(scale)) => (scale.clamp(50, 400), true),
+        None => (parent.font_size_x100, parent.font_size_explicit),
+    };
+
+    let mut resolved_border_style = border_style.value.unwrap_or(BorderStyleKind::None);
+    let mut resolved_border_width = border_width.value.unwrap_or(0);
+    if resolved_border_style != BorderStyleKind::None && resolved_border_width == 0 {
+        resolved_border_width = 100; // default 1px when style is solid/dashed/dotted
+    }
+    if resolved_border_width == 0 {
+        resolved_border_style = BorderStyleKind::None;
+    }
+
+    ComputedStyle {
+        font_size_x100: resolved_font_size,
+        font_size_explicit,
+        font_weight: font_weight.value.or(parent.font_weight),
+        font_style_italic: font_style_italic.value.or(parent.font_style_italic),
+        line_height: if line_height.value.is_some() {
+            line_height.value.unwrap()
+        } else {
+            parent.line_height
+        },
+        text_align: resolved_align,
+        text_indent: if text_indent.value.is_some() {
+            text_indent.value.unwrap()
+        } else {
+            parent.text_indent
+        },
+        direction: eff_dir,
+        direction_explicit: direction.value.is_some() || parent.direction_explicit,
+        color_argb: color_argb.value.unwrap_or(parent.color_argb),
+        text_decoration: text_decoration.value.or(parent.text_decoration),
+        display_none: display_none.value.unwrap_or(false),
+        visibility_hidden: visibility_hidden.value.unwrap_or(parent.visibility_hidden),
+        margin_top: margin_top.value.unwrap_or_else(CssLength::absent),
+        margin_bottom: margin_bottom.value.unwrap_or_else(CssLength::absent),
+        margin_left: margin_left.value.unwrap_or_else(CssLength::absent),
+        margin_right: margin_right.value.unwrap_or_else(CssLength::absent),
+        margin_start: margin_start.value.unwrap_or_else(CssLength::absent),
+        margin_end: margin_end.value.unwrap_or_else(CssLength::absent),
+        padding_top: padding_top.value.unwrap_or_else(CssLength::absent),
+        padding_bottom: padding_bottom.value.unwrap_or_else(CssLength::absent),
+        padding_left: padding_left.value.unwrap_or_else(CssLength::absent),
+        padding_right: padding_right.value.unwrap_or_else(CssLength::absent),
+        padding_start: padding_start.value.unwrap_or_else(CssLength::absent),
+        padding_end: padding_end.value.unwrap_or_else(CssLength::absent),
+        width: width.value.unwrap_or_else(CssLength::absent),
+        max_width: max_width.value.unwrap_or_else(CssLength::absent),
+        height: height.value.unwrap_or_else(CssLength::absent),
+        max_height: max_height.value.unwrap_or_else(CssLength::absent),
+        border_width_px_x100: resolved_border_width,
+        border_style: resolved_border_style,
+        border_color_argb: border_color.value.unwrap_or(0),
+        background_color_argb: bg_color.value.unwrap_or(0),
+        unsupported_flags,
+    }
+}
+
+fn parse_font_size(val: &str) -> Option<RawFontSize> {
+    match val {
+        "xx-small" => return Some(RawFontSize::RootScaleX100(60)),
+        "x-small" => return Some(RawFontSize::RootScaleX100(75)),
+        "small" => return Some(RawFontSize::RootScaleX100(89)),
+        "medium" => return Some(RawFontSize::RootScaleX100(100)),
+        "large" => return Some(RawFontSize::RootScaleX100(120)),
+        "x-large" => return Some(RawFontSize::RootScaleX100(150)),
+        "xx-large" => return Some(RawFontSize::RootScaleX100(200)),
+        "smaller" => return Some(RawFontSize::ScaleX100(85)),
+        "larger" => return Some(RawFontSize::ScaleX100(120)),
+        _ => {}
+    }
+    if let Some(num) = val.strip_suffix("rem") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f > 0.0 {
+            return Some(RawFontSize::RootScaleX100((f * 100.0).round().clamp(50.0, 400.0) as u16));
+        }
+    } else if let Some(num) = val.strip_suffix("em") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f > 0.0 {
+            return Some(RawFontSize::ScaleX100((f * 100.0).round().clamp(25.0, 400.0) as u16));
+        }
+    } else if let Some(num) = val.strip_suffix('%') {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f > 0.0 {
+            return Some(RawFontSize::ScaleX100(f.round().clamp(25.0, 400.0) as u16));
+        }
+    } else if let Some(num) = val.strip_suffix("px") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f > 0.0 {
+            // Standard 16px root body assumption -> relative scale
+            return Some(RawFontSize::RootScaleX100(((f / 16.0) * 100.0).round().clamp(50.0, 400.0) as u16));
+        }
+    } else if let Some(num) = val.strip_suffix("pt") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f > 0.0 {
+            // 12pt == 16px
+            return Some(RawFontSize::RootScaleX100(((f / 12.0) * 100.0).round().clamp(50.0, 400.0) as u16));
+        }
+    }
+    None
+}
+
+fn parse_font_weight(val: &str, parent_weight: u16) -> Option<u16> {
+    match val {
+        "normal" => Some(400),
+        "bold" => Some(700),
+        "bolder" => Some((parent_weight + 200).min(900)),
+        "lighter" => Some(parent_weight.saturating_sub(200).max(100)),
+        other => other.parse::<u16>().ok().map(|n| n.clamp(100, 900)),
+    }
+}
+
+fn parse_line_height(val: &str) -> Option<CssLength> {
+    if val == "normal" {
+        return Some(CssLength::normal());
+    }
+    if let Some(len) = parse_css_length(val, false) {
+        return Some(len);
+    }
+    let f = val.parse::<f32>().ok()?;
+    if f > 0.0 {
+        Some(CssLength::new(
+            CssLengthUnit::Unitless,
+            (f * 100.0).round().clamp(60.0, 400.0) as i32,
+        ))
+    } else {
+        None
+    }
+}
+
+pub fn parse_css_length(val: &str, allow_auto: bool) -> Option<CssLength> {
+    let v = val.trim();
+    if v.is_empty() {
+        return None;
+    }
+    if allow_auto && v == "auto" {
+        return Some(CssLength::auto());
+    }
+    if v == "0" || v == "+0" || v == "-0" || v == "0px" || v == "0em" || v == "0rem" || v == "0%" || v == "0pt" {
+        return Some(CssLength::zero());
+    }
+    if let Some(num) = v.strip_suffix("rem") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f == 0.0 {
+            return Some(CssLength::zero());
+        }
+        return Some(CssLength::new(CssLengthUnit::Rem, (f * 100.0).round() as i32));
+    }
+    if let Some(num) = v.strip_suffix("em") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f == 0.0 {
+            return Some(CssLength::zero());
+        }
+        return Some(CssLength::new(CssLengthUnit::Em, (f * 100.0).round() as i32));
+    }
+    if let Some(num) = v.strip_suffix("px") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f == 0.0 {
+            return Some(CssLength::zero());
+        }
+        return Some(CssLength::new(CssLengthUnit::Px, (f * 100.0).round() as i32));
+    }
+    if let Some(num) = v.strip_suffix("pt") {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f == 0.0 {
+            return Some(CssLength::zero());
+        }
+        // 1pt = 4/3 CSS px
+        return Some(CssLength::new(
+            CssLengthUnit::Px,
+            (f * (4.0 / 3.0) * 100.0).round() as i32,
+        ));
+    }
+    if let Some(num) = v.strip_suffix('%') {
+        let f = num.trim().parse::<f32>().ok()?;
+        if f == 0.0 {
+            return Some(CssLength::zero());
+        }
+        return Some(CssLength::new(CssLengthUnit::Percent, (f * 100.0).round() as i32));
+    }
+    None
+}
+
+fn parse_four_sided_lengths(val: &str, allow_auto: bool) -> Option<[CssLength; 4]> {
+    let mut parsed = Vec::with_capacity(4);
+    for tok in val.split_whitespace() {
+        parsed.push(parse_css_length(tok, allow_auto)?);
+        if parsed.len() > 4 {
+            return None;
+        }
+    }
+    match parsed.len() {
+        1 => Some([parsed[0], parsed[0], parsed[0], parsed[0]]),
+        2 => Some([parsed[0], parsed[1], parsed[0], parsed[1]]),
+        3 => Some([parsed[0], parsed[1], parsed[2], parsed[1]]),
+        4 => Some([parsed[0], parsed[1], parsed[2], parsed[3]]),
+        _ => None,
+    }
+}
+
+fn parse_border_style(val: &str) -> Option<BorderStyleKind> {
+    match val {
+        "none" | "hidden" => Some(BorderStyleKind::None),
+        "solid" | "double" | "groove" | "ridge" | "inset" | "outset" => Some(BorderStyleKind::Solid),
+        "dashed" => Some(BorderStyleKind::Dashed),
+        "dotted" => Some(BorderStyleKind::Dotted),
+        _ => None,
+    }
+}
+
+fn parse_border_width_px_x100(val: &str) -> Option<u16> {
+    match val {
+        "thin" => Some(100),
+        "medium" => Some(200),
+        "thick" => Some(300),
+        other => {
+            let len = parse_css_length(other, false)?;
+            match len.unit {
+                CssLengthUnit::Zero => Some(0),
+                CssLengthUnit::Px => Some(len.value_x100.clamp(0, 1200) as u16),
+                CssLengthUnit::Em | CssLengthUnit::Rem => {
+                    Some((len.value_x100 * 16).clamp(0, 1200) as u16)
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+fn parse_border_shorthand(val: &str) -> (Option<u16>, Option<BorderStyleKind>, Option<u32>) {
+    if val == "none" || val == "0" {
+        return (Some(0), Some(BorderStyleKind::None), None);
+    }
+    let mut w = None;
+    let mut s = None;
+    let mut c = None;
+    for tok in val.split_whitespace() {
+        if s.is_none() {
+            if let Some(bs) = parse_border_style(tok) {
+                s = Some(bs);
+                continue;
+            }
+        }
+        if w.is_none() {
+            if let Some(bw) = parse_border_width_px_x100(tok) {
+                w = Some(bw);
+                continue;
+            }
+        }
+        if c.is_none() {
+            if let Some(col) = parse_css_color(tok) {
+                c = Some(col);
+            }
+        }
+    }
+    (w, s, c)
+}
+
+pub fn parse_css_color(raw: &str) -> Option<u32> {
+    let v = raw.trim();
+    if let Some(hex) = v.strip_prefix('#') {
+        match hex.len() {
+            3 => {
+                let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;
+                let g = u8::from_str_radix(&hex[1..2], 16).ok()? * 17;
+                let b = u8::from_str_radix(&hex[2..3], 16).ok()? * 17;
+                return Some(0xFF00_0000 | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32));
+            }
+            6 => {
+                let rgb = u32::from_str_radix(hex, 16).ok()?;
+                return Some(0xFF00_0000 | rgb);
+            }
+            _ => return None,
+        }
+    }
+    if let Some(inner) = v.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
+        let parts: Vec<u8> = inner
+            .split(',')
+            .filter_map(|p| p.trim().parse::<u8>().ok())
+            .collect();
+        if parts.len() == 3 {
+            return Some(
+                0xFF00_0000
+                    | ((parts[0] as u32) << 16)
+                    | ((parts[1] as u32) << 8)
+                    | (parts[2] as u32),
+            );
+        }
+    }
+    match v {
+        "black" => Some(0xFF00_0000),
+        "white" => Some(0xFFFF_FFFF),
+        "gray" | "grey" => Some(0xFF80_8080),
+        "silver" | "lightgray" | "lightgrey" => Some(0xFFD3_D3D3),
+        "darkgray" | "darkgrey" => Some(0xFF55_5555),
+        "red" => Some(0xFFCC_0000),
+        "blue" => Some(0xFF00_44AA),
+        "green" => Some(0xFF00_7733),
+        "navy" => Some(0xFF00_0080),
+        "maroon" => Some(0xFF80_0000),
+        "beige" => Some(0xFFF5_F5DC),
+        "ivory" => Some(0xFFFF_FFF0),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_and_rejects_traversal_and_remote_css_paths() {
+        assert_eq!(
+            normalize_archive_css_path("OEBPS/Text/ch1.xhtml", "../Styles/book.css").as_deref(),
+            Some("OEBPS/Styles/book.css")
+        );
+        assert_eq!(
+            normalize_archive_css_path("OEBPS/Text/ch1.xhtml", "../../../etc/passwd"),
+            None
+        );
+        assert_eq!(
+            normalize_archive_css_path("OEBPS/Text/ch1.xhtml", "https://example.com/a.css"),
+            None
+        );
+        assert_eq!(
+            normalize_archive_css_path("OEBPS/Text/ch1.xhtml", "/abs/path.css"),
+            None
+        );
+    }
+
+    #[test]
+    fn cascade_specificity_important_inheritance_and_resets() {
+        let mut order = 0;
+        let sheet = parse_stylesheet(
+            r#"
+            p { font-size: 1em; text-indent: 2em; font-weight: bold; }
+            .subhead { font-size: 1.2em; line-height: 1em; margin-top: 0.4em; text-indent: 0; font-weight: normal; }
+            div.box p.subhead { margin-top: 0.8em; }
+            .subhead { margin-top: 0.4em !important; }
+            "#,
+            &mut order,
+        );
+        let parent_stack = vec![ElementNode {
+            tag: "div".to_string(),
+            id: None,
+            classes: vec!["box".to_string()],
+        }];
+        let parent_style = resolve_element_style(
+            &sheet.rules,
+            &parent_stack,
+            None,
+            &ComputedStyle::default(),
+            WritingDirection::Ltr,
+        );
+        let mut child_stack = parent_stack;
+        child_stack.push(ElementNode {
+            tag: "p".to_string(),
+            id: None,
+            classes: vec!["subhead".to_string()],
+        });
+        let child_style = resolve_element_style(
+            &sheet.rules,
+            &child_stack,
+            None,
+            &parent_style,
+            WritingDirection::Ltr,
+        );
+        assert_eq!(child_style.font_size_x100, 120);
+        assert_eq!(child_style.line_height, CssLength::new(CssLengthUnit::Em, 100));
+        assert_eq!(child_style.margin_top, CssLength::new(CssLengthUnit::Em, 40)); // !important won over div.box p.subhead
+        assert_eq!(child_style.text_indent, CssLength::zero()); // explicit 0 reset
+        assert_eq!(child_style.font_weight, Some(400)); // explicit normal reset
+    }
+}

@@ -98,6 +98,22 @@ enum class IrTextAlign(
     }
 }
 
+/** Writing direction / text progression mode (RBIR v3+). */
+enum class IrWritingDirection(
+    val code: Int,
+) {
+    INHERIT(0),
+    LTR(1),
+    RTL(2),
+    VERTICAL_RL(3),
+    VERTICAL_LR(4),
+    ;
+
+    companion object {
+        fun fromCode(code: Int): IrWritingDirection = entries.firstOrNull { it.code == code } ?: INHERIT
+    }
+}
+
 data class IrInlineStyle(
     val flags: Int = 0,
     val colorArgb: Int = 0,
@@ -130,6 +146,7 @@ data class IrBlockStyle(
     val indentEmX100: Int = 0,
     val marginTopEmX100: Int = 0,
     val marginBottomEmX100: Int = 0,
+    val direction: IrWritingDirection = IrWritingDirection.INHERIT,
 )
 
 /** Flattened inline span range on a TextBlock's plain text string. */
@@ -138,6 +155,11 @@ data class IrTextSpan(
     val end: Int,
     val style: IrInlineStyle,
     val linkHref: String? = null,
+    val internalChapterIndex: Int? = null,
+    val internalAnchorId: String? = null,
+    val isFootnote: Boolean = false,
+    val mathSource: String? = null,
+    val mathFormat: IrMathFormat? = null,
 )
 
 enum class IrMathFormat(
@@ -151,6 +173,32 @@ enum class IrMathFormat(
         fun fromCode(code: Int): IrMathFormat = entries.firstOrNull { it.code == code } ?: MATH_ML
     }
 }
+
+data class IrTableCell(
+    val inlines: List<IrInline>,
+    val colSpan: Int = 1,
+    val rowSpan: Int = 1,
+    val align: IrTextAlign = IrTextAlign.INHERIT,
+) {
+    val plainText: String
+        get() = flattenIrInlines(inlines).first
+
+    companion object {
+        fun plain(
+            text: String,
+            align: IrTextAlign = IrTextAlign.INHERIT,
+        ): IrTableCell =
+            IrTableCell(
+                inlines = if (text.isEmpty()) emptyList() else listOf(IrInline.Text(text, IrInlineStyle())),
+                align = align,
+            )
+    }
+}
+
+data class IrTableRow(
+    val isHeader: Boolean = false,
+    val cells: List<IrTableCell>,
+)
 
 sealed interface IrInline {
     data class Text(
@@ -179,6 +227,14 @@ sealed interface IrInline {
     data class Math(
         val format: IrMathFormat,
         val source: String,
+    ) : IrInline
+
+    data class InternalLink(
+        val text: String,
+        val chapterIndex: Int,
+        val anchorId: String,
+        val isFootnote: Boolean,
+        val style: IrInlineStyle,
     ) : IrInline
 }
 
@@ -227,8 +283,11 @@ sealed interface IrBlock {
 
     data class Table(
         val id: String,
-        val rows: List<List<String>>,
-    ) : IrBlock
+        val rows: List<IrTableRow>,
+    ) : IrBlock {
+        val plainRows: List<List<String>>
+            get() = rows.map { row -> row.cells.map { it.plainText } }
+    }
 
     data object ThematicBreak : IrBlock
 
@@ -247,6 +306,12 @@ sealed interface IrBlock {
         val format: IrMathFormat,
         val display: Boolean,
         val source: String,
+    ) : IrBlock
+
+    data class Footnote(
+        val id: String,
+        val label: String,
+        val inlines: List<IrInline>,
     ) : IrBlock
 }
 
@@ -275,6 +340,7 @@ data class BookIrManifest(
     val fallbackDetail: String,
     val chapters: List<IrChapterRef>,
     val toc: List<IrTocNode>,
+    val writingDirection: IrWritingDirection = IrWritingDirection.INHERIT,
 )
 
 data class BookIrChapter(
@@ -286,18 +352,18 @@ data class BookIrChapter(
     val blocks: List<IrBlock>,
 )
 
-/** Little-endian binary decoder matching Rust `reader-ir/src/codec.rs` 1-to-1. */
+/** Little-endian binary decoder matching Rust `reader-ir/src/codec.rs` 1-to-1 (RBIR v1..=v3). */
 object BookIrBinaryCodec {
     private val MAGIC = byteArrayOf('R'.code.toByte(), 'B'.code.toByte(), 'I'.code.toByte(), 'R'.code.toByte())
     private const val MIN_VERSION = 1
-    private const val MAX_VERSION = 2
+    private const val MAX_VERSION = 3
     private const val KIND_MANIFEST = 1
     private const val KIND_CHAPTER = 2
 
     fun decodeManifest(bytes: ByteArray): Result<BookIrManifest> =
         runCatching {
             val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            verifyHeader(buf, KIND_MANIFEST)
+            val version = verifyHeader(buf, KIND_MANIFEST)
             val format = IrBookFormatKind.fromCode(buf.get().toInt() and 0xFF)
             val title = readString(buf)
             val author = readString(buf)
@@ -326,6 +392,12 @@ object BookIrBinaryCodec {
                         level = buf.get().toInt() and 0xFF,
                     )
                 }
+            val writingDirection =
+                if (version >= 3 && buf.hasRemaining()) {
+                    IrWritingDirection.fromCode(buf.get().toInt() and 0xFF)
+                } else {
+                    IrWritingDirection.INHERIT
+                }
             BookIrManifest(
                 format = format,
                 title = title,
@@ -336,20 +408,21 @@ object BookIrBinaryCodec {
                 fallbackDetail = fallbackDetail,
                 chapters = chapters,
                 toc = toc,
+                writingDirection = writingDirection,
             )
         }
 
     fun decodeChapter(bytes: ByteArray): Result<BookIrChapter> =
         runCatching {
             val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            verifyHeader(buf, KIND_CHAPTER)
+            val version = verifyHeader(buf, KIND_CHAPTER)
             val chapterIndex = buf.int
             val href = readString(buf)
             val title = readString(buf)
             val fallbackReason = IrFallbackReason.fromCode(buf.get().toInt() and 0xFF)
             val fallbackDetail = readString(buf)
             val blockCount = buf.int.coerceAtLeast(0)
-            val blocks = List(blockCount) { readBlock(buf) }
+            val blocks = List(blockCount) { readBlock(buf, version) }
             BookIrChapter(
                 chapterIndex = chapterIndex,
                 href = href,
@@ -363,7 +436,7 @@ object BookIrBinaryCodec {
     private fun verifyHeader(
         buf: ByteBuffer,
         expectedKind: Int,
-    ) {
+    ): Int {
         require(buf.remaining() >= 7) { "RBIR payload too short" }
         for (b in MAGIC) {
             require(buf.get() == b) { "Invalid RBIR magic bytes" }
@@ -372,6 +445,7 @@ object BookIrBinaryCodec {
         require(version in MIN_VERSION..MAX_VERSION) { "Unsupported RBIR version: $version" }
         val kind = buf.get().toInt() and 0xFF
         require(kind == expectedKind) { "Unexpected RBIR kind: $kind (expected $expectedKind)" }
+        return version
     }
 
     private fun readString(buf: ByteBuffer): String {
@@ -390,12 +464,21 @@ object BookIrBinaryCodec {
             scaleX100 = buf.short.toInt() and 0xFFFF,
         )
 
-    private fun readBlockStyle(buf: ByteBuffer): IrBlockStyle =
+    private fun readBlockStyle(
+        buf: ByteBuffer,
+        version: Int,
+    ): IrBlockStyle =
         IrBlockStyle(
             align = IrTextAlign.fromCode(buf.get().toInt() and 0xFF),
             indentEmX100 = buf.short.toInt(),
             marginTopEmX100 = buf.short.toInt() and 0xFFFF,
             marginBottomEmX100 = buf.short.toInt() and 0xFFFF,
+            direction =
+                if (version >= 3) {
+                    IrWritingDirection.fromCode(buf.get().toInt() and 0xFF)
+                } else {
+                    IrWritingDirection.INHERIT
+                },
         )
 
     private fun readInlines(buf: ByteBuffer): List<IrInline> {
@@ -429,30 +512,41 @@ object BookIrBinaryCodec {
                         format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
                         source = readString(buf),
                     )
+                6 ->
+                    IrInline.InternalLink(
+                        text = readString(buf),
+                        chapterIndex = buf.int,
+                        anchorId = readString(buf),
+                        isFootnote = (buf.get().toInt() and 0xFF) != 0,
+                        style = readInlineStyle(buf),
+                    )
                 else -> error("Unknown RBIR inline tag: $tag")
             }
         }
     }
 
-    private fun readBlock(buf: ByteBuffer): IrBlock =
+    private fun readBlock(
+        buf: ByteBuffer,
+        version: Int,
+    ): IrBlock =
         when (val tag = buf.get().toInt() and 0xFF) {
             0 ->
                 IrBlock.Heading(
                     level = buf.get().toInt() and 0xFF,
                     id = readString(buf),
-                    style = readBlockStyle(buf),
+                    style = readBlockStyle(buf, version),
                     inlines = readInlines(buf),
                 )
             1 ->
                 IrBlock.Paragraph(
                     id = readString(buf),
-                    style = readBlockStyle(buf),
+                    style = readBlockStyle(buf, version),
                     inlines = readInlines(buf),
                 )
             2 ->
                 IrBlock.BlockQuote(
                     id = readString(buf),
-                    style = readBlockStyle(buf),
+                    style = readBlockStyle(buf, version),
                     inlines = readInlines(buf),
                 )
             3 ->
@@ -460,7 +554,7 @@ object BookIrBinaryCodec {
                     id = readString(buf),
                     marker = readString(buf),
                     depth = buf.get().toInt() and 0xFF,
-                    style = readBlockStyle(buf),
+                    style = readBlockStyle(buf, version),
                     inlines = readInlines(buf),
                 )
             4 ->
@@ -482,9 +576,31 @@ object BookIrBinaryCodec {
                 val id = readString(buf)
                 val rowCount = buf.int.coerceAtLeast(0)
                 val rows =
-                    List(rowCount) {
-                        val cellCount = buf.int.coerceAtLeast(0)
-                        List(cellCount) { readString(buf) }
+                    if (version >= 3) {
+                        List(rowCount) {
+                            val isHeader = (buf.get().toInt() and 0xFF) != 0
+                            val cellCount = buf.int.coerceAtLeast(0)
+                            val cells =
+                                List(cellCount) {
+                                    val colSpan = (buf.short.toInt() and 0xFFFF).coerceAtLeast(1)
+                                    val rowSpan = (buf.short.toInt() and 0xFFFF).coerceAtLeast(1)
+                                    val align = IrTextAlign.fromCode(buf.get().toInt() and 0xFF)
+                                    val inlines = readInlines(buf)
+                                    IrTableCell(
+                                        inlines = inlines,
+                                        colSpan = colSpan,
+                                        rowSpan = rowSpan,
+                                        align = align,
+                                    )
+                                }
+                            IrTableRow(isHeader = isHeader, cells = cells)
+                        }
+                    } else {
+                        List(rowCount) { rowIdx ->
+                            val cellCount = buf.int.coerceAtLeast(0)
+                            val cells = List(cellCount) { IrTableCell.plain(readString(buf)) }
+                            IrTableRow(isHeader = rowIdx == 0, cells = cells)
+                        }
                     }
                 IrBlock.Table(id = id, rows = rows)
             }
@@ -504,6 +620,12 @@ object BookIrBinaryCodec {
                     format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
                     display = (buf.get().toInt() and 0xFF) != 0,
                     source = readString(buf),
+                )
+            11 ->
+                IrBlock.Footnote(
+                    id = readString(buf),
+                    label = readString(buf),
+                    inlines = readInlines(buf),
                 )
             else -> error("Unknown RBIR block tag: $tag")
         }
@@ -532,6 +654,27 @@ fun flattenIrInlines(inlines: List<IrInline>): Pair<String, List<IrTextSpan>> {
                             end = sb.length,
                             style = inline.style.copy(flags = inline.style.flags or IrInlineStyle.FLAG_UNDERLINE),
                             linkHref = inline.href,
+                        )
+                }
+            }
+            is IrInline.InternalLink -> {
+                val start = sb.length
+                sb.append(inline.text)
+                if (sb.length > start) {
+                    val effectiveFlags =
+                        if (inline.isFootnote) {
+                            inline.style.flags or IrInlineStyle.FLAG_SUP
+                        } else {
+                            inline.style.flags or IrInlineStyle.FLAG_UNDERLINE
+                        }
+                    spans +=
+                        IrTextSpan(
+                            start = start,
+                            end = sb.length,
+                            style = inline.style.copy(flags = effectiveFlags),
+                            internalChapterIndex = inline.chapterIndex,
+                            internalAnchorId = inline.anchorId.takeIf { it.isNotEmpty() },
+                            isFootnote = inline.isFootnote,
                         )
                 }
             }
@@ -571,6 +714,8 @@ fun flattenIrInlines(inlines: List<IrInline>): Pair<String, List<IrTextSpan>> {
                             start = start,
                             end = sb.length,
                             style = IrInlineStyle(flags = IrInlineStyle.FLAG_ITALIC),
+                            mathSource = inline.source,
+                            mathFormat = inline.format,
                         )
                 }
             }

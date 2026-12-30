@@ -1455,4 +1455,5 @@
     <string name="book_sources_tab_local">Local folders</string>
     <string name="book_sources_tab_remote">Remote catalogs</string>
     <string name="settings_local_ai_not_ready">Not ready</string>
+    <string name="reader_footnote_go_to">Go to →</string>
 </resources>

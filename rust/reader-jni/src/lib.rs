@@ -7,7 +7,8 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
 use reader_ir_core::codec::{encode_chapter, encode_manifest};
-use reader_ir_core::render::{render_math_to_png, render_svg_to_png};
+use reader_ir_core::layout_codec::encode_chapter_layout;
+use reader_ir_core::render::{render_math_to_rgba_blob, render_svg_to_rgba_blob};
 use reader_ir_core::{BookFormatKind, MathFormat, OpenedBook, RendererCapabilities};
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
@@ -165,6 +166,44 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeLoadChapterLayout<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    chapter_index: jint,
+    feature_mask: jint,
+) -> JByteArray<'local> {
+    if chapter_index < 0 || feature_mask <= 0 {
+        return JByteArray::default();
+    }
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let bytes = match book_arc.lock() {
+        Ok(mut book) => match book.load_chapter_with_layout(chapter_index as u32, feature_mask as u32)
+        {
+            Ok((_chapter, Some(ext))) => encode_chapter_layout(&ext),
+            Ok((_chapter, None)) => return JByteArray::default(),
+            Err(e) => {
+                set_last_error(e);
+                return JByteArray::default();
+            }
+        },
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return JByteArray::default();
+        }
+    };
+    env.byte_array_from_slice(&bytes).unwrap_or_default()
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeLoadResource<
     'local,
 >(
@@ -220,8 +259,8 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             return JByteArray::default();
         }
     };
-    match render_svg_to_png(&svg_str, max_width_px.max(32) as u32, ink_color_argb as u32) {
-        Ok(png) => env.byte_array_from_slice(&png).unwrap_or_default(),
+    match render_svg_to_rgba_blob(&svg_str, max_width_px.max(32) as u32, ink_color_argb as u32) {
+        Ok(rgba) => env.byte_array_from_slice(&rgba).unwrap_or_default(),
         Err(e) => {
             set_last_error(e);
             JByteArray::default()
@@ -250,7 +289,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         }
     };
     let format = MathFormat::from_u8(format_code as u8);
-    match render_math_to_png(
+    match render_math_to_rgba_blob(
         &src_str,
         format,
         display == JNI_TRUE,
@@ -258,7 +297,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         max_width_px.max(32) as u32,
         ink_color_argb as u32,
     ) {
-        Ok(png) => env.byte_array_from_slice(&png).unwrap_or_default(),
+        Ok(rgba) => env.byte_array_from_slice(&rgba).unwrap_or_default(),
         Err(e) => {
             set_last_error(e);
             JByteArray::default()

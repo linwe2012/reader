@@ -14,12 +14,24 @@ default = ["parser"]
 parser = ["epub", "mobi", "markdown", "txt"]
 epub = ["dep:zip", "dep:quick-xml", "dep:encoding_rs"]
 mobi = ["txt", "dep:quick-xml"]
-markdown = ["txt"]
+markdown = ["txt", "dep:pulldown-cmark"]
 txt = ["dep:encoding_rs"]
-render = ["dep:resvg", "dep:quick-xml"]
+render = [
+    "dep:resvg",
+    "dep:quick-xml",
+    "dep:ratex-parser",
+    "dep:ratex-layout",
+    "dep:ratex-svg",
+    "dep:ratex-types",
+]
 
 [dependencies]
 encoding_rs = { version = "0.8", optional = true }
 quick-xml = { version = "0.37", optional = true }
 zip = { version = "2.2", default-features = false, features = ["deflate"], optional = true }
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"], optional = true }
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
+ratex-parser = { version = "0.1", optional = true }
+ratex-layout = { version = "0.1", optional = true }
+ratex-svg = { version = "0.1", default-features = false, features = ["standalone", "embed-fonts"], optional = true }
+ratex-types = { version = "0.1", optional = true }

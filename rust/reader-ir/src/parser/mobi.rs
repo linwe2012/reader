@@ -4,11 +4,11 @@ use std::path::Path;
 use encoding_rs::WINDOWS_1252;
 use crate::{
     BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason, RendererCapabilities,
-    TocNode,
+    TocNode, WritingDirection,
 };
 
-use super::html::parse_html_to_chapter_with_caps;
-use super::txt::estimate_chapter_chars;
+use super::html::{parse_html_to_chapter_with_links, HtmlLinkContext};
+use super::txt::{decode_bytes_to_utf8, estimate_chapter_chars};
 
 pub struct MobiBook {
     pub manifest: BookManifest,
@@ -105,7 +105,13 @@ impl MobiBook {
         let text_record_count = read_u16_be(active_header, 8) as usize;
         let encryption = read_u16_be(active_header, 12);
 
-        let format = if format_hint == BookFormatKind::Azw3 || header_record_idx > 0 {
+        let mut mobi_version = 0u32;
+        if active_header.len() >= 40 && &active_header[16..20] == b"MOBI" {
+            mobi_version = read_u32_be(active_header, 36);
+        }
+
+        let is_kf8 = mobi_version >= 8 || header_record_idx > 0;
+        let format = if format_hint == BookFormatKind::Azw3 || is_kf8 {
             BookFormatKind::Azw3
         } else {
             BookFormatKind::Mobi
@@ -123,10 +129,15 @@ impl MobiBook {
         let mut encoding_id = 65001u32; // UTF-8 default
         let mut title = String::new();
         let mut author = String::new();
+        let mut language = String::new();
         let mut first_image_index = 0xFFFF_FFFFu32;
         let mut huff_record_offset = 0xFFFF_FFFFu32;
         let mut huff_record_count = 0u32;
         let mut extra_data_flags = 0u32;
+        let mut fdst_index = 0xFFFF_FFFFu32;
+        let mut ncx_index = 0xFFFF_FFFFu32;
+        let mut frag_index = 0xFFFF_FFFFu32;
+        let mut skel_index = 0xFFFF_FFFFu32;
 
         if active_header.len() >= 132 && &active_header[16..20] == b"MOBI" {
             encoding_id = read_u32_be(active_header, 28);
@@ -141,8 +152,18 @@ impl MobiBook {
             first_image_index = read_u32_be(active_header, 108);
             huff_record_offset = read_u32_be(active_header, 112);
             huff_record_count = read_u32_be(active_header, 116);
+            if is_kf8 && active_header.len() >= 196 {
+                fdst_index = read_u32_be(active_header, 192);
+            }
             if active_header.len() >= 244 {
                 extra_data_flags = read_u32_be(active_header, 240);
+            }
+            if active_header.len() >= 248 {
+                ncx_index = read_u32_be(active_header, 244);
+            }
+            if is_kf8 && active_header.len() >= 256 {
+                frag_index = read_u32_be(active_header, 248);
+                skel_index = read_u32_be(active_header, 252);
             }
         }
 
@@ -157,6 +178,15 @@ impl MobiBook {
         } else if !exth0.author.is_empty() {
             author = exth0.author;
         }
+        if !exth.language.is_empty() {
+            language = exth.language;
+        } else if !exth0.language.is_empty() {
+            language = exth0.language;
+        }
+        let writing_direction = exth
+            .writing_direction
+            .or(exth0.writing_direction)
+            .unwrap_or(WritingDirection::Inherit);
         if title.is_empty() {
             title = fallback_title.to_string();
         }
@@ -170,7 +200,8 @@ impl MobiBook {
                     "MOBI HUFF/CDIC header is missing dictionary records",
                 ));
             }
-            let start = huff_record_offset as usize;
+            let start = resolve_mobi_record_idx(header_record_idx, huff_record_offset, b"HUFF", &record_slice)
+                .unwrap_or(huff_record_offset as usize);
             let count = huff_record_count as usize;
             if start + count > num_records {
                 return Ok(Self::fallback_book(
@@ -223,7 +254,16 @@ impl MobiBook {
             }
         }
 
-        let html_str = decode_mobi_text(&raw_html_bytes, encoding_id);
+        // For KF8, slice Flow 0 using FDST boundary table to drop trailing CSS/SVG/font flows
+        let flow0_bytes: &[u8] = if is_kf8 && fdst_index != 0xFFFF_FFFF {
+            resolve_mobi_record_idx(header_record_idx, fdst_index, b"FDST", &record_slice)
+                .and_then(|idx| record_slice(idx).ok())
+                .and_then(|rec| parse_fdst_flow0_range(rec, raw_html_bytes.len()))
+                .map(|(start, end)| &raw_html_bytes[start..end])
+                .unwrap_or(&raw_html_bytes)
+        } else {
+            &raw_html_bytes
+        };
 
         // Extract embedded image records
         let mut images = HashMap::new();
@@ -249,17 +289,53 @@ impl MobiBook {
             }
         }
 
-        // Split HTML into chapters on <mbp:pagebreak/> (case-insensitive)
-        let segments = split_mobi_chapters(&html_str);
-        let mut chapters = Vec::with_capacity(segments.len());
-        let mut chapter_refs = Vec::with_capacity(segments.len());
-        let mut toc = Vec::new();
+        // Build chapter segments: try KF8 SKEL/FRAG first, else fall back to <mbp:pagebreak>
+        let raw_segments: Vec<(usize, String)> = if is_kf8
+            && skel_index != 0xFFFF_FFFF
+            && frag_index != 0xFFFF_FFFF
+        {
+            let kf8_segs = reconstruct_kf8_chapters(
+                flow0_bytes,
+                encoding_id,
+                header_record_idx,
+                skel_index,
+                frag_index,
+                &record_slice,
+                num_records,
+            );
+            if !kf8_segs.is_empty() {
+                kf8_segs
+            } else {
+                let html_str = decode_mobi_text(flow0_bytes, encoding_id);
+                split_mobi_chapters_with_offsets(&html_str)
+            }
+        } else {
+            let html_str = decode_mobi_text(flow0_bytes, encoding_id);
+            split_mobi_chapters_with_offsets(&html_str)
+        };
+
+        // Pre-compute filepos -> chapter mapping (using provisional indices; refined after skipping empty segments)
+        let provisional_filepos: Vec<(usize, i32)> = raw_segments
+            .iter()
+            .enumerate()
+            .map(|(i, (off, _))| (*off, i as i32))
+            .collect();
+
+        let mut chapters = Vec::with_capacity(raw_segments.len());
+        let mut chapter_refs = Vec::with_capacity(raw_segments.len());
+        let mut final_filepos_chapters: Vec<(usize, i32)> = Vec::with_capacity(raw_segments.len());
+        let mut fallback_toc = Vec::new();
         let mut overall_fallback = FallbackReason::None;
         let mut overall_fallback_detail = String::new();
 
-        for (idx, seg) in segments.into_iter().enumerate() {
+        let link_ctx = HtmlLinkContext {
+            href_to_chapter: None,
+            filepos_chapters: Some(&provisional_filepos),
+        };
+
+        for (idx, (byte_off, seg)) in raw_segments.into_iter().enumerate() {
             let href = format!("mobi:ch{idx}");
-            let mut ch = parse_html_to_chapter_with_caps(&seg, idx as u32, &href, "", caps);
+            let mut ch = parse_html_to_chapter_with_links(&seg, idx as u32, &href, "", caps, &link_ctx);
             if ch.fallback_reason.requires_fallback() && overall_fallback == FallbackReason::None {
                 overall_fallback = ch.fallback_reason;
                 overall_fallback_detail = ch.fallback_detail.clone();
@@ -277,6 +353,7 @@ impl MobiBook {
             let real_idx = chapters.len() as u32;
             ch.chapter_index = real_idx;
             ch.href = format!("mobi:ch{real_idx}");
+            final_filepos_chapters.push((byte_off, real_idx as i32));
             let est = estimate_chapter_chars(&ch.blocks);
             chapter_refs.push(ChapterRef {
                 index: real_idx,
@@ -284,7 +361,7 @@ impl MobiBook {
                 title: ch.title.clone(),
                 estimated_chars: est,
             });
-            toc.push(TocNode {
+            fallback_toc.push(TocNode {
                 title: ch.title.clone(),
                 href: ch.href.clone(),
                 chapter_index: real_idx as i32,
@@ -303,16 +380,36 @@ impl MobiBook {
             ));
         }
 
+        // Parse native MOBI/KF8 INDX/CNCX hierarchical TOC if available
+        let toc = if ncx_index != 0xFFFF_FFFF {
+            let parsed_ncx = parse_mobi_ncx_toc(
+                header_record_idx,
+                ncx_index,
+                encoding_id,
+                &final_filepos_chapters,
+                &record_slice,
+                num_records,
+            );
+            if !parsed_ncx.is_empty() {
+                parsed_ncx
+            } else {
+                fallback_toc
+            }
+        } else {
+            fallback_toc
+        };
+
         let manifest = BookManifest {
             format,
             title,
             author,
-            language: String::new(),
+            language,
             cover_resource,
             fallback_reason: overall_fallback,
             fallback_detail: overall_fallback_detail,
             chapters: chapter_refs,
             toc,
+            writing_direction,
         };
 
         Ok(Self {
@@ -339,6 +436,7 @@ impl MobiBook {
                 fallback_detail: detail.to_string(),
                 chapters: Vec::new(),
                 toc: Vec::new(),
+                writing_direction: WritingDirection::Inherit,
             },
             chapters: Vec::new(),
             images: HashMap::new(),
@@ -363,6 +461,383 @@ impl MobiBook {
         }
         Err(format!("MOBI image not found: {resource_path}"))
     }
+}
+
+/// Resolves a MOBI/KF8 record index that may be relative to `header_record_idx` or absolute.
+fn resolve_mobi_record_idx<'a>(
+    header_record_idx: usize,
+    raw_idx: u32,
+    expected_magic: &[u8; 4],
+    record_slice: &dyn Fn(usize) -> Result<&'a [u8], String>,
+) -> Option<usize> {
+    if raw_idx == 0xFFFF_FFFF {
+        return None;
+    }
+    let rel = header_record_idx.saturating_add(raw_idx as usize);
+    if let Ok(rec) = record_slice(rel) {
+        if rec.len() >= 4 && &rec[0..4] == expected_magic {
+            return Some(rel);
+        }
+    }
+    let abs = raw_idx as usize;
+    if abs != rel {
+        if let Ok(rec) = record_slice(abs) {
+            if rec.len() >= 4 && &rec[0..4] == expected_magic {
+                return Some(abs);
+            }
+        }
+    }
+    None
+}
+
+/// Parses a KF8 FDST record and returns Flow 0's `(start, end)` byte range.
+fn parse_fdst_flow0_range(rec: &[u8], max_len: usize) -> Option<(usize, usize)> {
+    if rec.len() < 12 || &rec[0..4] != b"FDST" {
+        return None;
+    }
+    let entries_offset = read_u32_be(rec, 4) as usize;
+    let num_flows = read_u32_be(rec, 8) as usize;
+    if num_flows == 0 || entries_offset + 8 > rec.len() {
+        return None;
+    }
+    let start = read_u32_be(rec, entries_offset) as usize;
+    let end = (read_u32_be(rec, entries_offset + 4) as usize).min(max_len);
+    if start < end && end <= max_len {
+        Some((start, end))
+    } else {
+        None
+    }
+}
+
+/// Generic Kindle INDX/TAGX/CNCX reader for NCX TOC, KF8 SKEL, and KF8 FRAG tables.
+struct IndxEntry {
+    #[allow(dead_code)]
+    label: String,
+    tags: HashMap<u8, Vec<u32>>,
+}
+
+struct ParsedIndx {
+    entries: Vec<IndxEntry>,
+    cncx: Vec<u8>,
+}
+
+fn parse_indx_table<'a>(
+    header_rec_idx: usize,
+    record_slice: &dyn Fn(usize) -> Result<&'a [u8], String>,
+    num_records: usize,
+) -> Option<ParsedIndx> {
+    let hdr = record_slice(header_rec_idx).ok()?;
+    if hdr.len() < 52 || &hdr[0..4] != b"INDX" {
+        return None;
+    }
+    let header_len = read_u32_be(hdr, 4) as usize;
+    let num_sub_recs = read_u32_be(hdr, 20) as usize;
+    let num_cncx = read_u32_be(hdr, 48) as usize;
+
+    // Parse TAGX schema
+    let mut control_byte_count = 0usize;
+    let mut tag_defs: Vec<(u8, u8, u8, u8)> = Vec::new();
+    if header_len + 12 <= hdr.len() && &hdr[header_len..header_len + 4] == b"TAGX" {
+        let tagx_len = read_u32_be(hdr, header_len + 4) as usize;
+        control_byte_count = read_u32_be(hdr, header_len + 8) as usize;
+        let end = (header_len + tagx_len).min(hdr.len());
+        let mut p = header_len + 12;
+        while p + 4 <= end {
+            tag_defs.push((hdr[p], hdr[p + 1], hdr[p + 2], hdr[p + 3]));
+            p += 4;
+        }
+    }
+
+    // Collect CNCX records
+    let mut cncx = Vec::new();
+    let cncx_start = header_rec_idx + 1 + num_sub_recs;
+    for i in 0..num_cncx {
+        if cncx_start + i < num_records {
+            if let Ok(rec) = record_slice(cncx_start + i) {
+                cncx.extend_from_slice(rec);
+            }
+        }
+    }
+
+    // Read entries from secondary INDX records
+    let mut entries = Vec::new();
+    for s in 0..num_sub_recs {
+        let rec_idx = header_rec_idx + 1 + s;
+        if rec_idx >= num_records {
+            break;
+        }
+        let rec = match record_slice(rec_idx) {
+            Ok(r) if r.len() >= 24 && &r[0..4] == b"INDX" => r,
+            _ => continue,
+        };
+        let idxt_start = read_u32_be(rec, 16) as usize;
+        let entry_count = read_u32_be(rec, 20) as usize;
+        if idxt_start + 4 + entry_count * 2 > rec.len() || &rec[idxt_start..idxt_start + 4] != b"IDXT"
+        {
+            continue;
+        }
+        for e in 0..entry_count {
+            let entry_off = read_u16_be(rec, idxt_start + 4 + e * 2) as usize;
+            let next_off = if e + 1 < entry_count {
+                read_u16_be(rec, idxt_start + 4 + (e + 1) * 2) as usize
+            } else {
+                idxt_start
+            };
+            if entry_off >= rec.len() || entry_off >= next_off || next_off > rec.len() {
+                continue;
+            }
+            let slice = &rec[entry_off..next_off];
+            if slice.is_empty() {
+                continue;
+            }
+            let label_len = slice[0] as usize;
+            if 1 + label_len > slice.len() {
+                continue;
+            }
+            let label = String::from_utf8_lossy(&slice[1..1 + label_len]).into_owned();
+            let mut tags: HashMap<u8, Vec<u32>> = HashMap::new();
+            let ctrl_start = 1 + label_len;
+            if control_byte_count > 0 && ctrl_start + control_byte_count <= slice.len() {
+                let ctrl = &slice[ctrl_start..ctrl_start + control_byte_count];
+                let mut vpos = ctrl_start + control_byte_count;
+                let mut ctrl_idx = 0usize;
+                for &(tag_id, num_vals, bitmask, eof) in &tag_defs {
+                    if eof == 1 {
+                        ctrl_idx += 1;
+                        continue;
+                    }
+                    if ctrl_idx >= ctrl.len() || bitmask == 0 {
+                        continue;
+                    }
+                    let masked = ctrl[ctrl_idx] & bitmask;
+                    if masked == 0 {
+                        continue;
+                    }
+                    let shift = bitmask.trailing_zeros();
+                    let val = (masked >> shift) as usize;
+                    let max_val = (bitmask >> shift) as usize;
+                    let total_ints = if val == max_val {
+                        // Count is stored as a forward VWI before the values
+                        if let Some((cnt, used)) = read_forward_vwi(&slice[vpos..]) {
+                            vpos += used;
+                            cnt * (num_vals.max(1) as usize)
+                        } else {
+                            0
+                        }
+                    } else {
+                        val * (num_vals.max(1) as usize)
+                    };
+                    let mut vals = Vec::with_capacity(total_ints.min(16));
+                    for _ in 0..total_ints {
+                        if let Some((v, used)) = read_forward_vwi(&slice[vpos..]) {
+                            vpos += used;
+                            vals.push(v as u32);
+                        } else {
+                            break;
+                        }
+                    }
+                    if !vals.is_empty() {
+                        tags.insert(tag_id, vals);
+                    }
+                }
+            }
+            entries.push(IndxEntry { label, tags });
+        }
+    }
+
+    Some(ParsedIndx { entries, cncx })
+}
+
+fn read_forward_vwi(data: &[u8]) -> Option<(usize, usize)> {
+    let mut val = 0usize;
+    for (idx, &b) in data.iter().take(5).enumerate() {
+        val = (val << 7) | ((b & 0x7F) as usize);
+        if (b & 0x80) != 0 {
+            return Some((val, idx + 1));
+        }
+    }
+    None
+}
+
+fn read_cncx_string(cncx: &[u8], offset: usize, encoding_id: u32) -> Option<String> {
+    if offset >= cncx.len() {
+        return None;
+    }
+    let (len, used) = read_forward_vwi(&cncx[offset..])?;
+    let start = offset + used;
+    let end = (start + len).min(cncx.len());
+    if start > end {
+        return None;
+    }
+    Some(decode_mobi_text(&cncx[start..end], encoding_id).trim().to_string())
+}
+
+/// Reconstructs KF8 chapters from SKEL + FRAG INDX tables over Flow 0 bytes.
+fn reconstruct_kf8_chapters<'a>(
+    flow0: &[u8],
+    encoding_id: u32,
+    header_record_idx: usize,
+    skel_index: u32,
+    frag_index: u32,
+    record_slice: &dyn Fn(usize) -> Result<&'a [u8], String>,
+    num_records: usize,
+) -> Vec<(usize, String)> {
+    let skel_rec = match resolve_mobi_record_idx(header_record_idx, skel_index, b"INDX", record_slice) {
+        Some(idx) => idx,
+        None => return Vec::new(),
+    };
+    let frag_rec = match resolve_mobi_record_idx(header_record_idx, frag_index, b"INDX", record_slice) {
+        Some(idx) => idx,
+        None => return Vec::new(),
+    };
+    let skel = match parse_indx_table(skel_rec, record_slice, num_records) {
+        Some(s) if !s.entries.is_empty() => s,
+        _ => return Vec::new(),
+    };
+    let frag = match parse_indx_table(frag_rec, record_slice, num_records) {
+        Some(f) => f,
+        None => return Vec::new(),
+    };
+
+    let mut chapters: Vec<(usize, String)> = Vec::new();
+    let mut frag_cursor = 0usize;
+
+    for skel_entry in &skel.entries {
+        let chunk_count = skel_entry
+            .tags
+            .get(&1)
+            .and_then(|v| v.first())
+            .copied()
+            .unwrap_or(0) as usize;
+        let geom = match skel_entry.tags.get(&6) {
+            Some(v) if v.len() >= 2 => (v[0] as usize, v[1] as usize),
+            _ => {
+                frag_cursor = frag_cursor.saturating_add(chunk_count);
+                continue;
+            }
+        };
+        let (skel_start, skel_len) = geom;
+        if skel_start + skel_len > flow0.len() {
+            frag_cursor = frag_cursor.saturating_add(chunk_count);
+            continue;
+        }
+        let mut combined = flow0[skel_start..skel_start + skel_len].to_vec();
+        let mut inserted_bytes = 0usize;
+
+        for _ in 0..chunk_count {
+            if frag_cursor >= frag.entries.len() {
+                break;
+            }
+            let f = &frag.entries[frag_cursor];
+            frag_cursor += 1;
+            let insert_pos = f
+                .tags
+                .get(&3)
+                .and_then(|v| v.first())
+                .copied()
+                .unwrap_or(0) as usize;
+            let (f_off, f_len) = match f.tags.get(&6) {
+                Some(v) if v.len() >= 2 => (v[0] as usize, v[1] as usize),
+                _ => continue,
+            };
+            // Fragment offset is either absolute in flow0 or relative to skel_start + skel_len
+            let f_start = if f_off >= skel_start + skel_len && f_off + f_len <= flow0.len() {
+                f_off
+            } else {
+                skel_start + skel_len + f_off
+            };
+            if f_start + f_len > flow0.len() {
+                continue;
+            }
+            let frag_slice = &flow0[f_start..f_start + f_len];
+            let local_pos = insert_pos
+                .saturating_sub(skel_start)
+                .saturating_add(inserted_bytes)
+                .min(combined.len());
+            combined.splice(local_pos..local_pos, frag_slice.iter().copied());
+            inserted_bytes += frag_slice.len();
+        }
+
+        let html = decode_mobi_text(&combined, encoding_id);
+        if !html.trim().is_empty() {
+            chapters.push((skel_start, html));
+        }
+    }
+
+    chapters
+}
+
+/// Parses native MOBI/KF8 INDX + CNCX NCX table into hierarchical `TocNode`s.
+fn parse_mobi_ncx_toc<'a>(
+    header_record_idx: usize,
+    ncx_index: u32,
+    encoding_id: u32,
+    filepos_chapters: &[(usize, i32)],
+    record_slice: &dyn Fn(usize) -> Result<&'a [u8], String>,
+    num_records: usize,
+) -> Vec<TocNode> {
+    let ncx_rec = match resolve_mobi_record_idx(header_record_idx, ncx_index, b"INDX", record_slice) {
+        Some(idx) => idx,
+        None => return Vec::new(),
+    };
+    let parsed = match parse_indx_table(ncx_rec, record_slice, num_records) {
+        Some(p) if !p.entries.is_empty() => p,
+        _ => return Vec::new(),
+    };
+
+    let mut toc = Vec::new();
+    for entry in &parsed.entries {
+        let label_off = match entry.tags.get(&3).and_then(|v| v.first()).copied() {
+            Some(off) => off as usize,
+            None => continue,
+        };
+        let title = match read_cncx_string(&parsed.cncx, label_off, encoding_id) {
+            Some(t) if !t.is_empty() => t,
+            _ => continue,
+        };
+        let pos = entry
+            .tags
+            .get(&1)
+            .and_then(|v| v.first())
+            .copied()
+            .unwrap_or(0) as usize;
+        let depth = entry
+            .tags
+            .get(&4)
+            .and_then(|v| v.first())
+            .copied()
+            .unwrap_or(0)
+            .min(6) as u8;
+        let chapter_index = map_filepos_to_chapter(pos, filepos_chapters);
+        let href = if chapter_index >= 0 {
+            format!("mobi:ch{chapter_index}")
+        } else {
+            String::new()
+        };
+        toc.push(TocNode {
+            title,
+            href,
+            chapter_index,
+            anchor_id: String::new(),
+            level: depth,
+        });
+    }
+    toc
+}
+
+fn map_filepos_to_chapter(pos: usize, filepos_chapters: &[(usize, i32)]) -> i32 {
+    if filepos_chapters.is_empty() {
+        return 0;
+    }
+    let mut best = filepos_chapters[0].1;
+    for &(start_off, ch_idx) in filepos_chapters {
+        if start_off <= pos {
+            best = ch_idx;
+        } else {
+            break;
+        }
+    }
+    best
 }
 
 /// Pure-Rust Kindle MOBI/AZW3 HUFF/CDIC decompressor.
@@ -509,8 +984,10 @@ fn peek_u32_be(data: &[u8], bit_pos: usize) -> u32 {
 struct ExthMeta {
     title: String,
     author: String,
+    language: String,
     cover_offset: Option<u32>,
     kf8_boundary: Option<u32>,
+    writing_direction: Option<WritingDirection>,
 }
 
 fn parse_exth(header: &[u8]) -> ExthMeta {
@@ -545,6 +1022,19 @@ fn parse_exth(header: &[u8]) -> ExthMeta {
             }
             503 if meta.title.is_empty() => {
                 meta.title = String::from_utf8_lossy(payload).trim().to_string();
+            }
+            524 if meta.language.is_empty() => {
+                meta.language = String::from_utf8_lossy(payload).trim().to_string();
+            }
+            525 => {
+                let wm = String::from_utf8_lossy(payload).trim().to_ascii_lowercase();
+                meta.writing_direction = match wm.as_str() {
+                    "horizontal-rl" | "rtl" => Some(WritingDirection::Rtl),
+                    "horizontal-lr" | "ltr" => Some(WritingDirection::Ltr),
+                    "vertical-rl" => Some(WritingDirection::VerticalRl),
+                    "vertical-lr" => Some(WritingDirection::VerticalLr),
+                    _ => meta.writing_direction,
+                };
             }
             201 if payload.len() >= 4 => {
                 meta.cover_offset = Some(read_u32_be(payload, 0));
@@ -635,14 +1125,14 @@ fn palmdoc_decompress(input: &[u8], out: &mut Vec<u8>) {
 }
 
 fn decode_mobi_text(bytes: &[u8], encoding_id: u32) -> String {
-    if encoding_id == 1252 {
-        WINDOWS_1252.decode(bytes).0.into_owned()
-    } else {
-        String::from_utf8_lossy(bytes).into_owned()
+    match encoding_id {
+        65001 => String::from_utf8_lossy(bytes).into_owned(),
+        1252 => WINDOWS_1252.decode(bytes).0.into_owned(),
+        _ => decode_bytes_to_utf8(bytes),
     }
 }
 
-fn split_mobi_chapters(html: &str) -> Vec<String> {
+fn split_mobi_chapters_with_offsets(html: &str) -> Vec<(usize, String)> {
     let lower = html.to_ascii_lowercase();
     let needle = "<mbp:pagebreak";
     let mut out = Vec::new();
@@ -656,17 +1146,17 @@ fn split_mobi_chapters(html: &str) -> Vec<String> {
             .unwrap_or(html.len());
         let seg = html[start..tag_start].trim();
         if !seg.is_empty() {
-            out.push(seg.to_string());
+            out.push((start, seg.to_string()));
         }
         start = tag_end;
         search_from = tag_end;
     }
     let tail = html[start..].trim();
     if !tail.is_empty() {
-        out.push(tail.to_string());
+        out.push((start, tail.to_string()));
     }
     if out.is_empty() {
-        out.push(html.to_string());
+        out.push((0, html.to_string()));
     }
     out
 }

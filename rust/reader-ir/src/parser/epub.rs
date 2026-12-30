@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -6,18 +6,29 @@ use std::path::Path;
 use quick_xml::events::Event;
 use quick_xml::Reader as XmlReader;
 use crate::{
-    BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason, RendererCapabilities,
-    TocNode,
+    BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, ChapterRef, FallbackReason,
+    RendererCapabilities, TocNode, WritingDirection,
 };
 use zip::ZipArchive;
 
-use super::html::{parse_html_to_chapter_with_caps, resolve_relative_path};
+use super::css::{
+    is_remote_href, normalize_archive_css_path, parse_stylesheet, CssStyleRule, ParsedStylesheet,
+    MAX_IMPORT_DEPTH, MAX_RULES_PER_CHAPTER, MAX_STYLESHEET_BYTES, MAX_TOTAL_CSS_BYTES_PER_BOOK,
+};
+use super::html::{
+    extract_stylesheet_links, parse_html_to_chapter_with_layout, resolve_relative_path,
+    HtmlLayoutContext, HtmlLinkContext,
+};
 
 pub struct EpubBook {
     archive: ZipArchive<File>,
     pub manifest: BookManifest,
     spine_hrefs: Vec<String>,
+    href_to_chapter_idx: HashMap<String, i32>,
     caps: RendererCapabilities,
+    /// Bounded per-book cache of parsed local CSS stylesheets keyed by normalized archive path.
+    css_cache: HashMap<String, ParsedStylesheet>,
+    css_cached_bytes: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +103,9 @@ impl EpubBook {
                     .map(|sz| (sz / 2).min(u32::MAX as u64) as u32)
                     .unwrap_or(0);
                 href_to_chapter_idx.insert(resolved.clone(), idx as i32);
+                if decoded_resolved != resolved {
+                    href_to_chapter_idx.insert(decoded_resolved, idx as i32);
+                }
                 spine_hrefs.push(resolved.clone());
                 chapters.push(ChapterRef {
                     index: idx,
@@ -160,17 +174,30 @@ impl EpubBook {
             fallback_detail,
             chapters,
             toc,
+            writing_direction: parsed_opf.writing_direction,
         };
 
         Ok(Self {
             archive,
             manifest,
             spine_hrefs,
+            href_to_chapter_idx,
             caps,
+            css_cache: HashMap::new(),
+            css_cached_bytes: 0,
         })
     }
 
     pub fn load_chapter(&mut self, chapter_index: u32) -> Result<ChapterIr, String> {
+        let (chapter, _) = self.load_chapter_with_layout(chapter_index, 0)?;
+        Ok(chapter)
+    }
+
+    pub fn load_chapter_with_layout(
+        &mut self,
+        chapter_index: u32,
+        feature_mask: u32,
+    ) -> Result<(ChapterIr, Option<ChapterLayoutExt>), String> {
         let idx = chapter_index as usize;
         let href = self
             .spine_hrefs
@@ -181,17 +208,134 @@ impl EpubBook {
             .manifest
             .chapters
             .get(idx)
-            .map(|c| c.title.as_str())
-            .unwrap_or("");
+            .map(|c| c.title.clone())
+            .unwrap_or_default();
         let html = read_zip_string(&mut self.archive, &href)
             .ok_or_else(|| format!("EPUB chapter not found in archive: {href}"))?;
-        Ok(parse_html_to_chapter_with_caps(
+
+        let (linked_rules, saw_remote_css) = self.load_linked_css_for_chapter(&href, &html);
+
+        let layout_ctx = HtmlLayoutContext {
+            link_ctx: HtmlLinkContext {
+                href_to_chapter: Some(&self.href_to_chapter_idx),
+                filepos_chapters: None,
+            },
+            linked_stylesheets: &linked_rules,
+            saw_remote_stylesheet: saw_remote_css,
+            feature_mask,
+        };
+        Ok(parse_html_to_chapter_with_layout(
             &html,
             chapter_index,
             &href,
-            fallback_title,
+            &fallback_title,
             self.caps,
+            &layout_ctx,
         ))
+    }
+
+    fn load_linked_css_for_chapter(
+        &mut self,
+        chapter_href: &str,
+        html: &str,
+    ) -> (Vec<CssStyleRule>, bool) {
+        let links = extract_stylesheet_links(html);
+        if links.is_empty() {
+            return (Vec::new(), false);
+        }
+        let mut combined: Vec<CssStyleRule> = Vec::new();
+        let mut saw_remote = false;
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut order_offset: u32 = 0;
+
+        for raw_href in links {
+            if is_remote_href(&raw_href) {
+                saw_remote = true;
+                continue;
+            }
+            let Some(norm_path) = normalize_archive_css_path(chapter_href, &raw_href) else {
+                continue;
+            };
+            self.collect_css_rules_recursive(
+                &norm_path,
+                0,
+                &mut visited,
+                &mut combined,
+                &mut saw_remote,
+                &mut order_offset,
+            );
+            if combined.len() >= MAX_RULES_PER_CHAPTER {
+                break;
+            }
+        }
+        (combined, saw_remote)
+    }
+
+    fn collect_css_rules_recursive(
+        &mut self,
+        norm_path: &str,
+        depth: usize,
+        visited: &mut HashSet<String>,
+        out_rules: &mut Vec<CssStyleRule>,
+        saw_remote: &mut bool,
+        order_offset: &mut u32,
+    ) {
+        if depth > MAX_IMPORT_DEPTH || out_rules.len() >= MAX_RULES_PER_CHAPTER {
+            return;
+        }
+        if !visited.insert(norm_path.to_string()) {
+            // Cycle detected — reject safely.
+            return;
+        }
+        let sheet = if let Some(cached) = self.css_cache.get(norm_path) {
+            cached.clone()
+        } else {
+            let Some(raw_css) = read_zip_string_bounded(
+                &mut self.archive,
+                norm_path,
+                MAX_STYLESHEET_BYTES,
+            ) else {
+                return;
+            };
+            let mut local_order = 0u32;
+            let parsed = parse_stylesheet(&raw_css, &mut local_order);
+            if self.css_cached_bytes.saturating_add(raw_css.len()) <= MAX_TOTAL_CSS_BYTES_PER_BOOK {
+                self.css_cached_bytes += raw_css.len();
+                self.css_cache.insert(norm_path.to_string(), parsed.clone());
+            }
+            parsed
+        };
+
+        if sheet.saw_remote_import {
+            *saw_remote = true;
+        }
+
+        // @import rules apply before rules in the importing sheet (CSS spec order).
+        for import_href in &sheet.imports {
+            if is_remote_href(import_href) {
+                *saw_remote = true;
+                continue;
+            }
+            if let Some(child_path) = normalize_archive_css_path(norm_path, import_href) {
+                self.collect_css_rules_recursive(
+                    &child_path,
+                    depth + 1,
+                    visited,
+                    out_rules,
+                    saw_remote,
+                    order_offset,
+                );
+            }
+        }
+
+        for mut rule in sheet.rules {
+            if out_rules.len() >= MAX_RULES_PER_CHAPTER {
+                break;
+            }
+            rule.order = *order_offset;
+            *order_offset = order_offset.saturating_add(1);
+            out_rules.push(rule);
+        }
     }
 
     pub fn load_resource(&mut self, resource_path: &str) -> Result<Vec<u8>, String> {
@@ -244,6 +388,30 @@ fn read_zip_string(archive: &mut ZipArchive<File>, name: &str) -> Option<String>
     None
 }
 
+fn read_zip_string_bounded(
+    archive: &mut ZipArchive<File>,
+    name: &str,
+    max_bytes: usize,
+) -> Option<String> {
+    let clean = name.trim_start_matches('/');
+    let mut buf = Vec::new();
+    if let Ok(entry) = archive.by_name(clean) {
+        if entry.take(max_bytes as u64).read_to_end(&mut buf).is_ok() {
+            return Some(decode_xml_bytes(&buf));
+        }
+    }
+    let decoded = percent_decode(clean);
+    if decoded != clean {
+        if let Ok(entry) = archive.by_name(&decoded) {
+            buf.clear();
+            if entry.take(max_bytes as u64).read_to_end(&mut buf).is_ok() {
+                return Some(decode_xml_bytes(&buf));
+            }
+        }
+    }
+    None
+}
+
 fn find_first_opf(archive: &mut ZipArchive<File>) -> Option<String> {
     for i in 0..archive.len() {
         if let Ok(entry) = archive.by_index(i) {
@@ -284,11 +452,42 @@ struct ParsedOpf {
     author: String,
     language: String,
     is_fixed_layout: bool,
+    writing_direction: WritingDirection,
     cover_href: Option<String>,
     nav_href: Option<String>,
     ncx_href: Option<String>,
     items: HashMap<String, ManifestItem>,
     spine_ids: Vec<String>,
+}
+
+fn parse_writing_mode_str(val: &str) -> Option<WritingDirection> {
+    match val.trim().to_ascii_lowercase().as_str() {
+        "horizontal-rl" | "rtl" => Some(WritingDirection::Rtl),
+        "horizontal-lr" | "ltr" => Some(WritingDirection::Ltr),
+        "vertical-rl" => Some(WritingDirection::VerticalRl),
+        "vertical-lr" => Some(WritingDirection::VerticalLr),
+        _ => None,
+    }
+}
+
+fn is_rtl_language(lang: &str) -> bool {
+    let primary = lang
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(primary.as_str(), "ar" | "he" | "iw" | "fa" | "ur" | "ps" | "yi")
+}
+
+fn is_cjk_language(lang: &str) -> bool {
+    let primary = lang
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(primary.as_str(), "ja" | "zh" | "ko")
 }
 
 fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
@@ -299,6 +498,8 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
     let mut author = String::new();
     let mut language = String::new();
     let mut is_fixed_layout = false;
+    let mut writing_direction = WritingDirection::Inherit;
+    let mut spine_rtl = false;
     let mut cover_id: Option<String> = None;
     let mut cover_href: Option<String> = None;
     let mut nav_href: Option<String> = None;
@@ -337,15 +538,29 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
                         if name.eq_ignore_ascii_case("fixed-layout") && content.eq_ignore_ascii_case("true") {
                             is_fixed_layout = true;
                         }
+                        if name.eq_ignore_ascii_case("primary-writing-mode") {
+                            if let Some(dir) = parse_writing_mode_str(&content) {
+                                writing_direction = dir;
+                            }
+                        }
                         if !prop.is_empty() {
                             cur_meta_property = Some(prop);
                         }
                     }
                     "spine" => {
                         for attr in e.attributes().flatten() {
-                            if local_name(attr.key.as_ref()).eq_ignore_ascii_case("toc") {
-                                if let Ok(v) = attr.unescape_value() {
+                            let k = local_name(attr.key.as_ref()).to_ascii_lowercase();
+                            if let Ok(v) = attr.unescape_value() {
+                                if k == "toc" {
                                     ncx_id = Some(v.into_owned());
+                                } else if k == "page-progression-direction" {
+                                    if v.eq_ignore_ascii_case("rtl") {
+                                        spine_rtl = true;
+                                    } else if v.eq_ignore_ascii_case("ltr")
+                                        && writing_direction == WritingDirection::Inherit
+                                    {
+                                        writing_direction = WritingDirection::Ltr;
+                                    }
                                 }
                             }
                         }
@@ -388,6 +603,10 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
                             cover_id = Some(content);
                         } else if name.eq_ignore_ascii_case("fixed-layout") && content.eq_ignore_ascii_case("true") {
                             is_fixed_layout = true;
+                        } else if name.eq_ignore_ascii_case("primary-writing-mode") {
+                            if let Some(dir) = parse_writing_mode_str(&content) {
+                                writing_direction = dir;
+                            }
                         }
                     }
                     "item" => {
@@ -442,6 +661,18 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
         buf.clear();
     }
 
+    if writing_direction == WritingDirection::Inherit {
+        if is_rtl_language(&language) {
+            writing_direction = WritingDirection::Rtl;
+        } else if spine_rtl {
+            writing_direction = if is_cjk_language(&language) {
+                WritingDirection::VerticalRl
+            } else {
+                WritingDirection::Rtl
+            };
+        }
+    }
+
     if cover_href.is_none() {
         if let Some(cid) = cover_id {
             if let Some(item) = items.get(&cid) {
@@ -464,6 +695,7 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
         author,
         language,
         is_fixed_layout,
+        writing_direction,
         cover_href,
         nav_href,
         ncx_href,

@@ -469,6 +469,7 @@ internal fun LibraryBookContextMenuOverlay(
                     }
                 }
 
+                val largePanelDimming = if (isDark) LARGE_PANEL_DARK_DIMMING else LARGE_PANEL_LIGHT_DIMMING
                 if (useClearLiquidGlass) {
                     Box(
                         modifier =
@@ -477,6 +478,7 @@ internal fun LibraryBookContextMenuOverlay(
                                 shape = cardShape,
                                 isDark = isDark,
                                 shadowRadius = 14.dp,
+                                dimming = largePanelDimming,
                             ),
                     ) {
                         previewCardContent()
@@ -569,6 +571,7 @@ internal fun LibraryBookContextMenuOverlay(
                                 shape = cardShape,
                                 isDark = isDark,
                                 shadowRadius = 16.dp,
+                                dimming = largePanelDimming,
                             ),
                     ) {
                         menuCardContent()
@@ -1509,6 +1512,8 @@ private fun lerpFloat(
 ): Float = start + (stop - start) * fraction
 
 private const val PREVIEW_CARD_RADIUS_DP = 20
+private const val LARGE_PANEL_DARK_DIMMING = 0.28f
+private const val LARGE_PANEL_LIGHT_DIMMING = 0.14f
 private const val PREVIEW_COVER_WIDTH_DP = 72
 private const val PREVIEW_COVER_HEIGHT_DP = 104
 private const val DETAIL_HERO_FLIGHT_MS = 340

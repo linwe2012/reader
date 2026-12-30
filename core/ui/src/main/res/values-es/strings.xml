@@ -1455,4 +1455,5 @@
     <string name="book_sources_tab_local">Carpetas locales</string>
     <string name="book_sources_tab_remote">Catálogos remotos</string>
     <string name="settings_local_ai_not_ready">No listo</string>
+    <string name="reader_footnote_go_to">Ir a →</string>
 </resources>

@@ -193,6 +193,98 @@ class BookIrCodecTest {
         assertTrue(math.source.contains("<mfrac>"))
     }
 
+    @Test
+    fun decodeV3ManifestAndChapterSupportsDirectionStructuredTablesFootnotesAndInternalLinks() {
+        val manifestOut = BinaryWriter()
+        manifestOut.writeHeader(kind = 1, version = 3)
+        manifestOut.writeU8(IrBookFormatKind.EPUB.code)
+        manifestOut.writeString("RTL Book")
+        manifestOut.writeString("Author")
+        manifestOut.writeString("ar")
+        manifestOut.writeString("")
+        manifestOut.writeU8(IrFallbackReason.NONE.code)
+        manifestOut.writeString("")
+        manifestOut.writeU32(0)
+        manifestOut.writeU32(0)
+        manifestOut.writeU8(IrWritingDirection.RTL.code)
+
+        val manifest = BookIrBinaryCodec.decodeManifest(manifestOut.toByteArray()).getOrThrow()
+        assertEquals(IrWritingDirection.RTL, manifest.writingDirection)
+
+        val chOut = BinaryWriter()
+        chOut.writeHeader(kind = 2, version = 3)
+        chOut.writeU32(0)
+        chOut.writeString("ch1.xhtml")
+        chOut.writeString("Ch 1")
+        chOut.writeU8(IrFallbackReason.NONE.code)
+        chOut.writeString("")
+        chOut.writeU32(3)
+
+        // Block 0: Paragraph with RTL direction and InternalLink (footnote)
+        chOut.writeU8(1)
+        chOut.writeString("p1")
+        chOut.writeBlockStyleV3(IrTextAlign.END.code, 0, 0, 0, IrWritingDirection.RTL.code)
+        chOut.writeU32(2)
+        chOut.writeU8(0)
+        chOut.writeString("Claim")
+        chOut.writeStyle(0, 0, 100)
+        chOut.writeU8(6) // InternalLink
+        chOut.writeString("[1]")
+        chOut.writeU32(0)
+        chOut.writeString("fn-1")
+        chOut.writeU8(1) // isFootnote = true
+        chOut.writeStyle(IrInlineStyle.FLAG_SUP, 0, 100)
+
+        // Block 1: Structured Table (tag = 6, v3)
+        chOut.writeU8(6)
+        chOut.writeString("tbl1")
+        chOut.writeU32(1) // 1 row
+        chOut.writeU8(1) // isHeader = true
+        chOut.writeU32(1) // 1 cell
+        chOut.writeU16(2) // colSpan = 2
+        chOut.writeU16(1) // rowSpan = 1
+        chOut.writeU8(IrTextAlign.CENTER.code)
+        chOut.writeU32(1) // 1 inline
+        chOut.writeU8(0)
+        chOut.writeString("Header")
+        chOut.writeStyle(IrInlineStyle.FLAG_BOLD, 0, 100)
+
+        // Block 2: Footnote (tag = 11)
+        chOut.writeU8(11)
+        chOut.writeString("fn-1")
+        chOut.writeString("1")
+        chOut.writeU32(1)
+        chOut.writeU8(0)
+        chOut.writeString("Note text")
+        chOut.writeStyle(0, 0, 100)
+
+        val chapter = BookIrBinaryCodec.decodeChapter(chOut.toByteArray()).getOrThrow()
+        assertEquals(3, chapter.blocks.size)
+
+        val p = chapter.blocks[0] as IrBlock.Paragraph
+        assertEquals(IrWritingDirection.RTL, p.style.direction)
+        val (pText, pSpans) = flattenIrInlines(p.inlines)
+        assertEquals("Claim[1]", pText)
+        assertEquals(1, pSpans.size)
+        assertEquals(0, pSpans[0].internalChapterIndex)
+        assertEquals("fn-1", pSpans[0].internalAnchorId)
+        assertTrue(pSpans[0].isFootnote)
+        assertTrue(pSpans[0].style.isSup)
+
+        val tbl = chapter.blocks[1] as IrBlock.Table
+        assertEquals(1, tbl.rows.size)
+        assertTrue(tbl.rows[0].isHeader)
+        assertEquals(2, tbl.rows[0].cells[0].colSpan)
+        assertEquals(IrTextAlign.CENTER, tbl.rows[0].cells[0].align)
+        assertEquals("Header", tbl.rows[0].cells[0].plainText)
+        assertEquals(listOf(listOf("Header")), tbl.plainRows)
+
+        val fn = chapter.blocks[2] as IrBlock.Footnote
+        assertEquals("fn-1", fn.id)
+        assertEquals("1", fn.label)
+        assertEquals("Note text", flattenIrInlines(fn.inlines).first)
+    }
+
     private class BinaryWriter {
         private val out = ByteArrayOutputStream()
 
@@ -245,6 +337,17 @@ class BookIrCodecTest {
             writeU16(indentEmX100)
             writeU16(marginTopEmX100)
             writeU16(marginBottomEmX100)
+        }
+
+        fun writeBlockStyleV3(
+            align: Int,
+            indentEmX100: Int,
+            marginTopEmX100: Int,
+            marginBottomEmX100: Int,
+            direction: Int,
+        ) {
+            writeBlockStyle(align, indentEmX100, marginTopEmX100, marginBottomEmX100)
+            writeU8(direction)
         }
 
         fun toByteArray(): ByteArray = out.toByteArray()

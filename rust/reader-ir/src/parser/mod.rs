@@ -1,3 +1,5 @@
+#[cfg(any(feature = "epub", feature = "mobi"))]
+pub mod css;
 #[cfg(feature = "epub")]
 pub mod epub;
 #[cfg(any(feature = "epub", feature = "mobi"))]
@@ -11,7 +13,7 @@ pub mod txt;
 
 use std::path::Path;
 
-use crate::{BookFormatKind, BookManifest, ChapterIr, RendererCapabilities};
+use crate::{BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, RendererCapabilities};
 
 #[cfg(feature = "epub")]
 use self::epub::EpubBook;
@@ -144,6 +146,33 @@ impl OpenedBook {
         }
     }
 
+    /// Load a chapter together with its optional separately framed layout extension.
+    /// When `feature_mask == 0`, returns `(chapter, None)` with unchanged baseline output.
+    pub fn load_chapter_with_layout(
+        &mut self,
+        chapter_index: u32,
+        feature_mask: u32,
+    ) -> Result<(ChapterIr, Option<ChapterLayoutExt>), String> {
+        match self {
+            #[cfg(feature = "epub")]
+            Self::Epub(b) => b.load_chapter_with_layout(chapter_index, feature_mask),
+            #[cfg(feature = "mobi")]
+            Self::Mobi(b) => {
+                let ch = b.load_chapter(chapter_index)?;
+                Ok((ch, None))
+            }
+            #[cfg(feature = "txt")]
+            Self::Text(b) => {
+                let ch = b
+                    .chapters
+                    .get(chapter_index as usize)
+                    .cloned()
+                    .ok_or_else(|| format!("Chapter {chapter_index} out of bounds"))?;
+                Ok((ch, None))
+            }
+        }
+    }
+
     pub fn load_resource(&mut self, resource_path: &str) -> Result<Vec<u8>, String> {
         match self {
             #[cfg(feature = "epub")]
@@ -151,7 +180,31 @@ impl OpenedBook {
             #[cfg(feature = "mobi")]
             Self::Mobi(b) => b.load_resource(resource_path),
             #[cfg(feature = "txt")]
-            Self::Text(_) => Err("Text/Markdown books have no embedded binary resources".to_string()),
+            Self::Text(b) => {
+                let Some(ref base_dir) = b.base_dir else {
+                    return Err("Text/Markdown book has no base directory for local resources".to_string());
+                };
+                let rel = resource_path.trim();
+                if rel.is_empty()
+                    || rel.starts_with("http://")
+                    || rel.starts_with("https://")
+                    || rel.starts_with('/')
+                {
+                    return Err(format!("Unsupported local resource path: {resource_path}"));
+                }
+                let base_canon = base_dir
+                    .canonicalize()
+                    .map_err(|e| format!("Invalid base directory: {e}"))?;
+                let candidate = base_dir
+                    .join(rel)
+                    .canonicalize()
+                    .map_err(|e| format!("Local resource not found ({resource_path}): {e}"))?;
+                if !candidate.starts_with(&base_canon) {
+                    return Err(format!("Resource path escapes book directory: {resource_path}"));
+                }
+                std::fs::read(&candidate)
+                    .map_err(|e| format!("Failed reading local resource {resource_path}: {e}"))
+            }
         }
     }
 }
@@ -206,9 +259,10 @@ mod tests {
                     i,
                     Inline::Text { text, style } if text == "both" && style.has_flag(InlineStyle::BOLD) && style.has_flag(InlineStyle::ITALIC)
                 )));
-                assert!(inlines
-                    .iter()
-                    .any(|i| matches!(i, Inline::Link { href, .. } if href == "#n1")));
+                assert!(inlines.iter().any(|i| matches!(
+                    i,
+                    Inline::InternalLink { chapter_index: 0, anchor_id, .. } if anchor_id == "n1"
+                )));
             }
             other => panic!("Expected paragraph, got {other:?}"),
         }

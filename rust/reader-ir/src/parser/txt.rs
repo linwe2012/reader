@@ -1,14 +1,16 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use encoding_rs::{BIG5, GB18030, SHIFT_JIS, UTF_16BE, UTF_16LE, WINDOWS_1252};
 use crate::{
     Block, BlockStyle, BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason,
-    Inline, TocNode,
+    Inline, TocNode, WritingDirection,
 };
 
 pub struct ParsedTextBook {
     pub manifest: BookManifest,
     pub chapters: Vec<ChapterIr>,
+    /// Optional base directory for resolving local relative assets (e.g. Markdown images).
+    pub base_dir: Option<PathBuf>,
 }
 
 /// Detect text encoding (UTF-8, UTF-16, GB18030, Shift-JIS, Big5, Windows-1252) and decode to UTF-8.
@@ -100,7 +102,9 @@ pub fn parse_txt(path: &Path) -> Result<ParsedTextBook, String> {
         .and_then(|s| s.to_str())
         .unwrap_or("Untitled")
         .to_string();
-    Ok(parse_txt_str(&decode_bytes_to_utf8(&bytes), &fallback_title))
+    let mut book = parse_txt_str(&decode_bytes_to_utf8(&bytes), &fallback_title);
+    book.base_dir = path.parent().map(Path::to_path_buf);
+    Ok(book)
 }
 
 pub fn parse_txt_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
@@ -184,9 +188,14 @@ pub fn parse_txt_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
         fallback_detail: String::new(),
         chapters: chapter_refs,
         toc,
+        writing_direction: WritingDirection::Inherit,
     };
 
-    ParsedTextBook { manifest, chapters }
+    ParsedTextBook {
+        manifest,
+        chapters,
+        base_dir: None,
+    }
 }
 
 pub fn estimate_chapter_chars(blocks: &[Block]) -> u32 {
@@ -196,16 +205,26 @@ pub fn estimate_chapter_chars(blocks: &[Block]) -> u32 {
             Block::Heading { inlines, .. }
             | Block::Paragraph { inlines, .. }
             | Block::BlockQuote { inlines, .. }
-            | Block::ListItem { inlines, .. } => {
+            | Block::ListItem { inlines, .. }
+            | Block::Footnote { inlines, .. } => {
                 for i in inlines {
                     match i {
-                        Inline::Text { text, .. } | Inline::Link { text, .. } => {
+                        Inline::Text { text, .. }
+                        | Inline::Link { text, .. }
+                        | Inline::InternalLink { text, .. } => {
                             total = total.saturating_add(text.chars().count() as u32);
                         }
                         Inline::Ruby { base, .. } => {
                             total = total.saturating_add(base.chars().count() as u32);
                         }
                         _ => {}
+                    }
+                }
+            }
+            Block::Table { rows, .. } => {
+                for row in rows {
+                    for cell in &row.cells {
+                        total = total.saturating_add(cell.plain_text().chars().count() as u32);
                     }
                 }
             }

@@ -4,10 +4,12 @@ import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -33,7 +35,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -47,6 +51,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -73,8 +80,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -94,9 +103,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -106,15 +118,29 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.quietGlassBackground
+import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.AnnotationKind
 import com.linleon.reader.feature.reader.BatteryLevelIcon
@@ -122,6 +148,7 @@ import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.feature.reader.LiveGuideBand
 import com.linleon.reader.feature.reader.ReaderLiveGuideGeometry
 import com.linleon.reader.feature.reader.TextInlineAnnotation
+import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.pageturn.PagePaperStyleConfig
 import com.linleon.reader.feature.reader.pageturn.PageTurnController
 import com.linleon.reader.feature.reader.pageturn.PageTurnDirection
@@ -134,9 +161,17 @@ import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
+import com.linleon.reader.model.IrBorderStyleKind
+import com.linleon.reader.model.IrCssLength
+import com.linleon.reader.model.IrCssLengthUnit
+import com.linleon.reader.model.IrImageSizeRecord
+import com.linleon.reader.model.IrLayoutGroupKind
 import com.linleon.reader.model.IrMathFormat
 import com.linleon.reader.model.IrTextAlign
 import com.linleon.reader.model.IrTextSpan
+import com.linleon.reader.model.IrTypographyFlags
+import com.linleon.reader.model.IrTypographyRecord
+import com.linleon.reader.model.IrWritingDirection
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderAction
@@ -145,8 +180,10 @@ import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.model.TextBlockGroupInfo
 import com.linleon.reader.model.TextBookAnalyzer.isSpeechBoundary
 import com.linleon.reader.model.TextBookWindow
+import com.linleon.reader.model.TextTableCell
 import com.linleon.reader.model.TtsSentence
 import com.linleon.reader.model.textLineForProgression
 import kotlinx.coroutines.Dispatchers
@@ -159,6 +196,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** Controller allowing parent TOC, bookmarks, scrubber, and volume keys to navigate TXT/Markdown books. */
 class TextReaderNavigatorController {
@@ -207,6 +245,9 @@ internal data class PageMetrics(
     val headingSizeScale: Float,
     val chapterTitleTopMarginLines: Float,
     val chapterTitleBottomMarginLines: Float,
+    val baseFontSizeSp: Float = BASE_FONT_SIZE_SP,
+    val contentWidthPx: Float = 0f,
+    val density: Float = 1f,
 )
 
 internal fun textPageContentHeightPx(
@@ -551,9 +592,12 @@ fun TextBookReaderView(
     onUserScrollDuringTts: (() -> Unit)? = null,
     isStageSettled: Boolean = true,
     isLayoutDragging: Boolean = false,
+    isUsingNativeIrEngine: Boolean = false,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
+    onResolveInternalLink: (suspend (Int, String) -> Int?)? = null,
+    onResolveFootnotePreview: (suspend (Int, String) -> IrFootnotePreview?)? = null,
     onLiveGuideGeometryChanged: ((ReaderLiveGuideGeometry) -> Unit)? = null,
     onFirstVisualPaint: (() -> Unit)? = null,
 ) {
@@ -594,6 +638,7 @@ fun TextBookReaderView(
             lineHeightSp,
             settings.sanitizedLetterSpacingEm,
             settings.textAlignment,
+            settings.hyphenation,
         ) {
             TextStyle(
                 color = palette.textColor,
@@ -602,6 +647,9 @@ fun TextBookReaderView(
                 fontWeight = baseWeight,
                 lineHeight = lineHeightSp.sp,
                 letterSpacing = settings.sanitizedLetterSpacingEm.em,
+                hyphens = if (settings.hyphenation) Hyphens.Auto else Hyphens.None,
+                textDirection = TextDirection.Content,
+                lineBreak = LineBreak.Paragraph,
                 textAlign =
                     when (settings.textAlignment) {
                         TextAlignment.START -> TextAlign.Start
@@ -615,7 +663,14 @@ fun TextBookReaderView(
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val viewConfig = LocalViewConfiguration.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
+    val latestUriHandler by rememberUpdatedState(uriHandler)
+    val latestOnResolveInternalLink by rememberUpdatedState(onResolveInternalLink)
+    val latestOnResolveFootnotePreview by rememberUpdatedState(onResolveFootnotePreview)
+    var activeFootnotePreview by remember { mutableStateOf<ActiveFootnotePreview?>(null) }
+    val latestHasActiveFootnotePreview by rememberUpdatedState(activeFootnotePreview != null)
+    val latestAnalyzedBook by rememberUpdatedState(analyzedBook)
     val latestOnToggleOverlay by rememberUpdatedState(onToggleOverlay)
     val latestOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
     val latestController by rememberUpdatedState(controller)
@@ -685,7 +740,9 @@ fun TextBookReaderView(
             toolbarChrome.accent.copy(alpha = if (palette.isDark) 0.34f else 0.24f)
         }
     var readerRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var readerWindowOrigin by remember { mutableStateOf(Offset.Zero) }
     val blockHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
+    val linkHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
     val latestOnLiveGuideGeometryChanged by rememberUpdatedState(onLiveGuideGeometryChanged)
     val trackBlockTargets = isTtsPlayerActive || isLayoutDragging
     var layoutGeometryVersion by remember { mutableIntStateOf(0) }
@@ -776,8 +833,10 @@ fun TextBookReaderView(
             modifier =
                 modifier
                     .fillMaxSize()
-                    .onGloballyPositioned { coords -> readerRootOrigin = coords.positionInRoot() }
-                    .readerBackgroundTexture(
+                    .onGloballyPositioned { coords ->
+                        readerRootOrigin = coords.positionInRoot()
+                        readerWindowOrigin = coords.localToWindow(Offset.Zero)
+                    }.readerBackgroundTexture(
                         baseColor = palette.backgroundColor,
                         texture = settings.backgroundTexture,
                         intensity = settings.sanitizedTextureIntensity,
@@ -802,7 +861,7 @@ fun TextBookReaderView(
                         var pendingSentenceTapJob: Job? = null
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            if (isSelectionToolbarVisible) {
+                            if (isSelectionToolbarVisible || latestHasActiveFootnotePreview) {
                                 return@awaitEachGesture
                             }
                             val topGuardPx = with(latestDensity) { latestGestureConfig.topEdgeGuardDp.dp.toPx() }
@@ -942,6 +1001,63 @@ fun TextBookReaderView(
                                                 dispatch(action)
                                             }
                                         }
+                                        val tappedLinkHit =
+                                            hitTestLinkAtRootPoint(
+                                                rootPoint = readerRootOrigin + Offset(releasedAtX, releasedAtY),
+                                                targets = linkHitTargets.values,
+                                            )
+                                        if (tappedLinkHit != null) {
+                                            val tappedLink = tappedLinkHit.annotation
+                                            if (tappedLink.startsWith(FOOTNOTE_LINK_PREFIX)) {
+                                                val payload = tappedLink.removePrefix(FOOTNOTE_LINK_PREFIX)
+                                                val colonIdx = payload.indexOf(':')
+                                                val chIdx =
+                                                    if (colonIdx >= 0) payload.substring(0, colonIdx).toIntOrNull() ?: 0 else 0
+                                                val anchorId =
+                                                    if (colonIdx >= 0) payload.substring(colonIdx + 1) else payload
+                                                scope.launch {
+                                                    val preview = latestOnResolveFootnotePreview?.invoke(chIdx, anchorId)
+                                                    if (preview != null) {
+                                                        activeFootnotePreview =
+                                                            ActiveFootnotePreview(
+                                                                preview = preview,
+                                                                anchorRectInRoot = tappedLinkHit.anchorRectInRoot,
+                                                            )
+                                                    } else {
+                                                        val resolvedLine = latestOnResolveInternalLink?.invoke(chIdx, anchorId)
+                                                        if (resolvedLine != null) {
+                                                            latestController.goToLine(resolvedLine)
+                                                        }
+                                                    }
+                                                }
+                                            } else if (tappedLink.startsWith(INTERNAL_LINK_PREFIX)) {
+                                                val payload = tappedLink.removePrefix(INTERNAL_LINK_PREFIX)
+                                                val colonIdx = payload.indexOf(':')
+                                                val chIdx =
+                                                    if (colonIdx >= 0) payload.substring(0, colonIdx).toIntOrNull() ?: 0 else 0
+                                                val anchorId =
+                                                    if (colonIdx >= 0) payload.substring(colonIdx + 1) else payload
+                                                scope.launch {
+                                                    val resolvedLine =
+                                                        latestOnResolveInternalLink?.invoke(chIdx, anchorId)
+                                                            ?: anchorId.takeIf { it.isNotBlank() }?.let { anchor ->
+                                                                val slug = slugifyAnchor(anchor)
+                                                                latestAnalyzedBook.headings
+                                                                    .firstOrNull { slugifyAnchor(it.text) == slug }
+                                                                    ?.lineIndex
+                                                            }
+                                                    if (resolvedLine != null) {
+                                                        latestController.goToLine(resolvedLine)
+                                                    }
+                                                }
+                                            } else if (tappedLink.startsWith(EXTERNAL_LINK_PREFIX)) {
+                                                val href = tappedLink.removePrefix(EXTERNAL_LINK_PREFIX)
+                                                if (href.isNotBlank()) {
+                                                    runCatching { latestUriHandler.openUri(href) }
+                                                }
+                                            }
+                                            break
+                                        }
                                         if (latestIsTtsPlayerActive) {
                                             val hit =
                                                 hitTestSentenceAtRootPoint(
@@ -1030,6 +1146,7 @@ fun TextBookReaderView(
                             lineHeightSp,
                             gapPx,
                             fontFamily,
+                            density.density,
                             settings.sanitizedLetterSpacingEm,
                             settings.sanitizedHeadingSizeScale,
                             settings.sanitizedChapterTitleTopMarginLines,
@@ -1052,6 +1169,9 @@ fun TextBookReaderView(
                                 headingSizeScale = settings.sanitizedHeadingSizeScale,
                                 chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
                                 chapterTitleBottomMarginLines = settings.sanitizedChapterTitleBottomMarginLines,
+                                baseFontSizeSp = baseFontSizeSp,
+                                contentWidthPx = contentWidthPx,
+                                density = density.density,
                             )
                         }
 
@@ -1430,7 +1550,8 @@ fun TextBookReaderView(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(paragraphGapDp.dp),
                                 ) {
-                                    val isActivePage = interactive && trackBlockTargets && pageIdx == pagerState.currentPage
+                                    val isInteractiveCurrentPage = interactive && pageIdx == pagerState.currentPage
+                                    val isActivePage = isInteractiveCurrentPage && trackBlockTargets
                                     for (block in page.blocks) {
                                         SingleBlockView(
                                             block = block,
@@ -1452,12 +1573,15 @@ fun TextBookReaderView(
                                             ttsHighlightBgColor = ttsHighlightBgColor,
                                             hitTargetKey = if (isActivePage) "p_${pageIdx}_${block.index}" else "",
                                             blockHitTargets = if (isActivePage) blockHitTargets else null,
+                                            linkHitTargetKey = if (isInteractiveCurrentPage) "p_${pageIdx}_${block.index}" else "",
+                                            linkHitTargets = if (isInteractiveCurrentPage) linkHitTargets else null,
                                             onLayoutMeasured =
                                                 if (isActivePage && isLayoutDragging) {
                                                     ({ layoutGeometryVersion++ })
                                                 } else {
                                                     null
                                                 },
+                                            isUsingNativeIrEngine = isUsingNativeIrEngine,
                                             irImageLoader = irImageLoader,
                                             irSvgRenderer = irSvgRenderer,
                                             irMathRenderer = irMathRenderer,
@@ -2124,7 +2248,10 @@ fun TextBookReaderView(
                                         measurementKey = start + index,
                                         hitTargetKey = if (trackBlockTargets) "v_${start + index}" else "",
                                         blockHitTargets = if (trackBlockTargets) blockHitTargets else null,
+                                        linkHitTargetKey = "v_${start + index}",
+                                        linkHitTargets = linkHitTargets,
                                         onLayoutMeasured = if (isLayoutDragging) ({ layoutGeometryVersion++ }) else null,
+                                        isUsingNativeIrEngine = isUsingNativeIrEngine,
                                         irImageLoader = irImageLoader,
                                         irSvgRenderer = irSvgRenderer,
                                         irMathRenderer = irMathRenderer,
@@ -2196,6 +2323,204 @@ fun TextBookReaderView(
                                 }
                             },
                 )
+            }
+        }
+        activeFootnotePreview?.let { active ->
+            val localLeft = active.anchorRectInRoot.left - readerRootOrigin.x
+            val localTop = active.anchorRectInRoot.top - readerRootOrigin.y
+            val padPx = with(density) { 2.dp.toPx() }
+            Box(
+                modifier =
+                    Modifier
+                        .offset {
+                            IntOffset(
+                                x = (localLeft - padPx).roundToInt(),
+                                y = (localTop - padPx * 0.5f).roundToInt(),
+                            )
+                        }.size(
+                            width = with(density) { (active.anchorRectInRoot.width + padPx * 2f).coerceAtLeast(8f).toDp() },
+                            height = with(density) { (active.anchorRectInRoot.height + padPx).coerceAtLeast(8f).toDp() },
+                        ).background(
+                            color = toolbarChrome.accent.copy(alpha = if (palette.isDark) 0.34f else 0.24f),
+                            shape = RoundedCornerShape(4.dp),
+                        ),
+            )
+            val anchorRectInWindow =
+                active.anchorRectInRoot.translate(readerWindowOrigin - readerRootOrigin)
+            FootnotePreviewPopup(
+                preview = active.preview,
+                anchorRectInWindow = anchorRectInWindow,
+                format = format,
+                bodyStyle = bodyStyle,
+                textColor = palette.textColor,
+                accentColor = palette.textColor.copy(alpha = 0.72f),
+                codeBg = palette.textColor.copy(alpha = 0.08f),
+                chromeSurface = toolbarChrome.surface,
+                chromeBorder = toolbarChrome.border,
+                chromeAccent = toolbarChrome.accent,
+                baseFontSizeSp = baseFontSizeSp,
+                headingBold = settings.headingBold,
+                headingSizeScale = settings.sanitizedHeadingSizeScale,
+                chineseScriptMode = settings.chineseScriptMode,
+                isUsingNativeIrEngine = isUsingNativeIrEngine,
+                irImageLoader = irImageLoader,
+                irSvgRenderer = irSvgRenderer,
+                irMathRenderer = irMathRenderer,
+                onDismiss = { activeFootnotePreview = null },
+                onGoTo = {
+                    val targetLine = active.preview.targetLineIndex
+                    activeFootnotePreview = null
+                    controller.goToLine(targetLine)
+                },
+            )
+        }
+    }
+}
+
+private data class ActiveFootnotePreview(
+    val preview: IrFootnotePreview,
+    val anchorRectInRoot: Rect,
+)
+
+private class FootnotePopupPositionProvider(
+    private val anchorRectInWindow: Rect,
+    private val gapPx: Float,
+    private val topMarginPx: Float,
+    private val sideMarginPx: Float,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val centerX = (anchorRectInWindow.left + anchorRectInWindow.right) / 2f
+        val maxX = (windowSize.width - popupContentSize.width - sideMarginPx).coerceAtLeast(sideMarginPx)
+        val x = (centerX - popupContentSize.width / 2f).coerceIn(sideMarginPx, maxX).roundToInt()
+        val aboveY = anchorRectInWindow.top - popupContentSize.height - gapPx
+        val y =
+            if (aboveY >= topMarginPx) {
+                aboveY
+            } else {
+                val belowY = anchorRectInWindow.bottom + gapPx
+                val maxY = (windowSize.height - popupContentSize.height - sideMarginPx).coerceAtLeast(topMarginPx)
+                belowY.coerceIn(topMarginPx, maxY)
+            }.roundToInt()
+        return IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun FootnotePreviewPopup(
+    preview: IrFootnotePreview,
+    anchorRectInWindow: Rect,
+    format: BookFormat,
+    bodyStyle: TextStyle,
+    textColor: Color,
+    accentColor: Color,
+    codeBg: Color,
+    chromeSurface: Color,
+    chromeBorder: Color,
+    chromeAccent: Color,
+    baseFontSizeSp: Float,
+    headingBold: Boolean,
+    headingSizeScale: Float,
+    chineseScriptMode: com.linleon.reader.model.ChineseScriptMode,
+    isUsingNativeIrEngine: Boolean,
+    irImageLoader: (suspend (String) -> Bitmap?)?,
+    irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)?,
+    irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
+    onDismiss: () -> Unit,
+    onGoTo: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val isDark = LocalReaderIsDark.current
+    val positionProvider =
+        remember(anchorRectInWindow, density) {
+            FootnotePopupPositionProvider(
+                anchorRectInWindow = anchorRectInWindow,
+                gapPx = with(density) { 10.dp.toPx() },
+                topMarginPx = with(density) { 24.dp.toPx() },
+                sideMarginPx = with(density) { 12.dp.toPx() },
+            )
+        }
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .widthIn(min = 180.dp, max = 320.dp)
+                    .quietGlassBackground(
+                        color = chromeSurface,
+                        isDark = isDark,
+                        shape = RoundedCornerShape(14.dp),
+                        enabled = glassEnabled,
+                        border = BorderStroke(1.dp, chromeBorder),
+                        shadowElevation = 10.dp,
+                    ),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val previewFontSizeSp = (baseFontSizeSp * 0.90f).coerceAtLeast(13f)
+                    val previewStyle =
+                        bodyStyle.copy(
+                            color = textColor,
+                            fontSize = previewFontSizeSp.sp,
+                            lineHeight = (previewFontSizeSp * 1.42f).sp,
+                            textAlign = TextAlign.Start,
+                        )
+                    preview.blocks.forEach { block ->
+                        SingleBlockView(
+                            block = block,
+                            format = format,
+                            bodyStyle = previewStyle,
+                            textColor = textColor,
+                            accentColor = accentColor,
+                            codeBg = codeBg,
+                            baseFontSizeSp = previewFontSizeSp,
+                            headingBold = headingBold,
+                            headingSizeScale = headingSizeScale,
+                            chineseScriptMode = chineseScriptMode,
+                            isUsingNativeIrEngine = isUsingNativeIrEngine,
+                            irImageLoader = irImageLoader,
+                            irSvgRenderer = irSvgRenderer,
+                            irMathRenderer = irMathRenderer,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text =
+                            androidx.compose.ui.res
+                                .stringResource(com.linleon.reader.core.ui.R.string.reader_footnote_go_to),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = chromeAccent,
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(onClick = onGoTo)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -2390,21 +2715,31 @@ private fun SingleBlockView(
     ttsHighlightBgColor: Color = Color(0x443B6EA5),
     hitTargetKey: String = "",
     blockHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
+    linkHitTargetKey: String = "",
+    linkHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
     onLayoutMeasured: (() -> Unit)? = null,
     measurementKey: Int = block.index,
+    isUsingNativeIrEngine: Boolean = false,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
 ) {
     val trackHitTarget = hitTargetKey.isNotEmpty() && blockHitTargets != null
+    val hasLinks =
+        block.blockSpans().any { !it.linkHref.isNullOrBlank() || (it.internalChapterIndex ?: -1) >= 0 } ||
+            (format == BookFormat.MARKDOWN && !isUsingNativeIrEngine)
+    val trackLinkTarget = linkHitTargetKey.isNotEmpty() && linkHitTargets != null && hasLinks
+    val trackAnyTarget = trackHitTarget || trackLinkTarget
     if (
         block is TextBlock.Paragraph &&
-        !trackHitTarget &&
+        block.typography == null &&
+        block.layoutGroup == null &&
+        !trackAnyTarget &&
         annotations.isEmpty() &&
         activeTtsSentence == null &&
         chineseScriptMode == com.linleon.reader.model.ChineseScriptMode.ORIGINAL &&
         block.spans.isEmpty() &&
-        format != BookFormat.MARKDOWN
+        (format != BookFormat.MARKDOWN || isUsingNativeIrEngine)
     ) {
         val style =
             when (block.align) {
@@ -2434,6 +2769,7 @@ private fun SingleBlockView(
                         text = measurementRef.plainText,
                         originInRoot = measurementRef.origin,
                         layoutResult = layout,
+                        annotated = measurementRef.annotated,
                     )
                 latestOnLayoutMeasured?.invoke()
             }
@@ -2444,441 +2780,769 @@ private fun SingleBlockView(
             }
         }
     }
+    if (trackLinkTarget) {
+        DisposableEffect(linkHitTargetKey, linkHitTargets) {
+            val layout = measurementRef.layout
+            if (layout != null) {
+                linkHitTargets[linkHitTargetKey] =
+                    BlockTextHitTarget(
+                        lineIndex = block.lineIndex,
+                        text = measurementRef.plainText,
+                        originInRoot = measurementRef.origin,
+                        layoutResult = layout,
+                        annotated = measurementRef.annotated,
+                    )
+            }
+            onDispose {
+                linkHitTargets.remove(linkHitTargetKey)
+            }
+        }
+    }
 
     fun updateHitTarget(
         plainText: String,
         layout: TextLayoutResult? = measurementRef.layout,
         origin: Offset = measurementRef.origin,
+        annotated: AnnotatedString? = measurementRef.annotated,
     ) {
         measurementRef.plainText = plainText
         if (layout != null) measurementRef.layout = layout
         measurementRef.origin = origin
-        if (trackHitTarget && layout != null) {
-            blockHitTargets[hitTargetKey] =
+        if (annotated != null) measurementRef.annotated = annotated
+        val resolvedLayout = layout ?: measurementRef.layout
+        if (resolvedLayout != null) {
+            val target =
                 BlockTextHitTarget(
                     lineIndex = block.lineIndex,
                     text = plainText,
                     originInRoot = origin,
-                    layoutResult = layout,
+                    layoutResult = resolvedLayout,
+                    annotated = measurementRef.annotated,
                 )
-            latestOnLayoutMeasured?.invoke()
+            if (trackHitTarget) {
+                blockHitTargets[hitTargetKey] = target
+                latestOnLayoutMeasured?.invoke()
+            }
+            if (trackLinkTarget) {
+                linkHitTargets[linkHitTargetKey] = target
+            }
         }
     }
-    when (block) {
-        is TextBlock.Heading -> {
-            val scale = headingScaleForLevel(block.level, headingSizeScale)
-            val displayText =
-                remember(block.text, chineseScriptMode) {
-                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
-                }
-            val baseAnnotated =
-                remember(displayText, block.spans, accentColor, codeBg) {
-                    if (block.spans.isNotEmpty()) {
-                        applyIrSpans(displayText, block.spans, accentColor, codeBg)
-                    } else {
-                        AnnotatedString(displayText)
+    LayoutGroupContainer(
+        group = block.layoutGroupOrNull(),
+        accentColor = accentColor,
+        baseFontSizeSp = baseFontSizeSp,
+        isDark = LocalReaderIsDark.current,
+    ) {
+        when (block) {
+            is TextBlock.Heading -> {
+                val scale = headingScaleForLevel(block.level, headingSizeScale)
+                val bodyLineHeightDp =
+                    with(LocalDensity.current) {
+                        val lh = bodyStyle.lineHeight
+                        if (lh.isSp) lh.toDp() else (baseFontSizeSp * 1.5f).sp.toDp()
                     }
-                }
-            val annotated =
-                remember(baseAnnotated, annotations) {
-                    applyInlineAnnotations(baseAnnotated, annotations)
-                }
-            val ttsRange =
-                remember(annotated.text, block.lineIndex, activeTtsSentence) {
-                    findTtsHighlightRange(annotated.text, block.lineIndex, activeTtsSentence)
-                }
-            val highlightSpans =
-                remember(annotated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
-                    buildBlockHighlightSpans(annotated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
-                }
-            val bodyLineHeightDp =
-                with(LocalDensity.current) {
-                    val lh = bodyStyle.lineHeight
-                    if (lh.isSp) lh.toDp() else (baseFontSizeSp * 1.5f).sp.toDp()
-                }
-            Text(
-                text = annotated,
-                color = textColor,
-                style =
+                val baseHeadingStyle =
                     bodyStyle.copy(
                         color = textColor,
                         fontSize = (baseFontSizeSp * scale).sp,
                         fontWeight = if (headingBold) FontWeight.Bold else bodyStyle.fontWeight,
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
-                    ),
-                onTextLayout = { layout ->
-                    if (highlightSpans.isNotEmpty()) highlightLayout = layout
-                    updateHitTarget(annotated.text, layout = layout)
-                },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            top = bodyLineHeightDp * chapterTitleTopMarginLines,
-                            bottom = bodyLineHeightDp * chapterTitleBottomMarginLines,
-                        ).drawRoundedHighlights(highlightLayout, highlightSpans)
-                        .then(
-                            if (trackHitTarget) {
-                                Modifier.onGloballyPositioned { coords ->
-                                    updateHitTarget(annotated.text, origin = coords.positionInRoot())
-                                }
-                            } else {
-                                Modifier
-                            },
-                        ),
-            )
-        }
-        is TextBlock.Paragraph -> {
-            val displayText =
-                remember(block.text, chineseScriptMode) {
-                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
-                }
-            val baseAnnotated =
-                remember(displayText, block.spans, format, accentColor, codeBg) {
-                    when {
-                        block.spans.isNotEmpty() -> applyIrSpans(displayText, block.spans, accentColor, codeBg)
-                        format == BookFormat.MARKDOWN -> parseInlineMarkdown(displayText, accentColor).annotated
-                        else -> AnnotatedString(displayText)
-                    }
-                }
-            val decorated =
-                remember(baseAnnotated, annotations, accentColor) {
-                    applyInlineAnnotations(baseAnnotated, annotations)
-                }
-            val ttsRange =
-                remember(decorated.text, block.lineIndex, activeTtsSentence) {
-                    findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
-                }
-            val highlightSpans =
-                remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
-                    buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
-                }
-            val paragraphAlign =
-                when (block.align) {
-                    IrTextAlign.CENTER -> TextAlign.Center
-                    IrTextAlign.END -> TextAlign.End
-                    IrTextAlign.START -> TextAlign.Start
-                    IrTextAlign.JUSTIFY -> TextAlign.Justify
-                    IrTextAlign.INHERIT -> bodyStyle.textAlign
-                }
-            Text(
-                text = decorated,
-                color = textColor,
-                style = bodyStyle.copy(color = textColor, textAlign = paragraphAlign),
-                onTextLayout = { layout ->
-                    if (highlightSpans.isNotEmpty()) highlightLayout = layout
-                    updateHitTarget(decorated.text, layout = layout)
-                },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .drawRoundedHighlights(highlightLayout, highlightSpans)
-                        .then(
-                            if (trackHitTarget) {
-                                Modifier.onGloballyPositioned { coords ->
-                                    updateHitTarget(decorated.text, origin = coords.positionInRoot())
-                                }
-                            } else {
-                                Modifier
-                            },
-                        ),
-            )
-        }
-        is TextBlock.ListItem -> {
-            val displayText =
-                remember(block.text, chineseScriptMode) {
-                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
-                }
-            val baseAnnotated =
-                remember(displayText, block.spans, accentColor, codeBg) {
-                    if (block.spans.isNotEmpty()) {
-                        applyIrSpans(displayText, block.spans, accentColor, codeBg)
-                    } else {
-                        parseInlineMarkdown(displayText, accentColor).annotated
-                    }
-                }
-            val decorated =
-                remember(baseAnnotated, annotations, accentColor) {
-                    applyInlineAnnotations(baseAnnotated, annotations)
-                }
-            val ttsRange =
-                remember(decorated.text, block.lineIndex, activeTtsSentence) {
-                    findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
-                }
-            val highlightSpans =
-                remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
-                    buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
-                }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(text = block.marker, color = textColor, style = bodyStyle.copy(color = textColor))
-                Text(
-                    text = decorated,
-                    color = textColor,
-                    style = bodyStyle.copy(color = textColor),
-                    onTextLayout = { layout ->
-                        if (highlightSpans.isNotEmpty()) highlightLayout = layout
-                        updateHitTarget(decorated.text, layout = layout)
+                    )
+                val resolvedHeadingStyle = applyTypographyToTextStyle(baseHeadingStyle, block.typography, baseFontSizeSp)
+                RichInlineText(
+                    text = block.text,
+                    spans = block.spans,
+                    style = resolvedHeadingStyle,
+                    textColor = textColor,
+                    accentColor = accentColor,
+                    codeBg = codeBg,
+                    baseFontSizeSp =
+                        if (resolvedHeadingStyle.fontSize.isSp) {
+                            resolvedHeadingStyle.fontSize.value
+                        } else {
+                            baseFontSizeSp * scale
+                        },
+                    allowMarkdownFallback = false,
+                    chineseScriptMode = chineseScriptMode,
+                    lineIndex = block.lineIndex,
+                    annotations = annotations,
+                    highlightBgColor = highlightBgColor,
+                    activeTtsSentence = activeTtsSentence,
+                    ttsHighlightBgColor = ttsHighlightBgColor,
+                    irMathRenderer = irMathRenderer,
+                    trackHitTarget = trackAnyTarget,
+                    onHitTargetUpdate = { plain, layout, origin, annotated ->
+                        updateHitTarget(
+                            plain,
+                            layout = layout,
+                            origin = origin ?: measurementRef.origin,
+                            annotated = annotated,
+                        )
                     },
                     modifier =
                         Modifier
-                            .weight(1f)
-                            .drawRoundedHighlights(highlightLayout, highlightSpans)
-                            .then(
-                                if (trackHitTarget) {
-                                    Modifier.onGloballyPositioned { coords ->
-                                        updateHitTarget(decorated.text, origin = coords.positionInRoot())
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .fillMaxWidth()
+                            .padding(
+                                top = bodyLineHeightDp * chapterTitleTopMarginLines,
+                                bottom = bodyLineHeightDp * chapterTitleBottomMarginLines,
+                            ).then(typographyMarginModifier(block.typography, baseFontSizeSp)),
                 )
             }
-        }
-        is TextBlock.CodeBlock -> {
-            Surface(
-                color = codeBg,
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = block.code,
-                    color = textColor,
-                    style =
+            is TextBlock.Paragraph -> {
+                val paragraphAlign =
+                    when (block.align) {
+                        IrTextAlign.CENTER -> TextAlign.Center
+                        IrTextAlign.END -> TextAlign.End
+                        IrTextAlign.START -> TextAlign.Start
+                        IrTextAlign.JUSTIFY -> TextAlign.Justify
+                        IrTextAlign.INHERIT -> bodyStyle.textAlign
+                    }
+                val isCaption = block.layoutGroup?.isCaption == true
+                val captionAwareBase =
+                    if (isCaption) {
                         bodyStyle.copy(
-                            color = textColor,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = (baseFontSizeSp * 0.86f).sp,
-                            textAlign = TextAlign.Start,
-                        ),
-                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
+                            color = accentColor,
+                            fontSize = (baseFontSizeSp * 0.85f).sp,
+                            lineHeight = (baseFontSizeSp * 0.85f * 1.38f).sp,
+                            textAlign = if (block.align == IrTextAlign.INHERIT) TextAlign.Center else paragraphAlign,
+                        )
+                    } else {
+                        bodyStyle.copy(color = textColor, textAlign = paragraphAlign)
+                    }
+                val resolvedStyle = applyTypographyToTextStyle(captionAwareBase, block.typography, baseFontSizeSp)
+                val effectiveTextColor = if (isCaption) accentColor else textColor
+                RichInlineText(
+                    text = block.text,
+                    spans = block.spans,
+                    style = resolvedStyle,
+                    textColor = effectiveTextColor,
+                    accentColor = accentColor,
+                    codeBg = codeBg,
+                    baseFontSizeSp = if (resolvedStyle.fontSize.isSp) resolvedStyle.fontSize.value else baseFontSizeSp,
+                    allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
+                    chineseScriptMode = chineseScriptMode,
+                    lineIndex = block.lineIndex,
+                    annotations = annotations,
+                    highlightBgColor = highlightBgColor,
+                    activeTtsSentence = activeTtsSentence,
+                    ttsHighlightBgColor = ttsHighlightBgColor,
+                    irMathRenderer = irMathRenderer,
+                    trackHitTarget = trackAnyTarget,
+                    onHitTargetUpdate = { plain, layout, origin, annotated ->
+                        updateHitTarget(
+                            plain,
+                            layout = layout,
+                            origin = origin ?: measurementRef.origin,
+                            annotated = annotated,
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().then(typographyMarginModifier(block.typography, baseFontSizeSp)),
                 )
             }
-        }
-        is TextBlock.BlockQuote -> {
-            val displayText =
-                remember(block.text, chineseScriptMode) {
-                    ChineseScriptConverter.convert(block.text, chineseScriptMode)
-                }
-            val baseAnnotated =
-                remember(displayText, block.spans, accentColor, codeBg) {
-                    if (block.spans.isNotEmpty()) {
-                        applyIrSpans(displayText, block.spans, accentColor, codeBg)
-                    } else {
-                        AnnotatedString(displayText)
-                    }
-                }
-            val decorated =
-                remember(baseAnnotated, annotations) {
-                    applyInlineAnnotations(baseAnnotated, annotations)
-                }
-            val ttsRange =
-                remember(decorated.text, block.lineIndex, activeTtsSentence) {
-                    findTtsHighlightRange(decorated.text, block.lineIndex, activeTtsSentence)
-                }
-            val highlightSpans =
-                remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
-                    buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
-                }
-            Text(
-                text = decorated,
-                color = accentColor,
-                style = bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
-                onTextLayout = { layout ->
-                    if (highlightSpans.isNotEmpty()) highlightLayout = layout
-                    updateHitTarget(decorated.text, layout = layout)
-                },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 14.dp)
-                        .drawRoundedHighlights(highlightLayout, highlightSpans)
-                        .then(
-                            if (trackHitTarget) {
-                                Modifier.onGloballyPositioned { coords ->
-                                    updateHitTarget(decorated.text, origin = coords.positionInRoot())
-                                }
-                            } else {
-                                Modifier
-                            },
-                        ),
-            )
-        }
-        is TextBlock.ThematicBreak -> {
-            HorizontalDivider(
-                color = accentColor.copy(alpha = 0.35f),
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
-        }
-        is TextBlock.Image -> {
-            var bitmap by remember(block.resourcePath) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(block.resourcePath, irImageLoader) {
-                bitmap = irImageLoader?.invoke(block.resourcePath)
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val bmp = bitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = block.alt.ifBlank { block.caption },
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                    )
-                } else if (block.alt.isNotBlank()) {
-                    Text(
-                        text = "[${block.alt}]",
-                        color = accentColor,
-                        style = bodyStyle.copy(fontSize = (baseFontSizeSp * 0.85f).sp, color = accentColor),
-                    )
-                }
-                if (block.caption.isNotBlank()) {
-                    Text(
-                        text = block.caption,
-                        color = accentColor,
-                        style =
-                            bodyStyle.copy(
-                                fontSize = (baseFontSizeSp * 0.82f).sp,
-                                color = accentColor,
-                                textAlign = TextAlign.Center,
-                            ),
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-        }
-        is TextBlock.Table -> {
-            val scrollState = rememberScrollState()
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState)
-                        .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(4.dp)),
-            ) {
-                block.rows.forEachIndexed { rowIdx, row ->
-                    val isHeader = rowIdx == 0 && block.rows.size > 1
-                    Row(
-                        modifier =
-                            Modifier
-                                .then(if (isHeader) Modifier.background(codeBg) else Modifier)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        row.forEach { cell ->
-                            Text(
-                                text = cell,
-                                color = textColor,
-                                style =
-                                    bodyStyle.copy(
-                                        color = textColor,
-                                        fontSize = (baseFontSizeSp * 0.9f).sp,
-                                        fontWeight = if (isHeader) FontWeight.SemiBold else bodyStyle.fontWeight,
-                                    ),
+            is TextBlock.ListItem -> {
+                val resolvedListStyle = applyTypographyToTextStyle(bodyStyle.copy(color = textColor), block.typography, baseFontSizeSp)
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp)
+                            .then(typographyMarginModifier(block.typography, baseFontSizeSp)),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(text = block.marker, color = textColor, style = resolvedListStyle)
+                    RichInlineText(
+                        text = block.text,
+                        spans = block.spans,
+                        style = resolvedListStyle,
+                        textColor = textColor,
+                        accentColor = accentColor,
+                        codeBg = codeBg,
+                        baseFontSizeSp = if (resolvedListStyle.fontSize.isSp) resolvedListStyle.fontSize.value else baseFontSizeSp,
+                        allowMarkdownFallback = !isUsingNativeIrEngine,
+                        chineseScriptMode = chineseScriptMode,
+                        lineIndex = block.lineIndex,
+                        annotations = annotations,
+                        highlightBgColor = highlightBgColor,
+                        activeTtsSentence = activeTtsSentence,
+                        ttsHighlightBgColor = ttsHighlightBgColor,
+                        irMathRenderer = irMathRenderer,
+                        trackHitTarget = trackAnyTarget,
+                        onHitTargetUpdate = { plain, layout, origin, annotated ->
+                            updateHitTarget(
+                                plain,
+                                layout = layout,
+                                origin = origin ?: measurementRef.origin,
+                                annotated = annotated,
                             )
-                        }
-                    }
-                    if (rowIdx < block.rows.lastIndex) {
-                        HorizontalDivider(color = accentColor.copy(alpha = 0.18f))
-                    }
-                }
-            }
-        }
-        is TextBlock.Svg -> {
-            val inkArgb = textColor.toArgb()
-            val maxW = if (block.widthPx > 0) block.widthPx.coerceIn(120, 1400) else 1080
-            var bitmap by remember(block.svgXml, inkArgb) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(block.svgXml, inkArgb, irSvgRenderer) {
-                bitmap = irSvgRenderer?.invoke(block.svgXml, maxW, inkArgb)
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val bmp = bitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = block.alt.ifBlank { "Vector illustration" },
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                    )
-                } else if (block.alt.isNotBlank()) {
-                    Text(
-                        text = "[${block.alt}]",
-                        color = accentColor,
-                        style = bodyStyle.copy(fontSize = (baseFontSizeSp * 0.85f).sp, color = accentColor),
+                        },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
-        }
-        is TextBlock.Math -> {
-            val inkArgb = textColor.toArgb()
-            val density = LocalDensity.current
-            val fontSizePx = with(density) { (baseFontSizeSp * if (block.display) 1.12f else 1.0f).sp.toPx() }
-            val clipboard = LocalClipboardManager.current
-            var bitmap by remember(block.source, block.format, inkArgb, fontSizePx) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(block.source, block.format, inkArgb, fontSizePx, irMathRenderer) {
-                bitmap =
-                    irMathRenderer?.invoke(
-                        block.source,
-                        block.format,
-                        block.display,
-                        fontSizePx,
-                        1400,
-                        inkArgb,
-                    )
-            }
-            val scrollState = rememberScrollState()
-            @OptIn(ExperimentalFoundationApi::class)
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = if (block.display) 8.dp else 2.dp)
-                        .horizontalScroll(scrollState)
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = {
-                                clipboard.setText(AnnotatedString(block.source))
-                            },
-                        ),
-                contentAlignment = if (block.display) Alignment.Center else Alignment.CenterStart,
-            ) {
-                val bmp = bitmap
-                if (bmp != null) {
-                    val wDp = with(density) { (bmp.width / 2f).toDp() }
-                    val hDp = with(density) { (bmp.height / 2f).toDp() }
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = block.source,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.widthIn(min = 24.dp, max = maxOf(wDp, 160.dp)).heightIn(max = maxOf(hDp, 260.dp)),
-                    )
-                } else {
+            is TextBlock.CodeBlock -> {
+                Surface(
+                    color = codeBg,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        text = block.source,
+                        text = block.code,
                         color = textColor,
                         style =
                             bodyStyle.copy(
+                                color = textColor,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = (baseFontSizeSp * 0.86f).sp,
-                                color = textColor,
+                                textAlign = TextAlign.Start,
                             ),
-                        modifier =
-                            Modifier
-                                .background(codeBg, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
                     )
+                }
+            }
+            is TextBlock.BlockQuote -> {
+                val resolvedQuoteStyle =
+                    applyTypographyToTextStyle(
+                        bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
+                        block.typography,
+                        baseFontSizeSp,
+                    )
+                RichInlineText(
+                    text = block.text,
+                    spans = block.spans,
+                    style = resolvedQuoteStyle,
+                    textColor = accentColor,
+                    accentColor = accentColor,
+                    codeBg = codeBg,
+                    baseFontSizeSp = if (resolvedQuoteStyle.fontSize.isSp) resolvedQuoteStyle.fontSize.value else baseFontSizeSp,
+                    allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
+                    chineseScriptMode = chineseScriptMode,
+                    lineIndex = block.lineIndex,
+                    annotations = annotations,
+                    highlightBgColor = highlightBgColor,
+                    activeTtsSentence = activeTtsSentence,
+                    ttsHighlightBgColor = ttsHighlightBgColor,
+                    irMathRenderer = irMathRenderer,
+                    trackHitTarget = trackAnyTarget,
+                    onHitTargetUpdate = { plain, layout, origin, annotated ->
+                        updateHitTarget(
+                            plain,
+                            layout = layout,
+                            origin = origin ?: measurementRef.origin,
+                            annotated = annotated,
+                        )
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp)
+                            .then(typographyMarginModifier(block.typography, baseFontSizeSp)),
+                )
+            }
+            is TextBlock.ThematicBreak -> {
+                HorizontalDivider(
+                    color = accentColor.copy(alpha = 0.35f),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+            is TextBlock.Image -> {
+                var bitmap by remember(block.resourcePath) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(block.resourcePath, irImageLoader) {
+                    bitmap = irImageLoader?.invoke(block.resourcePath)
+                }
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val availableWidthDp = maxWidth
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val bmp = bitmap
+                        if (bmp != null) {
+                            val targetSize =
+                                resolveImageTargetSizeDp(
+                                    sizeHint = block.sizeHint,
+                                    hasActiveGroup = block.layoutGroup != null,
+                                    intrinsicWidthPx = if (block.widthPx > 0) block.widthPx else bmp.width,
+                                    intrinsicHeightPx = if (block.heightPx > 0) block.heightPx else bmp.height,
+                                    availableWidthDp = availableWidthDp,
+                                    baseFontSizeSp = baseFontSizeSp,
+                                )
+                            val imgModifier =
+                                when {
+                                    targetSize.widthDp != null && targetSize.heightDp != null ->
+                                        Modifier.width(targetSize.widthDp).height(targetSize.heightDp)
+                                    targetSize.widthDp != null ->
+                                        Modifier.width(targetSize.widthDp).heightIn(max = MAX_IMAGE_HEIGHT_DP.dp)
+                                    targetSize.heightDp != null ->
+                                        Modifier.fillMaxWidth().height(targetSize.heightDp)
+                                    else ->
+                                        Modifier.fillMaxWidth().heightIn(max = 420.dp)
+                                }
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = block.alt.ifBlank { block.caption },
+                                contentScale = ContentScale.Fit,
+                                modifier = imgModifier,
+                            )
+                        } else if (block.alt.isNotBlank()) {
+                            Text(
+                                text = "[${block.alt}]",
+                                color = accentColor,
+                                style = bodyStyle.copy(fontSize = (baseFontSizeSp * 0.85f).sp, color = accentColor),
+                            )
+                        }
+                        if (block.caption.isNotBlank()) {
+                            Text(
+                                text = block.caption,
+                                color = accentColor,
+                                style =
+                                    bodyStyle.copy(
+                                        fontSize = (baseFontSizeSp * 0.82f).sp,
+                                        color = accentColor,
+                                        textAlign = TextAlign.Center,
+                                    ),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            is TextBlock.Table -> {
+                val richRows =
+                    remember(block.rows, block.richRows) {
+                        if (block.richRows.isNotEmpty()) {
+                            block.richRows
+                        } else {
+                            block.rows.map { row -> row.map { cell -> TextTableCell(text = cell) } }
+                        }
+                    }
+                val columnCount = remember(richRows) { richRows.maxOfOrNull { it.size } ?: 0 }
+                if (columnCount > 0) {
+                    val scrollState = rememberScrollState()
+                    val textMeasurer = rememberTextMeasurer()
+                    val density = LocalDensity.current
+                    val cellFontSizeSp = baseFontSizeSp * 0.88f
+                    val cellStyle =
+                        remember(bodyStyle, textColor, cellFontSizeSp) {
+                            bodyStyle.copy(
+                                color = textColor,
+                                fontSize = cellFontSizeSp.sp,
+                                lineHeight = (cellFontSizeSp * 1.38f).sp,
+                                textAlign = TextAlign.Start,
+                            )
+                        }
+                    val headerStyle =
+                        remember(cellStyle) {
+                            cellStyle.copy(fontWeight = FontWeight.SemiBold)
+                        }
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val availableWidthDp = maxWidth
+                        val (colWidthsDp, totalTableWidthDp) =
+                            remember(
+                                richRows,
+                                columnCount,
+                                cellStyle,
+                                headerStyle,
+                                availableWidthDp,
+                                chineseScriptMode,
+                                density,
+                                block.hasExplicitHeader,
+                            ) {
+                                val cellPadHorizontalDp = 20.dp
+                                val minColDp = 56.dp
+                                val maxColDp = 220.dp
+                                val measured =
+                                    List(columnCount) { colIdx ->
+                                        var maxPx = 0
+                                        for (rowIdx in richRows.indices) {
+                                            val cell = richRows[rowIdx].getOrNull(colIdx) ?: continue
+                                            val converted = ChineseScriptConverter.convert(cell.text, chineseScriptMode)
+                                            if (converted.isEmpty()) continue
+                                            val isHeader = isTableCellHeader(block, rowIdx, richRows.size, cell)
+                                            val layout =
+                                                textMeasurer.measure(
+                                                    text = converted,
+                                                    style = if (isHeader) headerStyle else cellStyle,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            if (layout.size.width > maxPx) {
+                                                maxPx = layout.size.width
+                                            }
+                                        }
+                                        val naturalDp = with(density) { maxPx.toDp() } + cellPadHorizontalDp + 4.dp
+                                        naturalDp.coerceIn(minColDp, maxColDp)
+                                    }
+                                val naturalTotalValue = measured.sumOf { it.value.toDouble() }.toFloat()
+                                val availValue = availableWidthDp.value
+                                if (naturalTotalValue > 0f && naturalTotalValue < availValue) {
+                                    val scale = availValue / naturalTotalValue
+                                    val scaled = measured.map { (it.value * scale).dp }
+                                    scaled to availableWidthDp
+                                } else {
+                                    measured to naturalTotalValue.dp
+                                }
+                            }
+                        val tableShape = RoundedCornerShape(6.dp)
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(tableShape)
+                                    .border(1.dp, accentColor.copy(alpha = 0.25f), tableShape)
+                                    .horizontalScroll(scrollState),
+                        ) {
+                            Column(modifier = Modifier.width(totalTableWidthDp)) {
+                                richRows.forEachIndexed { rowIdx, row ->
+                                    val rowAllHeaders =
+                                        row.isNotEmpty() && row.all { isTableCellHeader(block, rowIdx, richRows.size, it) }
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .then(if (rowAllHeaders) Modifier.background(codeBg) else Modifier),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        for (colIdx in 0 until columnCount) {
+                                            val cell = row.getOrNull(colIdx) ?: TextTableCell("")
+                                            val cellIsHeader = isTableCellHeader(block, rowIdx, richRows.size, cell)
+                                            val cellAlign =
+                                                when (cell.align) {
+                                                    IrTextAlign.CENTER -> TextAlign.Center
+                                                    IrTextAlign.END -> TextAlign.End
+                                                    IrTextAlign.START, IrTextAlign.JUSTIFY, IrTextAlign.INHERIT -> TextAlign.Start
+                                                }
+                                            val resolvedCellStyle =
+                                                (if (cellIsHeader) headerStyle else cellStyle).copy(textAlign = cellAlign)
+                                            val cellHasLinks =
+                                                cell.spans.any {
+                                                    !it.linkHref.isNullOrBlank() || (it.internalChapterIndex ?: -1) >= 0
+                                                }
+                                            val cellLinkKey =
+                                                if (trackLinkTarget && cellHasLinks) {
+                                                    "${linkHitTargetKey}_r${rowIdx}_c$colIdx"
+                                                } else {
+                                                    ""
+                                                }
+                                            val cellMeasRef = remember(cellLinkKey) { BlockMeasurementRef() }
+                                            if (cellLinkKey.isNotEmpty() && linkHitTargets != null) {
+                                                DisposableEffect(cellLinkKey) {
+                                                    onDispose { linkHitTargets.remove(cellLinkKey) }
+                                                }
+                                            }
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .width(colWidthsDp[colIdx])
+                                                        .then(if (cellIsHeader && !rowAllHeaders) Modifier.background(codeBg) else Modifier)
+                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            ) {
+                                                RichInlineText(
+                                                    text = cell.text,
+                                                    spans = cell.spans,
+                                                    style = resolvedCellStyle,
+                                                    textColor = textColor,
+                                                    accentColor = accentColor,
+                                                    codeBg = codeBg,
+                                                    baseFontSizeSp = cellFontSizeSp,
+                                                    allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
+                                                    chineseScriptMode = chineseScriptMode,
+                                                    lineIndex = block.lineIndex,
+                                                    annotations = emptyList(),
+                                                    highlightBgColor = highlightBgColor,
+                                                    activeTtsSentence = null,
+                                                    ttsHighlightBgColor = ttsHighlightBgColor,
+                                                    irMathRenderer = irMathRenderer,
+                                                    trackHitTarget = cellLinkKey.isNotEmpty() && linkHitTargets != null,
+                                                    onHitTargetUpdate =
+                                                        if (cellLinkKey.isNotEmpty() && linkHitTargets != null) {
+                                                            { plain, layout, origin, annotated ->
+                                                                cellMeasRef.plainText = plain
+                                                                cellMeasRef.annotated = annotated
+                                                                if (layout != null) cellMeasRef.layout = layout
+                                                                if (origin != null) cellMeasRef.origin = origin
+                                                                val resolvedLayout = cellMeasRef.layout
+                                                                if (resolvedLayout != null) {
+                                                                    linkHitTargets[cellLinkKey] =
+                                                                        BlockTextHitTarget(
+                                                                            lineIndex = block.lineIndex,
+                                                                            text = plain,
+                                                                            originInRoot = cellMeasRef.origin,
+                                                                            layoutResult = resolvedLayout,
+                                                                            annotated = annotated,
+                                                                        )
+                                                                }
+                                                            }
+                                                        } else {
+                                                            null
+                                                        },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (rowIdx < richRows.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = accentColor.copy(alpha = 0.18f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            is TextBlock.Svg -> {
+                val inkArgb = textColor.toArgb()
+                val maxW = if (block.widthPx > 0) block.widthPx.coerceIn(120, 1400) else 1080
+                var bitmap by remember(block.svgXml, inkArgb) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(block.svgXml, inkArgb, irSvgRenderer) {
+                    bitmap = irSvgRenderer?.invoke(block.svgXml, maxW, inkArgb)
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val bmp = bitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = block.alt.ifBlank { "Vector illustration" },
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                        )
+                    } else if (block.alt.isNotBlank()) {
+                        Text(
+                            text = "[${block.alt}]",
+                            color = accentColor,
+                            style = bodyStyle.copy(fontSize = (baseFontSizeSp * 0.85f).sp, color = accentColor),
+                        )
+                    }
+                }
+            }
+            is TextBlock.Math -> {
+                val inkArgb = textColor.toArgb()
+                val density = LocalDensity.current
+                val fontSizePx = with(density) { (baseFontSizeSp * if (block.display) 1.12f else 1.0f).sp.toPx() }
+                val clipboard = LocalClipboardManager.current
+                var bitmap by remember(block.source, block.format, inkArgb, fontSizePx) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(block.source, block.format, inkArgb, fontSizePx, irMathRenderer) {
+                    bitmap =
+                        irMathRenderer?.invoke(
+                            block.source,
+                            block.format,
+                            block.display,
+                            fontSizePx,
+                            1400,
+                            inkArgb,
+                        )
+                }
+                val scrollState = rememberScrollState()
+                @OptIn(ExperimentalFoundationApi::class)
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = if (block.display) 8.dp else 2.dp)
+                            .horizontalScroll(scrollState)
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    clipboard.setText(AnnotatedString(block.source))
+                                },
+                            ),
+                    contentAlignment = if (block.display) Alignment.Center else Alignment.CenterStart,
+                ) {
+                    val bmp = bitmap
+                    if (bmp != null) {
+                        val wDp = with(density) { bmp.width.toDp() }
+                        val hDp = with(density) { bmp.height.toDp() }
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = block.source,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.width(wDp).height(hDp),
+                        )
+                    } else {
+                        Text(
+                            text = block.source,
+                            color = textColor,
+                            style =
+                                bodyStyle.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = (baseFontSizeSp * 0.86f).sp,
+                                    color = textColor,
+                                ),
+                            modifier =
+                                Modifier
+                                    .background(codeBg, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private data class InlineMathRenderResult(
+    val annotated: AnnotatedString,
+    val inlineContent: Map<String, InlineTextContent>,
+)
+
+@Composable
+private fun rememberInlineMathRender(
+    text: String,
+    spans: List<IrTextSpan>,
+    baseAnnotated: AnnotatedString,
+    baseFontSizeSp: Float,
+    textColor: Color,
+    accentColor: Color,
+    codeBg: Color,
+    irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
+): InlineMathRenderResult {
+    val mathSpans =
+        remember(spans) {
+            spans
+                .filter { !it.mathSource.isNullOrBlank() && it.mathFormat != null }
+                .sortedBy { it.start }
+        }
+    if (mathSpans.isEmpty() || irMathRenderer == null) {
+        return InlineMathRenderResult(baseAnnotated, emptyMap())
+    }
+    val inkArgb = textColor.toArgb()
+    val density = LocalDensity.current
+    val inlineFontSizePx = with(density) { (baseFontSizeSp * 1.05f).sp.toPx() }
+    var bitmaps by remember(mathSpans, inkArgb, inlineFontSizePx) { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    LaunchedEffect(mathSpans, inkArgb, inlineFontSizePx, irMathRenderer) {
+        val loaded = HashMap<Int, Bitmap>(mathSpans.size)
+        for ((idx, span) in mathSpans.withIndex()) {
+            val src = span.mathSource ?: continue
+            val fmt = span.mathFormat ?: continue
+            val bmp = irMathRenderer(src, fmt, false, inlineFontSizePx, 1200, inkArgb)
+            if (bmp != null) {
+                loaded[idx] = bmp
+            }
+        }
+        if (loaded.isNotEmpty()) {
+            bitmaps = loaded
+        }
+    }
+    if (bitmaps.isEmpty()) {
+        return InlineMathRenderResult(baseAnnotated, emptyMap())
+    }
+    return remember(text, spans, mathSpans, bitmaps, baseFontSizeSp, accentColor, codeBg, density) {
+        val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size)
+        val nonMathSpans = spans.filter { it.mathSource.isNullOrBlank() }
+        val len = text.length
+        val annotated =
+            buildAnnotatedString {
+                var cursor = 0
+
+                fun appendPlainRange(
+                    segStart: Int,
+                    segEnd: Int,
+                ) {
+                    if (segStart >= segEnd) return
+                    val outStart = length
+                    append(text.substring(segStart, segEnd))
+                    for (span in nonMathSpans) {
+                        val s0 = maxOf(span.start, segStart)
+                        val s1 = minOf(span.end, segEnd)
+                        if (s0 >= s1) continue
+                        val spanOutStart = outStart + (s0 - segStart)
+                        val spanOutEnd = outStart + (s1 - segStart)
+                        addStyle(
+                            irSpanToStyle(span, accentColor, codeBg),
+                            start = spanOutStart,
+                            end = spanOutEnd,
+                        )
+                        addLinkAnnotationIfPresent(span, spanOutStart, spanOutEnd)
+                    }
+                }
+                for ((idx, mSpan) in mathSpans.withIndex()) {
+                    val mStart = mSpan.start.coerceIn(cursor, len)
+                    val mEnd = mSpan.end.coerceIn(mStart, len)
+                    if (mStart >= mEnd) continue
+                    val bmp = bitmaps[idx] ?: continue
+                    appendPlainRange(cursor, mStart)
+                    val id = "im_$idx"
+                    appendInlineContent(id, text.substring(mStart, mEnd))
+                    // Math bitmaps are rasterized 1:1 at physical pixels matching inlineFontSizePx.
+                    val rawWSp = with(density) { bmp.width.toSp().value }
+                    val rawHSp = with(density) { bmp.height.toSp().value }
+                    val maxHSp = baseFontSizeSp * 3.2f
+                    val hScale = if (rawHSp > maxHSp && rawHSp > 0f) maxHSp / rawHSp else 1f
+                    val finalHSp = (rawHSp * hScale).coerceAtLeast(baseFontSizeSp * 0.8f)
+                    val finalWSp = (rawWSp * hScale).coerceAtLeast(baseFontSizeSp * 0.4f)
+                    inlineMap[id] =
+                        InlineTextContent(
+                            placeholder =
+                                Placeholder(
+                                    width = finalWSp.sp,
+                                    height = finalHSp.sp,
+                                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                                ),
+                        ) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = mSpan.mathSource,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    cursor = mEnd
+                }
+                appendPlainRange(cursor, len)
+            }
+        InlineMathRenderResult(annotated, inlineMap)
+    }
+}
+
+private fun irSpanToStyle(
+    span: IrTextSpan,
+    accentColor: Color,
+    codeBg: Color,
+): SpanStyle {
+    val s = span.style
+    val isLink = span.linkHref != null || (span.internalChapterIndex ?: -1) >= 0
+    val decoration =
+        when {
+            (s.isUnderline || isLink) && s.isStrike ->
+                TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+            s.isUnderline || isLink -> TextDecoration.Underline
+            s.isStrike -> TextDecoration.LineThrough
+            else -> null
+        }
+    val color =
+        when {
+            s.colorArgb != 0 -> Color(s.colorArgb)
+            isLink -> accentColor
+            else -> Color.Unspecified
+        }
+    val baseline =
+        when {
+            s.isSup -> BaselineShift.Superscript
+            s.isSub -> BaselineShift.Subscript
+            else -> null
+        }
+    val fontSize =
+        when {
+            s.isSup || s.isSub -> 0.72.em
+            s.scaleX100 in 50..250 && s.scaleX100 != 100 -> (s.scaleX100 / 100f).em
+            else -> TextUnit.Unspecified
+        }
+    return SpanStyle(
+        fontWeight = if (s.isBold) FontWeight.Bold else null,
+        fontStyle = if (s.isItalic) FontStyle.Italic else null,
+        textDecoration = decoration,
+        fontFamily = if (s.isCode) FontFamily.Monospace else null,
+        background = if (s.isCode) codeBg else Color.Unspecified,
+        color = color,
+        baselineShift = baseline,
+        fontSize = fontSize,
+    )
 }
 
 private fun applyIrSpans(
@@ -2895,18 +3559,19 @@ private fun applyIrSpans(
             val end = span.end.coerceIn(start, len)
             if (start >= end) continue
             val s = span.style
+            val isLink = span.linkHref != null || (span.internalChapterIndex ?: -1) >= 0
             val decoration =
                 when {
-                    (s.isUnderline || span.linkHref != null) && s.isStrike ->
+                    (s.isUnderline || isLink) && s.isStrike ->
                         TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
-                    s.isUnderline || span.linkHref != null -> TextDecoration.Underline
+                    s.isUnderline || isLink -> TextDecoration.Underline
                     s.isStrike -> TextDecoration.LineThrough
                     else -> null
                 }
             val color =
                 when {
                     s.colorArgb != 0 -> Color(s.colorArgb)
-                    span.linkHref != null -> accentColor
+                    isLink -> accentColor
                     else -> Color.Unspecified
                 }
             val baseline =
@@ -2935,6 +3600,7 @@ private fun applyIrSpans(
                 start = start,
                 end = end,
             )
+            addLinkAnnotationIfPresent(span, start, end)
         }
     }
 
@@ -3045,13 +3711,18 @@ internal suspend fun paginateBlocksForViewport(
         val blockCharOffset = nextCharOffsetForLine
         val gap = if (current.isEmpty()) 0f else metrics.paragraphGapPx
         if (block is TextBlock.Paragraph) {
+            val effectiveLineHeightPx = effectiveParagraphLineHeightPx(block, metrics)
+            val effectiveWidthUnits = effectiveParagraphWidthUnits(block, metrics)
+            val extraVerticalPx = extraBlockVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
+            val blockGroup = block.layoutGroup
             var remaining = block.text
             var consumedChars = 0
             var subIdx = 0
             while (remaining.isNotEmpty()) {
-                val availHeight = maxHeight - usedHeight - (if (current.isEmpty()) 0f else metrics.paragraphGapPx)
-                val maxLinesHere = floor((availHeight / metrics.lineHeightPx).toDouble()).toInt()
-                val totalNeededLines = estimateWrappedLines(remaining, metrics.widthUnitsPerLine)
+                val extraHere = if (subIdx == 0) extraVerticalPx else 0f
+                val availHeight = maxHeight - usedHeight - (if (current.isEmpty()) 0f else metrics.paragraphGapPx) - extraHere
+                val maxLinesHere = floor((availHeight / effectiveLineHeightPx).toDouble()).toInt()
+                val totalNeededLines = estimateWrappedLines(remaining, effectiveWidthUnits)
 
                 if (totalNeededLines <= maxLinesHere) {
                     val piece =
@@ -3062,14 +3733,16 @@ internal suspend fun paginateBlocksForViewport(
                                 index = block.index * 100 + subIdx,
                                 text = remaining,
                                 spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + remaining.length),
+                                layoutGroup = blockGroup?.copy(isFirstInGroup = false),
                             )
                         }
                     if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
-                    usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + totalNeededLines * metrics.lineHeightPx
+                    usedHeight +=
+                        (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + extraHere + totalNeededLines * effectiveLineHeightPx
                     current += piece
                     remaining = ""
                 } else if (maxLinesHere >= 2) {
-                    val cut = takePrefixForLines(remaining, maxLinesHere, metrics.widthUnitsPerLine)
+                    val cut = takePrefixForLines(remaining, maxLinesHere, effectiveWidthUnits)
                     val head = remaining.substring(0, cut).trimEnd()
                     val tail = remaining.substring(cut).trimStart()
                     if (head.isNotEmpty()) {
@@ -3079,6 +3752,11 @@ internal suspend fun paginateBlocksForViewport(
                                 index = block.index * 100 + subIdx,
                                 text = head,
                                 spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + head.length),
+                                layoutGroup =
+                                    blockGroup?.copy(
+                                        isFirstInGroup = blockGroup.isFirstInGroup && subIdx == 0,
+                                        isLastInGroup = false,
+                                    ),
                             )
                     }
                     flushPage()
@@ -3087,7 +3765,10 @@ internal suspend fun paginateBlocksForViewport(
                     subIdx += 1
                 } else {
                     flushPage()
-                    val fullPageLines = floor((maxHeight / metrics.lineHeightPx).toDouble()).toInt().coerceAtLeast(1)
+                    val fullPageLines =
+                        floor(
+                            ((maxHeight - extraHere).coerceAtLeast(effectiveLineHeightPx) / effectiveLineHeightPx).toDouble(),
+                        ).toInt().coerceAtLeast(1)
                     if (totalNeededLines <= fullPageLines) {
                         currentStartCharOffset = blockCharOffset + consumedChars
                         current +=
@@ -3095,11 +3776,12 @@ internal suspend fun paginateBlocksForViewport(
                                 index = block.index * 100 + subIdx,
                                 text = remaining,
                                 spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + remaining.length),
+                                layoutGroup = blockGroup?.copy(isFirstInGroup = blockGroup.isFirstInGroup && subIdx == 0),
                             )
-                        usedHeight = totalNeededLines * metrics.lineHeightPx
+                        usedHeight = extraHere + totalNeededLines * effectiveLineHeightPx
                         remaining = ""
                     } else {
-                        val cut = takePrefixForLines(remaining, fullPageLines, metrics.widthUnitsPerLine)
+                        val cut = takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits)
                         val head = remaining.substring(0, cut).trimEnd()
                         val tail = remaining.substring(cut).trimStart()
                         if (head.isNotEmpty()) {
@@ -3109,6 +3791,11 @@ internal suspend fun paginateBlocksForViewport(
                                     index = block.index * 100 + subIdx,
                                     text = head,
                                     spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + head.length),
+                                    layoutGroup =
+                                        blockGroup?.copy(
+                                            isFirstInGroup = blockGroup.isFirstInGroup && subIdx == 0,
+                                            isLastInGroup = false,
+                                        ),
                                 )
                         }
                         flushPage()
@@ -3132,11 +3819,17 @@ internal suspend fun paginateBlocksForViewport(
                 }
                 val takeRows = maxRowsHere.coerceAtLeast(1).coerceAtMost(block.rows.size - rowCursor)
                 val chunkRows = block.rows.subList(rowCursor, rowCursor + takeRows)
+                val chunkRichRows =
+                    if (block.richRows.size == block.rows.size) {
+                        block.richRows.subList(rowCursor, rowCursor + takeRows)
+                    } else {
+                        emptyList()
+                    }
                 val piece =
                     if (rowCursor == 0 && takeRows == block.rows.size) {
                         block
                     } else {
-                        block.copy(index = block.index * 100 + subIdx, rows = chunkRows)
+                        block.copy(index = block.index * 100 + subIdx, rows = chunkRows, richRows = chunkRichRows)
                     }
                 if (current.isEmpty()) currentStartCharOffset = blockCharOffset
                 usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + takeRows * rowHeight + tableOverhead
@@ -3300,28 +3993,34 @@ private fun headingScaleForLevel(
 private fun estimateOtherBlockHeight(
     block: TextBlock,
     metrics: PageMetrics,
-): Float =
-    when (block) {
-        is TextBlock.Heading -> {
-            val scale = headingScaleForLevel(block.level, metrics.headingSizeScale)
-            val lines = estimateWrappedLines(block.text, (metrics.widthUnitsPerLine / scale).coerceAtLeast(4.0))
-            lines * metrics.lineHeightPx * scale +
-                metrics.lineHeightPx * (metrics.chapterTitleTopMarginLines + metrics.chapterTitleBottomMarginLines)
+): Float {
+    val extraVertical = extraBlockVerticalPaddingPx(block.typographyOrNull(), block.layoutGroupOrNull(), metrics)
+    val baseHeight =
+        when (block) {
+            is TextBlock.Heading -> {
+                val scale = headingScaleForLevel(block.level, metrics.headingSizeScale)
+                val lines = estimateWrappedLines(block.text, (metrics.widthUnitsPerLine / scale).coerceAtLeast(4.0))
+                lines * metrics.lineHeightPx * scale +
+                    metrics.lineHeightPx * (metrics.chapterTitleTopMarginLines + metrics.chapterTitleBottomMarginLines)
+            }
+            is TextBlock.ListItem ->
+                estimateWrappedLines(block.text, (metrics.widthUnitsPerLine - 2.0).coerceAtLeast(6.0)) *
+                    metrics.lineHeightPx
+            is TextBlock.BlockQuote ->
+                estimateWrappedLines(block.text, (metrics.widthUnitsPerLine - 1.5).coerceAtLeast(6.0)) *
+                    metrics.lineHeightPx
+            is TextBlock.CodeBlock -> ceil((block.code.count { it == '\n' } + 1).toDouble()).toFloat() * metrics.lineHeightPx * 0.9f + 20f
+            is TextBlock.ThematicBreak -> metrics.lineHeightPx * 0.8f
+            is TextBlock.Paragraph ->
+                estimateWrappedLines(block.text, effectiveParagraphWidthUnits(block, metrics)) *
+                    effectiveParagraphLineHeightPx(block, metrics)
+            is TextBlock.Image -> estimateImageBlockHeightPx(block, metrics)
+            is TextBlock.Table -> block.rows.size * metrics.lineHeightPx * 1.4f + 24f
+            is TextBlock.Svg -> 200f
+            is TextBlock.Math -> if (block.display) metrics.lineHeightPx * 2.6f else metrics.lineHeightPx * 1.4f
         }
-        is TextBlock.ListItem ->
-            estimateWrappedLines(block.text, (metrics.widthUnitsPerLine - 2.0).coerceAtLeast(6.0)) *
-                metrics.lineHeightPx
-        is TextBlock.BlockQuote ->
-            estimateWrappedLines(block.text, (metrics.widthUnitsPerLine - 1.5).coerceAtLeast(6.0)) *
-                metrics.lineHeightPx
-        is TextBlock.CodeBlock -> ceil((block.code.count { it == '\n' } + 1).toDouble()).toFloat() * metrics.lineHeightPx * 0.9f + 20f
-        is TextBlock.ThematicBreak -> metrics.lineHeightPx * 0.8f
-        is TextBlock.Paragraph -> estimateWrappedLines(block.text, metrics.widthUnitsPerLine) * metrics.lineHeightPx
-        is TextBlock.Image -> 220f
-        is TextBlock.Table -> block.rows.size * metrics.lineHeightPx * 1.4f + 24f
-        is TextBlock.Svg -> 200f
-        is TextBlock.Math -> if (block.display) metrics.lineHeightPx * 2.6f else metrics.lineHeightPx * 1.4f
-    }
+    return baseHeight + extraVertical
+}
 
 private data class ParsedInlineText(
     val annotated: AnnotatedString,
@@ -3370,6 +4069,18 @@ private fun parseInlineMarkdown(
                             ),
                             start,
                             length,
+                        )
+                        val annotation =
+                            if (url.startsWith("#")) {
+                                "${INTERNAL_LINK_PREFIX}0:${url.removePrefix("#")}"
+                            } else {
+                                "$EXTERNAL_LINK_PREFIX$url"
+                            }
+                        addStringAnnotation(
+                            tag = LINK_ANNOTATION_TAG,
+                            annotation = annotation,
+                            start = start,
+                            end = length,
                         )
                     }
                 }
@@ -3464,10 +4175,210 @@ private fun extractExcerpt(block: TextBlock): String =
         is TextBlock.Math -> block.source
     }.take(MAX_EXCERPT_LEN)
 
+private const val LINK_ANNOTATION_TAG = "reader_link"
+private const val FOOTNOTE_LINK_PREFIX = "footnote:"
+private const val INTERNAL_LINK_PREFIX = "internal:"
+private const val EXTERNAL_LINK_PREFIX = "external:"
+
+private fun TextBlock.blockSpans(): List<IrTextSpan> =
+    when (this) {
+        is TextBlock.Heading -> spans
+        is TextBlock.Paragraph -> spans
+        is TextBlock.ListItem -> spans
+        is TextBlock.BlockQuote -> spans
+        is TextBlock.Table -> richRows.flatMap { row -> row.flatMap { it.spans } }
+        else -> emptyList()
+    }
+
+@Composable
+private fun RichInlineText(
+    text: String,
+    spans: List<IrTextSpan>,
+    style: TextStyle,
+    textColor: Color,
+    accentColor: Color,
+    codeBg: Color,
+    baseFontSizeSp: Float,
+    allowMarkdownFallback: Boolean,
+    chineseScriptMode: com.linleon.reader.model.ChineseScriptMode,
+    lineIndex: Int,
+    annotations: List<TextInlineAnnotation>,
+    highlightBgColor: Color,
+    activeTtsSentence: TtsSentence?,
+    ttsHighlightBgColor: Color,
+    irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
+    trackHitTarget: Boolean,
+    onHitTargetUpdate: ((plainText: String, layout: TextLayoutResult?, origin: Offset?, annotated: AnnotatedString) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val displayText =
+        remember(text, chineseScriptMode) {
+            ChineseScriptConverter.convert(text, chineseScriptMode)
+        }
+    val baseAnnotated =
+        remember(displayText, spans, allowMarkdownFallback, accentColor, codeBg) {
+            when {
+                spans.isNotEmpty() -> applyIrSpans(displayText, spans, accentColor, codeBg)
+                allowMarkdownFallback -> parseInlineMarkdown(displayText, accentColor).annotated
+                else -> AnnotatedString(displayText)
+            }
+        }
+    val decorated =
+        remember(baseAnnotated, annotations, accentColor) {
+            applyInlineAnnotations(baseAnnotated, annotations)
+        }
+    val inlineMath =
+        rememberInlineMathRender(
+            text = displayText,
+            spans = spans,
+            baseAnnotated = decorated,
+            baseFontSizeSp = baseFontSizeSp,
+            textColor = textColor,
+            accentColor = accentColor,
+            codeBg = codeBg,
+            irMathRenderer = irMathRenderer,
+        )
+    val ttsRange =
+        remember(decorated.text, lineIndex, activeTtsSentence) {
+            findTtsHighlightRange(decorated.text, lineIndex, activeTtsSentence)
+        }
+    val highlightSpans =
+        remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
+            buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
+        }
+    var highlightLayout by remember(displayText, annotations, activeTtsSentence) {
+        mutableStateOf<TextLayoutResult?>(null)
+    }
+    Text(
+        text = inlineMath.annotated,
+        inlineContent = inlineMath.inlineContent,
+        color = textColor,
+        style = style,
+        onTextLayout = { layout ->
+            if (highlightSpans.isNotEmpty()) highlightLayout = layout
+            onHitTargetUpdate?.invoke(decorated.text, layout, null, inlineMath.annotated)
+        },
+        modifier =
+            modifier
+                .drawRoundedHighlights(highlightLayout, highlightSpans)
+                .then(
+                    if (trackHitTarget && onHitTargetUpdate != null) {
+                        Modifier.onGloballyPositioned { coords ->
+                            onHitTargetUpdate(decorated.text, null, coords.positionInRoot(), inlineMath.annotated)
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+    )
+}
+
+private fun AnnotatedString.Builder.addLinkAnnotationIfPresent(
+    span: IrTextSpan,
+    start: Int,
+    end: Int,
+) {
+    val chIdx = span.internalChapterIndex ?: -1
+    val annotation =
+        when {
+            chIdx >= 0 && span.isFootnote -> "$FOOTNOTE_LINK_PREFIX$chIdx:${span.internalAnchorId.orEmpty()}"
+            chIdx >= 0 -> "$INTERNAL_LINK_PREFIX$chIdx:${span.internalAnchorId.orEmpty()}"
+            !span.linkHref.isNullOrBlank() -> "$EXTERNAL_LINK_PREFIX${span.linkHref}"
+            else -> return
+        }
+    addStringAnnotation(
+        tag = LINK_ANNOTATION_TAG,
+        annotation = annotation,
+        start = start,
+        end = end,
+    )
+}
+
+private fun slugifyAnchor(raw: String): String =
+    raw
+        .trim()
+        .lowercase()
+        .replace(Regex("[^a-z0-9\\u4e00-\\u9fff\\s-]"), "")
+        .replace(Regex("\\s+"), "-")
+        .trim('-')
+
+private data class LinkHitResult(
+    val annotation: String,
+    val anchorRectInRoot: Rect,
+)
+
+private fun hitTestLinkAtRootPoint(
+    rootPoint: Offset,
+    targets: Collection<BlockTextHitTarget>,
+): LinkHitResult? {
+    for (target in targets) {
+        val annotated = target.annotated ?: continue
+        if (annotated.isEmpty()) continue
+        val localX = rootPoint.x - target.originInRoot.x
+        val localY = rootPoint.y - target.originInRoot.y
+        val layout = target.layoutResult
+        if (localX < 0f || localY < 0f || localX > layout.size.width || localY > layout.size.height) {
+            continue
+        }
+        val lineCount = layout.lineCount
+        if (lineCount <= 0) continue
+        var hitLine = -1
+        for (i in 0 until lineCount) {
+            val top = layout.getLineTop(i)
+            val bottom = layout.getLineBottom(i)
+            if (localY in top..bottom) {
+                val left = layout.getLineLeft(i)
+                val right = layout.getLineRight(i)
+                if (localX in left..right) {
+                    hitLine = i
+                }
+                break
+            }
+        }
+        if (hitLine < 0) continue
+        val charOffset =
+            layout
+                .getOffsetForPosition(Offset(localX, localY))
+                .coerceIn(0, (annotated.length - 1).coerceAtLeast(0))
+        val endOffset = (charOffset + 1).coerceAtMost(annotated.length)
+        val range =
+            annotated
+                .getStringAnnotations(tag = LINK_ANNOTATION_TAG, start = charOffset, end = endOffset)
+                .firstOrNull()
+        if (range != null && range.item.isNotBlank()) {
+            val startIdx = range.start.coerceIn(0, (annotated.length - 1).coerceAtLeast(0))
+            val lastIdx = (range.end - 1).coerceIn(startIdx, (annotated.length - 1).coerceAtLeast(0))
+            var minL = Float.POSITIVE_INFINITY
+            var minT = Float.POSITIVE_INFINITY
+            var maxR = Float.NEGATIVE_INFINITY
+            var maxB = Float.NEGATIVE_INFINITY
+            for (i in startIdx..lastIdx) {
+                val box = layout.getBoundingBox(i)
+                if (box.left < minL) minL = box.left
+                if (box.top < minT) minT = box.top
+                if (box.right > maxR) maxR = box.right
+                if (box.bottom > maxB) maxB = box.bottom
+            }
+            val localRect =
+                if (minL.isFinite() && maxR > minL && maxB > minT) {
+                    Rect(minL, minT, maxR, maxB)
+                } else {
+                    Rect(localX - 8f, localY - 8f, localX + 8f, localY + 8f)
+                }
+            return LinkHitResult(
+                annotation = range.item,
+                anchorRectInRoot = localRect.translate(target.originInRoot),
+            )
+        }
+    }
+    return null
+}
+
 private class BlockMeasurementRef {
     var layout: TextLayoutResult? = null
     var origin: Offset = Offset.Zero
     var plainText: String = ""
+    var annotated: AnnotatedString? = null
 }
 
 private data class BlockTextHitTarget(
@@ -3475,6 +4386,7 @@ private data class BlockTextHitTarget(
     val text: String,
     val originInRoot: Offset,
     val layoutResult: TextLayoutResult,
+    val annotated: AnnotatedString? = null,
 )
 
 private fun findTtsHighlightRange(
@@ -3654,6 +4566,482 @@ internal fun extractSentenceAtOffset(
     return text.substring(start, end).trim()
 }
 
+internal fun isTableCellHeader(
+    block: TextBlock.Table,
+    rowIdx: Int,
+    rowCount: Int,
+    cell: TextTableCell,
+): Boolean = if (block.hasExplicitHeader != null) cell.isHeader else (rowIdx == 0 && rowCount > 1)
+
+private fun TextBlock.layoutGroupOrNull(): TextBlockGroupInfo? =
+    when (this) {
+        is TextBlock.Heading -> layoutGroup
+        is TextBlock.Paragraph -> layoutGroup
+        is TextBlock.ListItem -> layoutGroup
+        is TextBlock.BlockQuote -> layoutGroup
+        is TextBlock.CodeBlock -> layoutGroup
+        is TextBlock.Image -> layoutGroup
+        is TextBlock.Table -> layoutGroup
+        else -> null
+    }
+
+private fun TextBlock.typographyOrNull(): IrTypographyRecord? =
+    when (this) {
+        is TextBlock.Heading -> typography
+        is TextBlock.Paragraph -> typography
+        is TextBlock.ListItem -> typography
+        is TextBlock.BlockQuote -> typography
+        else -> null
+    }
+
+internal fun resolveCssLengthToDp(
+    length: IrCssLength,
+    baseFontSizeSp: Float,
+    containerWidthDp: Dp? = null,
+    maxDp: Float = 96f,
+): Dp? {
+    if (!length.isPresent || length.isAuto || length.isNormal) return null
+    val raw =
+        when (length.unit) {
+            IrCssLengthUnit.ZERO -> 0f
+            IrCssLengthUnit.PX -> length.floatValue
+            IrCssLengthUnit.EM, IrCssLengthUnit.REM -> length.floatValue * baseFontSizeSp
+            IrCssLengthUnit.PERCENT -> containerWidthDp?.value?.times(length.floatValue / 100f) ?: return null
+            IrCssLengthUnit.UNITLESS -> length.floatValue * baseFontSizeSp
+            IrCssLengthUnit.ABSENT, IrCssLengthUnit.AUTO, IrCssLengthUnit.NORMAL -> return null
+        }
+    return raw.coerceIn(0f, maxDp).dp
+}
+
+internal fun resolveCssLengthToSp(
+    length: IrCssLength,
+    baseFontSizeSp: Float,
+    maxSp: Float = 72f,
+): TextUnit? {
+    if (!length.isPresent || length.isAuto || length.isNormal) return null
+    val raw =
+        when (length.unit) {
+            IrCssLengthUnit.ZERO -> 0f
+            IrCssLengthUnit.PX -> length.floatValue
+            IrCssLengthUnit.EM, IrCssLengthUnit.REM, IrCssLengthUnit.UNITLESS -> length.floatValue * baseFontSizeSp
+            IrCssLengthUnit.PERCENT -> (length.floatValue / 100f) * baseFontSizeSp
+            IrCssLengthUnit.ABSENT, IrCssLengthUnit.AUTO, IrCssLengthUnit.NORMAL -> return null
+        }
+    return raw.coerceIn(0f, maxSp).sp
+}
+
+internal fun applyTypographyToTextStyle(
+    base: TextStyle,
+    typography: IrTypographyRecord?,
+    baseFontSizeSp: Float,
+): TextStyle {
+    if (typography == null || typography.presentFlags == 0) return base
+    var effectiveFontSizeSp = if (base.fontSize.isSp) base.fontSize.value else baseFontSizeSp
+    var fontSize = base.fontSize
+    if (typography.hasFlag(IrTypographyFlags.FONT_SIZE) && typography.fontSizeX100 > 0) {
+        val scale = (typography.fontSizeX100 / 100f).coerceIn(0.65f, 2.4f)
+        effectiveFontSizeSp = baseFontSizeSp * scale
+        fontSize = effectiveFontSizeSp.sp
+    }
+    var lineHeight = base.lineHeight
+    if (typography.hasFlag(IrTypographyFlags.LINE_HEIGHT)) {
+        val lh = typography.lineHeight
+        lineHeight =
+            when (lh.unit) {
+                IrCssLengthUnit.UNITLESS, IrCssLengthUnit.EM, IrCssLengthUnit.REM ->
+                    (effectiveFontSizeSp * lh.floatValue.coerceIn(1.05f, 2.6f)).sp
+                IrCssLengthUnit.PERCENT ->
+                    (effectiveFontSizeSp * (lh.floatValue / 100f).coerceIn(1.05f, 2.6f)).sp
+                IrCssLengthUnit.PX ->
+                    lh.floatValue.coerceIn(effectiveFontSizeSp * 1.05f, effectiveFontSizeSp * 2.6f).sp
+                IrCssLengthUnit.NORMAL -> (effectiveFontSizeSp * 1.45f).sp
+                else -> lineHeight
+            }
+    } else if (typography.hasFlag(IrTypographyFlags.FONT_SIZE)) {
+        val baseRatio =
+            if (base.lineHeight.isSp && base.fontSize.isSp && base.fontSize.value > 0f) {
+                (base.lineHeight.value / base.fontSize.value).coerceIn(1.15f, 2.2f)
+            } else {
+                1.45f
+            }
+        lineHeight = (effectiveFontSizeSp * baseRatio).sp
+    }
+    val fontWeight =
+        if (typography.hasFlag(IrTypographyFlags.FONT_WEIGHT) && typography.fontWeight > 0) {
+            FontWeight(typography.fontWeight.coerceIn(100, 900))
+        } else {
+            base.fontWeight
+        }
+    val fontStyle =
+        if (typography.hasFlag(IrTypographyFlags.FONT_STYLE)) {
+            when (typography.fontStyle) {
+                1, 2 -> FontStyle.Italic
+                else -> FontStyle.Normal
+            }
+        } else {
+            base.fontStyle
+        }
+    val textAlign =
+        if (typography.hasFlag(IrTypographyFlags.TEXT_ALIGN)) {
+            when (typography.textAlign) {
+                IrTextAlign.START -> TextAlign.Start
+                IrTextAlign.CENTER -> TextAlign.Center
+                IrTextAlign.END -> TextAlign.End
+                IrTextAlign.JUSTIFY -> TextAlign.Justify
+                IrTextAlign.INHERIT -> base.textAlign
+            }
+        } else {
+            base.textAlign
+        }
+    val textDirection =
+        if (typography.hasFlag(IrTypographyFlags.DIRECTION)) {
+            when (typography.direction) {
+                IrWritingDirection.RTL -> TextDirection.Rtl
+                IrWritingDirection.LTR -> TextDirection.Ltr
+                else -> base.textDirection
+            }
+        } else {
+            base.textDirection
+        }
+    val textDecoration =
+        if (typography.hasFlag(IrTypographyFlags.TEXT_DECORATION)) {
+            when (typography.textDecoration) {
+                1 -> TextDecoration.Underline
+                2 -> TextDecoration.LineThrough
+                3 -> TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+                else -> TextDecoration.None
+            }
+        } else {
+            base.textDecoration
+        }
+    val textIndent =
+        if (typography.hasFlag(IrTypographyFlags.TEXT_INDENT)) {
+            if (typography.textIndent.isZero) {
+                TextIndent.None
+            } else {
+                val indentSp = resolveCssLengthToSp(typography.textIndent, effectiveFontSizeSp, maxSp = 64f)
+                if (indentSp != null) TextIndent(firstLine = indentSp) else base.textIndent
+            }
+        } else {
+            base.textIndent
+        }
+    return base.copy(
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        fontWeight = fontWeight,
+        fontStyle = fontStyle,
+        textAlign = textAlign,
+        textDirection = textDirection,
+        textDecoration = textDecoration,
+        textIndent = textIndent,
+    )
+}
+
+private fun typographyMarginModifier(
+    typography: IrTypographyRecord?,
+    baseFontSizeSp: Float,
+): Modifier {
+    if (typography == null) return Modifier
+    val top =
+        if (typography.hasFlag(IrTypographyFlags.MARGIN_TOP)) {
+            resolveCssLengthToDp(typography.marginTop, baseFontSizeSp, maxDp = 64f) ?: 0.dp
+        } else {
+            0.dp
+        }
+    val bottom =
+        if (typography.hasFlag(IrTypographyFlags.MARGIN_BOTTOM)) {
+            resolveCssLengthToDp(typography.marginBottom, baseFontSizeSp, maxDp = 64f) ?: 0.dp
+        } else {
+            0.dp
+        }
+    val start =
+        if (typography.hasFlag(IrTypographyFlags.MARGIN_START)) {
+            resolveCssLengthToDp(typography.marginStart, baseFontSizeSp, maxDp = 64f) ?: 0.dp
+        } else {
+            0.dp
+        }
+    val end =
+        if (typography.hasFlag(IrTypographyFlags.MARGIN_END)) {
+            resolveCssLengthToDp(typography.marginEnd, baseFontSizeSp, maxDp = 64f) ?: 0.dp
+        } else {
+            0.dp
+        }
+    return if (top > 0.dp || bottom > 0.dp || start > 0.dp || end > 0.dp) {
+        Modifier.padding(start = start, top = top, end = end, bottom = bottom)
+    } else {
+        Modifier
+    }
+}
+
+@Composable
+private fun LayoutGroupContainer(
+    group: TextBlockGroupInfo?,
+    accentColor: Color,
+    baseFontSizeSp: Float,
+    isDark: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (group == null) {
+        content()
+        return
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val availDp = maxWidth
+        val resolvedWidth =
+            resolveCssLengthToDp(group.width, baseFontSizeSp, containerWidthDp = availDp, maxDp = availDp.value)
+        val resolvedMaxWidth =
+            resolveCssLengthToDp(group.maxWidth, baseFontSizeSp, containerWidthDp = availDp, maxDp = availDp.value)
+        val boxWidthDp =
+            when {
+                resolvedWidth != null && resolvedMaxWidth != null -> minOf(resolvedWidth, resolvedMaxWidth)
+                resolvedWidth != null -> resolvedWidth
+                resolvedMaxWidth != null -> resolvedMaxWidth
+                else -> null
+            }?.coerceIn(48.dp, availDp)
+        val boxAlignment =
+            when (group.align) {
+                IrTextAlign.CENTER -> Alignment.Center
+                IrTextAlign.END -> Alignment.CenterEnd
+                else -> Alignment.CenterStart
+            }
+        val mTop = if (group.isFirstInGroup) resolveCssLengthToDp(group.marginTop, baseFontSizeSp, maxDp = 48f) ?: 0.dp else 0.dp
+        val mBottom = if (group.isLastInGroup) resolveCssLengthToDp(group.marginBottom, baseFontSizeSp, maxDp = 48f) ?: 0.dp else 0.dp
+        val hasExplicitBorder = group.borderWidthPxX100 > 0 && group.borderStyle != IrBorderStyleKind.NONE
+        val hasExplicitBg = group.backgroundColorArgb != 0
+        val isCallout = group.kind == IrLayoutGroupKind.CALLOUT
+        val defaultHPad = if (isCallout || hasExplicitBorder || hasExplicitBg) 10.dp else 0.dp
+        val defaultVPad = if (isCallout || hasExplicitBorder || hasExplicitBg) 6.dp else 0.dp
+        val pTop =
+            if (group.isFirstInGroup) {
+                resolveCssLengthToDp(group.paddingTop, baseFontSizeSp, maxDp = 48f) ?: defaultVPad
+            } else {
+                0.dp
+            }
+        val pBottom =
+            if (group.isLastInGroup) {
+                resolveCssLengthToDp(group.paddingBottom, baseFontSizeSp, maxDp = 48f) ?: defaultVPad
+            } else {
+                0.dp
+            }
+        val pStart = resolveCssLengthToDp(group.paddingStart, baseFontSizeSp, maxDp = 48f) ?: defaultHPad
+        val pEnd = resolveCssLengthToDp(group.paddingEnd, baseFontSizeSp, maxDp = 48f) ?: defaultHPad
+        val shape =
+            RoundedCornerShape(
+                topStart = if (group.isFirstInGroup) 6.dp else 0.dp,
+                topEnd = if (group.isFirstInGroup) 6.dp else 0.dp,
+                bottomStart = if (group.isLastInGroup) 6.dp else 0.dp,
+                bottomEnd = if (group.isLastInGroup) 6.dp else 0.dp,
+            )
+        val bgModifier =
+            when {
+                hasExplicitBg -> {
+                    val raw = Color(group.backgroundColorArgb)
+                    val clampedAlpha = raw.alpha.coerceAtMost(if (isDark) 0.14f else 0.22f)
+                    Modifier.background(raw.copy(alpha = clampedAlpha), shape)
+                }
+                isCallout && !hasExplicitBorder ->
+                    Modifier.background(accentColor.copy(alpha = 0.08f), shape)
+                else -> Modifier
+            }
+        val borderModifier =
+            when {
+                hasExplicitBorder -> {
+                    val widthDp = (group.borderWidthPxX100 / 100f).coerceIn(0.5f, 4f).dp
+                    val color =
+                        if (group.borderColorArgb != 0) {
+                            Color(group.borderColorArgb).copy(alpha = 0.45f)
+                        } else {
+                            accentColor.copy(alpha = 0.28f)
+                        }
+                    Modifier.border(widthDp, color, shape)
+                }
+                isCallout && !hasExplicitBg ->
+                    Modifier.border(1.dp, accentColor.copy(alpha = 0.22f), shape)
+                else -> Modifier
+            }
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(top = mTop, bottom = mBottom),
+            contentAlignment = boxAlignment,
+        ) {
+            Box(
+                modifier =
+                    (if (boxWidthDp != null) Modifier.width(boxWidthDp) else Modifier.fillMaxWidth())
+                        .then(bgModifier)
+                        .then(borderModifier)
+                        .padding(start = pStart, top = pTop, end = pEnd, bottom = pBottom),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+internal data class ResolvedImageSizeDp(
+    val widthDp: Dp?,
+    val heightDp: Dp?,
+)
+
+internal fun resolveImageTargetSizeDp(
+    sizeHint: IrImageSizeRecord?,
+    hasActiveGroup: Boolean,
+    intrinsicWidthPx: Int,
+    intrinsicHeightPx: Int,
+    availableWidthDp: Dp,
+    baseFontSizeSp: Float,
+): ResolvedImageSizeDp {
+    if (sizeHint == null) return ResolvedImageSizeDp(null, null)
+    val allowPercentReference: Dp? =
+        if (hasActiveGroup || sizeHint.containingGroupId == 0) {
+            availableWidthDp
+        } else if (sizeHint.hasReducibleContentWidth) {
+            resolveCssLengthToDp(
+                sizeHint.reducibleContentWidth,
+                baseFontSizeSp,
+                containerWidthDp = availableWidthDp,
+                maxDp = availableWidthDp.value,
+            )
+        } else {
+            null
+        }
+    val wDp =
+        resolveCssLengthToDp(sizeHint.width, baseFontSizeSp, containerWidthDp = allowPercentReference, maxDp = availableWidthDp.value)
+    val maxWDp =
+        resolveCssLengthToDp(sizeHint.maxWidth, baseFontSizeSp, containerWidthDp = allowPercentReference, maxDp = availableWidthDp.value)
+    val hDp =
+        resolveCssLengthToDp(sizeHint.height, baseFontSizeSp, containerWidthDp = null, maxDp = MAX_IMAGE_HEIGHT_DP)
+    val maxHDp =
+        resolveCssLengthToDp(sizeHint.maxHeight, baseFontSizeSp, containerWidthDp = null, maxDp = MAX_IMAGE_HEIGHT_DP)
+
+    var targetW = wDp
+    if (maxWDp != null) {
+        targetW = if (targetW != null) minOf(targetW, maxWDp) else minOf(availableWidthDp, maxWDp)
+    }
+    var targetH = hDp
+    if (maxHDp != null) {
+        targetH = if (targetH != null) minOf(targetH, maxHDp) else maxHDp
+    }
+    if (targetW == null && targetH == null) return ResolvedImageSizeDp(null, null)
+
+    val aspect = if (intrinsicWidthPx > 0 && intrinsicHeightPx > 0) intrinsicHeightPx.toFloat() / intrinsicWidthPx.toFloat() else null
+    if (aspect != null && aspect > 0f) {
+        if (targetW != null && targetH == null) {
+            targetH = (targetW.value * aspect).coerceIn(24f, MAX_IMAGE_HEIGHT_DP).dp
+        } else if (targetH != null && targetW == null) {
+            targetW = (targetH.value / aspect).coerceIn(24f, availableWidthDp.value).dp
+        }
+    }
+    return ResolvedImageSizeDp(
+        widthDp = targetW?.coerceIn(24.dp, availableWidthDp),
+        heightDp = targetH?.coerceIn(24.dp, MAX_IMAGE_HEIGHT_DP.dp),
+    )
+}
+
+private fun effectiveParagraphLineHeightPx(
+    block: TextBlock.Paragraph,
+    metrics: PageMetrics,
+): Float {
+    val typo = block.typography ?: return metrics.lineHeightPx
+    val fontScale =
+        if (typo.hasFlag(IrTypographyFlags.FONT_SIZE) && typo.fontSizeX100 > 0) {
+            (typo.fontSizeX100 / 100f).coerceIn(0.65f, 2.4f)
+        } else {
+            1f
+        }
+    if (typo.hasFlag(IrTypographyFlags.LINE_HEIGHT)) {
+        val lh = typo.lineHeight
+        val mult =
+            when (lh.unit) {
+                IrCssLengthUnit.UNITLESS, IrCssLengthUnit.EM, IrCssLengthUnit.REM -> lh.floatValue.coerceIn(1.05f, 2.6f)
+                IrCssLengthUnit.PERCENT -> (lh.floatValue / 100f).coerceIn(1.05f, 2.6f)
+                IrCssLengthUnit.PX -> (lh.floatValue / (metrics.baseFontSizeSp * fontScale).coerceAtLeast(8f)).coerceIn(1.05f, 2.6f)
+                else -> 1.45f
+            }
+        return (metrics.baseFontSizeSp * fontScale * mult * metrics.density).coerceAtLeast(16f)
+    }
+    return (metrics.lineHeightPx * fontScale).coerceAtLeast(16f)
+}
+
+private fun effectiveParagraphWidthUnits(
+    block: TextBlock.Paragraph,
+    metrics: PageMetrics,
+): Double {
+    val typo = block.typography
+    val fontScale =
+        if (typo != null && typo.hasFlag(IrTypographyFlags.FONT_SIZE) && typo.fontSizeX100 > 0) {
+            (typo.fontSizeX100 / 100f).coerceIn(0.65f, 2.4f)
+        } else {
+            1f
+        }
+    var widthFraction = 1.0
+    val group = block.layoutGroup
+    if (group != null && group.width.unit == IrCssLengthUnit.PERCENT && group.width.floatValue in 20f..100f) {
+        widthFraction = (group.width.floatValue / 100.0).coerceIn(0.25, 1.0)
+    } else if (group != null && group.maxWidth.unit == IrCssLengthUnit.PERCENT && group.maxWidth.floatValue in 20f..100f) {
+        widthFraction = (group.maxWidth.floatValue / 100.0).coerceIn(0.25, 1.0)
+    }
+    return ((metrics.widthUnitsPerLine * widthFraction) / fontScale).coerceAtLeast(4.0)
+}
+
+private fun extraBlockVerticalPaddingPx(
+    typography: IrTypographyRecord?,
+    group: TextBlockGroupInfo?,
+    metrics: PageMetrics,
+): Float {
+    var extraDp = 0f
+    if (typography != null) {
+        if (typography.hasFlag(IrTypographyFlags.MARGIN_TOP)) {
+            extraDp += resolveCssLengthToDp(typography.marginTop, metrics.baseFontSizeSp, maxDp = 64f)?.value ?: 0f
+        }
+        if (typography.hasFlag(IrTypographyFlags.MARGIN_BOTTOM)) {
+            extraDp += resolveCssLengthToDp(typography.marginBottom, metrics.baseFontSizeSp, maxDp = 64f)?.value ?: 0f
+        }
+    }
+    if (group != null) {
+        if (group.isFirstInGroup) {
+            extraDp += resolveCssLengthToDp(group.marginTop, metrics.baseFontSizeSp, maxDp = 48f)?.value ?: 0f
+            extraDp += resolveCssLengthToDp(group.paddingTop, metrics.baseFontSizeSp, maxDp = 48f)?.value ?: 0f
+        }
+        if (group.isLastInGroup) {
+            extraDp += resolveCssLengthToDp(group.marginBottom, metrics.baseFontSizeSp, maxDp = 48f)?.value ?: 0f
+            extraDp += resolveCssLengthToDp(group.paddingBottom, metrics.baseFontSizeSp, maxDp = 48f)?.value ?: 0f
+        }
+    }
+    return extraDp * metrics.density
+}
+
+private fun estimateImageBlockHeightPx(
+    block: TextBlock.Image,
+    metrics: PageMetrics,
+): Float {
+    val availWidthDp =
+        if (metrics.contentWidthPx > 0f && metrics.density > 0f) {
+            (metrics.contentWidthPx / metrics.density).dp
+        } else {
+            320.dp
+        }
+    val resolved =
+        resolveImageTargetSizeDp(
+            sizeHint = block.sizeHint,
+            hasActiveGroup = block.layoutGroup != null,
+            intrinsicWidthPx = block.widthPx,
+            intrinsicHeightPx = block.heightPx,
+            availableWidthDp = availWidthDp,
+            baseFontSizeSp = metrics.baseFontSizeSp,
+        )
+    val captionExtra = if (block.caption.isNotBlank()) metrics.lineHeightPx * 1.3f else 0f
+    val imgPx =
+        if (resolved.heightDp != null) {
+            resolved.heightDp.value * metrics.density
+        } else if (block.widthPx > 0 && block.heightPx > 0) {
+            val wPx = (resolved.widthDp?.value ?: availWidthDp.value) * metrics.density
+            (wPx * block.heightPx.toFloat() / block.widthPx.toFloat()).coerceIn(60f, 420f * metrics.density)
+        } else {
+            220f
+        }
+    return imgPx + captionExtra + 12f * metrics.density
+}
+
+private const val MAX_IMAGE_HEIGHT_DP = 520f
 private const val BASE_FONT_SIZE_SP = 15.5f
 private const val FOOTER_HEIGHT_DP = 28f
 private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f

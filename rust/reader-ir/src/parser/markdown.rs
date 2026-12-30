@@ -1,8 +1,12 @@
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::{
     Block, BlockStyle, BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason,
-    Inline, InlineStyle, MathFormat, RendererCapabilities, TocNode,
+    Inline, InlineStyle, MathFormat, RendererCapabilities, TableCell, TableRow, TextAlign,
+    TocNode, WritingDirection,
 };
 
 use super::txt::{decode_bytes_to_utf8, estimate_chapter_chars, ParsedTextBook};
@@ -21,11 +25,13 @@ pub fn parse_markdown_with_caps(
         .and_then(|s| s.to_str())
         .unwrap_or("Untitled")
         .to_string();
-    Ok(parse_markdown_str_with_caps(
+    let mut book = parse_markdown_str_with_caps(
         &decode_bytes_to_utf8(&bytes),
         &fallback_title,
         caps,
-    ))
+    );
+    book.base_dir = path.parent().map(PathBuf::from);
+    Ok(book)
 }
 
 pub fn parse_markdown_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
@@ -37,407 +43,692 @@ pub fn parse_markdown_str_with_caps(
     fallback_title: &str,
     caps: RendererCapabilities,
 ) -> ParsedTextBook {
-    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
-    let lines: Vec<&str> = normalized.lines().collect();
+    let mut options = Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS;
+    if caps.supports_math {
+        options |= Options::ENABLE_MATH;
+    }
 
-    let mut blocks: Vec<Block> = Vec::new();
-    let mut toc: Vec<TocNode> = Vec::new();
-    let mut title = fallback_title.to_string();
-    let mut found_h1 = false;
-    let mut para_buf: Vec<String> = Vec::new();
-    let mut i = 0usize;
+    let parser = Parser::new_ext(raw, options);
+    let mut builder = MdBuilder::new(fallback_title);
+    for event in parser {
+        builder.handle_event(event);
+    }
+    builder.finish()
+}
 
-    let flush_para = |para_buf: &mut Vec<String>, blocks: &mut Vec<Block>| {
-        if para_buf.is_empty() {
+struct ListState {
+    next_index: Option<u64>,
+}
+
+struct PendingListItem {
+    marker: String,
+    depth: u8,
+    inlines: Vec<Inline>,
+    emitted: bool,
+}
+
+struct TableState {
+    alignments: Vec<TextAlign>,
+    rows: Vec<TableRow>,
+    in_head: bool,
+    current_cells: Vec<TableCell>,
+    current_cell_inlines: Option<Vec<Inline>>,
+}
+
+struct MdBuilder {
+    blocks: Vec<Block>,
+    toc: Vec<TocNode>,
+    used_anchors: HashSet<String>,
+    title: String,
+    found_h1: bool,
+    style_stack: Vec<InlineStyle>,
+    blockquote_depth: usize,
+    heading: Option<(u8, Vec<Inline>, String)>,
+    code_block: Option<(String, String)>,
+    footnote_def: Option<(String, Vec<Inline>)>,
+    list_stack: Vec<ListState>,
+    list_items: Vec<PendingListItem>,
+    table: Option<TableState>,
+    para_inlines: Option<Vec<Inline>>,
+    active_link: Option<(String, String)>,
+    active_image: Option<(String, String)>,
+}
+
+impl MdBuilder {
+    fn new(fallback_title: &str) -> Self {
+        Self {
+            blocks: Vec::new(),
+            toc: Vec::new(),
+            used_anchors: HashSet::new(),
+            title: fallback_title.to_string(),
+            found_h1: false,
+            style_stack: vec![InlineStyle::default()],
+            blockquote_depth: 0,
+            heading: None,
+            code_block: None,
+            footnote_def: None,
+            list_stack: Vec::new(),
+            list_items: Vec::new(),
+            table: None,
+            para_inlines: None,
+            active_link: None,
+            active_image: None,
+        }
+    }
+
+    fn cur_style(&self) -> InlineStyle {
+        *self.style_stack.last().unwrap_or(&InlineStyle::default())
+    }
+
+    fn push_inline(&mut self, inline: Inline) {
+        let target: &mut Vec<Inline> = if let Some(table) = self.table.as_mut() {
+            if let Some(cell) = table.current_cell_inlines.as_mut() {
+                cell
+            } else {
+                return;
+            }
+        } else if let Some((_, ref mut inlines, _)) = self.heading {
+            inlines
+        } else if let Some((_, ref mut inlines)) = self.footnote_def {
+            inlines
+        } else if let Some(ref mut inlines) = self.para_inlines {
+            inlines
+        } else if let Some(item) = self.list_items.last_mut() {
+            &mut item.inlines
+        } else {
+            self.para_inlines = Some(Vec::new());
+            self.para_inlines.as_mut().unwrap()
+        };
+
+        append_inline(target, inline);
+    }
+
+    fn push_text(&mut self, text: &str, style: InlineStyle) {
+        if text.is_empty() {
             return;
         }
-        let joined = para_buf.join(" ");
-        para_buf.clear();
-        let trimmed = joined.trim();
-        if !trimmed.is_empty() {
-            blocks.push(Block::Paragraph {
-                id: String::new(),
-                style: BlockStyle::default(),
-                inlines: parse_inline_md(trimmed, caps.supports_math),
-            });
+        if let Some((_, ref mut alt)) = self.active_image {
+            alt.push_str(text);
+            return;
         }
-    };
-
-    while i < lines.len() {
-        let line = lines[i];
-        let trimmed = line.trim();
-
-        // Fenced code block
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            flush_para(&mut para_buf, &mut blocks);
-            let fence = if trimmed.starts_with("```") { "```" } else { "~~~" };
-            let lang = trimmed[3..].trim().to_string();
-            let mut code_lines = Vec::new();
-            i += 1;
-            while i < lines.len() && !lines[i].trim_start().starts_with(fence) {
-                code_lines.push(lines[i]);
-                i += 1;
-            }
-            blocks.push(Block::CodeBlock {
-                id: String::new(),
-                language: lang,
-                code: code_lines.join("\n"),
-            });
-            i += 1;
-            continue;
+        if let Some((_, ref mut label)) = self.active_link {
+            label.push_str(text);
+            return;
         }
+        if let Some((_, _, ref mut plain)) = self.heading {
+            plain.push_str(text);
+        }
+        self.push_inline(Inline::Text {
+            text: text.to_string(),
+            style,
+        });
+    }
 
-        // Display math block $$...$$
-        if caps.supports_math && trimmed.starts_with("$$") {
-            flush_para(&mut para_buf, &mut blocks);
-            if trimmed.len() >= 4 && trimmed.ends_with("$$") {
-                let expr = trimmed[2..trimmed.len() - 2].trim().to_string();
-                if !expr.is_empty() {
-                    blocks.push(Block::Math {
-                        id: String::new(),
-                        format: MathFormat::Latex,
-                        display: true,
-                        source: expr,
-                    });
-                }
-                i += 1;
-                continue;
-            } else {
-                let mut math_lines = Vec::new();
-                let first_rest = trimmed[2..].trim();
-                if !first_rest.is_empty() {
-                    math_lines.push(first_rest.to_string());
-                }
-                i += 1;
-                while i < lines.len() {
-                    let cur = lines[i].trim();
-                    if let Some(before_end) = cur.strip_suffix("$$") {
-                        let before_end = before_end.trim();
-                        if !before_end.is_empty() {
-                            math_lines.push(before_end.to_string());
-                        }
-                        i += 1;
-                        break;
-                    }
-                    math_lines.push(cur.to_string());
-                    i += 1;
-                }
-                let expr = math_lines.join("\n").trim().to_string();
-                if !expr.is_empty() {
-                    blocks.push(Block::Math {
-                        id: String::new(),
-                        format: MathFormat::Latex,
-                        display: true,
-                        source: expr,
-                    });
-                }
-                continue;
+    fn flush_active_list_item(&mut self) {
+        if let Some(item) = self.list_items.last_mut() {
+            if !item.emitted && !item.inlines.is_empty() {
+                let inlines = std::mem::take(&mut item.inlines);
+                let marker = item.marker.clone();
+                let depth = item.depth;
+                item.emitted = true;
+                self.blocks.push(Block::ListItem {
+                    id: String::new(),
+                    marker,
+                    depth,
+                    style: BlockStyle::default(),
+                    inlines,
+                });
             }
         }
-
-        if trimmed.is_empty() {
-            flush_para(&mut para_buf, &mut blocks);
-            i += 1;
-            continue;
-        }
-
-        // Heading
-        if let Some((level, text)) = parse_md_heading(trimmed) {
-            flush_para(&mut para_buf, &mut blocks);
-            if level == 1 && !found_h1 {
-                title = text.to_string();
-                found_h1 = true;
-            }
-            let anchor_id = format!("h-{}", blocks.len());
-            toc.push(TocNode {
-                title: text.to_string(),
-                href: format!("md:ch0#{anchor_id}"),
-                chapter_index: 0,
-                anchor_id: anchor_id.clone(),
-                level: level.saturating_sub(1),
-            });
-            blocks.push(Block::Heading {
-                level,
-                id: anchor_id,
-                style: BlockStyle::default(),
-                inlines: parse_inline_md(text, caps.supports_math),
-            });
-            i += 1;
-            continue;
-        }
-
-        // Thematic break
-        if is_thematic_break(trimmed) {
-            flush_para(&mut para_buf, &mut blocks);
-            blocks.push(Block::ThematicBreak);
-            i += 1;
-            continue;
-        }
-
-        // Blockquote
-        if let Some(quoted) = trimmed.strip_prefix('>') {
-            flush_para(&mut para_buf, &mut blocks);
-            blocks.push(Block::BlockQuote {
-                id: String::new(),
-                style: BlockStyle::default(),
-                inlines: parse_inline_md(quoted.trim(), caps.supports_math),
-            });
-            i += 1;
-            continue;
-        }
-
-        // Standalone image ![alt](src)
-        if let Some((alt, src)) = parse_standalone_image(trimmed) {
-            flush_para(&mut para_buf, &mut blocks);
-            blocks.push(Block::Image {
-                id: String::new(),
-                resource_path: src,
-                alt,
-                caption: String::new(),
-                width_px: 0,
-                height_px: 0,
-            });
-            i += 1;
-            continue;
-        }
-
-        // List item
-        if let Some((marker, body)) = parse_list_item(trimmed) {
-            flush_para(&mut para_buf, &mut blocks);
-            let indent = line.chars().take_while(|c| *c == ' ' || *c == '\t').count();
-            blocks.push(Block::ListItem {
-                id: String::new(),
-                marker,
-                depth: (indent / 2).min(6) as u8,
-                style: BlockStyle::default(),
-                inlines: parse_inline_md(body, caps.supports_math),
-            });
-            i += 1;
-            continue;
-        }
-
-        para_buf.push(trimmed.to_string());
-        i += 1;
     }
-    flush_para(&mut para_buf, &mut blocks);
 
-    let est_chars = estimate_chapter_chars(&blocks);
-    let chapter = ChapterIr {
-        chapter_index: 0,
-        href: "md:ch0".to_string(),
-        title: title.clone(),
-        fallback_reason: FallbackReason::None,
-        fallback_detail: String::new(),
-        blocks,
-    };
-
-    let manifest = BookManifest {
-        format: BookFormatKind::Markdown,
-        title: title.clone(),
-        author: String::new(),
-        language: String::new(),
-        cover_resource: String::new(),
-        fallback_reason: FallbackReason::None,
-        fallback_detail: String::new(),
-        chapters: vec![ChapterRef {
-            index: 0,
-            href: "md:ch0".to_string(),
-            title,
-            estimated_chars: est_chars,
-        }],
-        toc,
-    };
-
-    ParsedTextBook {
-        manifest,
-        chapters: vec![chapter],
-    }
-}
-
-fn parse_md_heading(line: &str) -> Option<(u8, &str)> {
-    let hashes = line.bytes().take_while(|&b| b == b'#').count();
-    if !(1..=6).contains(&hashes) {
-        return None;
-    }
-    let rest = &line[hashes..];
-    if !rest.starts_with(' ') && !rest.starts_with('\t') {
-        return None;
-    }
-    let text = rest.trim().trim_end_matches('#').trim();
-    if text.is_empty() {
-        return None;
-    }
-    Some((hashes as u8, text))
-}
-
-fn is_thematic_break(trimmed: &str) -> bool {
-    if trimmed.len() < 3 {
-        return false;
-    }
-    let mut ch_kind = None;
-    let mut count = 0;
-    for c in trimmed.chars() {
-        if c == ' ' || c == '\t' {
-            continue;
-        }
-        if matches!(c, '-' | '*' | '_') {
-            if let Some(prev) = ch_kind {
-                if prev != c {
-                    return false;
-                }
-            } else {
-                ch_kind = Some(c);
-            }
-            count += 1;
+    fn flush_para(&mut self, keep_open: bool) {
+        let taken = if keep_open {
+            self.para_inlines.as_mut().map(std::mem::take)
         } else {
-            return false;
+            self.para_inlines.take()
+        };
+        if let Some(inlines) = taken {
+            if inlines.is_empty() {
+                return;
+            }
+            if self.blockquote_depth > 0 {
+                self.blocks.push(Block::BlockQuote {
+                    id: String::new(),
+                    style: BlockStyle::default(),
+                    inlines,
+                });
+            } else if inlines.len() == 1 {
+                if let Inline::InlineImage { resource_path, alt } = &inlines[0] {
+                    self.blocks.push(Block::Image {
+                        id: String::new(),
+                        resource_path: resource_path.clone(),
+                        alt: alt.clone(),
+                        caption: String::new(),
+                        width_px: 0,
+                        height_px: 0,
+                    });
+                    return;
+                }
+                self.blocks.push(Block::Paragraph {
+                    id: String::new(),
+                    style: BlockStyle::default(),
+                    inlines,
+                });
+            } else {
+                self.blocks.push(Block::Paragraph {
+                    id: String::new(),
+                    style: BlockStyle::default(),
+                    inlines,
+                });
+            }
         }
     }
-    count >= 3
-}
 
-fn parse_standalone_image(trimmed: &str) -> Option<(String, String)> {
-    let rest = trimmed.strip_prefix("![")?;
-    let close_bracket = rest.find("](")?;
-    let alt = rest[..close_bracket].to_string();
-    let after = &rest[close_bracket + 2..];
-    if !after.ends_with(')') {
-        return None;
-    }
-    let src = after[..after.len() - 1].trim().to_string();
-    if src.is_empty() {
-        return None;
-    }
-    Some((alt, src))
-}
-
-fn parse_list_item(trimmed: &str) -> Option<(String, &str)> {
-    for prefix in ["- ", "* ", "+ "] {
-        if let Some(rest) = trimmed.strip_prefix(prefix) {
-            return Some(("•".to_string(), rest.trim()));
-        }
-    }
-    let dot_idx = trimmed.find(". ")?;
-    if dot_idx > 0 && dot_idx <= 4 && trimmed[..dot_idx].chars().all(|c| c.is_ascii_digit()) {
-        return Some((
-            format!("{}.", &trimmed[..dot_idx]),
-            trimmed[dot_idx + 2..].trim(),
-        ));
-    }
-    None
-}
-
-fn parse_inline_md(input: &str, supports_math: bool) -> Vec<Inline> {
-    let mut out = Vec::new();
-    let mut buf = String::new();
-    let bytes = input.as_bytes();
-    let len = bytes.len();
-    let mut i = 0;
-
-    let flush_buf = |buf: &mut String, out: &mut Vec<Inline>| {
-        if !buf.is_empty() {
-            out.push(Inline::plain(std::mem::take(buf)));
-        }
-    };
-
-    while i < len {
-        // Inline math $...$ (avoid $$ and currency like "$5 ")
-        if supports_math
-            && bytes[i] == b'$'
-            && !input[i..].starts_with("$$")
-            && i + 1 < len
-            && !bytes[i + 1].is_ascii_whitespace()
-        {
-            if let Some(end) = input[i + 1..].find('$') {
-                if end > 0 && !bytes[i + end].is_ascii_whitespace() {
-                    let expr = &input[i + 1..i + 1 + end];
-                    flush_buf(&mut buf, &mut out);
-                    out.push(Inline::Math {
+    fn handle_event(&mut self, event: Event<'_>) {
+        match event {
+            Event::Start(tag) => self.handle_start(tag),
+            Event::End(tag_end) => self.handle_end(tag_end),
+            Event::Text(text) => {
+                if let Some((_, ref mut code)) = self.code_block {
+                    code.push_str(&text);
+                } else {
+                    let style = self.cur_style();
+                    self.push_text(&text, style);
+                }
+            }
+            Event::Code(code) => {
+                let style = self.cur_style().with_flag(InlineStyle::CODE);
+                self.push_text(&code, style);
+            }
+            Event::InlineMath(math) => {
+                if let Some((_, ref mut alt)) = self.active_image {
+                    alt.push_str(&math);
+                } else if let Some((_, ref mut label)) = self.active_link {
+                    label.push_str(&math);
+                } else {
+                    if let Some((_, _, ref mut plain)) = self.heading {
+                        plain.push_str(&math);
+                    }
+                    self.push_inline(Inline::Math {
                         format: MathFormat::Latex,
+                        source: math.to_string(),
+                    });
+                }
+            }
+            Event::DisplayMath(math) => {
+                self.flush_active_list_item();
+                let was_open = self.para_inlines.is_some();
+                self.flush_para(was_open);
+                let expr = math.trim();
+                if !expr.is_empty() {
+                    self.blocks.push(Block::Math {
+                        id: String::new(),
+                        format: MathFormat::Latex,
+                        display: true,
                         source: expr.to_string(),
                     });
-                    i += 2 + end;
-                    continue;
                 }
             }
-        }
-        // Bold **...**
-        if input[i..].starts_with("**") {
-            if let Some(end) = input[i + 2..].find("**") {
-                if end > 0 {
-                    flush_buf(&mut buf, &mut out);
-                    out.push(Inline::Text {
-                        text: input[i + 2..i + 2 + end].to_string(),
-                        style: InlineStyle::default().with_flag(InlineStyle::BOLD),
-                    });
-                    i += 4 + end;
-                    continue;
+            Event::FootnoteReference(label) => {
+                let style = self.cur_style().with_flag(InlineStyle::SUP);
+                self.push_inline(Inline::InternalLink {
+                    text: format!("[{label}]"),
+                    chapter_index: 0,
+                    anchor_id: format!("fn-{label}"),
+                    is_footnote: true,
+                    style,
+                });
+            }
+            Event::TaskListMarker(checked) => {
+                if let Some(item) = self.list_items.last_mut() {
+                    item.marker = if checked { "☑" } else { "☐" }.to_string();
                 }
             }
-        }
-        // Strike ~~...~~
-        if input[i..].starts_with("~~") {
-            if let Some(end) = input[i + 2..].find("~~") {
-                if end > 0 {
-                    flush_buf(&mut buf, &mut out);
-                    out.push(Inline::Text {
-                        text: input[i + 2..i + 2 + end].to_string(),
-                        style: InlineStyle::default().with_flag(InlineStyle::STRIKE),
-                    });
-                    i += 4 + end;
-                    continue;
+            Event::SoftBreak => {
+                if let Some((_, ref mut code)) = self.code_block {
+                    code.push('\n');
+                } else {
+                    let style = self.cur_style();
+                    self.push_text(" ", style);
                 }
             }
-        }
-        // Inline code `...`
-        if bytes[i] == b'`' {
-            if let Some(end) = input[i + 1..].find('`') {
-                if end > 0 {
-                    flush_buf(&mut buf, &mut out);
-                    out.push(Inline::Text {
-                        text: input[i + 1..i + 1 + end].to_string(),
-                        style: InlineStyle::default().with_flag(InlineStyle::CODE),
-                    });
-                    i += 2 + end;
-                    continue;
+            Event::HardBreak => {
+                if let Some((_, ref mut code)) = self.code_block {
+                    code.push('\n');
+                } else {
+                    let style = self.cur_style();
+                    self.push_text("\n", style);
                 }
             }
+            Event::Rule => {
+                self.flush_active_list_item();
+                self.flush_para(false);
+                self.blocks.push(Block::ThematicBreak);
+            }
+            Event::Html(_) | Event::InlineHtml(_) => {}
         }
-        // Italic *...*
-        if bytes[i] == b'*' && !input[i..].starts_with("**") {
-            if let Some(end) = input[i + 1..].find('*') {
-                if end > 0 {
-                    flush_buf(&mut buf, &mut out);
-                    out.push(Inline::Text {
-                        text: input[i + 1..i + 1 + end].to_string(),
-                        style: InlineStyle::default().with_flag(InlineStyle::ITALIC),
-                    });
-                    i += 2 + end;
-                    continue;
+    }
+
+    fn handle_start(&mut self, tag: Tag<'_>) {
+        match tag {
+            Tag::Paragraph => {
+                if let Some((_, ref mut inlines)) = self.footnote_def {
+                    if !inlines.is_empty() {
+                        append_inline(
+                            inlines,
+                            Inline::Text {
+                                text: " ".to_string(),
+                                style: InlineStyle::default(),
+                            },
+                        );
+                    }
+                } else if !self.list_items.is_empty() && self.blockquote_depth == 0 {
+                    if let Some(item) = self.list_items.last_mut() {
+                        if !item.inlines.is_empty() {
+                            append_inline(
+                                &mut item.inlines,
+                                Inline::Text {
+                                    text: " ".to_string(),
+                                    style: InlineStyle::default(),
+                                },
+                            );
+                        }
+                    }
+                } else {
+                    self.para_inlines = Some(Vec::new());
                 }
             }
-        }
-        // Link [label](url)
-        if bytes[i] == b'[' {
-            if let Some(mid) = input[i + 1..].find("](") {
-                let after = i + 1 + mid + 2;
-                if let Some(close) = input[after..].find(')') {
-                    flush_buf(&mut buf, &mut out);
-                    out.push(Inline::Link {
-                        text: input[i + 1..i + 1 + mid].to_string(),
-                        href: input[after..after + close].to_string(),
-                        style: InlineStyle::default().with_flag(InlineStyle::UNDERLINE),
-                    });
-                    i = after + close + 1;
-                    continue;
+            Tag::Heading { level, .. } => {
+                self.flush_active_list_item();
+                self.flush_para(false);
+                self.heading = Some((heading_level_u8(level), Vec::new(), String::new()));
+            }
+            Tag::BlockQuote(_) => {
+                self.flush_active_list_item();
+                self.flush_para(false);
+                self.blockquote_depth += 1;
+            }
+            Tag::CodeBlock(kind) => {
+                self.flush_active_list_item();
+                self.flush_para(false);
+                let language = match kind {
+                    CodeBlockKind::Fenced(lang) => {
+                        lang.split_whitespace().next().unwrap_or("").to_string()
+                    }
+                    CodeBlockKind::Indented => String::new(),
+                };
+                self.code_block = Some((language, String::new()));
+            }
+            Tag::List(start) => {
+                self.flush_active_list_item();
+                self.flush_para(false);
+                self.list_stack.push(ListState { next_index: start });
+            }
+            Tag::Item => {
+                let marker = if let Some(list) = self.list_stack.last_mut() {
+                    if let Some(ref mut n) = list.next_index {
+                        let m = format!("{n}.");
+                        *n += 1;
+                        m
+                    } else {
+                        "•".to_string()
+                    }
+                } else {
+                    "•".to_string()
+                };
+                let depth = self.list_stack.len().saturating_sub(1).min(6) as u8;
+                self.list_items.push(PendingListItem {
+                    marker,
+                    depth,
+                    inlines: Vec::new(),
+                    emitted: false,
+                });
+            }
+            Tag::FootnoteDefinition(label) => {
+                self.flush_active_list_item();
+                self.flush_para(false);
+                self.footnote_def = Some((label.to_string(), Vec::new()));
+            }
+            Tag::Table(alignments) => {
+                self.flush_active_list_item();
+                self.flush_para(false);
+                let mapped = alignments
+                    .into_iter()
+                    .map(|a| match a {
+                        Alignment::Left => TextAlign::Start,
+                        Alignment::Center => TextAlign::Center,
+                        Alignment::Right => TextAlign::End,
+                        Alignment::None => TextAlign::Inherit,
+                    })
+                    .collect();
+                self.table = Some(TableState {
+                    alignments: mapped,
+                    rows: Vec::new(),
+                    in_head: false,
+                    current_cells: Vec::new(),
+                    current_cell_inlines: None,
+                });
+            }
+            Tag::TableHead => {
+                if let Some(table) = self.table.as_mut() {
+                    table.in_head = true;
+                    table.current_cells.clear();
                 }
+                let bold = self.cur_style().with_flag(InlineStyle::BOLD);
+                self.style_stack.push(bold);
+            }
+            Tag::TableRow => {
+                if let Some(table) = self.table.as_mut() {
+                    table.current_cells.clear();
+                }
+            }
+            Tag::TableCell => {
+                if let Some(table) = self.table.as_mut() {
+                    table.current_cell_inlines = Some(Vec::new());
+                }
+            }
+            Tag::Strong => {
+                let next = self.cur_style().with_flag(InlineStyle::BOLD);
+                self.style_stack.push(next);
+            }
+            Tag::Emphasis => {
+                let next = self.cur_style().with_flag(InlineStyle::ITALIC);
+                self.style_stack.push(next);
+            }
+            Tag::Strikethrough => {
+                let next = self.cur_style().with_flag(InlineStyle::STRIKE);
+                self.style_stack.push(next);
+            }
+            Tag::Link { dest_url, .. } => {
+                self.active_link = Some((dest_url.to_string(), String::new()));
+            }
+            Tag::Image { dest_url, .. } => {
+                self.active_image = Some((dest_url.to_string(), String::new()));
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_end(&mut self, tag_end: TagEnd) {
+        match tag_end {
+            TagEnd::Paragraph => {
+                self.flush_para(false);
+            }
+            TagEnd::Heading(_) => {
+                if let Some((level, inlines, plain)) = self.heading.take() {
+                    let plain_trimmed = plain.trim();
+                    if level == 1 && !self.found_h1 && !plain_trimmed.is_empty() {
+                        self.title = plain_trimmed.to_string();
+                        self.found_h1 = true;
+                    }
+                    let base_slug = slugify_heading(plain_trimmed);
+                    let anchor_id = if base_slug.is_empty() {
+                        format!("h-{}", self.blocks.len())
+                    } else if self.used_anchors.insert(base_slug.clone()) {
+                        base_slug
+                    } else {
+                        let mut n = 2usize;
+                        loop {
+                            let candidate = format!("{base_slug}-{n}");
+                            if self.used_anchors.insert(candidate.clone()) {
+                                break candidate;
+                            }
+                            n += 1;
+                        }
+                    };
+                    self.toc.push(TocNode {
+                        title: plain_trimmed.to_string(),
+                        href: format!("md:ch0#{anchor_id}"),
+                        chapter_index: 0,
+                        anchor_id: anchor_id.clone(),
+                        level: level.saturating_sub(1),
+                    });
+                    self.blocks.push(Block::Heading {
+                        level,
+                        id: anchor_id,
+                        style: BlockStyle::default(),
+                        inlines,
+                    });
+                }
+            }
+            TagEnd::BlockQuote(_) => {
+                self.flush_para(false);
+                self.blockquote_depth = self.blockquote_depth.saturating_sub(1);
+            }
+            TagEnd::CodeBlock => {
+                if let Some((language, code)) = self.code_block.take() {
+                    let trimmed_code = code.strip_suffix('\n').unwrap_or(&code).to_string();
+                    self.blocks.push(Block::CodeBlock {
+                        id: String::new(),
+                        language,
+                        code: trimmed_code,
+                    });
+                }
+            }
+            TagEnd::List(_) => {
+                self.list_stack.pop();
+            }
+            TagEnd::Item => {
+                if let Some(item) = self.list_items.pop() {
+                    if !item.emitted && !item.inlines.is_empty() {
+                        self.blocks.push(Block::ListItem {
+                            id: String::new(),
+                            marker: item.marker,
+                            depth: item.depth,
+                            style: BlockStyle::default(),
+                            inlines: item.inlines,
+                        });
+                    }
+                }
+            }
+            TagEnd::FootnoteDefinition => {
+                if let Some((label, inlines)) = self.footnote_def.take() {
+                    self.blocks.push(Block::Footnote {
+                        id: format!("fn-{label}"),
+                        label,
+                        inlines,
+                    });
+                }
+            }
+            TagEnd::TableCell => {
+                if let Some(table) = self.table.as_mut() {
+                    if let Some(inlines) = table.current_cell_inlines.take() {
+                        let col_idx = table.current_cells.len();
+                        let align = table
+                            .alignments
+                            .get(col_idx)
+                            .copied()
+                            .unwrap_or(TextAlign::Inherit);
+                        table.current_cells.push(TableCell {
+                            inlines,
+                            col_span: 1,
+                            row_span: 1,
+                            align,
+                        });
+                    }
+                }
+            }
+            TagEnd::TableHead => {
+                if self.style_stack.len() > 1 {
+                    self.style_stack.pop();
+                }
+                if let Some(table) = self.table.as_mut() {
+                    if !table.current_cells.is_empty() {
+                        let cells = std::mem::take(&mut table.current_cells);
+                        table.rows.push(TableRow {
+                            is_header: true,
+                            cells,
+                        });
+                    }
+                    table.in_head = false;
+                }
+            }
+            TagEnd::TableRow => {
+                if let Some(table) = self.table.as_mut() {
+                    if !table.current_cells.is_empty() {
+                        let cells = std::mem::take(&mut table.current_cells);
+                        table.rows.push(TableRow {
+                            is_header: false,
+                            cells,
+                        });
+                    }
+                }
+            }
+            TagEnd::Table => {
+                if let Some(table) = self.table.take() {
+                    if !table.rows.is_empty() {
+                        self.blocks.push(Block::Table {
+                            id: String::new(),
+                            rows: table.rows,
+                        });
+                    }
+                }
+            }
+            TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough => {
+                if self.style_stack.len() > 1 {
+                    self.style_stack.pop();
+                }
+            }
+            TagEnd::Link => {
+                if let Some((dest_url, label)) = self.active_link.take() {
+                    let display = if label.is_empty() {
+                        dest_url.clone()
+                    } else {
+                        label
+                    };
+                    if let Some((_, _, ref mut plain)) = self.heading {
+                        plain.push_str(&display);
+                    }
+                    let style = self.cur_style().with_flag(InlineStyle::UNDERLINE);
+                    if let Some(anchor) = dest_url.strip_prefix('#') {
+                        self.push_inline(Inline::InternalLink {
+                            text: display,
+                            chapter_index: 0,
+                            anchor_id: anchor.to_string(),
+                            is_footnote: false,
+                            style,
+                        });
+                    } else {
+                        self.push_inline(Inline::Link {
+                            text: display,
+                            href: dest_url,
+                            style,
+                        });
+                    }
+                }
+            }
+            TagEnd::Image => {
+                if let Some((dest_url, alt)) = self.active_image.take() {
+                    if let Some((_, ref mut link_label)) = self.active_link {
+                        link_label.push_str(&alt);
+                    } else if !dest_url.is_empty() {
+                        self.push_inline(Inline::InlineImage {
+                            resource_path: dest_url,
+                            alt,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn finish(mut self) -> ParsedTextBook {
+        self.flush_para(false);
+        while let Some(item) = self.list_items.pop() {
+            if !item.emitted && !item.inlines.is_empty() {
+                self.blocks.push(Block::ListItem {
+                    id: String::new(),
+                    marker: item.marker,
+                    depth: item.depth,
+                    style: BlockStyle::default(),
+                    inlines: item.inlines,
+                });
             }
         }
 
-        let ch = input[i..].chars().next().unwrap();
-        buf.push(ch);
-        i += ch.len_utf8();
+        let est_chars = estimate_chapter_chars(&self.blocks);
+        let chapter = ChapterIr {
+            chapter_index: 0,
+            href: "md:ch0".to_string(),
+            title: self.title.clone(),
+            fallback_reason: FallbackReason::None,
+            fallback_detail: String::new(),
+            blocks: self.blocks,
+        };
+
+        let manifest = BookManifest {
+            format: BookFormatKind::Markdown,
+            title: self.title.clone(),
+            author: String::new(),
+            language: String::new(),
+            cover_resource: String::new(),
+            fallback_reason: FallbackReason::None,
+            fallback_detail: String::new(),
+            chapters: vec![ChapterRef {
+                index: 0,
+                href: "md:ch0".to_string(),
+                title: self.title,
+                estimated_chars: est_chars,
+            }],
+            toc: self.toc,
+            writing_direction: WritingDirection::Inherit,
+        };
+
+        ParsedTextBook {
+            manifest,
+            chapters: vec![chapter],
+            base_dir: None,
+        }
     }
-    flush_buf(&mut buf, &mut out);
-    out
+}
+
+fn append_inline(target: &mut Vec<Inline>, inline: Inline) {
+    if let Inline::Text { text, style } = inline {
+        if let Some(Inline::Text {
+            text: prev_text,
+            style: prev_style,
+        }) = target.last_mut()
+        {
+            if *prev_style == style {
+                prev_text.push_str(&text);
+                return;
+            }
+        }
+        target.push(Inline::Text { text, style });
+    } else {
+        target.push(inline);
+    }
+}
+
+fn heading_level_u8(level: HeadingLevel) -> u8 {
+    match level {
+        HeadingLevel::H1 => 1,
+        HeadingLevel::H2 => 2,
+        HeadingLevel::H3 => 3,
+        HeadingLevel::H4 => 4,
+        HeadingLevel::H5 => 5,
+        HeadingLevel::H6 => 6,
+    }
+}
+
+fn slugify_heading(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev_dash = false;
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            prev_dash = false;
+        } else if (ch.is_whitespace() || ch == '-' || ch == '_') && !out.is_empty() && !prev_dash {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    out.trim_end_matches('-').to_string()
 }

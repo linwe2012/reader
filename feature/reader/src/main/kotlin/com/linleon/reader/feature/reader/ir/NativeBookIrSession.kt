@@ -7,24 +7,41 @@ import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookIrBinaryCodec
 import com.linleon.reader.model.BookIrChapter
+import com.linleon.reader.model.BookIrLayoutCodec
 import com.linleon.reader.model.BookIrManifest
 import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.HeadingSource
 import com.linleon.reader.model.IrBlock
+import com.linleon.reader.model.IrChapterLayoutExt
 import com.linleon.reader.model.IrFallbackReason
+import com.linleon.reader.model.IrGroupRecord
+import com.linleon.reader.model.IrImageSizeRecord
 import com.linleon.reader.model.IrInline
+import com.linleon.reader.model.IrInlineStyle
+import com.linleon.reader.model.IrLayoutFeatures
 import com.linleon.reader.model.IrMathFormat
+import com.linleon.reader.model.IrTableHeaderRecord
+import com.linleon.reader.model.IrTableHeaderScope
+import com.linleon.reader.model.IrTableRow
+import com.linleon.reader.model.IrTextSpan
+import com.linleon.reader.model.IrTypographyRecord
+import com.linleon.reader.model.IrUnsupportedLayoutFlags
 import com.linleon.reader.model.TextBlock
+import com.linleon.reader.model.TextBlockGroupInfo
 import com.linleon.reader.model.TextBookSearchHit
 import com.linleon.reader.model.TextBookWindow
+import com.linleon.reader.model.TextTableCell
 import com.linleon.reader.model.TocItem
+import com.linleon.reader.model.computeChapterBaselineFingerprint
 import com.linleon.reader.model.flattenIrInlines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
@@ -45,16 +62,20 @@ sealed interface NativeIrOpenOutcome {
 
 /**
  * Manages a live Rust book handle (`libreader_ir.so`), lazily decodes & disk-caches RBIR chapters
- * into bounded [TextBookWindow] slices for the native Compose/Canvas pipeline, and caches embedded
- * images, `resvg`-rasterized SVGs, and themed MathML/LaTeX equation bitmaps.
+ * and optional RBEX layout extensions into bounded [TextBookWindow] slices for the native
+ * Compose/Canvas pipeline, and caches embedded images, `resvg`-rasterized SVGs, and themed
+ * MathML/LaTeX equation bitmaps.
  */
 class NativeBookIrSession private constructor(
     private var handle: Long,
     val manifest: BookIrManifest,
     val format: BookFormat,
+    val renderMode: BookRenderEngineMode,
     private val chapterCacheDir: File?,
     private val chapterStartLines: IntArray,
     val totalVirtualLines: Int,
+    private val requestedLayoutFeatures: Int,
+    private val appliedLayoutFeatures: Int,
 ) : Closeable {
     private val imageCache =
         object : LruCache<String, Bitmap>(IMAGE_CACHE_BYTES) {
@@ -65,6 +86,15 @@ class NativeBookIrSession private constructor(
         }
 
     private val chapterCache = LruCache<Int, BookIrChapter>(CHAPTER_MEMORY_CACHE_COUNT)
+    private val chapterLayoutCache = LruCache<Int, IrChapterLayoutExt>(CHAPTER_MEMORY_CACHE_COUNT)
+
+    @Volatile
+    var lateFallbackReason: IrFallbackReason = IrFallbackReason.NONE
+        private set
+
+    @Volatile
+    var lateFallbackDetail: String = ""
+        private set
 
     @Volatile
     private var closed = false
@@ -112,7 +142,10 @@ class NativeBookIrSession private constructor(
     /** Loads a single chapter from memory LRU, persistent disk RBIR cache, or Rust JNI. */
     fun loadChapterSync(chapterIndex: Int): BookIrChapter? {
         if (closed || chapterIndex !in manifest.chapters.indices) return null
-        chapterCache.get(chapterIndex)?.let { return it }
+        chapterCache.get(chapterIndex)?.let { cached ->
+            recordLateFallbackIfNeeded(cached.fallbackReason, cached.fallbackDetail)
+            return cached
+        }
 
         val chRef = manifest.chapters[chapterIndex]
         val diskFile = chapterCacheDir?.let { File(it, "ch_${chRef.index}.rbir") }
@@ -121,6 +154,7 @@ class NativeBookIrSession private constructor(
             val decoded = cachedBytes?.let { BookIrBinaryCodec.decodeChapter(it).getOrNull() }
             if (decoded != null) {
                 chapterCache.put(chapterIndex, decoded)
+                recordLateFallbackIfNeeded(decoded.fallbackReason, decoded.fallbackDetail)
                 return decoded
             }
         }
@@ -132,10 +166,83 @@ class NativeBookIrSession private constructor(
 
         val decoded = BookIrBinaryCodec.decodeChapter(freshBytes).getOrNull() ?: return null
         chapterCache.put(chapterIndex, decoded)
+        recordLateFallbackIfNeeded(decoded.fallbackReason, decoded.fallbackDetail)
         if (diskFile != null) {
             writeBytesAtomically(diskFile, freshBytes)
         }
         return decoded
+    }
+
+    /**
+     * Loads and validates the optional separately-framed RBEX layout extension for [chapterIndex],
+     * verifying chapter identity, block count, and baseline fingerprint before returning.
+     */
+    fun loadChapterLayoutSync(
+        chapterIndex: Int,
+        chapter: BookIrChapter,
+    ): IrChapterLayoutExt? {
+        if (closed || requestedLayoutFeatures == IrLayoutFeatures.NONE || chapterIndex !in manifest.chapters.indices) {
+            return null
+        }
+        chapterLayoutCache.get(chapterIndex)?.let { cached ->
+            if (isLayoutMatchingChapter(cached, chapter)) {
+                recordLateLayoutFlagsIfNeeded(cached.unsupportedLayoutFlags)
+                return cached
+            }
+        }
+
+        val chRef = manifest.chapters[chapterIndex]
+        val diskFile = chapterCacheDir?.let { File(it, "ch_${chRef.index}_m$requestedLayoutFeatures.rbex") }
+        if (diskFile != null && diskFile.isFile) {
+            val cachedBytes = runCatching { diskFile.readBytes() }.getOrNull()
+            val decoded = cachedBytes?.let { BookIrLayoutCodec.decode(it).getOrNull() }
+            if (decoded != null && isLayoutMatchingChapter(decoded, chapter)) {
+                chapterLayoutCache.put(chapterIndex, decoded)
+                recordLateLayoutFlagsIfNeeded(decoded.unsupportedLayoutFlags)
+                return decoded
+            }
+        }
+
+        val freshBytes =
+            synchronized(this) {
+                if (closed || handle == 0L) {
+                    null
+                } else {
+                    NativeBookIrBridge.loadChapterLayoutSafely(handle, chRef.index, requestedLayoutFeatures)
+                }
+            } ?: return null
+
+        val decoded = BookIrLayoutCodec.decode(freshBytes).getOrNull() ?: return null
+        if (!isLayoutMatchingChapter(decoded, chapter)) return null
+        chapterLayoutCache.put(chapterIndex, decoded)
+        recordLateLayoutFlagsIfNeeded(decoded.unsupportedLayoutFlags)
+        if (diskFile != null) {
+            writeBytesAtomically(diskFile, freshBytes)
+        }
+        return decoded
+    }
+
+    private fun recordLateFallbackIfNeeded(
+        reason: IrFallbackReason,
+        detail: String,
+    ) {
+        if (renderMode == BookRenderEngineMode.AUTO &&
+            reason.requiresFallback &&
+            lateFallbackReason == IrFallbackReason.NONE
+        ) {
+            lateFallbackReason = reason
+            lateFallbackDetail = detail.ifBlank { "Complex chapter layout detected" }
+        }
+    }
+
+    private fun recordLateLayoutFlagsIfNeeded(flags: Int) {
+        if (renderMode == BookRenderEngineMode.AUTO &&
+            (flags and IrUnsupportedLayoutFlags.MATERIAL_FALLBACK_MASK) != 0 &&
+            lateFallbackReason == IrFallbackReason.NONE
+        ) {
+            lateFallbackReason = IrFallbackReason.UNSUPPORTED_LAYOUT
+            lateFallbackDetail = "Chapter uses unsupported CSS layout (flags=0x${flags.toString(16)})"
+        }
     }
 
     /** Builds a bounded [TextBookWindow] around [centerChapter] (radius ±[DEFAULT_WINDOW_RADIUS] chapters). */
@@ -176,6 +283,221 @@ class NativeBookIrSession private constructor(
                 ).coerceAtLeast(anchorChapter)
             buildWindow(newStart, newEnd)
         }
+    }
+
+    /**
+     * Resolves an internal link (`chapterIndex`, `anchorId`) to its virtual line index.
+     * Loads the target chapter if needed to locate a specific block anchor; falls back to chapter start.
+     */
+    fun resolveInternalLink(
+        chapterIndex: Int,
+        anchorId: String,
+    ): Int? {
+        if (closed || chapterIndex !in manifest.chapters.indices) return null
+        val startLine = chapterStartLine(chapterIndex)
+        if (anchorId.isBlank()) return startLine
+        val chapter = loadChapterSync(chapterIndex) ?: return startLine
+        val endLineExclusive = chapterEndLineExclusive(chapterIndex)
+        val chapterSpan = (endLineExclusive - startLine).coerceAtLeast(1)
+        var slot = if (needsChapterHeading(manifest, chapter)) 1 else 0
+        var targetSlot: Int? = null
+        for (block in chapter.blocks) {
+            val blockId = blockAnchorId(block)
+            if (targetSlot == null && blockId == anchorId) {
+                targetSlot = slot
+            }
+            if (searchSlot(block, countOnly = true) { false } != null) {
+                slot++
+            }
+        }
+        val found = targetSlot ?: return startLine
+        val totalLocal = slot.coerceAtLeast(1)
+        return (startLine + ((found.toLong() * chapterSpan) / totalLocal).toInt())
+            .coerceIn(startLine, (endLineExclusive - 1).coerceAtLeast(startLine))
+    }
+
+    /**
+     * Resolves a footnote reference (`chapterIndex`, `anchorId`) into previewable [TextBlock]s
+     * and its target virtual line index so the UI can show an in-place popup with a "Go to" action.
+     */
+    fun resolveFootnotePreview(
+        chapterIndex: Int,
+        anchorId: String,
+    ): IrFootnotePreview? {
+        if (closed || chapterIndex !in manifest.chapters.indices || anchorId.isBlank()) return null
+        val chapter = loadChapterSync(chapterIndex) ?: return null
+        val startLine = chapterStartLine(chapterIndex)
+        val endLineExclusive = chapterEndLineExclusive(chapterIndex)
+        val chapterSpan = (endLineExclusive - startLine).coerceAtLeast(1)
+        var slot = if (needsChapterHeading(manifest, chapter)) 1 else 0
+        var targetSlot: Int? = null
+        var matchedBlock: IrBlock? = null
+        for (block in chapter.blocks) {
+            val blockId = blockAnchorId(block)
+            if (targetSlot == null && blockId == anchorId) {
+                targetSlot = slot
+                matchedBlock = block
+            }
+            if (searchSlot(block, countOnly = true) { false } != null) {
+                slot++
+            }
+        }
+        val foundSlot = targetSlot ?: return null
+        val foundBlock = matchedBlock ?: return null
+        val totalLocal = slot.coerceAtLeast(1)
+        val targetLineIndex =
+            (startLine + ((foundSlot.toLong() * chapterSpan) / totalLocal).toInt())
+                .coerceIn(startLine, (endLineExclusive - 1).coerceAtLeast(startLine))
+        val label =
+            when (foundBlock) {
+                is IrBlock.Footnote -> foundBlock.label.ifBlank { anchorId.removePrefix("fn-") }
+                else -> anchorId.removePrefix("fn-")
+            }.ifBlank { "Note" }
+        val previewBlocks = mutableListOf<TextBlock>()
+        when (foundBlock) {
+            is IrBlock.Footnote -> {
+                val (text, spans) = flattenIrInlines(foundBlock.inlines)
+                if (text.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.Paragraph(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            text = text,
+                            spans = spans,
+                        )
+                }
+            }
+            is IrBlock.Paragraph -> {
+                val (text, spans) = flattenIrInlines(foundBlock.inlines)
+                if (text.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.Paragraph(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            text = text,
+                            spans = spans,
+                        )
+                }
+            }
+            is IrBlock.BlockQuote -> {
+                val (text, spans) = flattenIrInlines(foundBlock.inlines)
+                if (text.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.BlockQuote(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            text = text,
+                            spans = spans,
+                        )
+                }
+            }
+            is IrBlock.ListItem -> {
+                val (text, spans) = flattenIrInlines(foundBlock.inlines)
+                if (text.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.ListItem(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            marker = foundBlock.marker.ifBlank { "•" },
+                            text = text,
+                            spans = spans,
+                        )
+                }
+            }
+            is IrBlock.Heading -> {
+                val (text, spans) = flattenIrInlines(foundBlock.inlines)
+                if (text.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.Heading(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            level = foundBlock.level.coerceIn(1, 6),
+                            text = text,
+                            source = HeadingSource.EXPLICIT_MARKDOWN,
+                            spans = spans,
+                        )
+                }
+            }
+            is IrBlock.Math -> {
+                if (foundBlock.source.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.Math(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            format = foundBlock.format,
+                            display = foundBlock.display,
+                            source = foundBlock.source,
+                        )
+                }
+            }
+            is IrBlock.CodeBlock -> {
+                if (foundBlock.code.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.CodeBlock(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            language = foundBlock.language,
+                            code = foundBlock.code,
+                        )
+                }
+            }
+            is IrBlock.Table -> {
+                if (foundBlock.rows.isNotEmpty()) {
+                    previewBlocks +=
+                        TextBlock.Table(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            rows = foundBlock.plainRows,
+                            richRows = foundBlock.toRichTextTableRows(null),
+                            hasExplicitHeader = foundBlock.rows.any { it.isHeader },
+                        )
+                }
+            }
+            is IrBlock.Image -> {
+                if (foundBlock.resourcePath.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.Image(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            resourcePath = foundBlock.resourcePath,
+                            alt = foundBlock.alt,
+                            caption = foundBlock.caption,
+                            widthPx = foundBlock.widthPx,
+                            heightPx = foundBlock.heightPx,
+                        )
+                }
+            }
+            is IrBlock.Svg -> {
+                if (foundBlock.svgXml.isNotBlank()) {
+                    previewBlocks +=
+                        TextBlock.Svg(
+                            index = 0,
+                            lineIndex = targetLineIndex,
+                            progression = 0.0,
+                            svgXml = foundBlock.svgXml,
+                            widthPx = foundBlock.widthPx,
+                            heightPx = foundBlock.heightPx,
+                            alt = foundBlock.alt,
+                        )
+                }
+            }
+            IrBlock.ThematicBreak, IrBlock.PageBreak -> Unit
+        }
+        if (previewBlocks.isEmpty()) return null
+        return IrFootnotePreview(
+            label = label,
+            blocks = previewBlocks,
+            targetLineIndex = targetLineIndex,
+        )
     }
 
     /** Searches across all chapters (using disk/memory cache) with bounded memory. */
@@ -222,9 +544,15 @@ class NativeBookIrSession private constructor(
         val safeStart = startChapter.coerceIn(0, lastIdx)
         val safeEnd = endChapterInclusive.coerceIn(safeStart, lastIdx)
         val loaded = ArrayList<Pair<Int, BookIrChapter>>(safeEnd - safeStart + 1)
+        val layouts = HashMap<Int, IrChapterLayoutExt>(safeEnd - safeStart + 1)
         for (idx in safeStart..safeEnd) {
             val ch = loadChapterSync(idx) ?: continue
             loaded += idx to ch
+            if (appliedLayoutFeatures != IrLayoutFeatures.NONE) {
+                loadChapterLayoutSync(idx, ch)?.let { ext ->
+                    layouts[ch.chapterIndex] = ext
+                }
+            }
         }
         val analyzed =
             buildWindowAnalyzedTextBook(
@@ -232,6 +560,8 @@ class NativeBookIrSession private constructor(
                 indexedChapters = loaded,
                 chapterStartLines = chapterStartLines,
                 totalVirtualLines = totalVirtualLines,
+                chapterLayouts = layouts,
+                appliedFeatureMask = appliedLayoutFeatures,
             )
         val startLine = chapterStartLine(safeStart)
         val endLineExclusive = chapterEndLineExclusive(safeEnd)
@@ -272,7 +602,7 @@ class NativeBookIrSession private constructor(
                 } else {
                     bytes
                 }
-            val decoded = decodeSampledBitmap(effectiveBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+            val decoded = decodeNativeRgbaOrSampledBitmap(effectiveBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
             imageCache.put(cacheKey, decoded)
             decoded
         }
@@ -289,10 +619,10 @@ class NativeBookIrSession private constructor(
         imageCache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             if (closed) return@withContext null
-            val pngBytes =
+            val rawBytes =
                 NativeBookIrBridge.nativeRenderSvg(svgXml, maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX), inkColorArgb)
                     ?: return@withContext null
-            val decoded = decodeSampledBitmap(pngBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+            val decoded = decodeNativeRgbaOrSampledBitmap(rawBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
             imageCache.put(key, decoded)
             decoded
         }
@@ -312,7 +642,7 @@ class NativeBookIrSession private constructor(
         imageCache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             if (closed) return@withContext null
-            val pngBytes =
+            val rawBytes =
                 NativeBookIrBridge.nativeRenderMath(
                     source = source,
                     formatCode = format.code,
@@ -321,7 +651,7 @@ class NativeBookIrSession private constructor(
                     maxWidthPx = maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX),
                     inkColorArgb = inkColorArgb,
                 ) ?: return@withContext null
-            val decoded = decodeSampledBitmap(pngBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+            val decoded = decodeNativeRgbaOrSampledBitmap(rawBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
             imageCache.put(key, decoded)
             decoded
         }
@@ -363,6 +693,7 @@ class NativeBookIrSession private constructor(
             }
             imageCache.evictAll()
             chapterCache.evictAll()
+            chapterLayoutCache.evictAll()
         }
     }
 
@@ -378,9 +709,17 @@ class NativeBookIrSession private constructor(
         private const val WINDOW_SHIFT_STEP = 2
         private const val MAX_WINDOW_CHAPTERS = 7
         private const val IR_CHAPTER_CACHE_DIR = "ir_chapters"
-        private const val IR_CACHE_VERSION = 1
+        private const val IR_CACHE_VERSION = 3
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
+
+        internal fun isLayoutMatchingChapter(
+            ext: IrChapterLayoutExt,
+            chapter: BookIrChapter,
+        ): Boolean =
+            ext.chapterIndex == chapter.chapterIndex &&
+                ext.blockCount == chapter.blocks.size &&
+                ext.baselineFingerprint == computeChapterBaselineFingerprint(chapter)
 
         private fun svgCacheKey(
             svgXml: String,
@@ -419,9 +758,7 @@ class NativeBookIrSession private constructor(
             val hits = mutableListOf<TextBookSearchHit>()
             val span = (endLine - startLine).coerceAtLeast(1)
             val chapterTitle = chapter.title.ifBlank { manifest.chapters[chIdx].title }
-            // Store local slots until we know the denominator, retaining only one block of text.
             var slotCount = 0
-            // The window inserts a title before block zero when the chapter has no leading heading.
             val firstIndex = if (needsChapterHeading(manifest, chapter)) -1 else 0
             for (index in firstIndex until chapter.blocks.size) {
                 if (isCancelled()) return emptyList()
@@ -481,7 +818,21 @@ class NativeBookIrSession private constructor(
             chapter: BookIrChapter,
         ): Boolean = manifest.chapters.size > 1 && chapter.title.isNotBlank() && chapter.blocks.firstOrNull() !is IrBlock.Heading
 
-        // Null means omitted from the window. Empty text reserves a visible, unsearchable line.
+        private fun blockAnchorId(block: IrBlock): String =
+            when (block) {
+                is IrBlock.Heading -> block.id
+                is IrBlock.Paragraph -> block.id
+                is IrBlock.BlockQuote -> block.id
+                is IrBlock.ListItem -> block.id
+                is IrBlock.CodeBlock -> block.id
+                is IrBlock.Image -> block.id
+                is IrBlock.Table -> block.id
+                is IrBlock.Svg -> block.id
+                is IrBlock.Math -> block.id
+                is IrBlock.Footnote -> block.id
+                IrBlock.ThematicBreak, IrBlock.PageBreak -> ""
+            }
+
         private fun searchSlot(
             block: IrBlock,
             countOnly: Boolean,
@@ -492,6 +843,7 @@ class NativeBookIrSession private constructor(
                 is IrBlock.Paragraph -> searchText(block.inlines, countOnly, isCancelled)
                 is IrBlock.BlockQuote -> searchText(block.inlines, countOnly, isCancelled)
                 is IrBlock.ListItem -> searchText(block.inlines, countOnly, isCancelled)
+                is IrBlock.Footnote -> searchText(block.inlines, countOnly, isCancelled)
                 is IrBlock.CodeBlock -> block.code.takeIf { it.isNotBlank() }
                 is IrBlock.Table ->
                     block.rows.takeIf { it.isNotEmpty() }?.let { rows ->
@@ -504,7 +856,7 @@ class NativeBookIrSession private constructor(
             }
 
         private fun searchTableText(
-            rows: List<List<String>>,
+            rows: List<IrTableRow>,
             isCancelled: () -> Boolean,
         ): String? =
             buildString {
@@ -512,10 +864,10 @@ class NativeBookIrSession private constructor(
                 rows.forEachIndexed { rowIndex, row ->
                     if (rowIndex % 256 == 0 && isCancelled()) return null
                     if (rowIndex > 0) append(' ')
-                    row.forEachIndexed { columnIndex, cell ->
+                    row.cells.forEachIndexed { columnIndex, cell ->
                         if (cells++ % 256 == 0 && isCancelled()) return null
                         if (columnIndex > 0) append(' ')
-                        append(cell)
+                        append(cell.plainText)
                     }
                 }
             }
@@ -525,7 +877,6 @@ class NativeBookIrSession private constructor(
             countOnly: Boolean,
             isCancelled: () -> Boolean,
         ): String? {
-            // Inline text concatenates without separators. Bound temporary style spans per batch.
             val batchSize = 256
             if (!countOnly) {
                 if (inlines.size <= batchSize) return flattenIrInlines(inlines).first.takeIf { it.isNotBlank() }
@@ -542,6 +893,7 @@ class NativeBookIrSession private constructor(
                     when (inline) {
                         is IrInline.Text -> inline.text.isNotBlank()
                         is IrInline.Link -> inline.text.isNotBlank()
+                        is IrInline.InternalLink -> inline.text.isNotBlank()
                         is IrInline.Ruby -> inline.base.isNotBlank() || inline.annotation.isNotBlank()
                         is IrInline.InlineImage -> inline.alt.isNotBlank()
                         is IrInline.Math -> flattenIrInlines(listOf(inline)).first.isNotBlank()
@@ -584,6 +936,7 @@ class NativeBookIrSession private constructor(
             supportsSvg: Boolean,
             supportsMath: Boolean,
             maxTableColumns: Int,
+            layoutFeatureMask: Int,
         ): File? {
             if (baseCacheDir == null) return null
             val sourceFile = File(filePath)
@@ -596,7 +949,8 @@ class NativeBookIrSession private constructor(
                     .joinToString("") { "%02x".format(it) }
             val bookDir = File(File(baseCacheDir, IR_CHAPTER_CACHE_DIR), digest)
             val expectedMeta =
-                "$IR_CACHE_VERSION|${sourceFile.length()}|${sourceFile.lastModified()}|$supportsSvg|$supportsMath|$maxTableColumns"
+                "$IR_CACHE_VERSION|${sourceFile.length()}|${sourceFile.lastModified()}|" +
+                    "$supportsSvg|$supportsMath|$maxTableColumns|$layoutFeatureMask"
             val metaFile = File(bookDir, "meta.txt")
             val currentMeta = runCatching { if (metaFile.isFile) metaFile.readText() else null }.getOrNull()
             if (currentMeta != expectedMeta) {
@@ -640,6 +994,8 @@ class NativeBookIrSession private constructor(
             cacheDir: File? = null,
             initialLine: Int? = null,
             initialProgression: Double = 0.0,
+            requestedLayoutFeatures: Int = IrLayoutFeatures.ALL,
+            appliedLayoutFeatures: Int = requestedLayoutFeatures,
         ): NativeIrOpenOutcome =
             withContext(Dispatchers.IO) {
                 if (mode == BookRenderEngineMode.COMPATIBILITY_WEBVIEW) {
@@ -680,6 +1036,7 @@ class NativeBookIrSession private constructor(
                             supportsSvg = supportsSvg,
                             supportsMath = supportsMath,
                             maxTableColumns = maxTableColumns,
+                            layoutFeatureMask = requestedLayoutFeatures,
                         )
                     val manifestFile = bookCacheDir?.let { File(it, "manifest.rbir") }
                     val cachedManifest =
@@ -725,9 +1082,12 @@ class NativeBookIrSession private constructor(
                             handle = handle,
                             manifest = manifest,
                             format = format,
+                            renderMode = mode,
                             chapterCacheDir = bookCacheDir,
                             chapterStartLines = chapterStartLines,
                             totalVirtualLines = totalVirtualLines,
+                            requestedLayoutFeatures = requestedLayoutFeatures,
+                            appliedLayoutFeatures = appliedLayoutFeatures,
                         )
 
                     val centerChapter =
@@ -758,8 +1118,13 @@ class NativeBookIrSession private constructor(
                     }
 
                     val window = session.openWindowForChapter(centerChapter)
+                    if (mode == BookRenderEngineMode.AUTO && session.lateFallbackReason.requiresFallback) {
+                        return@withContext NativeIrOpenOutcome.FallbackToWebView(
+                            reason = session.lateFallbackReason,
+                            detail = session.lateFallbackDetail.ifBlank { "Complex chapter layout detected" },
+                        )
+                    }
                     if (window.analyzedBook.blocks.isEmpty()) {
-                        // Initial chapter(s) might be an empty cover/spacer; try chapter 0..min(lastIdx, 4) before falling back.
                         val probeWindow = session.buildWindow(0, minOf(lastIdx, 4))
                         if (probeWindow.analyzedBook.blocks.isEmpty()) {
                             return@withContext NativeIrOpenOutcome.FallbackToWebView(
@@ -790,11 +1155,314 @@ class NativeBookIrSession private constructor(
                 }
             }
 
+        private class ChapterLayoutLookup(
+            val typographyByBlock: Map<Int, IrTypographyRecord>,
+            val groupsByBlock: Map<Int, TextBlockGroupInfo>,
+            val imageSizeByBlock: Map<Int, IrImageSizeRecord>,
+            val tableHeadersByBlock: Map<Int, IrTableHeaderRecord>,
+        )
+
+        private fun buildChapterLayoutLookup(
+            chapter: BookIrChapter,
+            ext: IrChapterLayoutExt?,
+            appliedFeatureMask: Int,
+        ): ChapterLayoutLookup {
+            if (ext == null || appliedFeatureMask == IrLayoutFeatures.NONE || !isLayoutMatchingChapter(ext, chapter)) {
+                return ChapterLayoutLookup(emptyMap(), emptyMap(), emptyMap(), emptyMap())
+            }
+            val applyTypo = (appliedFeatureMask and IrLayoutFeatures.TYPOGRAPHY) != 0
+            val applyGroups = (appliedFeatureMask and IrLayoutFeatures.GROUPS) != 0
+            val applyImageSize = (appliedFeatureMask and IrLayoutFeatures.IMAGE_SIZE) != 0
+            val applyTableHeaders = (appliedFeatureMask and IrLayoutFeatures.TABLE_HEADERS) != 0
+
+            val typoMap =
+                if (applyTypo) ext.typography.associateBy { it.blockIndex } else emptyMap()
+            val groupMap =
+                if (applyGroups && ext.groups.isNotEmpty()) {
+                    buildBlockGroupMap(ext.groups)
+                } else {
+                    emptyMap()
+                }
+            val imageMap =
+                if (applyImageSize) {
+                    ext.imageSizes.associateBy { it.blockIndex }
+                } else {
+                    emptyMap()
+                }
+            val tableMap =
+                if (applyTableHeaders) ext.tableHeaders.associateBy { it.blockIndex } else emptyMap()
+            return ChapterLayoutLookup(typoMap, groupMap, imageMap, tableMap)
+        }
+
+        private fun buildBlockGroupMap(groups: List<IrGroupRecord>): Map<Int, TextBlockGroupInfo> {
+            // Pick innermost enclosing group per block (smallest span wins when nested).
+            val bestByBlock = HashMap<Int, IrGroupRecord>()
+            for (g in groups) {
+                val span = g.endBlockExclusive - g.startBlock
+                for (bIdx in g.startBlock until g.endBlockExclusive) {
+                    val prev = bestByBlock[bIdx]
+                    if (prev == null || span < (prev.endBlockExclusive - prev.startBlock)) {
+                        bestByBlock[bIdx] = g
+                    }
+                }
+            }
+            return bestByBlock.mapValues { (bIdx, g) ->
+                TextBlockGroupInfo(
+                    groupId = g.groupId,
+                    kind = g.kind,
+                    isFirstInGroup = bIdx == g.startBlock,
+                    isLastInGroup = bIdx == g.endBlockExclusive - 1,
+                    isCaption = g.captionBlockIndex == bIdx,
+                    align = g.align,
+                    width = g.width,
+                    maxWidth = g.maxWidth,
+                    paddingTop = g.paddingTop,
+                    paddingBottom = g.paddingBottom,
+                    paddingStart = g.paddingStart,
+                    paddingEnd = g.paddingEnd,
+                    marginTop = g.marginTop,
+                    marginBottom = g.marginBottom,
+                    borderWidthPxX100 = g.borderWidthPxX100,
+                    borderStyle = g.borderStyle,
+                    borderColorArgb = g.borderColorArgb,
+                    backgroundColorArgb = g.backgroundColorArgb,
+                )
+            }
+        }
+
+        private fun convertIrBlock(
+            irBlock: IrBlock,
+            irBlockIndex: Int,
+            lookup: ChapterLayoutLookup,
+            nextBlockIndex: () -> Int,
+            nextSlot: () -> Int,
+            outBlocks: MutableList<TextBlock>,
+            outHeadings: MutableList<DetectedHeading>,
+        ) {
+            val typo = lookup.typographyByBlock[irBlockIndex]
+            val group = lookup.groupsByBlock[irBlockIndex]
+            when (irBlock) {
+                is IrBlock.Heading -> {
+                    val (text, spans) = flattenIrInlines(irBlock.inlines)
+                    val trimmed = text.trim()
+                    if (trimmed.isNotEmpty()) {
+                        val slot = nextSlot()
+                        outHeadings +=
+                            DetectedHeading(
+                                lineIndex = slot,
+                                text = trimmed,
+                                level = irBlock.level.coerceIn(1, 6),
+                                source = HeadingSource.EXPLICIT_MARKDOWN,
+                            )
+                        outBlocks +=
+                            TextBlock.Heading(
+                                index = nextBlockIndex(),
+                                lineIndex = slot,
+                                progression = 0.0,
+                                level = irBlock.level.coerceIn(1, 6),
+                                text = trimmed,
+                                source = HeadingSource.EXPLICIT_MARKDOWN,
+                                spans = spans,
+                                typography = typo,
+                                layoutGroup = group,
+                            )
+                    }
+                }
+                is IrBlock.Paragraph -> {
+                    val (text, spans) = flattenIrInlines(irBlock.inlines)
+                    if (text.isNotBlank()) {
+                        val effectiveAlign =
+                            if (typo != null && typo.hasFlag(com.linleon.reader.model.IrTypographyFlags.TEXT_ALIGN)) {
+                                typo.textAlign
+                            } else {
+                                irBlock.style.align
+                            }
+                        if (text.length <= MAX_PARAGRAPH_CHARS || spans.isNotEmpty()) {
+                            outBlocks +=
+                                TextBlock.Paragraph(
+                                    index = nextBlockIndex(),
+                                    lineIndex = nextSlot(),
+                                    progression = 0.0,
+                                    text = text,
+                                    spans = spans,
+                                    align = effectiveAlign,
+                                    typography = typo,
+                                    layoutGroup = group,
+                                )
+                        } else {
+                            val baseSlot = nextSlot()
+                            var start = 0
+                            var chunkIdx = 0
+                            while (start < text.length) {
+                                val end = paragraphEnd(text, start)
+                                val isLastChunk = end >= text.length
+                                val chunkGroup =
+                                    group?.copy(
+                                        isFirstInGroup = group.isFirstInGroup && chunkIdx == 0,
+                                        isLastInGroup = group.isLastInGroup && isLastChunk,
+                                    )
+                                outBlocks +=
+                                    TextBlock.Paragraph(
+                                        index = nextBlockIndex(),
+                                        lineIndex = baseSlot,
+                                        progression = 0.0,
+                                        text = text.substring(start, end),
+                                        align = effectiveAlign,
+                                        typography = typo,
+                                        layoutGroup = chunkGroup,
+                                    )
+                                start = end
+                                chunkIdx++
+                            }
+                        }
+                    }
+                }
+                is IrBlock.BlockQuote -> {
+                    val (text, spans) = flattenIrInlines(irBlock.inlines)
+                    if (text.isNotBlank()) {
+                        outBlocks +=
+                            TextBlock.BlockQuote(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                text = text,
+                                spans = spans,
+                                typography = typo,
+                                layoutGroup = group,
+                            )
+                    }
+                }
+                is IrBlock.ListItem -> {
+                    val (text, spans) = flattenIrInlines(irBlock.inlines)
+                    if (text.isNotBlank()) {
+                        outBlocks +=
+                            TextBlock.ListItem(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                marker = irBlock.marker.ifBlank { "•" },
+                                text = text,
+                                spans = spans,
+                                typography = typo,
+                                layoutGroup = group,
+                            )
+                    }
+                }
+                is IrBlock.CodeBlock -> {
+                    if (irBlock.code.isNotBlank()) {
+                        outBlocks +=
+                            TextBlock.CodeBlock(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                language = irBlock.language,
+                                code = irBlock.code,
+                                layoutGroup = group,
+                            )
+                    }
+                }
+                is IrBlock.Image -> {
+                    if (irBlock.resourcePath.isNotBlank()) {
+                        outBlocks +=
+                            TextBlock.Image(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                resourcePath = irBlock.resourcePath,
+                                alt = irBlock.alt,
+                                caption = irBlock.caption,
+                                widthPx = irBlock.widthPx,
+                                heightPx = irBlock.heightPx,
+                                sizeHint = lookup.imageSizeByBlock[irBlockIndex],
+                                layoutGroup = group,
+                            )
+                    }
+                }
+                is IrBlock.Table -> {
+                    if (irBlock.rows.isNotEmpty()) {
+                        val headerRec = lookup.tableHeadersByBlock[irBlockIndex]
+                        val hasExplicitHeader =
+                            headerRec?.hasAnyHeader ?: irBlock.rows.any { it.isHeader }
+                        outBlocks +=
+                            TextBlock.Table(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                rows = irBlock.plainRows,
+                                richRows = irBlock.toRichTextTableRows(headerRec),
+                                hasExplicitHeader = hasExplicitHeader,
+                                layoutGroup = group,
+                            )
+                    }
+                }
+                is IrBlock.Footnote -> {
+                    val (text, spans) = flattenIrInlines(irBlock.inlines)
+                    if (text.isNotBlank()) {
+                        val prefix = if (irBlock.label.isNotBlank()) "[${irBlock.label}] " else ""
+                        val shiftedSpans =
+                            if (prefix.isEmpty()) {
+                                spans
+                            } else {
+                                listOf(IrTextSpan(0, prefix.length, IrInlineStyle(flags = IrInlineStyle.FLAG_BOLD))) +
+                                    spans.map { it.copy(start = it.start + prefix.length, end = it.end + prefix.length) }
+                            }
+                        outBlocks +=
+                            TextBlock.BlockQuote(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                text = prefix + text,
+                                spans = shiftedSpans,
+                                typography = typo,
+                                layoutGroup = group,
+                            )
+                    }
+                }
+                is IrBlock.Svg -> {
+                    if (irBlock.svgXml.isNotBlank()) {
+                        outBlocks +=
+                            TextBlock.Svg(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                svgXml = irBlock.svgXml,
+                                widthPx = irBlock.widthPx,
+                                heightPx = irBlock.heightPx,
+                                alt = irBlock.alt,
+                            )
+                    }
+                }
+                is IrBlock.Math -> {
+                    if (irBlock.source.isNotBlank()) {
+                        outBlocks +=
+                            TextBlock.Math(
+                                index = nextBlockIndex(),
+                                lineIndex = nextSlot(),
+                                progression = 0.0,
+                                format = irBlock.format,
+                                display = irBlock.display,
+                                source = irBlock.source,
+                            )
+                    }
+                }
+                IrBlock.ThematicBreak, IrBlock.PageBreak -> {
+                    outBlocks +=
+                        TextBlock.ThematicBreak(
+                            index = nextBlockIndex(),
+                            lineIndex = nextSlot(),
+                            progression = 0.0,
+                        )
+                }
+            }
+        }
+
         internal fun buildWindowAnalyzedTextBook(
             manifest: BookIrManifest,
             indexedChapters: List<Pair<Int, BookIrChapter>>,
             chapterStartLines: IntArray,
             totalVirtualLines: Int,
+            chapterLayouts: Map<Int, IrChapterLayoutExt> = emptyMap(),
+            appliedFeatureMask: Int = IrLayoutFeatures.ALL,
         ): AnalyzedTextBook {
             val rawBlocks = mutableListOf<TextBlock>()
             val headings = mutableListOf<DetectedHeading>()
@@ -832,180 +1500,27 @@ class NativeBookIrSession private constructor(
                         )
                 }
 
+                val lookup =
+                    buildChapterLayoutLookup(
+                        chapter = chapter,
+                        ext = chapterLayouts[chapter.chapterIndex],
+                        appliedFeatureMask = appliedFeatureMask,
+                    )
                 val localAnchorSlots = mutableListOf<Pair<String, Int>>()
-                for (irBlock in chapter.blocks) {
-                    val blockAnchorId =
-                        when (irBlock) {
-                            is IrBlock.Heading -> irBlock.id
-                            is IrBlock.Paragraph -> irBlock.id
-                            is IrBlock.BlockQuote -> irBlock.id
-                            is IrBlock.ListItem -> irBlock.id
-                            is IrBlock.CodeBlock -> irBlock.id
-                            is IrBlock.Image -> irBlock.id
-                            is IrBlock.Table -> irBlock.id
-                            is IrBlock.Svg -> irBlock.id
-                            is IrBlock.Math -> irBlock.id
-                            IrBlock.ThematicBreak, IrBlock.PageBreak -> ""
-                        }
+                chapter.blocks.forEachIndexed { irIdx, irBlock ->
+                    val blockAnchorId = blockAnchorId(irBlock)
                     if (blockAnchorId.isNotBlank()) {
                         localAnchorSlots += blockAnchorId to localSlot
                     }
-                    when (irBlock) {
-                        is IrBlock.Heading -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            val trimmed = text.trim()
-                            if (trimmed.isNotEmpty()) {
-                                chapterHeadings +=
-                                    DetectedHeading(
-                                        lineIndex = localSlot,
-                                        text = trimmed,
-                                        level = irBlock.level.coerceIn(1, 6),
-                                        source = HeadingSource.EXPLICIT_MARKDOWN,
-                                    )
-                                chapterBlocks +=
-                                    TextBlock.Heading(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        level = irBlock.level.coerceIn(1, 6),
-                                        text = trimmed,
-                                        source = HeadingSource.EXPLICIT_MARKDOWN,
-                                        spans = spans,
-                                    )
-                            }
-                        }
-                        is IrBlock.Paragraph -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            if (text.isNotBlank()) {
-                                if (text.length <= MAX_PARAGRAPH_CHARS || spans.isNotEmpty()) {
-                                    chapterBlocks +=
-                                        TextBlock.Paragraph(
-                                            index = blockIndex++,
-                                            lineIndex = localSlot++,
-                                            progression = 0.0,
-                                            text = text,
-                                            spans = spans,
-                                            align = irBlock.style.align,
-                                        )
-                                } else {
-                                    val baseSlot = localSlot++
-                                    var start = 0
-                                    while (start < text.length) {
-                                        val end = paragraphEnd(text, start)
-                                        chapterBlocks +=
-                                            TextBlock.Paragraph(
-                                                index = blockIndex++,
-                                                lineIndex = baseSlot,
-                                                progression = 0.0,
-                                                text = text.substring(start, end),
-                                                align = irBlock.style.align,
-                                            )
-                                        start = end
-                                    }
-                                }
-                            }
-                        }
-                        is IrBlock.BlockQuote -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            if (text.isNotBlank()) {
-                                chapterBlocks +=
-                                    TextBlock.BlockQuote(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        text = text,
-                                        spans = spans,
-                                    )
-                            }
-                        }
-                        is IrBlock.ListItem -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            if (text.isNotBlank()) {
-                                chapterBlocks +=
-                                    TextBlock.ListItem(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        marker = irBlock.marker.ifBlank { "•" },
-                                        text = text,
-                                        spans = spans,
-                                    )
-                            }
-                        }
-                        is IrBlock.CodeBlock -> {
-                            if (irBlock.code.isNotBlank()) {
-                                chapterBlocks +=
-                                    TextBlock.CodeBlock(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        language = irBlock.language,
-                                        code = irBlock.code,
-                                    )
-                            }
-                        }
-                        is IrBlock.Image -> {
-                            if (irBlock.resourcePath.isNotBlank()) {
-                                chapterBlocks +=
-                                    TextBlock.Image(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        resourcePath = irBlock.resourcePath,
-                                        alt = irBlock.alt,
-                                        caption = irBlock.caption,
-                                        widthPx = irBlock.widthPx,
-                                        heightPx = irBlock.heightPx,
-                                    )
-                            }
-                        }
-                        is IrBlock.Table -> {
-                            if (irBlock.rows.isNotEmpty()) {
-                                chapterBlocks +=
-                                    TextBlock.Table(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        rows = irBlock.rows,
-                                    )
-                            }
-                        }
-                        is IrBlock.Svg -> {
-                            if (irBlock.svgXml.isNotBlank()) {
-                                chapterBlocks +=
-                                    TextBlock.Svg(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        svgXml = irBlock.svgXml,
-                                        widthPx = irBlock.widthPx,
-                                        heightPx = irBlock.heightPx,
-                                        alt = irBlock.alt,
-                                    )
-                            }
-                        }
-                        is IrBlock.Math -> {
-                            if (irBlock.source.isNotBlank()) {
-                                chapterBlocks +=
-                                    TextBlock.Math(
-                                        index = blockIndex++,
-                                        lineIndex = localSlot++,
-                                        progression = 0.0,
-                                        format = irBlock.format,
-                                        display = irBlock.display,
-                                        source = irBlock.source,
-                                    )
-                            }
-                        }
-                        IrBlock.ThematicBreak, IrBlock.PageBreak -> {
-                            chapterBlocks +=
-                                TextBlock.ThematicBreak(
-                                    index = blockIndex++,
-                                    lineIndex = localSlot++,
-                                    progression = 0.0,
-                                )
-                        }
-                    }
+                    convertIrBlock(
+                        irBlock = irBlock,
+                        irBlockIndex = irIdx,
+                        lookup = lookup,
+                        nextBlockIndex = { blockIndex++ },
+                        nextSlot = { localSlot++ },
+                        outBlocks = chapterBlocks,
+                        outHeadings = chapterHeadings,
+                    )
                 }
 
                 val totalLocal = localSlot.coerceAtLeast(1)
@@ -1023,19 +1538,7 @@ class NativeBookIrSession private constructor(
                 for (b in chapterBlocks) {
                     val vLine = mapLocalToVirtual(b.lineIndex)
                     val prog = (vLine.toDouble() / denom).coerceIn(0.0, 1.0)
-                    rawBlocks +=
-                        when (b) {
-                            is TextBlock.Heading -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.Paragraph -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.ListItem -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.CodeBlock -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.BlockQuote -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.Image -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.Table -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.Svg -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.Math -> b.copy(lineIndex = vLine, progression = prog)
-                            is TextBlock.ThematicBreak -> b.copy(lineIndex = vLine, progression = prog)
-                        }
+                    rawBlocks += copyBlockLocation(b, vLine, prog)
                 }
             }
 
@@ -1078,6 +1581,8 @@ class NativeBookIrSession private constructor(
         internal fun buildAnalyzedTextBook(
             manifest: BookIrManifest,
             chapters: List<BookIrChapter>,
+            chapterLayouts: Map<Int, IrChapterLayoutExt> = emptyMap(),
+            appliedFeatureMask: Int = IrLayoutFeatures.ALL,
         ): AnalyzedTextBook {
             val rawBlocks = mutableListOf<TextBlock>()
             val headings = mutableListOf<DetectedHeading>()
@@ -1110,179 +1615,26 @@ class NativeBookIrSession private constructor(
                         )
                 }
 
-                for (irBlock in chapter.blocks) {
-                    val blockAnchorId =
-                        when (irBlock) {
-                            is IrBlock.Heading -> irBlock.id
-                            is IrBlock.Paragraph -> irBlock.id
-                            is IrBlock.BlockQuote -> irBlock.id
-                            is IrBlock.ListItem -> irBlock.id
-                            is IrBlock.CodeBlock -> irBlock.id
-                            is IrBlock.Image -> irBlock.id
-                            is IrBlock.Table -> irBlock.id
-                            is IrBlock.Svg -> irBlock.id
-                            is IrBlock.Math -> irBlock.id
-                            IrBlock.ThematicBreak, IrBlock.PageBreak -> ""
-                        }
+                val lookup =
+                    buildChapterLayoutLookup(
+                        chapter = chapter,
+                        ext = chapterLayouts[chapter.chapterIndex],
+                        appliedFeatureMask = appliedFeatureMask,
+                    )
+                chapter.blocks.forEachIndexed { irIdx, irBlock ->
+                    val blockAnchorId = blockAnchorId(irBlock)
                     if (blockAnchorId.isNotBlank()) {
                         anchorToLine.putIfAbsent(chapter.chapterIndex to blockAnchorId, lineIndex)
                     }
-                    when (irBlock) {
-                        is IrBlock.Heading -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            val trimmed = text.trim()
-                            if (trimmed.isNotEmpty()) {
-                                headings +=
-                                    DetectedHeading(
-                                        lineIndex = lineIndex,
-                                        text = trimmed,
-                                        level = irBlock.level.coerceIn(1, 6),
-                                        source = HeadingSource.EXPLICIT_MARKDOWN,
-                                    )
-                                rawBlocks +=
-                                    TextBlock.Heading(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        level = irBlock.level.coerceIn(1, 6),
-                                        text = trimmed,
-                                        source = HeadingSource.EXPLICIT_MARKDOWN,
-                                        spans = spans,
-                                    )
-                            }
-                        }
-                        is IrBlock.Paragraph -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            if (text.isNotBlank()) {
-                                if (text.length <= MAX_PARAGRAPH_CHARS || spans.isNotEmpty()) {
-                                    rawBlocks +=
-                                        TextBlock.Paragraph(
-                                            index = blockIndex++,
-                                            lineIndex = lineIndex++,
-                                            progression = 0.0,
-                                            text = text,
-                                            spans = spans,
-                                            align = irBlock.style.align,
-                                        )
-                                } else {
-                                    val baseLine = lineIndex++
-                                    var start = 0
-                                    while (start < text.length) {
-                                        val end = paragraphEnd(text, start)
-                                        rawBlocks +=
-                                            TextBlock.Paragraph(
-                                                index = blockIndex++,
-                                                lineIndex = baseLine,
-                                                progression = 0.0,
-                                                text = text.substring(start, end),
-                                                align = irBlock.style.align,
-                                            )
-                                        start = end
-                                    }
-                                }
-                            }
-                        }
-                        is IrBlock.BlockQuote -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            if (text.isNotBlank()) {
-                                rawBlocks +=
-                                    TextBlock.BlockQuote(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        text = text,
-                                        spans = spans,
-                                    )
-                            }
-                        }
-                        is IrBlock.ListItem -> {
-                            val (text, spans) = flattenIrInlines(irBlock.inlines)
-                            if (text.isNotBlank()) {
-                                rawBlocks +=
-                                    TextBlock.ListItem(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        marker = irBlock.marker.ifBlank { "•" },
-                                        text = text,
-                                        spans = spans,
-                                    )
-                            }
-                        }
-                        is IrBlock.CodeBlock -> {
-                            if (irBlock.code.isNotBlank()) {
-                                rawBlocks +=
-                                    TextBlock.CodeBlock(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        language = irBlock.language,
-                                        code = irBlock.code,
-                                    )
-                            }
-                        }
-                        is IrBlock.Image -> {
-                            if (irBlock.resourcePath.isNotBlank()) {
-                                rawBlocks +=
-                                    TextBlock.Image(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        resourcePath = irBlock.resourcePath,
-                                        alt = irBlock.alt,
-                                        caption = irBlock.caption,
-                                        widthPx = irBlock.widthPx,
-                                        heightPx = irBlock.heightPx,
-                                    )
-                            }
-                        }
-                        is IrBlock.Table -> {
-                            if (irBlock.rows.isNotEmpty()) {
-                                rawBlocks +=
-                                    TextBlock.Table(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        rows = irBlock.rows,
-                                    )
-                            }
-                        }
-                        is IrBlock.Svg -> {
-                            if (irBlock.svgXml.isNotBlank()) {
-                                rawBlocks +=
-                                    TextBlock.Svg(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        svgXml = irBlock.svgXml,
-                                        widthPx = irBlock.widthPx,
-                                        heightPx = irBlock.heightPx,
-                                        alt = irBlock.alt,
-                                    )
-                            }
-                        }
-                        is IrBlock.Math -> {
-                            if (irBlock.source.isNotBlank()) {
-                                rawBlocks +=
-                                    TextBlock.Math(
-                                        index = blockIndex++,
-                                        lineIndex = lineIndex++,
-                                        progression = 0.0,
-                                        format = irBlock.format,
-                                        display = irBlock.display,
-                                        source = irBlock.source,
-                                    )
-                            }
-                        }
-                        IrBlock.ThematicBreak, IrBlock.PageBreak -> {
-                            rawBlocks +=
-                                TextBlock.ThematicBreak(
-                                    index = blockIndex++,
-                                    lineIndex = lineIndex++,
-                                    progression = 0.0,
-                                )
-                        }
-                    }
+                    convertIrBlock(
+                        irBlock = irBlock,
+                        irBlockIndex = irIdx,
+                        lookup = lookup,
+                        nextBlockIndex = { blockIndex++ },
+                        nextSlot = { lineIndex++ },
+                        outBlocks = rawBlocks,
+                        outHeadings = headings,
+                    )
                 }
             }
 
@@ -1290,18 +1642,7 @@ class NativeBookIrSession private constructor(
             val blocksWithProgression =
                 rawBlocks.map { block ->
                     val prog = (block.lineIndex.toDouble() / totalLines).coerceIn(0.0, 1.0)
-                    when (block) {
-                        is TextBlock.Heading -> block.copy(progression = prog)
-                        is TextBlock.Paragraph -> block.copy(progression = prog)
-                        is TextBlock.ListItem -> block.copy(progression = prog)
-                        is TextBlock.CodeBlock -> block.copy(progression = prog)
-                        is TextBlock.BlockQuote -> block.copy(progression = prog)
-                        is TextBlock.Image -> block.copy(progression = prog)
-                        is TextBlock.Table -> block.copy(progression = prog)
-                        is TextBlock.Svg -> block.copy(progression = prog)
-                        is TextBlock.Math -> block.copy(progression = prog)
-                        is TextBlock.ThematicBreak -> block.copy(progression = prog)
-                    }
+                    copyBlockLocation(block, block.lineIndex, prog)
                 }
 
             val tocItems =
@@ -1336,6 +1677,49 @@ class NativeBookIrSession private constructor(
             )
         }
 
+        private fun copyBlockLocation(
+            block: TextBlock,
+            lineIndex: Int,
+            progression: Double,
+        ): TextBlock =
+            when (block) {
+                is TextBlock.Heading -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.Paragraph -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.ListItem -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.CodeBlock -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.BlockQuote -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.Image -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.Table -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.Svg -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.Math -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.ThematicBreak -> block.copy(lineIndex = lineIndex, progression = progression)
+            }
+
+        private fun decodeNativeRgbaOrSampledBitmap(
+            bytes: ByteArray,
+            maxDimPx: Int,
+        ): Bitmap? {
+            if (bytes.size > 12 &&
+                bytes[0] == 'R'.code.toByte() &&
+                bytes[1] == 'G'.code.toByte() &&
+                bytes[2] == 'B'.code.toByte() &&
+                bytes[3] == 'A'.code.toByte()
+            ) {
+                val header = ByteBuffer.wrap(bytes, 4, 8).order(ByteOrder.LITTLE_ENDIAN)
+                val w = header.int
+                val h = header.int
+                val pixelBytes = w.toLong() * h.toLong() * 4L
+                if (w in 1..4096 && h in 1..4096 && bytes.size.toLong() == 12L + pixelBytes) {
+                    return runCatching {
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(bytes, 12, pixelBytes.toInt()))
+                        bmp
+                    }.getOrNull()
+                }
+            }
+            return decodeSampledBitmap(bytes, maxDimPx)
+        }
+
         private fun decodeSampledBitmap(
             bytes: ByteArray,
             maxDimPx: Int,
@@ -1351,6 +1735,37 @@ class NativeBookIrSession private constructor(
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }.getOrNull()
+        }
+    }
+}
+
+data class IrFootnotePreview(
+    val label: String,
+    val blocks: List<TextBlock>,
+    val targetLineIndex: Int,
+)
+
+private fun IrBlock.Table.toRichTextTableRows(headerRec: IrTableHeaderRecord?): List<List<TextTableCell>> {
+    val cellHeaderMap =
+        headerRec?.cells?.associateBy { it.rowIndex to it.colIndex }
+    return rows.mapIndexed { rowIdx, row ->
+        row.cells.mapIndexed { colIdx, cell ->
+            val (text, spans) = flattenIrInlines(cell.inlines)
+            val meta = cellHeaderMap?.get(rowIdx to colIdx)
+            val isHdr =
+                when {
+                    meta != null -> meta.isHeader
+                    headerRec != null -> false
+                    else -> row.isHeader
+                }
+            val scope = meta?.scope ?: IrTableHeaderScope.NONE
+            TextTableCell(
+                text = text,
+                spans = spans,
+                align = cell.align,
+                isHeader = isHdr,
+                headerScope = scope,
+            )
         }
     }
 }

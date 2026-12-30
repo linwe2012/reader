@@ -270,6 +270,8 @@ sealed interface TextBlock {
         val text: String,
         val source: HeadingSource,
         val spans: List<IrTextSpan> = emptyList(),
+        val typography: IrTypographyRecord? = null,
+        val layoutGroup: TextBlockGroupInfo? = null,
     ) : TextBlock
 
     data class Paragraph(
@@ -280,6 +282,8 @@ sealed interface TextBlock {
         val spans: List<IrTextSpan> = emptyList(),
         val align: IrTextAlign = IrTextAlign.INHERIT,
         val lineOffset: Int? = null,
+        val typography: IrTypographyRecord? = null,
+        val layoutGroup: TextBlockGroupInfo? = null,
     ) : TextBlock
 
     data class ListItem(
@@ -289,6 +293,8 @@ sealed interface TextBlock {
         val marker: String,
         val text: String,
         val spans: List<IrTextSpan> = emptyList(),
+        val typography: IrTypographyRecord? = null,
+        val layoutGroup: TextBlockGroupInfo? = null,
     ) : TextBlock
 
     data class CodeBlock(
@@ -297,6 +303,7 @@ sealed interface TextBlock {
         override val progression: Double,
         val language: String,
         val code: String,
+        val layoutGroup: TextBlockGroupInfo? = null,
     ) : TextBlock
 
     data class BlockQuote(
@@ -305,6 +312,8 @@ sealed interface TextBlock {
         override val progression: Double,
         val text: String,
         val spans: List<IrTextSpan> = emptyList(),
+        val typography: IrTypographyRecord? = null,
+        val layoutGroup: TextBlockGroupInfo? = null,
     ) : TextBlock
 
     data class Image(
@@ -316,6 +325,8 @@ sealed interface TextBlock {
         val caption: String = "",
         val widthPx: Int = 0,
         val heightPx: Int = 0,
+        val sizeHint: IrImageSizeRecord? = null,
+        val layoutGroup: TextBlockGroupInfo? = null,
     ) : TextBlock
 
     data class Table(
@@ -323,6 +334,9 @@ sealed interface TextBlock {
         override val lineIndex: Int,
         override val progression: Double,
         val rows: List<List<String>>,
+        val richRows: List<List<TextTableCell>> = emptyList(),
+        val hasExplicitHeader: Boolean? = null,
+        val layoutGroup: TextBlockGroupInfo? = null,
     ) : TextBlock
 
     data class Svg(
@@ -1016,3 +1030,36 @@ object TextBookAnalyzer {
             .replace("\r", "\n")
             .split('\n')
 }
+
+data class TextTableCell(
+    val text: String,
+    val spans: List<IrTextSpan> = emptyList(),
+    val align: IrTextAlign = IrTextAlign.INHERIT,
+    val isHeader: Boolean = false,
+    val headerScope: IrTableHeaderScope = IrTableHeaderScope.NONE,
+)
+
+/**
+ * Per-block view of an enclosing figure/box/callout layout group so long groups remain pageable
+ * across page breaks while preserving alignment, width, padding, borders, and single-caption rendering.
+ */
+data class TextBlockGroupInfo(
+    val groupId: Int,
+    val kind: IrLayoutGroupKind,
+    val isFirstInGroup: Boolean,
+    val isLastInGroup: Boolean,
+    val isCaption: Boolean = false,
+    val align: IrTextAlign = IrTextAlign.INHERIT,
+    val width: IrCssLength = IrCssLength.ABSENT,
+    val maxWidth: IrCssLength = IrCssLength.ABSENT,
+    val paddingTop: IrCssLength = IrCssLength.ABSENT,
+    val paddingBottom: IrCssLength = IrCssLength.ABSENT,
+    val paddingStart: IrCssLength = IrCssLength.ABSENT,
+    val paddingEnd: IrCssLength = IrCssLength.ABSENT,
+    val marginTop: IrCssLength = IrCssLength.ABSENT,
+    val marginBottom: IrCssLength = IrCssLength.ABSENT,
+    val borderWidthPxX100: Int = 0,
+    val borderStyle: IrBorderStyleKind = IrBorderStyleKind.NONE,
+    val borderColorArgb: Int = 0,
+    val backgroundColorArgb: Int = 0,
+)

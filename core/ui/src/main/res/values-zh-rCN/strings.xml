@@ -1455,4 +1455,5 @@
     <string name="book_sources_tab_local">本地文件夹</string>
     <string name="book_sources_tab_remote">远程书源</string>
     <string name="settings_local_ai_not_ready">未就绪</string>
+    <string name="reader_footnote_go_to">前往 →</string>
 </resources>

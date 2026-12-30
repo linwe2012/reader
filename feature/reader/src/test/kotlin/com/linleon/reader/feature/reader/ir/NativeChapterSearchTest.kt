@@ -155,15 +155,19 @@ class NativeChapterSearchTest {
     @Test
     fun cancellationStopsLargeTableReads() {
         var reads = 0
-        val row =
-            object : AbstractList<String>() {
+        val cells =
+            object : AbstractList<com.linleon.reader.model.IrTableCell>() {
                 override val size = 8
 
-                override fun get(index: Int): String {
+                override fun get(index: Int): com.linleon.reader.model.IrTableCell {
                     reads++
-                    return "cell"
+                    return com.linleon.reader.model.IrTableCell
+                        .plain("cell")
                 }
             }
+        val row =
+            com.linleon.reader.model
+                .IrTableRow(isHeader = false, cells = cells)
         val book = chapter.copy(blocks = listOf(IrBlock.Table("", List(1250) { row })))
         val results = NativeBookIrSession.searchChapter(manifest, book, 1, 200, 600, 599.0, "cell", 1, 1) { reads >= 100 }
         assertEquals(emptyList<Any>(), results)
@@ -172,7 +176,30 @@ class NativeChapterSearchTest {
 
     @Test
     fun tableMatchKeepsCellAndRowSeparators() {
-        val table = IrBlock.Table("", listOf(listOf("𠮷", "first"), listOf("second")))
+        val table =
+            IrBlock.Table(
+                "",
+                listOf(
+                    com.linleon.reader.model.IrTableRow(
+                        isHeader = true,
+                        cells =
+                            listOf(
+                                com.linleon.reader.model.IrTableCell
+                                    .plain("𠮷"),
+                                com.linleon.reader.model.IrTableCell
+                                    .plain("first"),
+                            ),
+                    ),
+                    com.linleon.reader.model.IrTableRow(
+                        isHeader = false,
+                        cells =
+                            listOf(
+                                com.linleon.reader.model.IrTableCell
+                                    .plain("second"),
+                            ),
+                    ),
+                ),
+            )
         val book = chapter.copy(blocks = listOf(table))
         val hit = NativeBookIrSession.searchChapter(manifest, book, 1, 200, 600, 599.0, "first second", 1, 1) { false }.single()
         assertEquals(400 to 3, hit.lineIndex to hit.charOffsetInLine)

@@ -1721,123 +1721,123 @@ private fun NavigationTabContent(
                 }
             }
         } else {
-        QuietSegmentedRow(
-            title = stringResource(UiR.string.reader_reading_mode),
-            items = listOf(stringResource(UiR.string.reader_mode_paginated), stringResource(UiR.string.reader_mode_scroll)),
-            selectedIndex = if (settings.readingMode == ReadingMode.PAGINATED_HORIZONTAL) 0 else 1,
-            onSelect = { idx ->
-                val mode = if (idx == 0) ReadingMode.PAGINATED_HORIZONTAL else ReadingMode.CONTINUOUS_VERTICAL
-                onUpdateSettings { it.copy(readingMode = mode) }
-            },
-            chrome = chrome,
-        )
-        QuietHairlineDivider(chrome)
-        val turnStyleEntries =
-            listOf(
-                PageTurnStyle.PHYSICAL_CURL to stringResource(UiR.string.reader_turn_physical_curl),
-                PageTurnStyle.RIDGE_PUSH to stringResource(UiR.string.reader_turn_ridge_push),
-                PageTurnStyle.BURN_THROUGH to stringResource(UiR.string.reader_turn_burn_through),
-                PageTurnStyle.FLUID_INK_WASH to stringResource(UiR.string.reader_turn_fluid_ink_wash),
-                PageTurnStyle.SAND_GARDEN to stringResource(UiR.string.reader_turn_sand_garden),
-                PageTurnStyle.SLIDE to stringResource(UiR.string.reader_turn_slide),
-                PageTurnStyle.NONE to stringResource(UiR.string.reader_turn_none),
+            QuietSegmentedRow(
+                title = stringResource(UiR.string.reader_reading_mode),
+                items = listOf(stringResource(UiR.string.reader_mode_paginated), stringResource(UiR.string.reader_mode_scroll)),
+                selectedIndex = if (settings.readingMode == ReadingMode.PAGINATED_HORIZONTAL) 0 else 1,
+                onSelect = { idx ->
+                    val mode = if (idx == 0) ReadingMode.PAGINATED_HORIZONTAL else ReadingMode.CONTINUOUS_VERTICAL
+                    onUpdateSettings { it.copy(readingMode = mode) }
+                },
+                chrome = chrome,
             )
-        val effectiveTurnStyle =
-            if (!settings.animatePageTurns) {
-                PageTurnStyle.NONE
-            } else {
-                settings.pageTurnStyle
-            }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(UiR.string.reader_page_turn_style),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = chrome.ink,
-            )
-            FlowRow(
+            QuietHairlineDivider(chrome)
+            val turnStyleEntries =
+                listOf(
+                    PageTurnStyle.PHYSICAL_CURL to stringResource(UiR.string.reader_turn_physical_curl),
+                    PageTurnStyle.RIDGE_PUSH to stringResource(UiR.string.reader_turn_ridge_push),
+                    PageTurnStyle.BURN_THROUGH to stringResource(UiR.string.reader_turn_burn_through),
+                    PageTurnStyle.FLUID_INK_WASH to stringResource(UiR.string.reader_turn_fluid_ink_wash),
+                    PageTurnStyle.SAND_GARDEN to stringResource(UiR.string.reader_turn_sand_garden),
+                    PageTurnStyle.SLIDE to stringResource(UiR.string.reader_turn_slide),
+                    PageTurnStyle.NONE to stringResource(UiR.string.reader_turn_none),
+                )
+            val effectiveTurnStyle =
+                if (!settings.animatePageTurns) {
+                    PageTurnStyle.NONE
+                } else {
+                    settings.pageTurnStyle
+                }
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                turnStyleEntries.forEach { (style, label) ->
-                    QuietChoicePill(
-                        label = label,
-                        selected = effectiveTurnStyle == style,
-                        onClick = {
-                            onUpdateSettings {
-                                it.copy(
-                                    pageTurnStyle = style,
-                                    animatePageTurns = style != PageTurnStyle.NONE,
-                                )
-                            }
-                        },
+                Text(
+                    text = stringResource(UiR.string.reader_page_turn_style),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    turnStyleEntries.forEach { (style, label) ->
+                        QuietChoicePill(
+                            label = label,
+                            selected = effectiveTurnStyle == style,
+                            onClick = {
+                                onUpdateSettings {
+                                    it.copy(
+                                        pageTurnStyle = style,
+                                        animatePageTurns = style != PageTurnStyle.NONE,
+                                    )
+                                }
+                            },
+                            chrome = chrome,
+                        )
+                    }
+                }
+            }
+            if (effectiveTurnStyle.isProcedural) {
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.reader_turn_sound),
+                    checked = settings.pageTurnSoundEnabled,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnSoundEnabled = enabled) } },
+                    chrome = chrome,
+                )
+                if (effectiveTurnStyle == PageTurnStyle.PHYSICAL_CURL || effectiveTurnStyle == PageTurnStyle.RIDGE_PUSH) {
+                    QuietHairlineDivider(chrome)
+                    QuietSwitchRow(
+                        title = stringResource(UiR.string.reader_turn_back_face_text),
+                        checked = settings.pageTurnBackFaceTextEnabled,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnBackFaceTextEnabled = enabled) } },
                         chrome = chrome,
                     )
                 }
-            }
-        }
-        if (effectiveTurnStyle.isProcedural) {
-            QuietHairlineDivider(chrome)
-            QuietSwitchRow(
-                title = stringResource(UiR.string.reader_turn_sound),
-                checked = settings.pageTurnSoundEnabled,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnSoundEnabled = enabled) } },
-                chrome = chrome,
-            )
-            if (effectiveTurnStyle == PageTurnStyle.PHYSICAL_CURL || effectiveTurnStyle == PageTurnStyle.RIDGE_PUSH) {
-                QuietHairlineDivider(chrome)
-                QuietSwitchRow(
-                    title = stringResource(UiR.string.reader_turn_back_face_text),
-                    checked = settings.pageTurnBackFaceTextEnabled,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnBackFaceTextEnabled = enabled) } },
-                    chrome = chrome,
-                )
-            }
-            if (effectiveTurnStyle.interactionMode == PageTurnInteractionMode.TAP_ORIGIN ||
-                effectiveTurnStyle == PageTurnStyle.SAND_GARDEN
-            ) {
-                QuietHairlineDivider(chrome)
-                var draftTurnSpeed by remember(settings.sanitizedPageTurnSpeedMultiplier) {
-                    mutableFloatStateOf(settings.sanitizedPageTurnSpeedMultiplier)
+                if (effectiveTurnStyle.interactionMode == PageTurnInteractionMode.TAP_ORIGIN ||
+                    effectiveTurnStyle == PageTurnStyle.SAND_GARDEN
+                ) {
+                    QuietHairlineDivider(chrome)
+                    var draftTurnSpeed by remember(settings.sanitizedPageTurnSpeedMultiplier) {
+                        mutableFloatStateOf(settings.sanitizedPageTurnSpeedMultiplier)
+                    }
+                    val speedLabel = stringResource(UiR.string.reader_turn_animation_speed)
+                    val speedLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                    val speedValueStyle = MaterialTheme.typography.labelMedium
+                    val speedLabelWidth = rememberMaxTextWidthDp(listOf(speedLabel), speedLabelStyle)
+                    val speedValueWidth = rememberMaxTextWidthDp(listOf("2.50x"), speedValueStyle)
+                    CompactStepperSliderRow(
+                        label = speedLabel,
+                        valueText = "%.2fx".format(java.util.Locale.US, draftTurnSpeed),
+                        value = draftTurnSpeed,
+                        valueRange = ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER..ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+                        defaultValue = ReaderSettings.DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
+                        step = 0.1f,
+                        onValueChange = { next ->
+                            draftTurnSpeed = (next * 10f).roundToInt() / 10f
+                        },
+                        onValueChangeFinished = {
+                            val committed = draftTurnSpeed
+                            onUpdateSettings { it.copy(pageTurnSpeedMultiplier = committed) }
+                        },
+                        onStepCommit = { next ->
+                            val snapped =
+                                ((next * 10f).roundToInt() / 10f).coerceIn(
+                                    ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
+                                    ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+                                )
+                            draftTurnSpeed = snapped
+                            onUpdateSettings { it.copy(pageTurnSpeedMultiplier = snapped) }
+                        },
+                        chrome = chrome,
+                        labelWidth = speedLabelWidth,
+                        valueWidth = speedValueWidth,
+                    )
                 }
-                val speedLabel = stringResource(UiR.string.reader_turn_animation_speed)
-                val speedLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                val speedValueStyle = MaterialTheme.typography.labelMedium
-                val speedLabelWidth = rememberMaxTextWidthDp(listOf(speedLabel), speedLabelStyle)
-                val speedValueWidth = rememberMaxTextWidthDp(listOf("2.50x"), speedValueStyle)
-                CompactStepperSliderRow(
-                    label = speedLabel,
-                    valueText = "%.2fx".format(java.util.Locale.US, draftTurnSpeed),
-                    value = draftTurnSpeed,
-                    valueRange = ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER..ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
-                    defaultValue = ReaderSettings.DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
-                    step = 0.1f,
-                    onValueChange = { next ->
-                        draftTurnSpeed = (next * 10f).roundToInt() / 10f
-                    },
-                    onValueChangeFinished = {
-                        val committed = draftTurnSpeed
-                        onUpdateSettings { it.copy(pageTurnSpeedMultiplier = committed) }
-                    },
-                    onStepCommit = { next ->
-                        val snapped =
-                            ((next * 10f).roundToInt() / 10f).coerceIn(
-                                ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
-                                ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
-                            )
-                        draftTurnSpeed = snapped
-                        onUpdateSettings { it.copy(pageTurnSpeedMultiplier = snapped) }
-                    },
-                    chrome = chrome,
-                    labelWidth = speedLabelWidth,
-                    valueWidth = speedValueWidth,
-                )
             }
-        }
         }
         QuietHairlineDivider(chrome)
         QuietSwitchRow(

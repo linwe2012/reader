@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.linleon.reader.feature.reader.ir.IrFootnotePreview
+import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
 import com.linleon.reader.feature.reader.ir.NativeBookIrSession
 import com.linleon.reader.feature.reader.ir.NativeIrOpenOutcome
 import com.linleon.reader.feature.reader.session.OpenedPublication
@@ -426,7 +428,7 @@ class ReaderViewModel(
             val savedProgress = loadProgress()
             val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
 
-            if (book.format.isPlainOrMarkdown) {
+            if (book.format == BookFormat.TXT) {
                 var source = book
                 while (true) {
                     source = openPlainOrMarkdownBook(source, savedProgress, restoredLocator) ?: return
@@ -440,12 +442,13 @@ class ReaderViewModel(
             val isIrEligible =
                 book.format == BookFormat.EPUB ||
                     book.format == BookFormat.AZW3 ||
-                    book.format == BookFormat.MOBI
+                    book.format == BookFormat.MOBI ||
+                    book.format == BookFormat.MARKDOWN
             val effectiveMode = _uiState.value.settings.renderEngineModeFor(book.id.value)
             var fallbackReason = IrFallbackReason.NONE
             var fallbackDetail: String? = null
 
-            if (isIrEligible && effectiveMode != BookRenderEngineMode.COMPATIBILITY_WEBVIEW) {
+            if (isIrEligible && effectiveMode != BookRenderEngineMode.COMPATIBILITY_WEBVIEW && NativeBookIrBridge.isAvailable) {
                 val tResolve = ColdLaunchPerf.nowMs()
                 val irFileResult = withContext(Dispatchers.IO) { resolveIrSourceFile(book) }
                 ColdLaunchPerf.mark("ir_resolve_file", "ms=${ColdLaunchPerf.nowMs() - tResolve}")
@@ -518,6 +521,13 @@ class ReaderViewModel(
                 } else {
                     fallbackReason = IrFallbackReason.PARSE_ERROR
                     fallbackDetail = irFileResult.exceptionOrNull()?.message
+                }
+            }
+
+            if (book.format == BookFormat.MARKDOWN) {
+                var source = book
+                while (true) {
+                    source = openPlainOrMarkdownBook(source, savedProgress, restoredLocator) ?: return
                 }
             }
 
@@ -1055,6 +1065,13 @@ class ReaderViewModel(
                         textSession?.navigationWindowForLine(lineIndex)
                             ?: irSession?.openWindowForLine(lineIndex)
                     } ?: return@launch
+                if (irSession != null && irSession.lateFallbackReason.requiresFallback) {
+                    fallbackToReadiumPreservingPosition(
+                        reason = irSession.lateFallbackReason,
+                        detail = irSession.lateFallbackDetail,
+                    )
+                    return@launch
+                }
                 _uiState.update { it.copy(textWindow = window, analyzedTextBook = window.analyzedBook) }
             }
     }
@@ -1076,6 +1093,14 @@ class ReaderViewModel(
                                 ?: irSession?.openWindowForProgression(progression)
                         }
                     } ?: return@launch
+                if (irSession != null && irSession.lateFallbackReason.requiresFallback) {
+                    fallbackToReadiumPreservingPosition(
+                        reason = irSession.lateFallbackReason,
+                        detail = irSession.lateFallbackDetail,
+                        targetProgressionOverride = progression,
+                    )
+                    return@launch
+                }
                 _uiState.update { it.copy(textWindow = window, analyzedTextBook = window.analyzedBook) }
             }
     }
@@ -1098,8 +1123,53 @@ class ReaderViewModel(
                         textSession?.shiftWindow(current, direction, anchorLine)
                             ?: irSession?.shiftWindow(current, direction, anchorLine)
                     } ?: return@launch
+                if (irSession != null && irSession.lateFallbackReason.requiresFallback) {
+                    fallbackToReadiumPreservingPosition(
+                        reason = irSession.lateFallbackReason,
+                        detail = irSession.lateFallbackDetail,
+                    )
+                    return@launch
+                }
                 if (shifted.startChunk != current.startChunk || shifted.endChunkInclusive != current.endChunkInclusive) {
                     _uiState.update { it.copy(textWindow = shifted, analyzedTextBook = shifted.analyzedBook) }
+                }
+            }
+    }
+
+    private suspend fun fallbackToReadiumPreservingPosition(
+        reason: IrFallbackReason,
+        detail: String?,
+        targetProgressionOverride: Double? = null,
+    ) {
+        if (_uiState.value.activeRenderEngineMode != BookRenderEngineMode.AUTO) return
+        val book = _uiState.value.book ?: return
+        if (book.format == BookFormat.MARKDOWN || book.format == BookFormat.TXT) return
+        val preservedProgression = (targetProgressionOverride ?: _uiState.value.currentProgression).coerceIn(0.0, 1.0)
+        val currentLoc = _uiState.value.currentLocator
+        val restoredLocator = currentLoc?.takeUnless { it.href.startsWith(LINE_HREF_PREFIX) }
+        activeNativeIrSession?.close()
+        activeNativeIrSession = null
+        _uiState.update {
+            it.copy(
+                analyzedTextBook = null,
+                textWindow = null,
+            )
+        }
+        publicationSession
+            .openBook(book)
+            .onSuccess { opened ->
+                _openedPublication.value = opened
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isUsingNativeIrEngine = false,
+                        isFixedLayout = opened.isFixedLayout,
+                        tocItems = opened.tocItems,
+                        currentLocator = restoredLocator,
+                        currentProgression = preservedProgression,
+                        renderEngineFallbackReason = reason,
+                        renderEngineFallbackDetail = detail,
+                    )
                 }
             }
     }
@@ -2477,6 +2547,22 @@ class ReaderViewModel(
             inkColorArgb = inkColorArgb,
         )
 
+    suspend fun resolveIrInternalLink(
+        chapterIndex: Int,
+        anchorId: String,
+    ): Int? =
+        withContext(Dispatchers.IO) {
+            activeNativeIrSession?.resolveInternalLink(chapterIndex, anchorId)
+        }
+
+    suspend fun resolveIrFootnotePreview(
+        chapterIndex: Int,
+        anchorId: String,
+    ): IrFootnotePreview? =
+        withContext(Dispatchers.IO) {
+            activeNativeIrSession?.resolveFootnotePreview(chapterIndex, anchorId)
+        }
+
     fun toggleIrNativeMath() {
         viewModelScope.launch {
             val nextEnabled = !_uiState.value.settings.irNativeMathEnabled
@@ -2485,7 +2571,8 @@ class ReaderViewModel(
             val isIrEligible =
                 book.format == BookFormat.EPUB ||
                     book.format == BookFormat.AZW3 ||
-                    book.format == BookFormat.MOBI
+                    book.format == BookFormat.MOBI ||
+                    book.format == BookFormat.MARKDOWN
             if (!isIrEligible) return@launch
             val currentProg = _uiState.value.currentProgression
             val currentLoc = _uiState.value.currentLocator
