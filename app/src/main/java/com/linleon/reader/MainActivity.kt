@@ -3838,20 +3838,24 @@ class MainActivity : AppCompatActivity() {
                 activityManager?.getMemoryInfo(info)
                 info.lowMemory
             }.getOrDefault(false)
-        val thermal =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (lowMemory) {
+            return com.linleon.reader.model.DeviceLoadTier.SEVERE
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val thermal =
                 runCatching { power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
                     .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
-            } else {
-                PowerManager.THERMAL_STATUS_NONE
+            if (thermal >= PowerManager.THERMAL_STATUS_SEVERE) {
+                return com.linleon.reader.model.DeviceLoadTier.SEVERE
             }
-        return when {
-            lowMemory || thermal >= PowerManager.THERMAL_STATUS_SEVERE ->
-                com.linleon.reader.model.DeviceLoadTier.SEVERE
-            power?.isPowerSaveMode == true || thermal >= PowerManager.THERMAL_STATUS_MODERATE ->
-                com.linleon.reader.model.DeviceLoadTier.MODERATE
-            else ->
-                com.linleon.reader.model.DeviceLoadTier.NORMAL
+            if (thermal >= PowerManager.THERMAL_STATUS_MODERATE) {
+                return com.linleon.reader.model.DeviceLoadTier.MODERATE
+            }
+        }
+        return if (power?.isPowerSaveMode == true) {
+            com.linleon.reader.model.DeviceLoadTier.MODERATE
+        } else {
+            com.linleon.reader.model.DeviceLoadTier.NORMAL
         }
     }
 

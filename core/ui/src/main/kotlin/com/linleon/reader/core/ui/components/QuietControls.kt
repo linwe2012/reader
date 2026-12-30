@@ -2,6 +2,7 @@ package com.linleon.reader.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,6 +94,7 @@ import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Derives [QuietChromeTokens] from the active [MaterialTheme.colorScheme] for screens
@@ -132,24 +135,23 @@ fun QuietSoftSwitch(
         } else {
             (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
         }
+    val thumbFraction = remember { Animatable(if (checked) 1f else 0f) }
+    val glassExpand = remember { Animatable(0f) }
+    val coroutineScope = rememberCoroutineScope()
+    var lastSettledChecked by remember { mutableStateOf(checked) }
     var isActive by remember { mutableStateOf(false) }
-    var isTransitioning by remember { mutableStateOf(false) }
-    var hasInitialized by remember { mutableStateOf(false) }
     var dragPreviewChecked by remember { mutableStateOf<Boolean?>(null) }
+    var isDragging by remember { mutableStateOf(false) }
     val effectiveChecked = dragPreviewChecked ?: checked
     val currentChecked by rememberUpdatedState(checked)
     val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
-    LaunchedEffect(checked) {
-        if (!hasInitialized) {
-            hasInitialized = true
-            return@LaunchedEffect
-        }
-        if (useLiquidGlass) {
-            isTransitioning = true
-            delay(320L)
-            isTransitioning = false
-        }
-    }
+    val currentUseLiquidGlass by rememberUpdatedState(useLiquidGlass)
+    val currentReduceMotion by rememberUpdatedState(glassPolicy.reduceMotion)
+    val trackWidth = 38.dp
+    val trackHeight = 22.dp
+    val thumbEdgeInset = 11.dp
+    val restThumbSize = 18.dp
+    val expandedThumbSize = 36.dp
     val trackColor by animateColorAsState(
         targetValue =
             when {
@@ -159,37 +161,88 @@ fun QuietSoftSwitch(
             },
         label = "quiet switch track",
     )
-    val glassActive = enabled && (isActive || isTransitioning) && useLiquidGlass
-    val glassExpand by animateFloatAsState(
-        targetValue = if (glassActive) 1f else 0f,
-        animationSpec =
+    LaunchedEffect(checked, isActive, useLiquidGlass, glassPolicy.reduceMotion, enabled) {
+        val targetFrac = if (checked) 1f else 0f
+        if (!useLiquidGlass || !enabled) {
+            lastSettledChecked = checked
+            glassExpand.snapTo(0f)
             if (glassPolicy.reduceMotion) {
-                snap()
+                thumbFraction.snapTo(targetFrac)
             } else {
-                spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.76f)
-            },
-        label = "quiet switch glass expand",
-    )
-    val trackWidth = 38.dp
-    val trackHeight = 22.dp
-    val restThumbSize = 18.dp
-    val expandedThumbSize = 34.dp
-    val clampedExpand = glassExpand.coerceIn(0f, 1f)
-    val thumbSize = restThumbSize + (expandedThumbSize - restThumbSize) * glassExpand.coerceIn(0f, 1.08f)
-    val thumbCenterX by animateDpAsState(
-        targetValue = if (effectiveChecked) trackWidth - 11.dp else 11.dp,
-        animationSpec =
-            if (glassPolicy.reduceMotion) {
-                snap()
-            } else {
-                spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.74f)
-            },
-        label = "quiet switch thumb center",
-    )
-    val thumbOffset = thumbCenterX - thumbSize / 2f
+                thumbFraction.animateTo(
+                    targetValue = targetFrac,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.76f),
+                )
+            }
+            return@LaunchedEffect
+        }
+        if (glassPolicy.reduceMotion) {
+            lastSettledChecked = checked
+            glassExpand.snapTo(0f)
+            thumbFraction.snapTo(targetFrac)
+            return@LaunchedEffect
+        }
+        if (isActive) {
+            glassExpand.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(stiffness = 380f, dampingRatio = 0.78f),
+            )
+            return@LaunchedEffect
+        }
+        val needsSlide =
+            checked != lastSettledChecked ||
+                kotlin.math.abs(thumbFraction.value - targetFrac) > 0.01f
+        if (needsSlide) {
+            // Phase 1: enlarge the resting white dot into a clear refractive glass lens.
+            val expandJob =
+                launch {
+                    glassExpand.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                    )
+                }
+            if (glassExpand.value < 0.85f) {
+                delay(115L)
+            }
+            // Phase 2: glide the enlarged glass lens smoothly across the track.
+            thumbFraction.animateTo(
+                targetValue = targetFrac,
+                animationSpec = spring(stiffness = 280f, dampingRatio = 0.78f),
+            )
+            expandJob.join()
+            lastSettledChecked = checked
+            delay(50L)
+            // Phase 3: settle back from clear glass to the resting white dot.
+            glassExpand.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = 360f, dampingRatio = 0.80f),
+            )
+        } else if (glassExpand.value > 0.005f) {
+            lastSettledChecked = checked
+            glassExpand.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = 360f, dampingRatio = 0.80f),
+            )
+        }
+    }
+    val clampedExpand = glassExpand.value.coerceIn(0f, 1f)
+    val thumbBaseSize = restThumbSize + (expandedThumbSize - restThumbSize) * glassExpand.value.coerceIn(0f, 1.08f)
+    val slideSpeed = kotlin.math.abs(thumbFraction.velocity)
+    val stretch =
+        if (useLiquidGlass && !glassPolicy.reduceMotion && !isDragging) {
+            (slideSpeed * 0.032f * clampedExpand).coerceIn(0f, 0.24f)
+        } else {
+            0f
+        }
+    val lensWidth = thumbBaseSize * (1f + stretch)
+    val lensHeight = thumbBaseSize * (1f - stretch * 0.28f)
+    val thumbCenterX = thumbEdgeInset + (trackWidth - thumbEdgeInset * 2f) * thumbFraction.value
+    val thumbOffset = thumbCenterX - lensWidth / 2f
+    val density = LocalDensity.current
     val gestureModifier =
         if (enabled) {
             Modifier.pointerInput(Unit) {
+                val insetPx = with(density) { thumbEdgeInset.toPx() }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
@@ -203,9 +256,15 @@ fun QuietSoftSwitch(
                             activeChange.consume()
                             if (!dragged && kotlin.math.abs(activeChange.position.x - down.position.x) > touchSlop) {
                                 dragged = true
+                                isDragging = true
                             }
                             if (dragged) {
-                                dragPreviewChecked = activeChange.position.x >= size.width / 2f
+                                val usable = (size.width - insetPx * 2f).coerceAtLeast(1f)
+                                val frac = ((activeChange.position.x - insetPx) / usable).coerceIn(0f, 1f)
+                                dragPreviewChecked = frac >= 0.5f
+                                if (currentUseLiquidGlass && !currentReduceMotion) {
+                                    coroutineScope.launch { thumbFraction.snapTo(frac) }
+                                }
                             }
                         }
                         val target = dragPreviewChecked ?: !currentChecked
@@ -213,6 +272,7 @@ fun QuietSoftSwitch(
                             currentOnCheckedChange(target)
                         }
                     } finally {
+                        isDragging = false
                         isActive = false
                         dragPreviewChecked = null
                     }
@@ -244,7 +304,7 @@ fun QuietSoftSwitch(
                 modifier =
                     Modifier
                         .align(Alignment.Center)
-                        .requiredSize(width = 76.dp, height = 56.dp)
+                        .requiredSize(width = 84.dp, height = 56.dp)
                         .graphicsLayer { alpha = 0.001f }
                         .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true)
                         .background(opaqueBaseBg),
@@ -259,34 +319,36 @@ fun QuietSoftSwitch(
                 )
             }
         }
-        val solidThumbAlpha = (1f - clampedExpand).coerceIn(0f, 1f)
+        val dotFade = ((clampedExpand - 0.14f) / 0.64f).coerceIn(0f, 1f)
+        val solidThumbAlpha = 1f - (dotFade * dotFade * (3f - 2f * dotFade))
         if (solidThumbAlpha > 0.005f) {
             Box(
                 modifier =
                     Modifier
                         .offset(x = thumbOffset)
-                        .requiredSize(thumbSize)
+                        .requiredSize(width = lensWidth, height = lensHeight)
                         .graphicsLayer { alpha = solidThumbAlpha }
                         .shadow(if (enabled) 2.dp else 0.dp, CircleShape)
                         .clip(CircleShape)
                         .background(if (enabled) Color.White else Color.White.copy(alpha = 0.65f)),
             )
         }
+        val glassLensAlpha = (clampedExpand / 0.45f).coerceIn(0f, 1f)
         if (clampedExpand > 0.005f) {
             Box(
                 modifier =
                     Modifier
                         .offset(x = thumbOffset)
-                        .requiredSize(thumbSize)
-                        .graphicsLayer { alpha = clampedExpand }
+                        .requiredSize(width = lensWidth, height = lensHeight)
+                        .graphicsLayer { alpha = glassLensAlpha }
                         .shadow(4.dp, CircleShape)
                         .quietLiquidGlassActiveLens(
                             active = true,
                             shape = CircleShape,
                             chrome = chrome,
                             lensBackdrop = lensBackdrop,
-                            maxRefractionHeightDp = 4.5f,
-                            maxRefractionAmountDp = 7f,
+                            maxRefractionHeightDp = 11f,
+                            maxRefractionAmountDp = 26f,
                             expandProgress = clampedExpand,
                         ),
             )
