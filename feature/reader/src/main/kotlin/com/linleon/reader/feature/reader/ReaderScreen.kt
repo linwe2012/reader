@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -820,6 +821,31 @@ fun ReaderScreen(
         }
     }
 
+    fun enterSearchMode() {
+        if (!state.showOverlay) callbacks.onToggleOverlay()
+        drawerDetent = DrawerDetent.COLLAPSED
+        activeDrawerTab = ReaderDrawerTab.CHAPTERS
+        activePopover = null
+        floatingLightExpanded = false
+        extraDimExpanded = false
+        searchExpanded = true
+        searchReturnState =
+            searchReturnState.captureOriginIfAbsent(
+                locator = state.currentLocator,
+                chapterTitle = currentChapterTitle,
+                progression = state.currentProgression,
+            )
+    }
+
+    fun stepSearch(delta: Int) {
+        val matches = state.searchMatches
+        if (matches.isNotEmpty()) {
+            val nextIdx = (activeSearchIdx + delta + matches.size) % matches.size
+            activeSearchIdx = nextIdx
+            jumpToSearchMatch(matches[nextIdx])
+        }
+    }
+
     fun selectBookmarkItem(bookmark: Bookmark) {
         recordJumpOrigin()
         pauseTtsAutoFollow()
@@ -910,17 +936,10 @@ fun ReaderScreen(
                 }
             }
             ReaderControlItem.SEARCH -> {
-                if (!state.showOverlay) callbacks.onToggleOverlay()
-                searchExpanded = !searchExpanded
-                if (searchExpanded) {
-                    extraDimExpanded = false
-                    searchReturnState =
-                        searchReturnState.captureOriginIfAbsent(
-                            locator = state.currentLocator,
-                            chapterTitle = currentChapterTitle,
-                            progression = state.currentProgression,
-                        )
+                if (!searchExpanded) {
+                    enterSearchMode()
                 } else {
+                    searchExpanded = false
                     activeSearchIdx = 0
                     callbacks.onClearSearch()
                     searchReturnState = searchReturnState.onSearchClosed()
@@ -973,17 +992,7 @@ fun ReaderScreen(
                 if (!state.showOverlay) callbacks.onToggleOverlay()
                 triggerControl(ReaderControlItem.STYLE, openPanelAsPopover = !state.settings.showReaderBottomTabBar)
             }
-            ReaderAction.OPEN_SEARCH -> {
-                if (!state.showOverlay) callbacks.onToggleOverlay()
-                extraDimExpanded = false
-                searchExpanded = true
-                searchReturnState =
-                    searchReturnState.captureOriginIfAbsent(
-                        locator = state.currentLocator,
-                        chapterTitle = currentChapterTitle,
-                        progression = state.currentProgression,
-                    )
-            }
+            ReaderAction.OPEN_SEARCH -> enterSearchMode()
             ReaderAction.TOGGLE_BOOKMARK -> callbacks.onToggleBookmark()
             ReaderAction.OPEN_VOICE -> {
                 if (!state.showOverlay) callbacks.onToggleOverlay()
@@ -1158,6 +1167,8 @@ fun ReaderScreen(
             effectiveShowHud ||
                 isModalSheetOrDialogOpen ||
                 activePopover != null ||
+                searchReturnState.canReturn ||
+                (searchExpanded && state.searchMatches.isNotEmpty()) ||
                 (jumpHistory.canGoBack && state.settings.rememberJumpPosition)
         val isTtsGlassSurfaceVisible =
             isTtsPlayerActive ||
@@ -1504,105 +1515,6 @@ fun ReaderScreen(
                 }
             }
 
-            // Borderless floating pill to jump back to previous reading position after any jump
-            val jumpPillBottomPad =
-                if (isTtsPlayerActive) {
-                    with(LocalDensity.current) {
-                        val miniDp = if (miniPlayerHeightPx > 0f) miniPlayerHeightPx.toDp() else 72.dp
-                        miniDp + 16.dp
-                    }
-                } else {
-                    24.dp
-                }
-            AnimatedVisibility(
-                visible =
-                    jumpHistory.canGoBack &&
-                        state.settings.rememberJumpPosition &&
-                        hasReadableContent &&
-                        !state.showOverlay &&
-                        !state.focusModeEnabled,
-                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
-                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                val entry = jumpHistory.latest
-                if (entry != null) {
-                    val originPct = (entry.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                    val baseLabel =
-                        if (entry.pageNumber != null) {
-                            stringResource(UiR.string.reader_jump_back_page, entry.pageNumber)
-                        } else {
-                            stringResource(UiR.string.reader_jump_back_pct, originPct)
-                        }
-                    val label =
-                        if (jumpHistory.depth > 1) {
-                            "$baseLabel (${jumpHistory.depth})"
-                        } else {
-                            baseLabel
-                        }
-                    QuietGlassSurface(
-                        chrome = chrome,
-                        shape = CircleShape,
-                        color = chrome.surface.copy(alpha = 0.96f),
-                        contentColor = chrome.ink,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 6.dp,
-                        useThemeAppearance = true,
-                        modifier =
-                            Modifier
-                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                                .padding(bottom = jumpPillBottomPad),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        ) {
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .clickable { returnToPreviousJumpPosition() }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.ArrowLeft,
-                                    contentDescription = null,
-                                    tint = chrome.accent,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = chrome.accent,
-                                    maxLines = 1,
-                                )
-                            }
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            jumpHistory = jumpHistory.clear()
-                                            searchReturnState = searchReturnState.clear()
-                                        },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.X,
-                                    contentDescription = stringResource(UiR.string.reader_jump_back_dismiss),
-                                    tint = chrome.inkMuted,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             // Kindle-style top-right bookmark ribbon (solid when bookmarked, empty outline for 5-line scroll undo)
             val showBookmarkRibbon =
                 hasReadableContent &&
@@ -1740,9 +1652,6 @@ fun ReaderScreen(
                     isSearching = state.isSearching,
                     searchHasMore = state.searchHasMore,
                     activeSearchIdx = activeSearchIdx,
-                    canReturnToOrigin = searchReturnState.canReturn,
-                    originProgression = searchReturnState.anchor?.progression ?: 0.0,
-                    onReturnToOrigin = ::returnToPreSearchLocation,
                     onSearchQueryChange = { q ->
                         activeSearchIdx = 0
                         callbacks.onSearchQueryChanged(q)
@@ -1753,14 +1662,7 @@ fun ReaderScreen(
                         callbacks.onClearSearch()
                         searchReturnState = searchReturnState.onSearchClosed()
                     },
-                    onStepSearch = { delta ->
-                        val matches = state.searchMatches
-                        if (matches.isNotEmpty()) {
-                            val nextIdx = (activeSearchIdx + delta + matches.size) % matches.size
-                            activeSearchIdx = nextIdx
-                            jumpToSearchMatch(matches[nextIdx])
-                        }
-                    },
+                    onStepSearch = ::stepSearch,
                     onSelectSearchMatch = { idx, match ->
                         activeSearchIdx = idx
                         jumpToSearchMatch(match)
@@ -1779,7 +1681,7 @@ fun ReaderScreen(
 
             // Bottom Drawer (smooth slide + fade; full customizable tab bar OR minimal progress-only drawer)
             AnimatedVisibility(
-                visible = effectiveShowHud && hasReadableContent,
+                visible = effectiveShowHud && hasReadableContent && !searchExpanded,
                 enter =
                     slideInVertically(
                         animationSpec = tween(240, easing = HudSlideEasing),
@@ -1913,7 +1815,7 @@ fun ReaderScreen(
                     !state.focusModeEnabled &&
                     !voiceDrawerExpanded
             val targetMiniLiftPx =
-                if (effectiveShowHud && hasReadableContent && !voiceDrawerExpanded) {
+                if (effectiveShowHud && hasReadableContent && !voiceDrawerExpanded && !searchExpanded) {
                     (bottomDrawerHeightPx - navBarBottomPx).coerceAtLeast(0f)
                 } else {
                     0f
@@ -1974,6 +1876,277 @@ fun ReaderScreen(
                                 .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
+                }
+            }
+
+            // Floating search return / jump-back pill and search prev/next navigation pill,
+            // smoothly lifting above the bottom drawer and TTS mini-player when open.
+            val showSearchOriginPill = searchReturnState.canReturn
+            val showJumpHistoryPill =
+                !showSearchOriginPill &&
+                    jumpHistory.canGoBack &&
+                    state.settings.rememberJumpPosition
+            val canShowBottomFloatingPills =
+                hasReadableContent &&
+                    !state.focusModeEnabled &&
+                    activePopover == null &&
+                    !(state.showOverlay && !searchExpanded && drawerDetent == DrawerDetent.FULL)
+            val showFloatingReturnPill =
+                canShowBottomFloatingPills && (showSearchOriginPill || showJumpHistoryPill)
+            val showSearchNavPill =
+                canShowBottomFloatingPills &&
+                    searchExpanded &&
+                    state.showOverlay &&
+                    state.searchMatches.isNotEmpty()
+            val targetFloatingPillLiftPx =
+                (
+                    if (state.showOverlay && hasReadableContent && !searchExpanded) {
+                        (bottomDrawerHeightPx - navBarBottomPx).coerceAtLeast(0f)
+                    } else {
+                        0f
+                    }
+                ) +
+                    if (showMiniPlayerBar) {
+                        (miniPlayerHeightPx - navBarBottomPx).coerceAtLeast(0f)
+                    } else {
+                        0f
+                    }
+            val animatedFloatingPillLiftPx by animateFloatAsState(
+                targetValue = targetFloatingPillLiftPx,
+                animationSpec = tween(durationMillis = 240, easing = HudSlideEasing),
+                label = "floating_return_pill_lift",
+            )
+            AnimatedVisibility(
+                visible = showFloatingReturnPill,
+                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+                modifier =
+                    Modifier
+                        .align(if (showSearchNavPill) Alignment.BottomStart else Alignment.BottomCenter)
+                        .graphicsLayer {
+                            translationY = -animatedFloatingPillLiftPx
+                            alpha = hudGhostAlpha
+                        },
+            ) {
+                val searchAnchor = searchReturnState.anchor
+                val jumpEntry = jumpHistory.latest
+                if (showSearchOriginPill && searchAnchor != null) {
+                    val originPct = (searchAnchor.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                    QuietGlassSurface(
+                        chrome = chrome,
+                        shape = CircleShape,
+                        color = chrome.surface.copy(alpha = 0.96f),
+                        contentColor = chrome.ink,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 6.dp,
+                        useThemeAppearance = true,
+                        modifier =
+                            Modifier
+                                .imePadding()
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                                .padding(
+                                    start = if (showSearchNavPill) 16.dp else 0.dp,
+                                    bottom = 16.dp,
+                                ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        ) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .clickable { returnToPreSearchLocation() }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                CrosshairTargetIcon(
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chrome.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            jumpHistory = jumpHistory.clear()
+                                            searchReturnState = searchReturnState.clear()
+                                        },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.X,
+                                    contentDescription = stringResource(UiR.string.reader_jump_back_dismiss),
+                                    tint = chrome.inkMuted,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                } else if (jumpEntry != null) {
+                    val originPct = (jumpEntry.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                    val baseLabel =
+                        if (jumpEntry.pageNumber != null) {
+                            stringResource(UiR.string.reader_jump_back_page, jumpEntry.pageNumber)
+                        } else {
+                            stringResource(UiR.string.reader_jump_back_pct, originPct)
+                        }
+                    val label =
+                        if (jumpHistory.depth > 1) {
+                            "$baseLabel (${jumpHistory.depth})"
+                        } else {
+                            baseLabel
+                        }
+                    QuietGlassSurface(
+                        chrome = chrome,
+                        shape = CircleShape,
+                        color = chrome.surface.copy(alpha = 0.96f),
+                        contentColor = chrome.ink,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 6.dp,
+                        useThemeAppearance = true,
+                        modifier =
+                            Modifier
+                                .imePadding()
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                                .padding(
+                                    start = if (showSearchNavPill) 16.dp else 0.dp,
+                                    bottom = 16.dp,
+                                ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        ) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .clickable { returnToPreviousJumpPosition() }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.ArrowLeft,
+                                    contentDescription = null,
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chrome.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            jumpHistory = jumpHistory.clear()
+                                            searchReturnState = searchReturnState.clear()
+                                        },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.X,
+                                    contentDescription = stringResource(UiR.string.reader_jump_back_dismiss),
+                                    tint = chrome.inkMuted,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = showSearchNavPill,
+                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .graphicsLayer {
+                            translationY = -animatedFloatingPillLiftPx
+                            alpha = hudGhostAlpha
+                        },
+            ) {
+                if (state.searchMatches.isNotEmpty()) {
+                    val clampedIdx = activeSearchIdx.coerceIn(0, state.searchMatches.lastIndex)
+                    val countSuffix = if (state.searchHasMore) "+" else ""
+                    QuietGlassSurface(
+                        chrome = chrome,
+                        shape = CircleShape,
+                        color = chrome.surface.copy(alpha = 0.96f),
+                        contentColor = chrome.ink,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 6.dp,
+                        useThemeAppearance = true,
+                        modifier =
+                            Modifier
+                                .imePadding()
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                                .padding(end = 16.dp, bottom = 16.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                        ) {
+                            Text(
+                                text = "${clampedIdx + 1}/${state.searchMatches.size}$countSuffix",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.inkMuted,
+                                maxLines = 1,
+                                modifier = Modifier.padding(end = 4.dp),
+                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                        .clip(CircleShape)
+                                        .clickable { stepSearch(-1) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.ChevronUp,
+                                    contentDescription = stringResource(UiR.string.reader_search_prev),
+                                    tint = chrome.ink,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                        .clip(CircleShape)
+                                        .clickable { stepSearch(1) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.ChevronDown,
+                                    contentDescription = stringResource(UiR.string.reader_search_next),
+                                    tint = chrome.ink,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -2116,7 +2289,8 @@ fun ReaderScreen(
             if (state.settings.showFloatingLightingControl &&
                 effectiveShowHud &&
                 hasReadableContent &&
-                !state.focusModeEnabled
+                !state.focusModeEnabled &&
+                !searchExpanded
             ) {
                 val lightingBottomObstructionPx =
                     FloatingLightingPlacement.resolveBottomObstructionPx(
@@ -2380,9 +2554,6 @@ private fun QuietReaderTopOverlayBar(
     isSearching: Boolean = false,
     searchHasMore: Boolean = false,
     activeSearchIdx: Int = 0,
-    canReturnToOrigin: Boolean = false,
-    originProgression: Double = 0.0,
-    onReturnToOrigin: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onCloseSearch: () -> Unit = {},
     onStepSearch: (Int) -> Unit = {},
@@ -2515,36 +2686,11 @@ private fun QuietReaderTopOverlayBar(
                             }
                         }
                     }
-                    if (canReturnToOrigin || ReaderTextSearch.isQueryReady(searchQuery)) {
+                    if (ReaderTextSearch.isQueryReady(searchQuery)) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (canReturnToOrigin) {
-                                val originPct = (originProgression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                                Row(
-                                    modifier =
-                                        Modifier
-                                            .clip(CircleShape)
-                                            .background(chrome.accentSoft)
-                                            .clickable(onClick = onReturnToOrigin)
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    CrosshairTargetIcon(
-                                        tint = chrome.accent,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(UiR.string.reader_search_return_origin_pct, originPct),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = chrome.accent,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
                             if (ReaderTextSearch.isQueryReady(searchQuery)) {
                                 if (isSearching && searchMatches.isEmpty()) {
                                     Column(
