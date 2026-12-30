@@ -110,6 +110,7 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
 import com.linleon.reader.model.BookCoverColorPresets
+import com.linleon.reader.model.BookCoverFitMode
 import com.linleon.reader.model.BookCoverRenderMode
 import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookId
@@ -407,6 +408,43 @@ fun BookDetailScreen(
                         chrome = chrome,
                         fullBleedInCard = false,
                     )
+
+                    AnimatedVisibility(
+                        visible = !customCoverEnabled,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.cover_fit_mode_label),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                listOf(
+                                    BookCoverFitMode.AUTO to UiR.string.cover_fit_auto,
+                                    BookCoverFitMode.FIT to UiR.string.cover_fit_fit,
+                                    BookCoverFitMode.COVER to UiR.string.cover_fit_cover,
+                                    BookCoverFitMode.EDGE_FILL to UiR.string.cover_fit_edge_fill,
+                                    BookCoverFitMode.BLUR_FILL to UiR.string.cover_fit_blur_fill,
+                                ).forEach { (mode, labelRes) ->
+                                    QuietChoicePill(
+                                        label = stringResource(labelRes),
+                                        selected = coverStyle.artworkFitMode == mode,
+                                        chrome = chrome,
+                                        onClick = { onUpdateCoverStyle(coverStyle.copy(artworkFitMode = mode)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 AnimatedVisibility(

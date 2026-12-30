@@ -111,6 +111,58 @@ enum class BookCoverRenderMode {
     ARTWORK,
 }
 
+/** Per-book rule controlling how artwork images fit their cover frame. */
+enum class BookCoverFitMode {
+    AUTO,
+    FIT,
+    COVER,
+    EDGE_FILL,
+    BLUR_FILL,
+}
+
+/** Pure-Kotlin geometry helpers for smart image fitting. */
+object SmartImageFitMath {
+    const val DEFAULT_AUTO_COVER_MAX_CROP_FRACTION = 0.10f
+
+    /**
+     * Returns the fraction of the image area that would be cropped out by `ContentScale.Crop`
+     * when placing an image of size ([imageWidth], [imageHeight]) into a container of size
+     * ([containerWidth], [containerHeight]). Returns `1f` for invalid dimensions.
+     */
+    fun computeCroppedAreaFraction(
+        imageWidth: Float,
+        imageHeight: Float,
+        containerWidth: Float,
+        containerHeight: Float,
+    ): Float {
+        if (imageWidth <= 0f || imageHeight <= 0f || containerWidth <= 0f || containerHeight <= 0f) {
+            return 1f
+        }
+        val imageAspect = imageWidth / imageHeight
+        val containerAspect = containerWidth / containerHeight
+        val minAspect = minOf(imageAspect, containerAspect)
+        val maxAspect = maxOf(imageAspect, containerAspect)
+        return (1f - (minAspect / maxAspect)).coerceIn(0f, 1f)
+    }
+
+    /** Returns true when `ContentScale.Crop` stays within [maxCropFraction] of the image area. */
+    fun shouldAutoCrop(
+        imageWidth: Float,
+        imageHeight: Float,
+        containerWidth: Float,
+        containerHeight: Float,
+        maxCropFraction: Float = DEFAULT_AUTO_COVER_MAX_CROP_FRACTION,
+    ): Boolean {
+        if (maxCropFraction <= 0f) return false
+        return computeCroppedAreaFraction(
+            imageWidth = imageWidth,
+            imageHeight = imageHeight,
+            containerWidth = containerWidth,
+            containerHeight = containerHeight,
+        ) <= maxCropFraction
+    }
+}
+
 /** Physical binding silhouette drawn along the left edge of a generated cover. */
 enum class BookCoverBinding {
     FLAT,
@@ -240,6 +292,7 @@ data class BookCoverStyle(
     val goldFoilEnabled: Boolean = true,
     val spotUvTitle: Boolean = false,
     val blindEmbossPattern: Boolean = false,
+    val artworkFitMode: BookCoverFitMode = BookCoverFitMode.AUTO,
 ) {
     val sanitizedColorHex: String?
         get() = sanitizeHex(colorHex)
@@ -292,6 +345,7 @@ data class BookCoverStyle(
     val isDefault: Boolean
         get() =
             renderMode == BookCoverRenderMode.AUTO &&
+                artworkFitMode == BookCoverFitMode.AUTO &&
                 material == BookCoverMaterial.BOOK_CLOTH &&
                 sanitizedColorHex == null &&
                 sanitizedTextColorHex == null &&
@@ -323,6 +377,7 @@ data class BookCoverStyle(
             goldFoilEnabled = preset.goldFoilEnabled,
             spotUvTitle = preset.spotUvTitle,
             blindEmbossPattern = preset.blindEmbossPattern,
+            artworkFitMode = artworkFitMode,
         )
 
     /** Compares full resolved cover appearance (ignoring [renderMode] and [materialAuto] flag). */
@@ -705,9 +760,10 @@ object BookCoverStyleCodec {
     private const val IDX_SPOT_UV_TITLE = 18
     private const val IDX_BLIND_EMBOSS = 19
     private const val IDX_SPINE_COLOR_HEX = 20
+    private const val IDX_ARTWORK_FIT_MODE = 21
 
     fun encodeStyle(style: BookCoverStyle): String {
-        if (style.hasDefaultDesign) {
+        if (style.hasDefaultDesign && style.artworkFitMode == BookCoverFitMode.AUTO) {
             return listOfNotNull(
                 style.renderMode.name,
                 style.material.name,
@@ -737,6 +793,7 @@ object BookCoverStyleCodec {
             if (style.spotUvTitle) "1" else "0",
             if (style.blindEmbossPattern) "1" else "0",
             style.sanitizedSpineColorHex.orEmpty(),
+            style.artworkFitMode.name,
         ).joinToString(FIELD_SEPARATOR)
     }
 
@@ -776,6 +833,7 @@ object BookCoverStyleCodec {
             goldFoilEnabled = parts.getOrNull(IDX_GOLD_FOIL) != "0",
             spotUvTitle = parts.getOrNull(IDX_SPOT_UV_TITLE) == "1",
             blindEmbossPattern = parts.getOrNull(IDX_BLIND_EMBOSS) == "1",
+            artworkFitMode = parseEnum(parts.getOrNull(IDX_ARTWORK_FIT_MODE), BookCoverFitMode.AUTO),
         )
     }
 

@@ -1481,4 +1481,10 @@
     <string name="book_sources_tab_remote">リモートカタログ</string>
     <string name="settings_local_ai_not_ready">未準備</string>
     <string name="reader_footnote_go_to">移動 →</string>
+    <string name="cover_fit_mode_label">表紙のフィット</string>
+    <string name="cover_fit_auto">自動</string>
+    <string name="cover_fit_fit">収める</string>
+    <string name="cover_fit_cover">全面表示</string>
+    <string name="cover_fit_edge_fill">端色で埋める</string>
+    <string name="cover_fit_blur_fill">ぼかし背景</string>
 </resources>

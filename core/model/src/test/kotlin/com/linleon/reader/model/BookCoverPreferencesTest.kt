@@ -192,4 +192,48 @@ class BookCoverPreferencesTest {
                 BookCoverMaterial.BURNISHED_LEATHER.pbrParams.clearcoat,
         )
     }
+
+    @Test
+    fun styleCodecRoundTripsArtworkFitModeAndLegacyDefaultsToAuto() {
+        BookCoverFitMode.entries.forEach { mode ->
+            val style = BookCoverStyle(artworkFitMode = mode)
+            val decoded = BookCoverStyleCodec.decodeStyle(BookCoverStyleCodec.encodeStyle(style))
+            assertEquals(mode, decoded?.artworkFitMode)
+            if (mode == BookCoverFitMode.AUTO) {
+                assertTrue(style.isDefault)
+            } else {
+                assertFalse(style.isDefault)
+            }
+        }
+        val map = mapOf("book-fit" to BookCoverStyle(artworkFitMode = BookCoverFitMode.EDGE_FILL))
+        val decodedMap = BookCoverStyleCodec.decodeMap(BookCoverStyleCodec.encodeMap(map))
+        assertEquals(BookCoverFitMode.EDGE_FILL, decodedMap["book-fit"]?.artworkFitMode)
+
+        val legacy = BookCoverStyleCodec.decodeStyle("AUTO|BOOK_CLOTH|#123456")
+        assertEquals(BookCoverFitMode.AUTO, legacy?.artworkFitMode)
+    }
+
+    @Test
+    fun smartImageFitMathRespectsTenPercentCropThreshold() {
+        // Exact match -> 0% cropped -> should crop
+        assertEquals(0f, SmartImageFitMath.computeCroppedAreaFraction(680f, 1000f, 680f, 1000f), 0.0001f)
+        assertTrue(SmartImageFitMath.shouldAutoCrop(680f, 1000f, 680f, 1000f))
+
+        // Small mismatch (~5% cropped) -> should crop
+        val smallMismatch = SmartImageFitMath.computeCroppedAreaFraction(720f, 1000f, 680f, 1000f)
+        assertTrue("Expected <= 0.10, got $smallMismatch", smallMismatch <= 0.10f)
+        assertTrue(SmartImageFitMath.shouldAutoCrop(720f, 1000f, 680f, 1000f))
+
+        // Large mismatch (~20% cropped) -> should NOT crop
+        val largeMismatch = SmartImageFitMath.computeCroppedAreaFraction(850f, 1000f, 680f, 1000f)
+        assertTrue("Expected > 0.10, got $largeMismatch", largeMismatch > 0.10f)
+        assertFalse(SmartImageFitMath.shouldAutoCrop(850f, 1000f, 680f, 1000f))
+
+        // Reader pages (maxCropFraction = 0f) -> never crop
+        assertFalse(SmartImageFitMath.shouldAutoCrop(680f, 1000f, 680f, 1000f, maxCropFraction = 0f))
+
+        // Invalid dimensions -> 1f cropped, never crop
+        assertEquals(1f, SmartImageFitMath.computeCroppedAreaFraction(0f, 1000f, 680f, 1000f), 0.0001f)
+        assertFalse(SmartImageFitMath.shouldAutoCrop(0f, 1000f, 680f, 1000f))
+    }
 }

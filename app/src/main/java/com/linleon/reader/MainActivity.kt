@@ -554,6 +554,8 @@ class MainActivity : AppCompatActivity() {
                     var detailHeroFlight by remember { mutableStateOf<BookDetailHeroFlight?>(null) }
                     var detailHeroTargetBounds by remember { mutableStateOf<Rect?>(null) }
                     var pendingCloseToBookDetailId by remember { mutableStateOf<String?>(null) }
+                    var reopenBookOnDetailExitId by remember { mutableStateOf<String?>(null) }
+                    var reopenBookOnDetailExitHostRoute by remember { mutableStateOf(ROUTE_LIBRARY) }
                     var stageRootOrigin by remember { mutableStateOf(Offset.Zero) }
                     var stageRootSize by remember { mutableStateOf(IntSize.Zero) }
                     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -813,9 +815,12 @@ class MainActivity : AppCompatActivity() {
                         val activeRoute = navController.currentBackStackEntry?.destination?.route
                         val activeDetailBookId = navController.currentBackStackEntry?.arguments?.getString(ARG_BOOK_ID)
                         if (activeRoute == ROUTE_BOOK_DETAIL && activeDetailBookId == targetBookId) {
+                            reopenBookOnDetailExitId = null
                             closeBookWithStage()
                         } else {
                             mountLibraryHost = true
+                            reopenBookOnDetailExitId = targetBookId
+                            reopenBookOnDetailExitHostRoute = stageHostRoute
                             pendingCloseToBookDetailId = targetBookId
                             stageHostRoute = ROUTE_BOOK_DETAIL
                             navController.navigate("book_detail/$targetBookId")
@@ -827,6 +832,11 @@ class MainActivity : AppCompatActivity() {
                         if (pendingCloseToBookDetailId == pendingId) {
                             pendingCloseToBookDetailId = null
                             closeBookWithStage()
+                        }
+                    }
+                    LaunchedEffect(currentRoute, pendingCloseToBookDetailId) {
+                        if (currentRoute != ROUTE_BOOK_DETAIL && pendingCloseToBookDetailId == null) {
+                            reopenBookOnDetailExitId = null
                         }
                     }
 
@@ -1989,12 +1999,30 @@ class MainActivity : AppCompatActivity() {
                                     val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
                                     val targetBook = uiState.books.firstOrNull { it.id.value == targetBookId }
                                     if (targetBook != null) {
+                                        val handleDetailExit: () -> Unit = {
+                                            if (reopenBookOnDetailExitId == targetBook.id.value) {
+                                                val returnHostRoute = reopenBookOnDetailExitHostRoute
+                                                reopenBookOnDetailExitId = null
+                                                pendingCloseToBookDetailId = null
+                                                openBookOnStage(targetBook, returnHostRoute)
+                                                navController.popBackStack()
+                                            } else {
+                                                navController.popBackStack()
+                                            }
+                                        }
+                                        androidx.activity.compose.BackHandler(
+                                            enabled =
+                                                reopenBookOnDetailExitId == targetBook.id.value &&
+                                                    !bookStageController.isBookMounted,
+                                            onBack = handleDetailExit,
+                                        )
                                         BookDetailScreen(
                                             book = targetBook,
                                             collections = uiState.collections,
                                             coverStyle = uiState.readerSettings.coverStyleFor(targetBook.id.value),
-                                            onBack = { navController.popBackStack() },
+                                            onBack = handleDetailExit,
                                             onOpenBook = { book ->
+                                                reopenBookOnDetailExitId = null
                                                 openBookOnStage(book, ROUTE_BOOK_DETAIL)
                                             },
                                             onDownloadBook = libraryViewModel::onDownloadBook,
@@ -2013,8 +2041,18 @@ class MainActivity : AppCompatActivity() {
                                             onSetCollections = libraryViewModel::onSetBookCollections,
                                             onCreateCollection = libraryViewModel::onCreateCollection,
                                             onRefreshBook = libraryViewModel::onRefreshBook,
-                                            onRemoveBook = libraryViewModel::onRemoveFromLibrary,
-                                            onDeleteBookFromDisk = libraryViewModel::onDeleteFromDisk,
+                                            onRemoveBook = { book ->
+                                                if (reopenBookOnDetailExitId == book.id.value) {
+                                                    reopenBookOnDetailExitId = null
+                                                }
+                                                libraryViewModel.onRemoveFromLibrary(book)
+                                            },
+                                            onDeleteBookFromDisk = { book ->
+                                                if (reopenBookOnDetailExitId == book.id.value) {
+                                                    reopenBookOnDetailExitId = null
+                                                }
+                                                libraryViewModel.onDeleteFromDisk(book)
+                                            },
                                             bookmarkCount = uiState.bookmarkCounts[targetBook.id.value] ?: 0,
                                             bookProgress = uiState.bookProgressMap[targetBook.id.value] ?: 0.0,
                                             spineShowFormat = uiState.readerSettings.librarySpineShowFormat,

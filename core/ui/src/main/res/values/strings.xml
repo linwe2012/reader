@@ -1487,4 +1487,10 @@
     <string name="book_sources_tab_remote">Remote catalogs</string>
     <string name="settings_local_ai_not_ready">Not ready</string>
     <string name="reader_footnote_go_to">Go to →</string>
+    <string name="cover_fit_mode_label">Cover fit</string>
+    <string name="cover_fit_auto">Auto</string>
+    <string name="cover_fit_fit">Fit</string>
+    <string name="cover_fit_cover">Cover</string>
+    <string name="cover_fit_edge_fill">Edge fill</string>
+    <string name="cover_fit_blur_fill">Blur fill</string>
 </resources>

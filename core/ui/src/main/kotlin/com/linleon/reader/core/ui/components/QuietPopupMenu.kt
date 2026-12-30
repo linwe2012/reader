@@ -437,7 +437,7 @@ fun QuietPopupMenuItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleColor: Color = chrome.accent,
-    iconTint: Color = chrome.inkMuted,
+    iconTint: Color = (LocalQuietGlassContentColor.current ?: chrome.ink).copy(alpha = 0.86f),
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     QuietPopupMenuItem(

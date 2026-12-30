@@ -68,8 +68,10 @@ import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.ErrorStateView
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.SmartFitImage
 import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
+import com.linleon.reader.model.BookCoverFitMode
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ComicArchiveExtractor
 import com.linleon.reader.model.LocatorData
@@ -599,19 +601,40 @@ private fun ComicPageSurface(
     ) {
         when {
             loaded != null -> {
-                Image(
-                    bitmap = loaded,
-                    contentDescription = pageCd,
-                    contentScale = if (isVertical) ContentScale.FillWidth else ContentScale.Fit,
-                    modifier =
-                        (if (isVertical) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
-                            .graphicsLayer {
+                if (isVertical) {
+                    Image(
+                        bitmap = loaded,
+                        contentDescription = pageCd,
+                        contentScale = ContentScale.FillWidth,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offset.x
+                                    translationY = offset.y
+                                },
+                    )
+                } else {
+                    SmartFitImage(
+                        bitmap = loaded,
+                        contentDescription = pageCd,
+                        fitMode = BookCoverFitMode.AUTO,
+                        fallbackBackgroundColor = Color.Transparent,
+                        maxAutoCropFraction = 0f,
+                        blurFallbackOnBusyEdges = false,
+                        edgeCacheKey = cacheKey,
+                        imageModifier =
+                            Modifier.graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
                                 translationX = offset.x
                                 translationY = offset.y
                             },
-                )
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
             decodeFailed -> {
                 Box(

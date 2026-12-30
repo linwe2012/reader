@@ -162,6 +162,7 @@ import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.SmartFitImage
 import com.linleon.reader.core.ui.components.SourceStateBadge
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
@@ -2426,10 +2427,13 @@ fun BookCoverThumbnail(
                 contentAlignment = Alignment.Center,
             ) {
                 if (loadedBitmap != null) {
-                    Image(
+                    SmartFitImage(
                         bitmap = loadedBitmap,
                         contentDescription = book.effectiveTitle,
-                        contentScale = ContentScale.Fit,
+                        fitMode = coverStyle.artworkFitMode,
+                        fallbackBackgroundColor = if (sheet) paint.surface else paint.surfaceContainerHigh,
+                        blurFallbackOnBusyEdges = !compact,
+                        edgeCacheKey = coverPath,
                         filterQuality = FilterQuality.Medium,
                         modifier = Modifier.fillMaxSize(),
                     )

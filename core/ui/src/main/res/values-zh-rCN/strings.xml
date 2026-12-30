@@ -1487,4 +1487,10 @@
     <string name="book_sources_tab_remote">远程书源</string>
     <string name="settings_local_ai_not_ready">未就绪</string>
     <string name="reader_footnote_go_to">前往 →</string>
+    <string name="cover_fit_mode_label">封面填充</string>
+    <string name="cover_fit_auto">自动</string>
+    <string name="cover_fit_fit">适应</string>
+    <string name="cover_fit_cover">铺满</string>
+    <string name="cover_fit_edge_fill">边缘填充</string>
+    <string name="cover_fit_blur_fill">模糊填充</string>
 </resources>
