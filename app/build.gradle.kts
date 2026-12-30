@@ -1,3 +1,4 @@
+import java.io.File
 import java.net.URI
 
 plugins {
@@ -88,8 +89,27 @@ baselineProfile {
     automaticGenerationDuringBuild = false
 }
 
+abstract class EnsureSherpaAarValueSource :
+    org.gradle.api.provider.ValueSource<String, EnsureSherpaAarValueSource.Params> {
+    interface Params : org.gradle.api.provider.ValueSourceParameters {
+        val targetPath: org.gradle.api.provider.Property<String>
+        val downloadUrl: org.gradle.api.provider.Property<String>
+    }
+
+    override fun obtain(): String {
+        val aarFile = File(parameters.targetPath.get())
+        if (!aarFile.exists()) {
+            aarFile.parentFile?.mkdirs()
+            URI(parameters.downloadUrl.get()).toURL().openStream().use { input ->
+                aarFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        return aarFile.absolutePath
+    }
+}
+
 val sherpaVersion = "2.0.4"
-val sherpaAarFile =
+val sherpaTargetFile =
     providers
         .environmentVariable("READER_SHERPA_AAR")
         .orNull
@@ -102,13 +122,16 @@ val sherpaAarFile =
                 rootProject.layout.buildDirectory.file("libs/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar").get().asFile
             }
         }
-if (!sherpaAarFile.exists()) {
-    sherpaAarFile.parentFile.mkdirs()
-    val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar"
-    URI(url).toURL().openStream().use { input ->
-        sherpaAarFile.outputStream().use { output -> input.copyTo(output) }
-    }
-}
+val sherpaAarFile =
+    file(
+        providers
+            .of(EnsureSherpaAarValueSource::class.java) {
+                parameters.targetPath.set(sherpaTargetFile.absolutePath)
+                parameters.downloadUrl.set(
+                    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar",
+                )
+            }.get(),
+    )
 
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)

@@ -1,3 +1,4 @@
+import java.io.File
 import java.net.URI
 import java.util.zip.ZipFile
 
@@ -21,8 +22,38 @@ android {
     }
 }
 
+abstract class EnsureSherpaClassesJarValueSource :
+    org.gradle.api.provider.ValueSource<String, EnsureSherpaClassesJarValueSource.Params> {
+    interface Params : org.gradle.api.provider.ValueSourceParameters {
+        val aarPath: org.gradle.api.provider.Property<String>
+        val jarPath: org.gradle.api.provider.Property<String>
+        val downloadUrl: org.gradle.api.provider.Property<String>
+    }
+
+    override fun obtain(): String {
+        val aarFile = File(parameters.aarPath.get())
+        val jarFile = File(parameters.jarPath.get())
+        if (!aarFile.exists()) {
+            aarFile.parentFile?.mkdirs()
+            URI(parameters.downloadUrl.get()).toURL().openStream().use { input ->
+                aarFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        if (!jarFile.exists()) {
+            jarFile.parentFile?.mkdirs()
+            ZipFile(aarFile).use { zip ->
+                val entry = zip.getEntry("classes.jar") ?: error("classes.jar missing from $aarFile")
+                zip.getInputStream(entry).use { input ->
+                    jarFile.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        return jarFile.absolutePath
+    }
+}
+
 val sherpaVersion = "2.0.4"
-val sherpaAarFile =
+val sherpaTargetFile =
     providers
         .environmentVariable("READER_SHERPA_AAR")
         .orNull
@@ -35,22 +66,18 @@ val sherpaAarFile =
                 rootProject.layout.buildDirectory.file("libs/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar").get().asFile
             }
         }
-val sherpaClassesJar = file("${sherpaAarFile.parent}/sherpa-onnx-$sherpaVersion-classes.jar")
-if (!sherpaAarFile.exists()) {
-    sherpaAarFile.parentFile.mkdirs()
-    val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar"
-    URI(url).toURL().openStream().use { input ->
-        sherpaAarFile.outputStream().use { output -> input.copyTo(output) }
-    }
-}
-if (!sherpaClassesJar.exists()) {
-    ZipFile(sherpaAarFile).use { zip ->
-        val entry = zip.getEntry("classes.jar") ?: error("classes.jar missing from $sherpaAarFile")
-        zip.getInputStream(entry).use { input ->
-            sherpaClassesJar.outputStream().use { output -> input.copyTo(output) }
-        }
-    }
-}
+val sherpaClassesJarTarget = file("${sherpaTargetFile.parent}/sherpa-onnx-$sherpaVersion-classes.jar")
+val sherpaClassesJar =
+    file(
+        providers
+            .of(EnsureSherpaClassesJarValueSource::class.java) {
+                parameters.aarPath.set(sherpaTargetFile.absolutePath)
+                parameters.jarPath.set(sherpaClassesJarTarget.absolutePath)
+                parameters.downloadUrl.set(
+                    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar",
+                )
+            }.get(),
+    )
 
 dependencies {
     implementation(projects.core.model)
