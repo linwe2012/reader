@@ -884,7 +884,7 @@ fun QuietSegmentedControl(
     val pillShape = CircleShape
     val trackFill =
         if (insideGlass) {
-            if (chrome.isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.08f)
+            if (chrome.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.045f)
         } else if (chrome.isDark) {
             Color.Black.copy(alpha = 0.28f)
         } else {
@@ -893,9 +893,9 @@ fun QuietSegmentedControl(
     val pillFill =
         if (insideGlass) {
             if (chrome.isDark) {
-                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
+                Color.White.copy(alpha = if (insideLiquid) 0.26f else 0.20f)
             } else {
-                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
+                Color.White.copy(alpha = if (insideLiquid) 0.84f else 0.88f)
             }
         } else {
             chrome.card
@@ -903,8 +903,8 @@ fun QuietSegmentedControl(
     val pillBorder =
         if (insideGlass) {
             BorderStroke(
-                0.6.dp,
-                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
+                0.75.dp,
+                Color.White.copy(alpha = if (chrome.isDark) 0.34f else 0.92f),
             )
         } else {
             null
@@ -919,7 +919,11 @@ fun QuietSegmentedControl(
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {
-            if (chrome.isDark) Color(0xFF2A2927) else Color(0xFFF3F1EC)
+            androidx.compose.ui.graphics.lerp(
+                chrome.surface.copy(alpha = 1f),
+                Color.White,
+                if (chrome.isDark) 0.14f else 0.30f,
+            )
         } else {
             (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
         }
@@ -1083,7 +1087,7 @@ fun QuietSegmentedControl(
         val innerMaxWidth = (maxWidth - 6.dp).coerceAtLeast(0.dp)
         val segmentWidth = ((innerMaxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
         val slotStridePx = with(density) { (segmentWidth + segmentGap).toPx() }
-        val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
+        val restPillAlpha = if (useTopLens) (1f - lensExpand * 0.62f).coerceIn(0.38f, 1f) else 1f
         val baseHeight = with(density) { rowHeightPx.toDp() }
         Box(
             modifier =
@@ -1098,7 +1102,7 @@ fun QuietSegmentedControl(
                     shape = pillShape,
                     color = pillFill,
                     border = pillBorder,
-                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
+                    shadowElevation = if (insideGlass) 2.dp else if (chrome.isDark) 0.dp else 1.dp,
                     tonalElevation = 0.dp,
                     modifier =
                         Modifier
@@ -1246,7 +1250,7 @@ private fun CompactQuietSegmentedControl(
     val pillShape = CircleShape
     val trackFill =
         if (insideGlass) {
-            if (chrome.isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.08f)
+            if (chrome.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.045f)
         } else if (chrome.isDark) {
             Color.Black.copy(alpha = 0.28f)
         } else {
@@ -1255,9 +1259,9 @@ private fun CompactQuietSegmentedControl(
     val pillFill =
         if (insideGlass) {
             if (chrome.isDark) {
-                Color.White.copy(alpha = if (insideLiquid) 0.20f else 0.16f)
+                Color.White.copy(alpha = if (insideLiquid) 0.26f else 0.20f)
             } else {
-                Color.White.copy(alpha = if (insideLiquid) 0.72f else 0.80f)
+                Color.White.copy(alpha = if (insideLiquid) 0.84f else 0.88f)
             }
         } else {
             chrome.card
@@ -1265,8 +1269,8 @@ private fun CompactQuietSegmentedControl(
     val pillBorder =
         if (insideGlass) {
             BorderStroke(
-                0.6.dp,
-                Color.White.copy(alpha = if (chrome.isDark) 0.24f else 0.85f),
+                0.75.dp,
+                Color.White.copy(alpha = if (chrome.isDark) 0.34f else 0.92f),
             )
         } else {
             null
@@ -1287,7 +1291,11 @@ private fun CompactQuietSegmentedControl(
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {
-            if (chrome.isDark) Color(0xFF2A2927) else Color(0xFFF3F1EC)
+            androidx.compose.ui.graphics.lerp(
+                chrome.surface.copy(alpha = 1f),
+                Color.White,
+                if (chrome.isDark) 0.14f else 0.30f,
+            )
         } else {
             (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
         }
@@ -1410,7 +1418,7 @@ private fun CompactQuietSegmentedControl(
     val upperWidthPx = segmentWidthsPx.getOrElse(upperIdx) { 0 }.toFloat()
     val pillWidthDp = with(density) { (lowerWidthPx + (upperWidthPx - lowerWidthPx) * indexFrac).toDp() }
     val baseHeight = with(density) { rowHeightPx.toDp() }
-    val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
+    val restPillAlpha = if (useTopLens) (1f - lensExpand * 0.62f).coerceIn(0.38f, 1f) else 1f
 
     BoxWithConstraints(
         modifier =
@@ -1506,7 +1514,7 @@ private fun CompactQuietSegmentedControl(
                     shape = pillShape,
                     color = pillFill,
                     border = pillBorder,
-                    shadowElevation = if (chrome.isDark || insideGlass) 0.dp else 1.dp,
+                    shadowElevation = if (insideGlass) 2.dp else if (chrome.isDark) 0.dp else 1.dp,
                     tonalElevation = 0.dp,
                     modifier =
                         Modifier
