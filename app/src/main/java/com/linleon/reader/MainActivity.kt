@@ -2041,11 +2041,11 @@ class MainActivity : AppCompatActivity() {
                                             onSetCollections = libraryViewModel::onSetBookCollections,
                                             onCreateCollection = libraryViewModel::onCreateCollection,
                                             onRefreshBook = libraryViewModel::onRefreshBook,
-                                            onRemoveBook = { book ->
-                                                if (reopenBookOnDetailExitId == book.id.value) {
+                                            onRemoveBook = { bookId ->
+                                                if (reopenBookOnDetailExitId == bookId.value) {
                                                     reopenBookOnDetailExitId = null
                                                 }
-                                                libraryViewModel.onRemoveFromLibrary(book)
+                                                libraryViewModel.onRemoveFromLibrary(bookId)
                                             },
                                             onDeleteBookFromDisk = { book ->
                                                 if (reopenBookOnDetailExitId == book.id.value) {
