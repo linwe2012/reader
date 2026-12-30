@@ -13,25 +13,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,10 +52,10 @@ import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Underline
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
-import com.linleon.reader.core.ui.components.QuietSheetDragHandle
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalSheet
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.quietLiquidPopupContainerColor
-import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
@@ -167,7 +162,6 @@ data class TextInlineAnnotation(
 )
 
 /** Bottom sheet drawer for toggling Highlight / Underline independently and saving a note on selected text. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NoteEditorBottomSheet(
     draft: NoteEditorDraft,
@@ -176,32 +170,21 @@ internal fun NoteEditorBottomSheet(
     onSave: (kind: AnnotationKind, noteText: String) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isHighlighted by remember(draft) { mutableStateOf(draft.initialKind.isHighlighted) }
     var isUnderlined by remember(draft) { mutableStateOf(draft.initialKind.isUnderlined) }
     var noteText by remember(draft) { mutableStateOf(draft.initialNote) }
 
-    val glassEnabled = LocalQuietGlassEnabled.current
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ModalBottomSheet(
+    QuietModalSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
         shape = sheetShape,
-        containerColor = quietLiquidPopupContainerColor(chrome.surface, chrome.isDark, glassEnabled, isLargeArea = true),
-        contentColor = chrome.ink,
-        dragHandle = {
-            ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = true)
-            Box(modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) {
-                QuietSheetDragHandle(chrome = chrome)
-            }
-        },
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .quietLiquidPopupSheen(isDark = chrome.isDark, shape = sheetShape, enabled = glassEnabled)
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

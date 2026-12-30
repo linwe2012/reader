@@ -71,6 +71,7 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietGlassLensBackdropState
 import com.linleon.reader.core.ui.components.QuietGroupCard
+import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -78,6 +79,7 @@ import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.quietLiquidGlassActiveLens
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.spec
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.localizedShortLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -780,19 +782,20 @@ private fun VerticalSplitHandle(
             )
         }
         val glassAlpha = (clampedExpand / 0.45f).coerceIn(0f, 1f)
+        val lensSpec = QuietMaterialRole.ACTIVE_LENS.spec()
         if (clampedExpand > 0.005f) {
             Box(
                 Modifier
                     .requiredSize(width = pillWidthDp, height = pillHeightDp)
                     .graphicsLayer { alpha = glassAlpha }
-                    .shadow(4.dp, CircleShape)
+                    .shadow(lensSpec.shadowElevation, CircleShape)
                     .quietLiquidGlassActiveLens(
                         active = true,
                         shape = CircleShape,
                         chrome = chrome,
                         lensBackdrop = lensBackdrop,
-                        maxRefractionHeightDp = 9f,
-                        maxRefractionAmountDp = 22f,
+                        maxRefractionHeightDp = lensSpec.lensMaxRefractionHeightDp,
+                        maxRefractionAmountDp = lensSpec.lensMaxRefractionAmountDp,
                         expandProgress = clampedExpand,
                     ),
             )
@@ -855,19 +858,20 @@ private fun HorizontalSplitHandle(
             )
         }
         val glassAlpha = (clampedExpand / 0.45f).coerceIn(0f, 1f)
+        val lensSpec = QuietMaterialRole.ACTIVE_LENS.spec()
         if (clampedExpand > 0.005f) {
             Box(
                 Modifier
                     .requiredSize(width = pillWidthDp, height = pillHeightDp)
                     .graphicsLayer { alpha = glassAlpha }
-                    .shadow(4.dp, CircleShape)
+                    .shadow(lensSpec.shadowElevation, CircleShape)
                     .quietLiquidGlassActiveLens(
                         active = true,
                         shape = CircleShape,
                         chrome = chrome,
                         lensBackdrop = lensBackdrop,
-                        maxRefractionHeightDp = 9f,
-                        maxRefractionAmountDp = 22f,
+                        maxRefractionHeightDp = lensSpec.lensMaxRefractionHeightDp,
+                        maxRefractionAmountDp = lensSpec.lensMaxRefractionAmountDp,
                         expandProgress = clampedExpand,
                     ),
             )

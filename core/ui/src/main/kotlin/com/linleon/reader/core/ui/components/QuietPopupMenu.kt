@@ -1,5 +1,9 @@
 package com.linleon.reader.core.ui.components
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -9,12 +13,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -78,10 +87,35 @@ internal data class ActiveQuietPopup(
     val content: @Composable ColumnScope.() -> Unit,
 )
 
-/** Host state allowing [QuietPopupMenu] to render in-window with real Vitro Liquid Glass. */
+internal enum class QuietModalPlacement {
+    CENTERED,
+    BOTTOM_SHEET,
+}
+
+/** Active in-window Liquid Glass modal dialog or bottom sheet registered with [QuietPopupOverlayHost]. */
+internal data class ActiveQuietModal(
+    val id: Any,
+    val role: QuietMaterialRole,
+    val placement: QuietModalPlacement,
+    val shape: CornerBasedShape,
+    val chrome: QuietChromeTokens,
+    val backdrop: QuietGlassBackdropState,
+    val styleConfig: QuietGlassStyleConfig,
+    val glassEnabled: Boolean,
+    val liquidGlass: Boolean,
+    val scrimColor: Color,
+    val maxHeight: Dp = Dp.Unspecified,
+    val showDragHandle: Boolean = true,
+    val useThemeAppearance: Boolean = false,
+    val onDismissRequest: () -> Unit,
+    val content: @Composable ColumnScope.() -> Unit,
+)
+
+/** Host state allowing [QuietPopupMenu], [QuietModalDialog], and [QuietModalSheet] to render in-window. */
 @Stable
 class QuietPopupOverlayState {
     internal var activePopup by mutableStateOf<ActiveQuietPopup?>(null)
+    internal var activeModal by mutableStateOf<ActiveQuietModal?>(null)
 }
 
 /** Provides an in-window overlay host so [QuietPopupMenu] can refract live screen backdrops. */
@@ -97,80 +131,199 @@ fun QuietPopupOverlayHost(
     state: QuietPopupOverlayState,
     modifier: Modifier = Modifier,
 ) {
-    val popup = state.activePopup ?: return
+    val popup = state.activePopup
+    val modal = state.activeModal
+    if (popup == null && modal == null) return
     val density = LocalDensity.current
-    var menuSize by remember(popup.id) { mutableStateOf(IntSize.Zero) }
-    var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-    val marginPx = with(density) { 12.dp.toPx() }
-    val gapPx = with(density) { 6.dp.toPx() }
+    if (popup != null) {
+        var menuSize by remember(popup.id) { mutableStateOf(IntSize.Zero) }
+        var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+        val marginPx = with(density) { 12.dp.toPx() }
+        val gapPx = with(density) { 6.dp.toPx() }
 
-    BoxWithConstraints(
+        BackHandler(enabled = modal == null, onBack = popup.onDismissRequest)
+        BoxWithConstraints(
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        hostOriginInRoot = coords.positionInRoot()
+                    }.pointerInput(popup.id) {
+                        detectTapGestures { popup.onDismissRequest() }
+                    },
+        ) {
+            val hostWidthPx = with(density) { maxWidth.toPx() }
+            val hostHeightPx = with(density) { maxHeight.toPx() }
+            val hostMaxHeight = maxHeight
+            val hasAnchor = !popup.anchorBoundsInRoot.isEmpty
+            val localAnchor = popup.anchorBoundsInRoot.translate(-hostOriginInRoot.x, -hostOriginInRoot.y)
+            val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { popup.minWidth.toPx() })
+            val menuH = menuSize.height.toFloat()
+
+            val preferredX =
+                (localAnchor.right - menuW).coerceIn(
+                    marginPx,
+                    (hostWidthPx - menuW - marginPx).coerceAtLeast(marginPx),
+                )
+            val preferredY =
+                if (localAnchor.bottom + gapPx + menuH <= hostHeightPx - marginPx || menuH <= 1f) {
+                    (localAnchor.bottom + gapPx).coerceAtLeast(marginPx)
+                } else {
+                    (localAnchor.top - menuH - gapPx)
+                        .coerceIn(marginPx, (hostHeightPx - menuH - marginPx).coerceAtLeast(marginPx))
+                }
+            val readyToShow = hasAnchor && menuSize != IntSize.Zero
+
+            CompositionLocalProvider(
+                LocalQuietGlassBackdrop provides popup.backdrop,
+                LocalQuietGlassConfig provides popup.styleConfig,
+                LocalQuietGlassEnabled provides true,
+                LocalQuietGlassLiquid provides true,
+            ) {
+                val menuShape = RoundedCornerShape(QuietMaterialRole.FLOATING_MENU.spec().defaultCornerRadius)
+                Box(
+                    modifier =
+                        Modifier
+                            .offset { IntOffset(preferredX.roundToInt(), preferredY.roundToInt()) }
+                            .graphicsLayer { alpha = if (readyToShow) 1f else 0f }
+                            .onSizeChanged { menuSize = it }
+                            .pointerInput(popup.id) {
+                                detectTapGestures { /* absorb taps inside menu card */ }
+                            },
+                ) {
+                    QuietSurface(
+                        role = QuietMaterialRole.FLOATING_MENU,
+                        chrome = popup.chrome,
+                        shape = menuShape,
+                        color = popup.chrome.surface,
+                        contentColor = popup.chrome.ink,
+                        modifier =
+                            Modifier
+                                .widthIn(min = popup.minWidth, max = popup.maxWidth)
+                                .heightIn(max = (hostMaxHeight - 96.dp).coerceAtLeast(240.dp)),
+                    ) {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(vertical = 8.dp),
+                            content = popup.content,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (modal != null) {
+        QuietModalOverlayLayer(modal = modal, modifier = modifier)
+    }
+}
+
+@Composable
+private fun QuietModalOverlayLayer(
+    modal: ActiveQuietModal,
+    modifier: Modifier = Modifier,
+) {
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val enterProgress = remember(modal.id) { Animatable(if (policy.reduceMotion) 1f else 0f) }
+    LaunchedEffect(modal.id, policy.reduceMotion) {
+        if (policy.reduceMotion) {
+            enterProgress.snapTo(1f)
+        } else {
+            enterProgress.animateTo(1f, spring(stiffness = 380f, dampingRatio = 0.86f))
+        }
+    }
+    val progress = enterProgress.value.coerceIn(0f, 1f)
+    BackHandler(enabled = true, onBack = modal.onDismissRequest)
+    val alignment =
+        if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
+            Alignment.BottomCenter
+        } else {
+            Alignment.Center
+        }
+    Box(
         modifier =
             modifier
                 .fillMaxSize()
-                .onGloballyPositioned { coords ->
-                    hostOriginInRoot = coords.positionInRoot()
-                }.pointerInput(popup.id) {
-                    detectTapGestures { popup.onDismissRequest() }
-                },
+                .background(modal.scrimColor.copy(alpha = modal.scrimColor.alpha * progress))
+                .pointerInput(modal.id) {
+                    detectTapGestures { modal.onDismissRequest() }
+                }.imePadding(),
+        contentAlignment = alignment,
     ) {
-        val hostWidthPx = with(density) { maxWidth.toPx() }
-        val hostHeightPx = with(density) { maxHeight.toPx() }
-        val hostMaxHeight = maxHeight
-        val hasAnchor = !popup.anchorBoundsInRoot.isEmpty
-        val localAnchor = popup.anchorBoundsInRoot.translate(-hostOriginInRoot.x, -hostOriginInRoot.y)
-        val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { popup.minWidth.toPx() })
-        val menuH = menuSize.height.toFloat()
-
-        val preferredX =
-            (localAnchor.right - menuW).coerceIn(
-                marginPx,
-                (hostWidthPx - menuW - marginPx).coerceAtLeast(marginPx),
-            )
-        val preferredY =
-            if (localAnchor.bottom + gapPx + menuH <= hostHeightPx - marginPx || menuH <= 1f) {
-                (localAnchor.bottom + gapPx).coerceAtLeast(marginPx)
-            } else {
-                (localAnchor.top - menuH - gapPx).coerceIn(marginPx, (hostHeightPx - menuH - marginPx).coerceAtLeast(marginPx))
-            }
-        val readyToShow = hasAnchor && menuSize != IntSize.Zero
-
         CompositionLocalProvider(
-            LocalQuietGlassBackdrop provides popup.backdrop,
-            LocalQuietGlassConfig provides popup.styleConfig,
-            LocalQuietGlassEnabled provides true,
-            LocalQuietGlassLiquid provides true,
+            LocalQuietGlassBackdrop provides modal.backdrop,
+            LocalQuietGlassConfig provides modal.styleConfig,
+            LocalQuietGlassEnabled provides modal.glassEnabled,
+            LocalQuietGlassLiquid provides modal.liquidGlass,
         ) {
-            val menuShape = RoundedCornerShape(22.dp)
-            Box(
-                modifier =
+            val density = LocalDensity.current
+            val heightMod =
+                if (modal.maxHeight != Dp.Unspecified) {
+                    Modifier.heightIn(max = modal.maxHeight)
+                } else {
                     Modifier
-                        .offset { IntOffset(preferredX.roundToInt(), preferredY.roundToInt()) }
-                        .graphicsLayer { alpha = if (readyToShow) 1f else 0f }
-                        .onSizeChanged { menuSize = it }
-                        .pointerInput(popup.id) {
-                            detectTapGestures { /* absorb taps inside menu card */ }
+                }
+            val placementMod =
+                if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
+                    val slideOffsetPx = with(density) { 48.dp.toPx() }
+                    Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = progress
+                            translationY = (1f - progress) * slideOffsetPx
+                        }
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 24.dp)
+                        .graphicsLayer {
+                            alpha = progress
+                            val s = 0.96f + 0.04f * progress
+                            scaleX = s
+                            scaleY = s
+                        }
+                }
+            QuietSurface(
+                role = modal.role,
+                chrome = modal.chrome,
+                shape = modal.shape,
+                color = modal.chrome.surface,
+                contentColor = modal.chrome.ink,
+                useThemeAppearance = modal.useThemeAppearance,
+                modifier =
+                    placementMod
+                        .then(heightMod)
+                        .pointerInput(modal.id) {
+                            detectTapGestures { /* absorb taps inside modal surface */ }
                         },
             ) {
-                QuietGlassSurface(
-                    chrome = popup.chrome,
-                    shape = menuShape,
-                    color = popup.chrome.surface,
-                    contentColor = popup.chrome.ink,
-                    isTextOverlay = true,
-                    shadowElevation = 18.dp,
+                Column(
                     modifier =
                         Modifier
-                            .widthIn(min = popup.minWidth, max = popup.maxWidth)
-                            .heightIn(max = (hostMaxHeight - 96.dp).coerceAtLeast(240.dp)),
+                            .fillMaxWidth()
+                            .then(
+                                if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
+                                    Modifier.navigationBarsPadding()
+                                } else {
+                                    Modifier
+                                },
+                            ),
                 ) {
-                    Column(
-                        modifier =
-                            Modifier
-                                .verticalScroll(rememberScrollState())
-                                .padding(vertical = 8.dp),
-                        content = popup.content,
-                    )
+                    if (modal.placement == QuietModalPlacement.BOTTOM_SHEET && modal.showDragHandle) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp, bottom = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            QuietSheetDragHandle(chrome = modal.chrome)
+                        }
+                    }
+                    modal.content(this)
                 }
             }
         }

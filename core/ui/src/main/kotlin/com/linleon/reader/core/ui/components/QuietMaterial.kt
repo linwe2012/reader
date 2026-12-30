@@ -1,0 +1,378 @@
+package com.linleon.reader.core.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
+
+/**
+ * Semantic surface hierarchy for Reader. Call sites choose *what* a surface is
+ * rather than hand-picking blur radii, refraction caps, window hosts, or alphas.
+ */
+enum class QuietMaterialRole {
+    /** Floating navigation bars, reader HUD bars, and floating selection toolbars. */
+    CHROME_BAR,
+
+    /** Interactive morphing thumb, pill, slider lens, or resize handle. */
+    ACTIVE_LENS,
+
+    /** Anchored popup/overflow/sort menus. */
+    FLOATING_MENU,
+
+    /** Large floating panels, bottom sheets, drawers, and rule/editor modals. */
+    LARGE_PANEL,
+
+    /** Centered confirmation, picker, or form dialogs. */
+    MODAL_DIALOG,
+
+    /** Grouped cards resting inside an already-framed screen (always flat/opaque). */
+    CARD_CONTENT,
+}
+
+/** Resolved rendering parameters derived from a [QuietMaterialRole]. */
+@Immutable
+data class QuietMaterialSpec(
+    val isTextOverlay: Boolean,
+    val defaultCornerRadius: Dp,
+    val shadowElevation: Dp,
+    val scrimAlpha: Float,
+    val useGlass: Boolean = true,
+    val lensMaxRefractionHeightDp: Float = 0f,
+    val lensMaxRefractionAmountDp: Float = 0f,
+)
+
+/** Returns the single authoritative [QuietMaterialSpec] for this semantic [QuietMaterialRole]. */
+fun QuietMaterialRole.spec(): QuietMaterialSpec =
+    when (this) {
+        QuietMaterialRole.CHROME_BAR ->
+            QuietMaterialSpec(
+                isTextOverlay = false,
+                defaultCornerRadius = 24.dp,
+                shadowElevation = 12.dp,
+                scrimAlpha = 0f,
+            )
+        QuietMaterialRole.ACTIVE_LENS ->
+            QuietMaterialSpec(
+                isTextOverlay = false,
+                defaultCornerRadius = 999.dp,
+                shadowElevation = 4.dp,
+                scrimAlpha = 0f,
+                lensMaxRefractionHeightDp = 11f,
+                lensMaxRefractionAmountDp = 26f,
+            )
+        QuietMaterialRole.FLOATING_MENU ->
+            QuietMaterialSpec(
+                isTextOverlay = true,
+                defaultCornerRadius = 22.dp,
+                shadowElevation = 18.dp,
+                scrimAlpha = 0f,
+            )
+        QuietMaterialRole.LARGE_PANEL ->
+            QuietMaterialSpec(
+                isTextOverlay = true,
+                defaultCornerRadius = 28.dp,
+                shadowElevation = 18.dp,
+                scrimAlpha = 0.28f,
+            )
+        QuietMaterialRole.MODAL_DIALOG ->
+            QuietMaterialSpec(
+                isTextOverlay = true,
+                defaultCornerRadius = 24.dp,
+                shadowElevation = 20.dp,
+                scrimAlpha = 0.32f,
+            )
+        QuietMaterialRole.CARD_CONTENT ->
+            QuietMaterialSpec(
+                isTextOverlay = false,
+                defaultCornerRadius = 16.dp,
+                shadowElevation = 0.dp,
+                scrimAlpha = 0f,
+                useGlass = false,
+            )
+    }
+
+/**
+ * Single semantic surface entry point. Automatically resolves Solid, Frosted, Liquid Glass,
+ * and Compatibility Mode degradation from the active theme, [LocalQuietGlassConfig], and
+ * [LocalQuietGlassRuntimePolicy] based on [role].
+ */
+@Composable
+fun QuietSurface(
+    role: QuietMaterialRole,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(role.spec().defaultCornerRadius),
+    color: Color = if (role == QuietMaterialRole.CARD_CONTENT) chrome.groupBg else chrome.surface,
+    contentColor: Color = chrome.ink,
+    border: BorderStroke? = null,
+    shadowElevation: Dp = role.spec().shadowElevation,
+    backdropDimAlpha: Float = 0f,
+    useThemeAppearance: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val spec = role.spec()
+    if (!spec.useGlass) {
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = color,
+            contentColor = contentColor,
+            border = border,
+            shadowElevation = shadowElevation,
+            tonalElevation = 0.dp,
+        ) {
+            Box(propagateMinConstraints = true, content = content)
+        }
+        return
+    }
+    QuietGlassSurface(
+        chrome = chrome,
+        modifier = modifier,
+        shape = shape,
+        color = color,
+        contentColor = contentColor,
+        border = border,
+        shadowElevation = shadowElevation,
+        isTextOverlay = spec.isTextOverlay,
+        backdropDimAlpha = backdropDimAlpha,
+        useThemeAppearance = useThemeAppearance,
+        content = content,
+    )
+}
+
+/**
+ * Centered semantic modal dialog. When Liquid Glass is enabled over a live in-window
+ * [LocalQuietGlassBackdrop] and [LocalQuietPopupOverlay] is mounted, renders directly in the
+ * Activity window so Vitro genuinely refracts the underlying screen instead of falling back to
+ * a transparent separate Android [Dialog] window.
+ */
+@Composable
+fun QuietModalDialog(
+    onDismissRequest: () -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+    role: QuietMaterialRole = QuietMaterialRole.MODAL_DIALOG,
+    shape: CornerBasedShape = RoundedCornerShape(role.spec().defaultCornerRadius),
+    maxHeight: Dp = Dp.Unspecified,
+    useThemeAppearance: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val spec = role.spec()
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
+    val backdrop = LocalQuietGlassBackdrop.current
+    val overlayState = LocalQuietPopupOverlay.current
+    val styleConfig = LocalQuietGlassConfig.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val modalId = remember { Any() }
+
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+        LaunchedEffect(
+            modalId,
+            role,
+            shape,
+            chrome,
+            backdrop,
+            styleConfig,
+            glassEnabled,
+            maxHeight,
+            useThemeAppearance,
+            onDismissRequest,
+            content,
+        ) {
+            overlayState.activeModal =
+                ActiveQuietModal(
+                    id = modalId,
+                    role = role,
+                    placement = QuietModalPlacement.CENTERED,
+                    shape = shape,
+                    chrome = chrome,
+                    backdrop = backdrop,
+                    styleConfig = styleConfig,
+                    glassEnabled = glassEnabled,
+                    liquidGlass = true,
+                    scrimColor = Color.Black.copy(alpha = spec.scrimAlpha),
+                    maxHeight = maxHeight,
+                    useThemeAppearance = useThemeAppearance,
+                    onDismissRequest = onDismissRequest,
+                    content = content,
+                )
+        }
+        DisposableEffect(modalId) {
+            onDispose {
+                if (overlayState.activeModal?.id == modalId) {
+                    overlayState.activeModal = null
+                }
+            }
+        }
+        return
+    }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = spec.isTextOverlay)
+        val heightMod = if (maxHeight != Dp.Unspecified) Modifier.heightIn(max = maxHeight) else Modifier
+        QuietSurface(
+            role = role,
+            chrome = chrome,
+            shape = shape,
+            color = chrome.surface,
+            contentColor = chrome.ink,
+            border =
+                BorderStroke(
+                    width = 1.dp,
+                    color =
+                        quietGlassBorderColor(
+                            isDark = chrome.isDark,
+                            fallback = chrome.border,
+                            enabled = glassEnabled,
+                        ),
+                ),
+            useThemeAppearance = useThemeAppearance,
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
+                    .then(heightMod),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+/**
+ * Semantic bottom sheet container. When Liquid Glass is enabled over a live in-window
+ * [LocalQuietGlassBackdrop] and [LocalQuietPopupOverlay] is mounted, renders directly in the
+ * Activity window so the sheet genuinely refracts the pixels behind it. Falls back seamlessly
+ * to Material 3 [ModalBottomSheet] with Frosted/Solid styling otherwise.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuietModalSheet(
+    onDismissRequest: () -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+    role: QuietMaterialRole = QuietMaterialRole.LARGE_PANEL,
+    shape: CornerBasedShape =
+        RoundedCornerShape(
+            topStart = role.spec().defaultCornerRadius,
+            topEnd = role.spec().defaultCornerRadius,
+        ),
+    showDragHandle: Boolean = true,
+    useThemeAppearance: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val spec = role.spec()
+    val glassEnabled = LocalQuietGlassEnabled.current
+    val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
+    val backdrop = LocalQuietGlassBackdrop.current
+    val overlayState = LocalQuietPopupOverlay.current
+    val styleConfig = LocalQuietGlassConfig.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val modalId = remember { Any() }
+
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+        LaunchedEffect(
+            modalId,
+            role,
+            shape,
+            chrome,
+            backdrop,
+            styleConfig,
+            glassEnabled,
+            showDragHandle,
+            useThemeAppearance,
+            onDismissRequest,
+            content,
+        ) {
+            overlayState.activeModal =
+                ActiveQuietModal(
+                    id = modalId,
+                    role = role,
+                    placement = QuietModalPlacement.BOTTOM_SHEET,
+                    shape = shape,
+                    chrome = chrome,
+                    backdrop = backdrop,
+                    styleConfig = styleConfig,
+                    glassEnabled = glassEnabled,
+                    liquidGlass = true,
+                    scrimColor = Color.Black.copy(alpha = spec.scrimAlpha),
+                    showDragHandle = showDragHandle,
+                    useThemeAppearance = useThemeAppearance,
+                    onDismissRequest = onDismissRequest,
+                    content = content,
+                )
+        }
+        DisposableEffect(modalId) {
+            onDispose {
+                if (overlayState.activeModal?.id == modalId) {
+                    overlayState.activeModal = null
+                }
+            }
+        }
+        return
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        shape = shape,
+        containerColor =
+            quietLiquidPopupContainerColor(
+                baseColor = chrome.surface,
+                isDark = chrome.isDark,
+                enabled = glassEnabled,
+                isLargeArea = spec.isTextOverlay,
+            ),
+        contentColor = chrome.ink,
+        tonalElevation = 0.dp,
+        dragHandle =
+            if (showDragHandle) {
+                {
+                    ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = spec.isTextOverlay)
+                    Box(modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) {
+                        QuietSheetDragHandle(chrome = chrome)
+                    }
+                }
+            } else {
+                { ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = spec.isTextOverlay) }
+            },
+        modifier = modifier,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .quietLiquidPopupSheen(isDark = chrome.isDark, shape = shape, enabled = glassEnabled)
+                    .navigationBarsPadding(),
+            content = content,
+        )
+    }
+}

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,18 +22,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +58,8 @@ import com.composables.icons.lucide.Underline
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.EmptyStateView
 import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalSheet
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderBackButton
@@ -477,7 +474,6 @@ private fun NoteListCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryNoteEditSheet(
     bookmark: Bookmark,
@@ -486,26 +482,20 @@ private fun LibraryNoteEditSheet(
     onSave: (BookmarkNoteKind, String) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentKind = BookmarkNoteCodec.kindOf(bookmark)
     var isHighlighted by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.isHighlighted(currentKind)) }
     var isUnderlined by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.isUnderlined(currentKind)) }
     var noteText by remember(bookmark.id) { mutableStateOf(BookmarkNoteCodec.noteOf(bookmark)) }
 
-    ModalBottomSheet(
+    QuietModalSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = chrome.surface,
-        contentColor = chrome.ink,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = chrome.inkMuted.copy(alpha = 0.35f))
-        },
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

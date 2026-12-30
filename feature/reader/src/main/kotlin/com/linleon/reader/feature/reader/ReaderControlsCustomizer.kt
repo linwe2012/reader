@@ -20,7 +20,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,8 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Bookmark
 import com.composables.icons.lucide.BookmarkCheck
 import com.composables.icons.lucide.Focus
@@ -59,8 +56,9 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
-import com.linleon.reader.core.ui.components.quietGlassBorderColor
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
@@ -434,103 +432,91 @@ internal fun CustomizeReaderControlsDialog(
     onDismiss: () -> Unit,
     onOpenGestureStudio: () -> Unit = {},
 ) {
-    val glassEnabled = LocalQuietGlassEnabled.current
-    Dialog(
+    QuietModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
+        shape = RoundedCornerShape(24.dp),
     ) {
-        ApplyGlassWindowBlur(enabled = glassEnabled)
-        Surface(
+        val chrome = chrome.adaptedForQuietGlass()
+        Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = quietGlassContainerColor(chrome.surface, chrome.isDark, glassEnabled),
-            contentColor = chrome.ink,
-            border = BorderStroke(1.dp, quietGlassBorderColor(chrome.isDark, chrome.border, glassEnabled)),
-            tonalElevation = 0.dp,
-            shadowElevation = 18.dp,
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.reader_customize_layout),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Lucide.X,
+                        contentDescription = stringResource(UiR.string.action_close),
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+
             Column(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(UiR.string.reader_customize_layout),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = chrome.ink,
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            Lucide.X,
-                            contentDescription = stringResource(UiR.string.action_close),
-                            tint = chrome.inkMuted,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
+                ReaderLayoutEditorBody(
+                    settings = settings,
+                    chrome = chrome,
+                    isTextBook = isTextBook,
+                    onUpdateSettings = onUpdateSettings,
+                )
 
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ReaderLayoutEditorBody(
-                        settings = settings,
+                QuietGroupCard(chrome = chrome) {
+                    GestureSettingsNavRow(
+                        presetLabel = settings.gestureConfig.preset.localizedLabel(),
                         chrome = chrome,
-                        isTextBook = isTextBook,
-                        onUpdateSettings = onUpdateSettings,
+                        onClick = onOpenGestureStudio,
                     )
-
-                    QuietGroupCard(chrome = chrome) {
-                        GestureSettingsNavRow(
-                            presetLabel = settings.gestureConfig.preset.localizedLabel(),
-                            chrome = chrome,
-                            onClick = onOpenGestureStudio,
-                        )
-                    }
                 }
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        onUpdateSettings {
+                            it.copy(
+                                showReaderBottomTabBar = true,
+                                readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
+                                readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
+                                readerMenuOrder = emptyList(),
+                            )
+                        }
+                    },
                 ) {
-                    TextButton(
-                        onClick = {
-                            onUpdateSettings {
-                                it.copy(
-                                    showReaderBottomTabBar = true,
-                                    readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
-                                    readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
-                                    readerMenuOrder = emptyList(),
-                                )
-                            }
-                        },
-                    ) {
-                        Text(stringResource(UiR.string.reader_layout_reset_defaults), color = chrome.inkMuted)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            stringResource(UiR.string.action_done),
-                            color = chrome.accent,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    Text(stringResource(UiR.string.reader_layout_reset_defaults), color = chrome.inkMuted)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        stringResource(UiR.string.action_done),
+                        color = chrome.accent,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }

@@ -1,6 +1,5 @@
 package com.linleon.reader.feature.reader.text
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,22 +37,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
-import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
-import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietChoicePill
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietTextInput
-import com.linleon.reader.core.ui.components.quietGlassBorderColor
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.localizedSubtitle
-import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.DetectedHeading
@@ -98,156 +91,145 @@ fun HeadingRulesSheet(
         remember(rawText, format, fallbackFileName, draft) {
             TextBookAnalyzer.preview(rawText, format, fallbackFileName, draft)
         }
-    val glassEnabled = LocalQuietGlassEnabled.current
-    val isDark = chrome?.isDark ?: LocalReaderIsDark.current
-    val surfaceColor = chrome?.surface ?: MaterialTheme.colorScheme.surface
-    val inkColor = chrome?.ink ?: MaterialTheme.colorScheme.onSurface
-    val mutedColor = chrome?.inkMuted ?: MaterialTheme.colorScheme.onSurfaceVariant
-    val borderColor = chrome?.border ?: MaterialTheme.colorScheme.outlineVariant
-    val dividerColor = chrome?.borderSubtle ?: MaterialTheme.colorScheme.outlineVariant
-    val previewCardColor = chrome?.groupBg ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    val accentColor = chrome?.accent ?: MaterialTheme.colorScheme.primary
+    val baseChrome = chrome ?: rememberMaterialQuietChrome()
     val aiReady = aiAvailability?.isAvailable == true
 
-    Dialog(
+    QuietModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        chrome = baseChrome,
+        role = QuietMaterialRole.LARGE_PANEL,
+        shape = RoundedCornerShape(24.dp),
+        maxHeight = MAX_MODAL_HEIGHT_DP.dp,
+        modifier = modifier,
     ) {
-        ApplyGlassWindowBlur(enabled = glassEnabled)
-        Surface(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp)
-                    .heightIn(max = MAX_MODAL_HEIGHT_DP.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = quietGlassContainerColor(surfaceColor, isDark = isDark, enabled = glassEnabled),
-            contentColor = inkColor,
-            border = BorderStroke(1.dp, quietGlassBorderColor(isDark = isDark, fallback = borderColor, enabled = glassEnabled)),
-            tonalElevation = 0.dp,
-            shadowElevation = 18.dp,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(UiR.string.headings_sheet_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = inkColor,
+        val effectiveChrome = baseChrome.adaptedForQuietGlass()
+        val surfaceColor = effectiveChrome.surface
+        val inkColor = effectiveChrome.ink
+        val mutedColor = effectiveChrome.inkMuted
+        val borderColor = effectiveChrome.border
+        val dividerColor = effectiveChrome.borderSubtle
+        val previewCardColor = effectiveChrome.groupBg
+        val accentColor = effectiveChrome.accent
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.headings_sheet_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = inkColor,
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Lucide.X,
+                        contentDescription = stringResource(UiR.string.action_close),
+                        tint = mutedColor,
+                        modifier = Modifier.size(19.dp),
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            Lucide.X,
-                            contentDescription = stringResource(UiR.string.action_close),
-                            tint = mutedColor,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
                 }
-                HorizontalDivider(thickness = 1.dp, color = dividerColor)
+            }
+            HorizontalDivider(thickness = 1.dp, color = dividerColor)
 
-                LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .padding(horizontal = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item(key = "controls") {
-                        HeadingRulesControls(
-                            draft = draft,
-                            preview = preview,
-                            hasManualTitleOverride = hasManualTitleOverride,
-                            llmResult = llmResult,
-                            aiReady = aiReady,
-                            aiLabel = aiAvailability?.activeLabel,
-                            aiPatternStatus = aiPatternStatus,
-                            chrome = chrome ?: rememberMaterialQuietChrome(),
-                            inkColor = inkColor,
-                            mutedColor = mutedColor,
-                            accentColor = accentColor,
-                            cardColor = previewCardColor,
-                            borderColor = borderColor,
-                            dividerColor = dividerColor,
-                            onDraftChange = { draft = it },
-                            onApplySuggestedTitle = onApplySuggestedTitle,
-                            onRunLocalLlm = onRunLocalLlm,
-                            onRunAiPattern = {
-                                onRunAiPattern?.invoke(draft) { suggestedRegex ->
-                                    if (!suggestedRegex.isNullOrBlank()) {
-                                        draft =
-                                            draft.copy(
-                                                detectionMode = HeadingDetectionMode.AI_PATTERN,
-                                                detectChaptersEnabled = true,
-                                                preset = HeadingPreset.CUSTOM,
-                                                customRegex = suggestedRegex,
-                                            )
-                                    }
+            LazyColumn(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "controls") {
+                    HeadingRulesControls(
+                        draft = draft,
+                        preview = preview,
+                        hasManualTitleOverride = hasManualTitleOverride,
+                        llmResult = llmResult,
+                        aiReady = aiReady,
+                        aiLabel = aiAvailability?.activeLabel,
+                        aiPatternStatus = aiPatternStatus,
+                        chrome = effectiveChrome,
+                        inkColor = inkColor,
+                        mutedColor = mutedColor,
+                        accentColor = accentColor,
+                        cardColor = previewCardColor,
+                        borderColor = borderColor,
+                        dividerColor = dividerColor,
+                        onDraftChange = { draft = it },
+                        onApplySuggestedTitle = onApplySuggestedTitle,
+                        onRunLocalLlm = onRunLocalLlm,
+                        onRunAiPattern = {
+                            onRunAiPattern?.invoke(draft) { suggestedRegex ->
+                                if (!suggestedRegex.isNullOrBlank()) {
+                                    draft =
+                                        draft.copy(
+                                            detectionMode = HeadingDetectionMode.AI_PATTERN,
+                                            detectChaptersEnabled = true,
+                                            preset = HeadingPreset.CUSTOM,
+                                            customRegex = suggestedRegex,
+                                        )
                                 }
-                            },
-                            onOpenLocalAiSettings = onOpenLocalAiSettings,
-                        )
-                    }
-                    if (draft.detectionMode != HeadingDetectionMode.OFF) {
-                        if (preview.headings.isEmpty()) {
-                            item(key = "empty_preview") {
-                                Text(
-                                    text = stringResource(UiR.string.headings_no_match),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = mutedColor,
-                                    modifier = Modifier.padding(bottom = 12.dp),
-                                )
                             }
-                        } else {
-                            items(preview.headings, key = { "${it.source.name}_${it.lineIndex}" }) { heading ->
-                                HeadingPreviewRow(
-                                    heading = heading,
-                                    cardColor = previewCardColor,
-                                    inkColor = inkColor,
-                                    mutedColor = mutedColor,
-                                )
-                            }
+                        },
+                        onOpenLocalAiSettings = onOpenLocalAiSettings,
+                    )
+                }
+                if (draft.detectionMode != HeadingDetectionMode.OFF) {
+                    if (preview.headings.isEmpty()) {
+                        item(key = "empty_preview") {
+                            Text(
+                                text = stringResource(UiR.string.headings_no_match),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedColor,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                        }
+                    } else {
+                        items(preview.headings, key = { "${it.source.name}_${it.lineIndex}" }) { heading ->
+                            HeadingPreviewRow(
+                                heading = heading,
+                                cardColor = previewCardColor,
+                                inkColor = inkColor,
+                                mutedColor = mutedColor,
+                            )
                         }
                     }
                 }
+            }
 
-                HorizontalDivider(thickness = 1.dp, color = dividerColor)
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            HorizontalDivider(thickness = 1.dp, color = dividerColor)
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onUndo, enabled = initialConfig.previousConfigJson != null) {
+                        Text(stringResource(UiR.string.action_undo))
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(UiR.string.action_close), color = mutedColor)
+                    }
+                }
+                Button(
+                    onClick = { onApplyConfig(draft.copy(updatedAtEpochMs = System.currentTimeMillis())) },
+                    enabled = preview.isValid,
+                    colors =
+                        if (chrome != null) {
+                            ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = surfaceColor)
+                        } else {
+                            ButtonDefaults.buttonColors()
+                        },
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onUndo, enabled = initialConfig.previousConfigJson != null) {
-                            Text(stringResource(UiR.string.action_undo))
-                        }
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(UiR.string.action_close), color = mutedColor)
-                        }
-                    }
-                    Button(
-                        onClick = { onApplyConfig(draft.copy(updatedAtEpochMs = System.currentTimeMillis())) },
-                        enabled = preview.isValid,
-                        colors =
-                            if (chrome != null) {
-                                ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = surfaceColor)
-                            } else {
-                                ButtonDefaults.buttonColors()
-                            },
-                    ) {
-                        Text(stringResource(UiR.string.headings_apply_rescan))
-                    }
+                    Text(stringResource(UiR.string.headings_apply_rescan))
                 }
             }
         }

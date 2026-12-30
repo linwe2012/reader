@@ -1147,13 +1147,21 @@ fun ReaderScreen(
         val ttsBlurRadius = state.settings.sanitizedTtsPlayerBlurRadiusDp.dp
         val ttsDepth = state.settings.sanitizedTtsPlayerDepth
         val ttsShadow = state.settings.sanitizedTtsPlayerShadow
+        val isModalSheetOrDialogOpen =
+            showCustomizeControls ||
+                (state.showHeadingRulesSheet && isPlainTextBook && headingRuleConfig != null) ||
+                noteDraft != null
+        // Hide the reader HUD while a modal Liquid Glass dialog/sheet is open so glass never
+        // stacks on glass; closing the modal automatically restores the previous HUD state.
+        val effectiveShowHud = state.showOverlay && !isModalSheetOrDialogOpen
         val isReaderGlassOverlayVisible =
-            state.showOverlay ||
+            effectiveShowHud ||
+                isModalSheetOrDialogOpen ||
                 activePopover != null ||
                 (jumpHistory.canGoBack && state.settings.rememberJumpPosition)
         val isTtsGlassSurfaceVisible =
             isTtsPlayerActive ||
-                (state.showOverlay && activeDrawerTab == ReaderDrawerTab.VOICE) ||
+                (effectiveShowHud && activeDrawerTab == ReaderDrawerTab.VOICE) ||
                 activePopover == ReaderDrawerTab.VOICE
         val captureVitroBackdrop =
             !isAndroidViewReader &&
@@ -1628,7 +1636,7 @@ fun ReaderScreen(
             // RTL manga / LTR comic direction toggle pill docked below top bar when overlay is open.
             if (
                 isComicBook &&
-                state.showOverlay &&
+                effectiveShowHud &&
                 state.settings.comicReadingMode == ReadingMode.PAGINATED_HORIZONTAL &&
                 state.comicPages.isNotEmpty()
             ) {
@@ -1645,7 +1653,7 @@ fun ReaderScreen(
 
             // Harmonized Quiet Reader Top Overlay Bar (smooth slide + fade, visibility-independent insets)
             AnimatedVisibility(
-                visible = state.showOverlay,
+                visible = effectiveShowHud,
                 enter =
                     slideInVertically(
                         animationSpec = tween(240, easing = HudSlideEasing),
@@ -1771,7 +1779,7 @@ fun ReaderScreen(
 
             // Bottom Drawer (smooth slide + fade; full customizable tab bar OR minimal progress-only drawer)
             AnimatedVisibility(
-                visible = state.showOverlay && hasReadableContent,
+                visible = effectiveShowHud && hasReadableContent,
                 enter =
                     slideInVertically(
                         animationSpec = tween(240, easing = HudSlideEasing),
@@ -1896,7 +1904,7 @@ fun ReaderScreen(
             // Compact TTS mini-player bar stays above the overlay scrim & lifts smoothly above the bottom drawer when HUD opens.
             val navBarBottomPx = with(LocalDensity.current) { WindowInsets.navigationBarsIgnoringVisibility.getBottom(this).toFloat() }
             val voiceDrawerExpanded =
-                state.showOverlay &&
+                effectiveShowHud &&
                     activeDrawerTab == ReaderDrawerTab.VOICE &&
                     drawerDetent != DrawerDetent.COLLAPSED
             val showMiniPlayerBar =
@@ -1905,7 +1913,7 @@ fun ReaderScreen(
                     !state.focusModeEnabled &&
                     !voiceDrawerExpanded
             val targetMiniLiftPx =
-                if (state.showOverlay && hasReadableContent && !voiceDrawerExpanded) {
+                if (effectiveShowHud && hasReadableContent && !voiceDrawerExpanded) {
                     (bottomDrawerHeightPx - navBarBottomPx).coerceAtLeast(0f)
                 } else {
                     0f
@@ -2106,7 +2114,7 @@ fun ReaderScreen(
 
             // Floating vertical lighting capsules on the left edge when controls are visible.
             if (state.settings.showFloatingLightingControl &&
-                state.showOverlay &&
+                effectiveShowHud &&
                 hasReadableContent &&
                 !state.focusModeEnabled
             ) {

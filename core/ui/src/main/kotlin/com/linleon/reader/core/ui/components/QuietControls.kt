@@ -411,6 +411,7 @@ fun QuietSoftSwitch(
             )
         }
         val glassLensAlpha = (clampedExpand / 0.45f).coerceIn(0f, 1f)
+        val lensSpec = QuietMaterialRole.ACTIVE_LENS.spec()
         if (clampedExpand > 0.005f) {
             Box(
                 modifier =
@@ -418,14 +419,14 @@ fun QuietSoftSwitch(
                         .offset(x = thumbOffset)
                         .requiredSize(width = lensWidth, height = lensHeight)
                         .graphicsLayer { alpha = glassLensAlpha }
-                        .shadow(4.dp, CircleShape)
+                        .shadow(lensSpec.shadowElevation, CircleShape)
                         .quietLiquidGlassActiveLens(
                             active = true,
                             shape = CircleShape,
                             chrome = chrome,
                             lensBackdrop = lensBackdrop,
-                            maxRefractionHeightDp = 11f,
-                            maxRefractionAmountDp = 26f,
+                            maxRefractionHeightDp = lensSpec.lensMaxRefractionHeightDp,
+                            maxRefractionAmountDp = lensSpec.lensMaxRefractionAmountDp,
                             expandProgress = clampedExpand,
                         ),
             )

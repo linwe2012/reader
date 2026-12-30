@@ -31,16 +31,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +77,9 @@ import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalSheet
+import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietChoicePill
@@ -1117,7 +1117,6 @@ private fun MultiSelectActionButton(
 }
 
 /** Bottom sheet for assigning one or more books to existing collections or creating a new collection. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryCollectionBottomSheet(
     targetBooks: List<Book>,
@@ -1126,24 +1125,21 @@ internal fun LibraryCollectionBottomSheet(
     onCreateCollection: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val spacing = LocalReaderSpacing.current
     val scheme = MaterialTheme.colorScheme
+    val chrome = rememberMaterialQuietChrome()
     var newName by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
+    QuietModalSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = scheme.surface,
-        contentColor = scheme.onSurface,
-        tonalElevation = 0.dp,
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = spacing.md)
                     .padding(bottom = spacing.md),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
@@ -1316,7 +1312,6 @@ private fun CollectionMembershipIndicator(membership: CollectionMembership) {
 /**
  * Confirmation bottom sheet for removing books from the library or permanently deleting files from disk.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryDeleteConfirmSheet(
     targetBooks: List<Book>,
@@ -1324,24 +1319,21 @@ internal fun LibraryDeleteConfirmSheet(
     onDismiss: () -> Unit,
     deleteFromDisk: Boolean = false,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val spacing = LocalReaderSpacing.current
     val scheme = MaterialTheme.colorScheme
+    val chrome = rememberMaterialQuietChrome()
     val isSingle = targetBooks.size == 1
 
-    ModalBottomSheet(
+    QuietModalSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = scheme.surface,
-        contentColor = scheme.onSurface,
-        tonalElevation = 0.dp,
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = spacing.md)
                     .padding(bottom = spacing.md),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
