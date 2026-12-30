@@ -7,10 +7,14 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -376,7 +380,7 @@ fun QuietModalSheet(
                 Modifier
                     .fillMaxWidth()
                     .quietLiquidPopupSheen(isDark = chrome.isDark, shape = shape, enabled = glassEnabled)
-                    .navigationBarsPadding(),
+                    .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime)),
             content = content,
         )
     }

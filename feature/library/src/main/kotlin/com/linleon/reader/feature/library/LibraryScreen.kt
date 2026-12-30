@@ -338,8 +338,8 @@ fun LibraryScreen(
     var deleteConfirmBooks by remember { mutableStateOf<List<Book>?>(null) }
     var deleteFromDiskConfirmBook by remember { mutableStateOf<Book?>(null) }
 
-    LaunchedEffect(selectionState.isActive) {
-        onMultiSelectChanged(selectionState.isActive)
+    LaunchedEffect(selectionState.isActive, contextMenuAnchor) {
+        onMultiSelectChanged(selectionState.isActive || contextMenuAnchor != null)
     }
     DisposableEffect(Unit) {
         onDispose { onMultiSelectChanged(false) }
@@ -850,9 +850,15 @@ fun LibraryScreen(
 
         val activeAnchor = contextMenuAnchor
         if (activeAnchor != null) {
+            val liveCollectionIds =
+                state.allBooks
+                    .firstOrNull { it.id == activeAnchor.book.id }
+                    ?.collectionIds
+                    ?: activeAnchor.book.collectionIds
             LibraryBookContextMenuOverlay(
                 anchor = activeAnchor,
                 collections = state.collections,
+                currentCollectionIds = liveCollectionIds,
                 rootOriginInRoot = rootOriginInRoot,
                 progress = contextMenuProgress,
                 onDismissComplete = { contextMenuAnchor = null },
@@ -861,6 +867,12 @@ fun LibraryScreen(
                         ?: callbacks.onOpenBookDetail(book)
                 },
                 onAddToCollection = { book -> collectionSheetBookIds = listOf(book.id.value) },
+                onToggleCollection = { book, collectionId, assign ->
+                    val latestBook = state.allBooks.firstOrNull { it.id == book.id } ?: book
+                    val next = computeBatchCollectionAssignment(latestBook.collectionIds, collectionId, assign)
+                    callbacks.onSetCollections(latestBook.id, next)
+                },
+                onCreateCollection = callbacks.onCreateCollection,
                 onSelectMultiple = { book ->
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     selectionState = enterMultiSelectWith(book.id.value)

@@ -1,9 +1,12 @@
 package com.linleon.reader.feature.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,8 +85,10 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGlassLensBackdropState
 import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietModalSheet
 import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietClearLiquidGlassPanel
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
@@ -240,11 +245,14 @@ private fun rememberContextMenuPalette(isDark: Boolean): ContextMenuPalette {
 internal fun LibraryBookContextMenuOverlay(
     anchor: BookContextMenuAnchor,
     collections: List<BookCollection>,
+    currentCollectionIds: Set<String> = anchor.book.collectionIds,
     rootOriginInRoot: Offset,
     progress: Animatable<Float, *>,
     onDismissComplete: () -> Unit,
     onOpenDetails: (Book, Rect?) -> Unit,
     onAddToCollection: (Book) -> Unit,
+    onToggleCollection: ((Book, String, Boolean) -> Unit)? = null,
+    onCreateCollection: ((String) -> Unit)? = null,
     onSelectMultiple: (Book) -> Unit,
     onRemove: (Book) -> Unit,
     onDeleteFromDisk: (Book) -> Unit,
@@ -262,6 +270,8 @@ internal fun LibraryBookContextMenuOverlay(
     var targetPreviewBoundsInRoot by remember(anchor) { mutableStateOf<Rect?>(null) }
     var targetCoverBoundsInRoot by remember(anchor) { mutableStateOf<Rect?>(null) }
     var isClosing by remember(anchor) { mutableStateOf(false) }
+    var collectionsExpanded by remember(anchor.book.id) { mutableStateOf(false) }
+    var newCollectionName by remember(anchor.book.id) { mutableStateOf("") }
 
     val openDurationMs = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 460 else 360
     val closeDurationMs = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 320 else 240
@@ -530,8 +540,131 @@ internal fun LibraryBookContextMenuOverlay(
                             label = stringResource(UiR.string.context_menu_add_to_collection),
                             labelColor = MaterialTheme.colorScheme.onSurface,
                             showChevron = true,
-                            onClick = { dismissWithAction { onAddToCollection(anchor.book) } },
+                            onClick = {
+                                if (onToggleCollection != null) {
+                                    collectionsExpanded = !collectionsExpanded
+                                } else {
+                                    dismissWithAction { onAddToCollection(anchor.book) }
+                                }
+                            },
                         )
+                        if (onToggleCollection != null) {
+                            AnimatedVisibility(
+                                visible = collectionsExpanded,
+                                enter = expandVertically(),
+                                exit = shrinkVertically(),
+                            ) {
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp)
+                                            .padding(bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (collections.isEmpty()) {
+                                        Text(
+                                            text = stringResource(UiR.string.library_assign_collections_empty),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                                        )
+                                    } else {
+                                        Column(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 180.dp)
+                                                    .verticalScroll(rememberScrollState()),
+                                        ) {
+                                            collections.forEachIndexed { idx, collection ->
+                                                val assigned = collection.id in currentCollectionIds
+                                                val membership =
+                                                    if (assigned) {
+                                                        CollectionMembership.ALL
+                                                    } else {
+                                                        CollectionMembership.NONE
+                                                    }
+                                                Row(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .clickable {
+                                                                onToggleCollection(
+                                                                    anchor.book,
+                                                                    collection.id,
+                                                                    !assigned,
+                                                                )
+                                                            }.padding(horizontal = 6.dp, vertical = 9.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Lucide.FolderOpen,
+                                                        contentDescription = null,
+                                                        tint =
+                                                            if (assigned) {
+                                                                palette.goldAccent
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                            },
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = collection.name,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    CollectionMembershipIndicator(membership = membership)
+                                                }
+                                                if (idx < collections.lastIndex) {
+                                                    HorizontalDivider(
+                                                        color = palette.divider,
+                                                        thickness = 0.6.dp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (onCreateCollection != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            QuietTextInput(
+                                                value = newCollectionName,
+                                                onValueChange = { newCollectionName = it },
+                                                label = stringResource(UiR.string.library_collection_name),
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    val trimmed = newCollectionName.trim()
+                                                    if (trimmed.isNotEmpty()) {
+                                                        onCreateCollection(trimmed)
+                                                        newCollectionName = ""
+                                                    }
+                                                },
+                                                enabled = newCollectionName.isNotBlank(),
+                                                shape = RoundedCornerShape(10.dp),
+                                            ) {
+                                                Icon(
+                                                    Lucide.Plus,
+                                                    contentDescription = stringResource(UiR.string.action_create),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
                         ContextMenuActionRow(
                             icon = Lucide.CircleCheck,
@@ -1130,18 +1263,19 @@ internal fun LibraryCollectionBottomSheet(
     val chrome = rememberMaterialQuietChrome()
     var newName by remember { mutableStateOf("") }
 
-    QuietModalSheet(
+    QuietModalDialog(
         onDismissRequest = onDismiss,
         chrome = chrome,
-        role = QuietMaterialRole.LARGE_PANEL,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        role = QuietMaterialRole.MODAL_DIALOG,
+        shape = RoundedCornerShape(24.dp),
+        maxHeight = 520.dp,
     ) {
+        val adaptedChrome = chrome.adaptedForQuietGlass()
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.md)
-                    .padding(bottom = spacing.md),
+                    .padding(spacing.md),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1149,6 +1283,7 @@ internal fun LibraryCollectionBottomSheet(
                     text = stringResource(UiR.string.context_menu_add_to_collection),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = adaptedChrome.ink,
                 )
                 val subtitle =
                     if (targetBooks.size == 1) {
@@ -1159,7 +1294,7 @@ internal fun LibraryCollectionBottomSheet(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
+                    color = adaptedChrome.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1169,7 +1304,7 @@ internal fun LibraryCollectionBottomSheet(
                 Text(
                     text = stringResource(UiR.string.library_assign_collections_empty),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
+                    color = adaptedChrome.inkMuted,
                     modifier = Modifier.padding(vertical = spacing.xs),
                 )
             } else {
@@ -1177,7 +1312,7 @@ internal fun LibraryCollectionBottomSheet(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
+                            .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
                 ) {
                     collections.forEachIndexed { index, collection ->

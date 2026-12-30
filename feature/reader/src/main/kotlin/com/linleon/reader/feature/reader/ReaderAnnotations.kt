@@ -178,6 +178,7 @@ internal fun NoteEditorBottomSheet(
         chrome = chrome,
         role = QuietMaterialRole.LARGE_PANEL,
         shape = sheetShape,
+        showDragHandle = false,
     ) {
         val chrome = chrome.adaptedForQuietGlass()
         Column(
@@ -185,7 +186,7 @@ internal fun NoteEditorBottomSheet(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
+                    .padding(top = 18.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (draft.selectedText.isNotBlank()) {
